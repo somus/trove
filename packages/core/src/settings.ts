@@ -26,6 +26,8 @@ export interface Settings {
   paused?: boolean
   /** false stops recording which results are opened and ranking by it. Default true. */
   history?: boolean
+  /** False stops the daily check for a new release, the only request made besides model downloads. Default true. */
+  checkUpdates?: boolean
   /** When and what the daemon indexes. Every key has a default; see INDEXING_DEFAULTS. */
   indexing?: IndexingSettings
   mcp: McpSettings
@@ -221,6 +223,10 @@ export function parseSettings(raw: unknown): Settings {
   if (r.history !== undefined) {
     if (typeof r.history !== 'boolean') throw new Error('settings: history must be a boolean')
     s.history = r.history
+  }
+  if (r.checkUpdates !== undefined) {
+    if (typeof r.checkUpdates !== 'boolean') throw new Error('settings: checkUpdates must be a boolean')
+    s.checkUpdates = r.checkUpdates
   }
   if (r.mcp !== undefined) {
     if (typeof r.mcp !== 'object' || r.mcp === null || Array.isArray(r.mcp)) throw new Error('settings: mcp must be an object')

@@ -106,6 +106,28 @@ scenes.push({
     await until(() => m.exists('action-copy'), Boolean)
   },
 })
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `update-${appearance}`,
+    appearance,
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, update: '0.2.0' }),
+    run: async (m) => {
+      await typeAndSettle(m, 'budget pdf ')
+      await until(() => m.exists('update-available'), Boolean)
+    },
+  })
+  scenes.push({
+    name: `update-settings-${appearance}`,
+    appearance,
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, update: '0.2.0' }),
+    run: async (m) => {
+      await until(() => m.exists('update-available'), Boolean)
+      await m.app.getByTestId('update-available').click()
+      await until(() => m.exists('update-state'), Boolean)
+      for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+    },
+  })
+}
 scenes.push({
   name: 'no-results-dark',
   appearance: 'dark',

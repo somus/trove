@@ -22,6 +22,24 @@ trove pause | resume | stop
 The first start downloads the embedding model and llama-server (see [Privacy](privacy.md)). Keyword and name
 search work during the download; semantic results join once the model is ready.
 
+## Updates
+
+Once a day the daemon asks GitHub whether there is a newer release. When there is, `trove status` says so,
+the panel's footer shows "Update to" with its version, and Settings has What's New and Install.
+
+```sh
+trove update            # download the latest release, check it and install it in place of this one
+trove update --check    # only say whether there is one
+trove update off | on   # never ask, or ask once a day again
+```
+
+The download is the archive from the releases page, kept only when it matches the release's `SHA256SUMS`. On
+macOS it replaces the Trove.app the command is in. On Linux and Windows it runs the archive's own installer,
+so it replaces an install made by `install.sh` or `install.ps1` and no other: a trove unpacked somewhere else
+says where to download the release. The daemon is stopped and started again by the installer, or on macOS by
+the next command or the panel, and indexing carries on where it stopped. A panel that was open is opened
+again.
+
 ## Data locations
 
 | What | Where |

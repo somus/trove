@@ -7,7 +7,7 @@ import { statusLine } from '../format'
 import { FONT, themeOf, type Appearance } from '../theme'
 import { SearchSession } from './search-session'
 import { SearchView } from './SearchView'
-import { SourcesView } from './SourcesView'
+import { SourcesView, type Tab } from './SourcesView'
 import { DEFAULT_RETRY, useEngineConnection, type RetryPolicy } from './use-engine'
 
 export const PANEL_WIDTH = 760
@@ -55,6 +55,8 @@ export function App(props: AppProps) {
   const { actions, appearance, summon, view, onViewChange, onDismiss, chooseFolder } = props
   const t = useMemo(() => themeOf(appearance, props.glass), [appearance, props.glass])
   const [notice, setNotice] = useState<Notice | null>(null)
+  /** The tab Settings opens on: its own first, or Settings when the footer's update notice was clicked. */
+  const [firstTab, setFirstTab] = useState<Tab>('sources')
   const reconnectRef = useRef<() => void>(() => {})
   const session = useMemo(() => new SearchSession({ onError: () => reconnectRef.current() }), [])
   useEffect(() => () => session.dispose(), [session])
@@ -205,7 +207,15 @@ export function App(props: AppProps) {
           onAction={act}
           onAddFolder={addFolder}
           onEscapeEmpty={onDismiss}
-          onOpenSources={() => onViewChange('sources')}
+          onOpenSources={() => {
+            setFirstTab('sources')
+            onViewChange('sources')
+          }}
+          update={conn.status?.update?.version ?? null}
+          onOpenUpdate={() => {
+            setFirstTab('settings')
+            onViewChange('sources')
+          }}
         />
       ) : (
         <SourcesView
@@ -221,6 +231,7 @@ export function App(props: AppProps) {
           onNotice={setNotice}
           hotkey={props.hotkey ?? null}
           onChangeHotkey={props.onChangeHotkey}
+          tab={firstTab}
         />
       )}
 

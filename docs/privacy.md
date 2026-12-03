@@ -17,13 +17,21 @@ and queries never leave the Mac.
 - The data directory is set to mode 0700 every time the daemon starts, and the files it creates are
   readable only by your user.
 
-With device sharing off (the default), the only outbound connections are the one-time downloads
-on first run, both pinned to an exact version and verified by size and SHA-256:
+With device sharing off (the default), the only outbound connections are the daily check for a new
+release, described below, and the one-time downloads on first run, both pinned to an exact version and
+verified by size and SHA-256:
 
 - the model `embeddinggemma-2-Q8_0.gguf` (about 310 MB) from `huggingface.co`, which redirects to
   its CDN (`us.aws.cdn.hf.co` when this was written; the `*.hf.co` host can differ by region)
 - the llama.cpp release `llama-b12681-bin-macos-arm64.tar.gz` (about 17 MB) from `github.com`,
   which redirects to `release-assets.githubusercontent.com`
+
+A build also asks `api.github.com` once a day for the latest release of trove, a minute after the daemon
+starts and every 24 hours after. The request names no machine and no file: it carries the address it comes
+from, as any request does, and the words `trove` as its client. Turn it off with `trove update off` or in the
+app's Settings; `"checkUpdates": false` in `settings.json` does the same. `trove update` and the app's Install
+button then download that release's archive and its `SHA256SUMS` from `github.com`, and the archive replaces
+nothing unless its size and SHA-256 match. A daemon run from source never asks.
 
 Building from source additionally downloads the SQLite amalgamation from `www.sqlite.org`, and
 `bun install` fetches packages from the npm registry.

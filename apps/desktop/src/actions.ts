@@ -4,7 +4,7 @@
  */
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { nativeDir } from '@trove/core/paths'
+import { COMPILED, nativeDir, trovePaths } from '@trove/core/paths'
 import { pathToFileURL } from 'node:url'
 import { openAt, opensAt } from './moments'
 
@@ -21,6 +21,10 @@ export interface Actions {
   paste(): Promise<string>
   /** Quick Look preview, at the moment of a recording or a video or the page of a PDF that was found. */
   quickLook(path: string, place?: { second?: number; page?: number }): Promise<void>
+  /** Open a web page in the browser. */
+  browse(url: string): Promise<void>
+  /** Install the latest release with `trove update`, which closes this panel and opens the new one. */
+  update(): Promise<void>
 }
 
 async function run(cmd: string[], input?: string): Promise<void> {
@@ -43,6 +47,17 @@ const atMoment = async (path: string, second: number | undefined, plain: () => P
 
 let quickLookProc: ReturnType<typeof Bun.spawn> | null = null
 
+/** The `trove` beside this panel in a build. It outlives the panel, which it closes. */
+const update = async () => {
+  if (!COMPILED) throw new Error('This Trove runs from its source: update it with git pull')
+  const trove = join(dirname(process.execPath), process.platform === 'win32' ? 'trove.exe' : 'trove')
+  // What it says goes to a file, not a pipe to this panel: the panel is gone before the command is done.
+  const log = join(trovePaths().dataDir, 'update.log')
+  const proc = Bun.spawn([trove, 'update'], { stdin: 'ignore', stdout: 'ignore', stderr: Bun.file(log), windowsHide: true, detached: true })
+  const code = await proc.exited
+  if (code !== 0) throw new Error((await Bun.file(log).text().catch(() => '')).trim().split('\n').at(-1)?.replace(/^trove: /, '') || `trove update exited with ${code}`)
+}
+
 const macActions: Actions = {
   open: (path, second) => atMoment(path, second, () => run(['open', path])),
   opensAt,
@@ -57,6 +72,8 @@ const macActions: Actions = {
     const at = (place?.second ?? 0) >= 1 ? ['--at', String(place!.second)] : (place?.page ?? 1) > 1 ? ['--page', String(place!.page)] : null
     quickLookProc = Bun.spawn(at && existsSync(helper) ? [helper, '--preview', path, ...at] : ['qlmanage', '-p', path], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
   },
+  browse: (url) => run(['open', url]),
+  update,
 }
 
 /** The clipboard tool of the session: Wayland's or X11's. Neither is part of a desktop, so a missing one is said. */
@@ -90,6 +107,8 @@ const linuxActions: Actions = {
   },
   // There is no Quick Look: the file is opened.
   quickLook: (path) => run(['xdg-open', path]),
+  browse: (url) => run(['xdg-open', url]),
+  update,
 }
 
 /** PowerShell with text in and out as UTF-8, which it does not use by itself. */
@@ -109,6 +128,8 @@ const windowsActions: Actions = {
   paste: () => new Response(Bun.spawn(powershell('[Console]::Out.Write((Get-Clipboard -Raw))'), { stdin: 'ignore', stderr: 'ignore', windowsHide: true }).stdout).text(),
   // There is no Quick Look: the file is opened.
   quickLook: explorer,
+  browse: explorer,
+  update,
 }
 
 export const systemActions: Actions = process.platform === 'darwin' ? macActions : process.platform === 'win32' ? windowsActions : linuxActions

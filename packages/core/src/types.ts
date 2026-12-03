@@ -2,6 +2,7 @@
 // Times are unix seconds unless a name ends in Ms. Ids are SQLite rowids.
 import type { CatalogItem } from './p2p/catalog.ts'
 import type { IgnoreSettings, IndexingSettings, UnreadSettings } from './settings.ts'
+import type { UpdateStatus } from './update.ts'
 
 // ---------- volumes, sources, contexts ----------
 
@@ -564,6 +565,8 @@ export interface EngineStatus {
   /** Whether what is said in recordings and videos is written down. 'off' while it is not asked for, and while neither audio nor video is on. */
   transcripts?: MediaStatus
   version: string
+  /** A release newer than this build, once the daily check found one. */
+  update?: { version: string; url: string }
 }
 
 /** The record of files opened from search results. */
@@ -618,6 +621,8 @@ export interface Engine {
   recentOpens(input: { limit?: number }): Promise<SearchHit[]>
   /** Reads the history setting; `enabled` changes it and `clear` forgets every recorded open. */
   history(input: { enabled?: boolean; clear?: boolean }): Promise<HistoryStatus>
+  /** What is known about releases. `check` turns the daily check on or off, and `now` asks GitHub before answering. */
+  updates(input: { check?: boolean; now?: boolean }): Promise<UpdateStatus>
   status(): Promise<EngineStatus>
   /** Adds a folder (absolute path) as a source and starts scanning it. */
   addFolder(input: { path: string; name?: string; includeCode?: boolean }): Promise<Source>

@@ -42,9 +42,12 @@ type Props = {
   onAddFolder: () => void
   onEscapeEmpty: () => void
   onOpenSources: () => void
+  /** The version of a release newer than this one, when the daemon found one. */
+  update: string | null
+  onOpenUpdate: () => void
 }
 
-export function SearchView({ t, session, snap, conn, summon, footer, openAt, onAction, onAddFolder, onEscapeEmpty, onOpenSources }: Props) {
+export function SearchView({ t, session, snap, conn, summon, footer, openAt, onAction, onAddFolder, onEscapeEmpty, onOpenSources, update, onOpenUpdate }: Props) {
   const renderer = useGpuixRequired()
   const inputRef = useRef<PublicInstance>(null)
   const listRef = useRef<PublicInstance>(null)
@@ -367,6 +370,11 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
       <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{body}</div>
 
       <Footer t={t} {...footer}>
+        {update && (
+          <div testId="update-available" role="button" aria-label={`Update to Trove ${update}`} onClick={onOpenUpdate} style={{ flexShrink: 0, cursor: 'pointer' }}>
+            <text style={{ color: t.accent, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{`Update to ${update}`}</text>
+          </div>
+        )}
         <div testId="hints" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 14, flexShrink: 0 }}>
           <Hint t={t} keys={'↵'} label={openAt === null ? 'Open' : `Open at ${clock(openAt)}`} />
           <Hint t={t} keys={keys('↵')} label="Reveal" />

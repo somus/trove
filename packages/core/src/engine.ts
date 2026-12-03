@@ -12,7 +12,9 @@ import { helperVolumes, linuxVolumes, windowsVolumes, type VolumeEvent, type Vol
 import { createIndexer, type Indexer, OCR_OFF_NOTE, SPEECH_REASON } from './index/indexer.ts'
 import type { PowerSource } from './index/power.ts'
 import { addFolderSource } from './index/sources.ts'
-import { trovePaths } from './paths.ts'
+import { COMPILED, trovePaths } from './paths.ts'
+import { latestRelease, newerThan, type Release, type UpdateStatus } from './update.ts'
+import { VERSION } from './version.ts'
 import { createThumbs, type Thumbs } from './thumbs.ts'
 import { createSearcher, type Scoring } from './search/searcher.ts'
 import { type IndexingSettings, indexingInForce, parseIndexing, pruneMcpAllowList, readSettings, updateSettings } from './settings.ts'
@@ -22,7 +24,11 @@ import { provenanceOf } from './search/provenance.ts'
 import { createEngineSearch } from './engine-search.ts'
 import { createSharing } from './p2p/sharing.ts'
 
-export const VERSION = '0.1.0'
+export { VERSION } from './version.ts'
+
+/** A new release is asked for this long after the daemon starts, and once a day after. */
+const UPDATE_FIRST_CHECK_MS = 60_000
+const UPDATE_CHECK_MS = 24 * 60 * 60 * 1000
 
 /** Status events are coalesced to at most one per this interval. */
 const STATUS_INTERVAL_MS = 300
@@ -58,6 +64,8 @@ export interface EngineOptions {
   scoring?: Partial<Scoring>
   /** Tells the user something happened while they were not looking. Default: a macOS notification; nothing elsewhere. */
   notify?: (text: string) => void
+  /** Test seam: the latest release. Given one, the daemon checks as a build does; a source checkout does not. */
+  release?: () => Promise<Release>
   /** Log sink for model download and server messages. Default: stderr (the daemon's log file). */
   log?: (line: string) => void
 }
@@ -248,10 +256,13 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   let paused = false
   // On unless turned off: which results the user opens, kept in this database only.
   let historyOn = true
+  // On unless turned off: once a day GitHub is asked for the latest release.
+  let checkUpdates = true
   try {
     const settings = readSettings(paths.dataDir)
     paused = settings.paused === true
     historyOn = settings.history !== false
+    checkUpdates = settings.checkUpdates !== false
   } catch (err) {
     log(`ignoring settings: ${(err as Error).message}`)
   }
@@ -284,8 +295,36 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       embedder: { modelId: embedder.modelId, ready: ix.pauseReason !== 'embedder' && (managed ? managed.ready() : true), ...((managed ?? keeperModel)?.error() ? { error: (managed ?? keeperModel)!.error()! } : {}) },
       ...(managed ? { pictures: managed.media('pictures'), audio: managed.media('audio'), video: managed.media('video'), transcripts: managed.media('transcripts') } : {}),
       version: VERSION,
+      ...(update.latest ? { update: update.latest } : {}),
     }
   }
+
+  // ---------- releases ----------
+
+  const update: Pick<UpdateStatus, 'latest' | 'checkedAt' | 'error'> = {}
+  let updateTimer: ReturnType<typeof setTimeout> | null = null
+  const checkForUpdate = async () => {
+    try {
+      const release = await (opts.release ?? latestRelease)()
+      delete update.error
+      update.checkedAt = now()
+      const had = update.latest?.version
+      if (newerThan(release.version, VERSION)) update.latest = { version: release.version, url: release.url }
+      else delete update.latest
+      if (update.latest?.version !== had) statusChanged()
+    } catch (err) {
+      update.error = (err as Error).message
+    }
+  }
+  /** One timer, set again after each check: a daemon that sleeps through a day checks when it wakes. */
+  const scheduleUpdateCheck = (ms: number) => {
+    if (updateTimer) clearTimeout(updateTimer)
+    updateTimer = null
+    if (!checkUpdates || closing || (!opts.release && !COMPILED)) return
+    updateTimer = setTimeout(() => void checkForUpdate().then(() => scheduleUpdateCheck(UPDATE_CHECK_MS)), ms)
+    updateTimer.unref?.()
+  }
+  scheduleUpdateCheck(UPDATE_FIRST_CHECK_MS)
 
   /** Made when a small picture is first asked for: only the daemon is asked, and making it empties the directory. */
   let thumbs: Thumbs | undefined
@@ -441,6 +480,18 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       return { enabled: historyOn, opens: store.openCount() }
     },
 
+    async updates(input) {
+      if (input.check !== undefined) {
+        updateSettings((s) => {
+          s.checkUpdates = input.check!
+        }, paths.dataDir)
+        checkUpdates = input.check
+        scheduleUpdateCheck(UPDATE_CHECK_MS)
+      }
+      if (input.now) await checkForUpdate()
+      return { check: checkUpdates, current: VERSION, ...update }
+    },
+
     async setPaused(input) {
       updateSettings((s) => {
         s.paused = input.paused
@@ -490,6 +541,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
         managed?.close()
         keeperModel?.close()
         clearInterval(idleTimer)
+        if (updateTimer) clearTimeout(updateTimer)
         await sharing.close()
         await indexer.stop()
         await embedder.stop()

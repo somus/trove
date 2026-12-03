@@ -28,6 +28,7 @@ import { existsSync } from 'node:fs'
 import { parseQuery } from './fake-parser'
 import { clock } from '../moments'
 import { type IndexingSettings, indexingInForce } from '@trove/core/settings'
+import type { UpdateStatus } from '@trove/core/update'
 import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MEDIA, NOUNS, PICTURE, RELATED, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
 
 export type FakeEngineOptions = {
@@ -50,6 +51,8 @@ export type FakeEngineOptions = {
   simulate?: boolean
   /** Items indexed per simulation tick (250 ms). */
   indexRate?: number
+  /** The version of a release newer than this one, found by the first check. */
+  update?: string
 }
 
 type FakeItem = Item & { body: string; pages: number | null; media?: FakeMedia['found'] }
@@ -102,6 +105,7 @@ export class FakeEngine implements Engine {
       t.unref?.()
     }
     if (!opts.empty) this.seedDefaults(opts.itemCount ?? 3200)
+    if (opts.update) this.latest = { version: opts.update, url: `https://github.com/somus/trove/releases/tag/v${opts.update}` }
     if (opts.simulate) this.ensureTimer()
   }
 
@@ -369,6 +373,7 @@ export class FakeEngine implements Engine {
       embedder: { modelId: 'fake-embedder-768', ready: this.embedderReady },
       ...this.mediaStatus(),
       version: VERSION,
+      ...(this.latest ? { update: this.latest } : {}),
     }
   }
 
@@ -518,6 +523,20 @@ export class FakeEngine implements Engine {
       const item = all.find((i) => i.id === id)
       return item ? [{ itemId: id, kind: item.kind, title: item.title, ext: item.ext, size: item.size, mtime: item.mtime, score: 0, snippet: '', loc: null, matched: [], provenance: this.provenance(item) }] : []
     })
+  }
+
+  private checkUpdates = true
+  private latest: { version: string; url: string } | null = null
+  private checkedAt: number | undefined
+
+  async updates(input: { check?: boolean; now?: boolean }): Promise<UpdateStatus> {
+    if (input.check !== undefined) this.checkUpdates = input.check
+    if (input.now) {
+      this.checkedAt = this.now
+      this.latest = this.opts.update ? { version: this.opts.update, url: `https://github.com/somus/trove/releases/tag/v${this.opts.update}` } : null
+      for (const l of this.listeners) l({ type: 'status', status: await this.status() })
+    }
+    return { check: this.checkUpdates, current: VERSION, ...(this.latest ? { latest: this.latest } : {}), ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}) }
   }
 
   async history(input: { enabled?: boolean; clear?: boolean }): Promise<{ enabled: boolean; opens: number }> {

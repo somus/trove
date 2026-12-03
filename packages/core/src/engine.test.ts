@@ -8,7 +8,9 @@ import { FakeEmbedder as ScriptedEmbedder, FakeVolumes, fakeVolume } from './tes
 import { createExtractor, type Extractor } from './extract/extractor.ts'
 import { FakeEmbedder, hashEmbed } from './testing/fake-embedder.ts'
 import { nativeDir } from './paths.ts'
-import { writeSettings } from './settings.ts'
+import { readSettings, writeSettings } from './settings.ts'
+import type { Release } from './update.ts'
+import { VERSION } from './version.ts'
 import type { Engine, EngineEvent, SearchFilters } from './types.ts'
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'trove-engine-')))
@@ -39,8 +41,8 @@ function workspace() {
   return { dataDir, corpus: join(main, 'corpus'), backup: join(ext, 'backup'), ext, volumes, write }
 }
 
-async function start(dataDir: string, volumes: FakeVolumes, embedder = new FakeEmbedder()) {
-  const engine = await createEngine({ dataDir, embedder, volumes, power: null, timeZone: 'UTC', log: () => {}, notify: (text) => void notices.push(text) })
+async function start(dataDir: string, volumes: FakeVolumes, embedder = new FakeEmbedder(), release?: () => Promise<Release>) {
+  const engine = await createEngine({ dataDir, embedder, volumes, power: null, timeZone: 'UTC', log: () => {}, notify: (text) => void notices.push(text), ...(release ? { release } : {}) })
   engines.push(engine)
   return engine
 }
@@ -954,4 +956,48 @@ describe('engine', () => {
     const got = await ec.getRemoteFile({ device, itemId: hits[0]!.itemId, dir: join(c.corpus, 'fetched') })
     expect(got).toMatchObject({ queued: false, path: join(c.corpus, 'fetched', 'kiln-notes.md') })
   }, 60_000)
+})
+
+describe('releases', () => {
+  const release = (version: string): Release => ({ version, url: `https://example.test/v${version}`, assets: [] })
+
+  test('a newer release is told to whoever asks and to whoever watches the status', async () => {
+    const ws = workspace()
+    let latest = release('99.0.0')
+    const engine = await start(ws.dataDir, ws.volumes, new FakeEmbedder(), async () => latest)
+    expect(await engine.updates({})).toEqual({ check: true, current: VERSION })
+    expect((await engine.status()).update).toBeUndefined()
+    const told = await engine.updates({ now: true })
+    expect(told.latest).toEqual({ version: '99.0.0', url: 'https://example.test/v99.0.0' })
+    expect(typeof told.checkedAt).toBe('number')
+    expect((await engine.status()).update).toEqual({ version: '99.0.0', url: 'https://example.test/v99.0.0' })
+    // The release this build is, or an older one, is not an update.
+    latest = release(VERSION)
+    expect((await engine.updates({ now: true })).latest).toBeUndefined()
+    expect((await engine.status()).update).toBeUndefined()
+  })
+
+  test('a check that fails says why and keeps what was known', async () => {
+    const ws = workspace()
+    let fail = false
+    const engine = await start(ws.dataDir, ws.volumes, new FakeEmbedder(), async () => {
+      if (fail) throw new Error('GitHub answered 403 for the latest release')
+      return release('99.0.0')
+    })
+    await engine.updates({ now: true })
+    fail = true
+    const told = await engine.updates({ now: true })
+    expect(told.error).toBe('GitHub answered 403 for the latest release')
+    expect(told.latest?.version).toBe('99.0.0')
+  })
+
+  test('the daily check is turned off in settings.json and stays off', async () => {
+    const ws = workspace()
+    const engine = await start(ws.dataDir, ws.volumes)
+    expect((await engine.updates({ check: false })).check).toBe(false)
+    expect(readSettings(ws.dataDir).checkUpdates).toBe(false)
+    await engine.shutdown()
+    engines.length = 0
+    expect((await (await start(ws.dataDir, ws.volumes)).updates({})).check).toBe(false)
+  })
 })

@@ -205,6 +205,26 @@ describe('trove against a running daemon', () => {
     expect(r.stderr).toContain('a trove daemon is already running')
   })
 
+  test('update --check asks the daemon to look now and says what is out', async () => {
+    const r = await trove(['update', '--check'])
+    expect(r.stdout).toBe('trove 0.0.2 is out (this is 0.0.1-test). To install it: trove update\nWhat changed: https://example.test/releases/v0.0.2\n')
+    expect(lastCall('updates')).toEqual({ now: true })
+  })
+
+  test('update on and off switch the daily check', async () => {
+    expect((await trove(['update', 'off'])).stdout).toBe('trove does not look for new releases. To look once: trove update --check\n')
+    expect(lastCall('updates')).toEqual({ check: false })
+    expect((await trove(['update', 'on'])).stdout).toBe('trove asks GitHub once a day whether there is a new release.\n')
+    expect(lastCall('updates')).toEqual({ check: true })
+    expect((await trove(['update', 'sometimes'])).code).toBe(2)
+  })
+
+  test('update replaces a build, never a source checkout', async () => {
+    const r = await trove(['update'])
+    expect(r.code).toBe(1)
+    expect(r.stderr).toBe('trove: this trove runs from its source: update it with git pull\n')
+  })
+
   test('stop asks the daemon to shut down', async () => {
     expect((await trove(['stop'])).stdout).toBe('trove daemon stopped\n')
     expect(engine.shutdownCalled).toBe(true)
