@@ -12,7 +12,7 @@ export interface EnsureDaemonOptions {
   command: string[]
   /** Data directory; passed to the daemon as TROVE_DATA_DIR. Default trovePaths().dataDir. */
   dataDir?: string
-  /** How long to wait for a spawned daemon to answer. Default 20 s. */
+  /** How long to wait for a spawned daemon to answer. Default: START_TIMEOUT_MS. */
   startTimeoutMs?: number
   client?: ConnectOptions
 }
@@ -23,6 +23,11 @@ function noDaemon(err: unknown): boolean {
 }
 
 const MAX_LOG_BYTES = 10 * 1024 * 1024
+/**
+ * A daemon that has just been installed on Windows takes 12 to 20 s to answer on a machine that scans a new program
+ * before it runs. One that fails to start has exited, which is seen at once, so the wait is only for a slow start.
+ */
+const START_TIMEOUT_MS = 60_000
 
 /** Starts the daemon detached, its output appended to trove.log. `exit` is set once it has exited. */
 function spawnDaemon(opts: EnsureDaemonOptions): { exit: string | null } {
@@ -79,7 +84,8 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<EngineCli
 
   const child = spawnDaemon(opts)
 
-  const deadline = Date.now() + (opts.startTimeoutMs ?? 20_000)
+  const startTimeoutMs = opts.startTimeoutMs ?? START_TIMEOUT_MS
+  const deadline = Date.now() + startTimeoutMs
   while (Date.now() < deadline) {
     await Bun.sleep(100)
     // Connect first: if another process won a start race, our child exits but its daemon answers.
@@ -90,5 +96,5 @@ export async function ensureDaemon(opts: EnsureDaemonOptions): Promise<EngineCli
     }
     if (child.exit !== null) throw new Error(`trove daemon exited (${child.exit}) before it was ready; see ${paths.logFile}`)
   }
-  throw new Error(`trove daemon did not start within ${opts.startTimeoutMs ?? 20_000} ms; see ${paths.logFile}`)
+  throw new Error(`trove daemon did not start within ${startTimeoutMs} ms; see ${paths.logFile}`)
 }
