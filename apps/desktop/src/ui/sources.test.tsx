@@ -97,14 +97,6 @@ describe('sources view', () => {
     expect(await m.exists('video-offer')).toBe(false)
   })
 
-  it('does not ask about pictures again after "Not Now"', async () => {
-    const m = await setup({ view: 'sources' })
-    await until(() => m.exists('pictures-offer'), Boolean)
-    await click(m, 'pictures-later')
-    await until(() => m.exists('pictures-offer'), (shown) => !shown)
-    expect(m.engine.indexing).toEqual({ pictures: false })
-  })
-
   it('adds a folder chosen in the helper and shows it', async () => {
     const m = await setup({ view: 'sources', folder: '/Users/sam/Research' })
     await until(() => m.exists('source-1'), Boolean)

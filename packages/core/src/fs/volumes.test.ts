@@ -19,9 +19,15 @@ describe.skipIf(!existsSync(helper))('volume-helper', () => {
   })
 
   test('watch starts and stops', async () => {
-    const w = helperVolumes(helper).watch(() => {})
+    const said: string[] = []
+    const events: VolumeEvent[] = []
+    const w = helperVolumes(helper, { log: (line) => said.push(line) }).watch((e) => events.push(e))
     await Bun.sleep(100)
     w.stop()
+    await Bun.sleep(100)
+    // A helper that dies or prints something else is said and started again, with a resync.
+    expect(said).toEqual([])
+    expect(events.filter((e) => e.type === 'resync')).toEqual([])
   })
 })
 

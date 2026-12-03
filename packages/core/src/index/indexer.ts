@@ -29,8 +29,6 @@ import { type Indexer, type IndexerOptions, type IndexerStatus, type LeftOut, OC
 
 export { type Indexer, type IndexerOptions, type IndexerStatus, type LeftOut, OCR_OFF_NOTE, SPEECH_REASON, type ScanOptions, type ScanResult, type SourceState } from './indexer-types.ts'
 
-export { withinHours } from './power.ts'
-
 const RATE_WINDOW_MS = 20_000
 /** The time estimate looks at the files finished in this window, and waits for this much to go on. */
 const ETA_WINDOW_MS = 5 * 60_000

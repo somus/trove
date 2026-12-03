@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nativeDir } from '../paths.ts'
 import { type AudioReader, decoderSaid, FfmpegAudio, soundWindows, SystemAudio } from './audio.ts'
@@ -66,9 +67,34 @@ describe('the windows of a recording', () => {
   })
 
   test('leaving early ends the decoder', async () => {
-    let n = 0
-    for await (const _ of soundWindows(tone(3600), 'x.wav', 0)) if (++n === 2) break
-    expect(n).toBe(2)
+    const dir = mkdtempSync(join(tmpdir(), 'trove-audio-'))
+    try {
+      // A decoder that says who it is, writes sound for as long as it is read, and does not leave by itself after.
+      const pidFile = join(dir, 'pid')
+      const script = `
+        await Bun.write(${JSON.stringify(pidFile)}, String(process.pid))
+        const second = new Uint8Array(new Int16Array(16_000).fill(8000).buffer)
+        try {
+          for (let i = 0; i < 3600; i++) await Bun.write(Bun.stdout, second)
+        } catch {}
+        setInterval(() => {}, 1000)`
+      const reader: AudioReader = { exts: new Set(['wav']), command: () => [process.execPath, '-e', script] }
+      let n = 0
+      for await (const _ of soundWindows(reader, 'x.wav', 0)) if (++n === 2) break
+      const pid = Number(readFileSync(pidFile, 'utf8'))
+      const running = () => {
+        try {
+          process.kill(pid, 0)
+          return true
+        } catch {
+          return false
+        }
+      }
+      for (let i = 0; i < 50 && running(); i++) await Bun.sleep(20)
+      expect(running()).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

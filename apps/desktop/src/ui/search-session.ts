@@ -17,10 +17,10 @@ import type { Chip, Engine, SearchHit } from '@trove/core/types'
 import { hitKey } from '../format'
 import { removeChip } from '@trove/core/query'
 
-export const KEYWORD_DELAY_MS = 30
+const KEYWORD_DELAY_MS = 30
 export const HYBRID_DELAY_MS = 220
-export const RESULT_LIMIT = 200
-export const RECENT_LIMIT = 12
+const RESULT_LIMIT = 200
+const RECENT_LIMIT = 12
 
 /**
  * Stand-in value for an empty field while chips exist. GPUIX's <input> consumes
@@ -65,7 +65,6 @@ export type SearchSnapshot = {
 export type SearchSessionOptions = {
   keywordDelayMs?: number
   hybridDelayMs?: number
-  limit?: number
   /** Called when a search call rejects (for reconnect logic). */
   onError?: (error: Error) => void
 }
@@ -137,7 +136,6 @@ export class SearchSession {
     this.opts = {
       keywordDelayMs: opts.keywordDelayMs ?? KEYWORD_DELAY_MS,
       hybridDelayMs: opts.hybridDelayMs ?? HYBRID_DELAY_MS,
-      limit: opts.limit ?? RESULT_LIMIT,
       onError: opts.onError,
     }
   }
@@ -321,7 +319,7 @@ export class SearchSession {
     if (!engine || gen !== this.gen) return
     this.outstanding.add(mode)
     // The keyword answer is the instant one, so it never waits for another device; those join in the full answer.
-    engine.search({ query, mode, limit: this.opts.limit, personal: true, ...(mode === 'keyword' ? { local: true } : {}) }).then(
+    engine.search({ query, mode, limit: RESULT_LIMIT, personal: true, ...(mode === 'keyword' ? { local: true } : {}) }).then(
       (res) => {
         if (gen !== this.gen) return // a newer query superseded this one
         this.outstanding.delete(mode)

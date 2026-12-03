@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addFolderSource } from './sources.ts'
@@ -56,6 +56,9 @@ describe('addFolderSource', () => {
 
   test('rejects files and missing paths', async () => {
     const { store, volumes } = setup()
-    await expect(addFolderSource(store, join(base, 'nope'), { volumes })).rejects.toThrow()
+    writeFileSync(join(base, 'vol/notes.txt'), 'x')
+    await expect(addFolderSource(store, join(base, 'vol/notes.txt'), { volumes })).rejects.toThrow(/not a folder/)
+    await expect(addFolderSource(store, join(base, 'nope'), { volumes })).rejects.toThrow(/ENOENT/)
+    expect(store.listSources()).toEqual([])
   })
 })

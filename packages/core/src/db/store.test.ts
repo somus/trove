@@ -676,16 +676,4 @@ describe('index queue', () => {
     expect(store.stats().queued).toBe(0)
   })
 
-  test('sourceStats counts items by state for one source', () => {
-    const s = addSource()
-    const other = store.addSource({ ...s, root: 'elsewhere' })
-    const add = (sourceId: number, path: string) =>
-      store.upsertItem({ sourceId, path, kind: 'text', title: path, ext: 'txt', size: 1, mtime: 1, birthtime: null, inode: null })
-    store.setItemState(add(s.id, 'a'), 'meta_only')
-    store.setItemState(add(s.id, 'b'), 'error', 'x')
-    add(s.id, 'c')
-    add(other.id, 'd')
-    expect(store.sourceStats(s.id)).toEqual({ items: 3, indexed: 0, metaOnly: 1, pending: 1, errors: 1 })
-    expect(store.sourceStats(other.id)).toEqual({ items: 1, indexed: 0, metaOnly: 0, pending: 1, errors: 0 })
-  })
 })

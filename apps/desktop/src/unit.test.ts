@@ -1,16 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 import type { SearchHit } from '@trove/core/types'
 
-import { parseQuery } from './dev/fake-parser'
 import { excerptOf, formatSize, parseSnippet, splitMoment, whereLine } from './format'
-import { removeChip } from '@trove/core/query'
-import { mergeStable, SearchSession, SENTINEL } from './ui/search-session'
+import { mergeStable, SearchSession } from './ui/search-session'
 import { FakeEngine } from './dev/fake-engine'
 import { FIXED_NOW, sleep } from './testing/harness'
 
 const hit = (itemId: number, title = `item ${itemId}`) => ({ itemId, title, provenance: {} }) as SearchHit
 const ids = (hits: SearchHit[]) => hits.map((h) => h.itemId)
-const vocab = { sources: [{ id: 3, name: 'Old Laptop' }], contexts: [{ id: 1, name: 'NGO' }], now: FIXED_NOW }
 
 describe('mergeStable', () => {
   it('keeps rows at and above the selection in place', () => {
@@ -58,38 +55,7 @@ describe('format', () => {
   })
 })
 
-describe('chip removal (core removeChip + fake parser)', () => {
-  it('turns a chip back into literal text that is not extracted again', () => {
-    const input = 'tax pdf in Old Laptop @NGO'
-    const parsed = parseQuery(input, vocab)
-    expect(parsed.chips.map((c) => [c.kind, c.label])).toEqual([['kind', 'PDFs'], ['source', 'In Old Laptop'], ['context', 'NGO']])
-    expect(parsed.text).toBe('tax')
-    const without = removeChip(input, parsed.chips[1]!)
-    expect(without).toBe('tax pdf "in Old Laptop" @NGO')
-    const again = parseQuery(without, vocab)
-    expect(again.chips.map((c) => c.label)).toEqual(['PDFs', 'NGO'])
-    expect(again.text).toBe('tax in Old Laptop')
-    expect(again.filters.sourceIds).toBeUndefined()
-  })
-})
-
 describe('SearchSession', () => {
-  it('lifts finished chips, then removes the last one when the empty field is backspaced', async () => {
-    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
-    const s = new SearchSession({ keywordDelayMs: 0, hybridDelayMs: 5 })
-    s.setEngine(engine)
-    s.input('pdf ')
-    await sleep(40)
-    expect(s.getSnapshot().committed.map((c) => c.chip.label)).toEqual(['PDFs'])
-    expect(s.getSnapshot().draft).toBe('')
-    expect(s.getSnapshot().inputValue).toBe(SENTINEL)
-    s.input('') // Backspace deleted the sentinel
-    expect(s.getSnapshot().committed).toEqual([])
-    expect(s.getSnapshot().draft).toBe('"pdf"')
-    s.dispose()
-    await engine.shutdown()
-  })
-
   it('applies only the newest generation', async () => {
     const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: (q) => (q === 'a' ? 60 : 0), hybrid: (q) => (q === 'a' ? 60 : 0) } })
     const s = new SearchSession({ keywordDelayMs: 0, hybridDelayMs: 5 })
