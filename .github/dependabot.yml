@@ -1,0 +1,27 @@
+version: 2
+# A new release waits a week before Dependabot proposes it, so one that is
+# compromised and yanked within days is never merged. Security updates are
+# not delayed.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    # The panel is built against one GPUIX release and works around its
+    # gaps; it moves by hand, with the panel checked on each platform.
+    ignore:
+      - dependency-name: "@gpuix/*"
+    groups:
+      bun:
+        patterns: ["*"]
