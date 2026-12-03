@@ -123,7 +123,7 @@ contributions do not need it.
 
 ## Releasing
 
-1. Set the version in `packages/core/src/engine.ts` (`VERSION`) and the three `package.json` files, and add a
+1. Set the version in `packages/core/src/version.ts` (`VERSION`) and the three `package.json` files, and add a
    section for it to `CHANGELOG.md`.
 2. Merge, then tag the commit `v<version>` and push the tag.
 3. The Release workflow checks that the tag matches `VERSION`, builds and tests the archives, and publishes

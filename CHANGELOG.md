@@ -5,10 +5,13 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+## 0.1.1
+
 - `trove update` installs the latest release in place of the one it is run from, after checking it against
   the release's checksums, and `trove update --check` only says whether there is one.
 - The daemon asks GitHub once a day for the latest release, and the app and `trove status` say when there
   is one. Settings has Install and What's New. `trove update off` stops the daily check.
+- Xberg 1.5.5, which reads documents and scanned pages, with its newer ONNX Runtime. Bun 1.4.5.
 
 ## 0.1.0
 
