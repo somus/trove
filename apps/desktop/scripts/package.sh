@@ -35,7 +35,7 @@ for f in libsqlite3-trove.dylib libtrove-kernel.dylib ocr-helper volume-helper t
   cp "$repo/native/bin/$f" "$macos/native/$f"
 done
 cp "$watcher/watcher.node" "$macos/native/watcher.node"
-for f in xberg-node.darwin-arm64.node libonnxruntime.1.24.2.dylib libheif.1.dylib libde265.0.dylib libaom.3.dylib; do
+for f in xberg-node.darwin-arm64.node libonnxruntime.1.dylib libheif.1.dylib libde265.0.dylib libaom.3.dylib; do
   cp "$xberg/$f" "$macos/native/$f"
 done
 # libheif and libde265 are LGPL-3.0 and ship as separate, replaceable dylibs with their licence texts.

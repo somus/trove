@@ -421,6 +421,23 @@ describe('the actions menu', () => {
   })
 })
 
+describe('a newer release', () => {
+  it('is said in the footer, and a click opens Settings on it', async () => {
+    const m = await setup({ engineOptions: { update: '0.2.0' } })
+    await until(() => m.exists('update-available'), Boolean)
+    expect(await m.text('update-available')).toBe('Update to 0.2.0')
+    await m.app.getByTestId('update-available').click()
+    await until(() => m.exists('update-state'), Boolean)
+    expect(await m.text('update-state')).toBe('Trove 0.2.0 is available')
+  })
+
+  it('is not said when there is none', async () => {
+    const m = await setup()
+    await until(() => m.text('status'), (s) => s.length > 0)
+    expect(await m.exists('update-available')).toBe(false)
+  })
+})
+
 describe('connection', () => {
   it('shows a notice while the engine is unreachable and recovers', async () => {
     const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })

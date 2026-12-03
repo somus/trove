@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { keys, MACHINE, mod } from '../platform'
 import type { KeyEvent } from '@gpuix/react'
 import type { Context, HistoryStatus, SourceStatus } from '@trove/core/types'
+import type { UpdateStatus } from '@trove/core/update'
 
 import { formatCount, SOURCE_STATE_LABEL, sourceLocation } from '../format'
 import { RADIUS, TYPE, type Theme } from '../theme'
@@ -26,14 +27,16 @@ type Props = {
   hotkey: HotkeyInfo | null
   onChangeHotkey?: () => void
   actions: Actions
+  /** The tab shown first. Default: the sources. */
+  tab?: Tab
 }
 
 export const TABS = ['sources', 'devices', 'settings'] as const
 export type Tab = (typeof TABS)[number]
 const TAB_LABEL = { sources: 'Sources', devices: 'Devices', settings: 'Settings' } as const
 
-export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, onBack, onChanged, onNotice, hotkey, onChangeHotkey, actions }: Props) {
-  const [tab, setTab] = useState<Tab>('sources')
+export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, onBack, onChanged, onNotice, hotkey, onChangeHotkey, actions, tab: firstTab = 'sources' }: Props) {
+  const [tab, setTab] = useState<Tab>(firstTab)
   const devices = useDevices(conn.engine)
   const [confirmDevice, setConfirmDevice] = useState<string | null>(null)
   const indexing = useIndexing(conn.engine)
@@ -61,6 +64,29 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       },
       (e) => onNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' }),
     )
+  }
+
+  const fail = (e: unknown) => onNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
+  const [updates, setUpdates] = useState<UpdateStatus | null>(null)
+  const [installing, setInstalling] = useState(false)
+  // Read again when the daemon's daily check finds a release.
+  const found = conn.status?.update?.version
+  useEffect(() => {
+    engine?.updates({}).then(setUpdates, () => setUpdates(null))
+  }, [engine, found])
+  const checkNow = () =>
+    engine?.updates({ now: true }).then((u) => {
+      setUpdates(u)
+      onNotice(u.error ? { text: `Could not ask for the latest release: ${u.error}`, tone: 'error' } : { text: u.latest ? `Trove ${u.latest.version} is available` : `Trove ${u.current} is the latest`, tone: 'info' })
+      void conn.refreshStatus()
+    }, fail)
+  const install = () => {
+    setInstalling(true)
+    onNotice({ text: 'Downloading the new version. Trove opens again when it is installed.', tone: 'info' })
+    actions.update().catch((e) => {
+      setInstalling(false)
+      fail(e)
+    })
   }
 
   const run = async (work: () => Promise<unknown>, done?: string) => {
@@ -260,6 +286,36 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                 </text>
                 {history.opens > 0 && <Button t={t} testId="history-clear" label="Clear" onClick={() => changeHistory({ clear: true }, 'History cleared')} />}
                 <Switch t={t} testId="history-toggle" label="Learn from what you open" checked={history.enabled} onToggle={() => changeHistory({ enabled: !history.enabled }, history.enabled ? 'History is off' : 'History is on')} />
+              </SettingRow>
+            )}
+          </Card>
+
+          <SectionTitle t={t} title="Updates" detail="Once a day Trove asks GitHub for the latest release. Nothing about you or your files is sent." />
+          <Card t={t}>
+            {updates && (
+              <SettingRow
+                t={t}
+                titleTestId="update-state"
+                title={updates.latest ? `Trove ${updates.latest.version} is available` : `Trove ${updates.current}`}
+                detail={updates.latest ? `This is ${updates.current}. Installing it restarts Trove; indexing carries on where it stopped.` : updates.checkedAt ? 'This is the latest release.' : undefined}
+              >
+                {updates.latest && <Button t={t} testId="update-notes" label="What's New" onClick={() => actions.browse(updates.latest!.url).catch(fail)} />}
+                {updates.latest ? (
+                  <Button t={t} testId="update-install" tone="primary" label={installing ? 'Installing…' : 'Install'} disabled={installing} onClick={install} />
+                ) : (
+                  <Button t={t} testId="update-check" label="Check Now" onClick={checkNow} />
+                )}
+              </SettingRow>
+            )}
+            {updates && (
+              <SettingRow t={t} title="Look for a new release every day" detail={updates.check ? undefined : 'Off: Trove makes no request of its own. Check Now still asks once.'}>
+                <Switch
+                  t={t}
+                  testId="update-toggle"
+                  label="Look for a new release every day"
+                  checked={updates.check}
+                  onToggle={() => engine?.updates({ check: !updates.check }).then(setUpdates, fail)}
+                />
               </SettingRow>
             )}
           </Card>

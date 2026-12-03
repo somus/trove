@@ -53,6 +53,8 @@ const actions: Actions = {
   copy: tracked(systemActions.copy),
   paste: systemActions.paste,
   quickLook: tracked(systemActions.quickLook),
+  browse: tracked(systemActions.browse),
+  update: systemActions.update,
 }
 const quit = () => {
   rmSync(socket, { force: true })

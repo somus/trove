@@ -17,7 +17,7 @@ export const FIXED_NOW = 1795521600
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-export type Calls = { open: string[]; openedAt: Array<number | undefined>; reveal: string[]; copy: string[]; quickLook: string[]; dismiss: number; chooseFolder: number; clipboard: string }
+export type Calls = { open: string[]; openedAt: Array<number | undefined>; reveal: string[]; copy: string[]; quickLook: string[]; browse: string[]; update: number; dismiss: number; chooseFolder: number; clipboard: string }
 
 export async function until<T>(read: () => Promise<T>, ok: (v: T) => boolean, timeoutMs = 4000): Promise<T> {
   const end = Date.now() + timeoutMs
@@ -40,7 +40,7 @@ export async function mount(opts: {
   hotkeyRegistered?: boolean
 } = {}) {
   const engine = opts.engine ?? new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, ...opts.engineOptions })
-  const calls: Calls = { open: [], openedAt: [], reveal: [], copy: [], quickLook: [], dismiss: 0, chooseFolder: 0, clipboard: '' }
+  const calls: Calls = { open: [], openedAt: [], reveal: [], copy: [], quickLook: [], browse: [], update: 0, dismiss: 0, chooseFolder: 0, clipboard: '' }
   const actions: Actions = {
     open: async (p, second) => {
       calls.open.push(p)
@@ -51,6 +51,8 @@ export async function mount(opts: {
     copy: async (p) => void calls.copy.push(p),
     paste: async () => calls.clipboard,
     quickLook: async (p) => void calls.quickLook.push(p),
+    browse: async (url) => void calls.browse.push(url),
+    update: async () => void calls.update++,
   }
   const connect = opts.connect ?? (() => Promise.resolve(engine))
   const chooseFolder = async () => {

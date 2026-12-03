@@ -60,8 +60,9 @@ The pictures come from the panel's test renderer with made-up files (`bun run sh
 ## Goals
 
 - **Private by default.** Everything is indexed and searched on your own devices. No account, no
-  telemetry, no cloud service. Every network connection trove makes is opt-in or a pinned, checksummed
-  download, and all of them are [listed](docs/privacy.md).
+  telemetry, no cloud service. Every network connection trove makes is opt-in, a pinned, checksummed
+  download, or the daily question to GitHub of whether there is a new release, which you can turn off.
+  All of them are [listed](docs/privacy.md).
 - **One search for everything you own.** Files, pictures, recordings and videos today, mail and cloud
   accounts next, across every device you have, from one query box. You should not need to remember
   where something is or which machine it is on.
@@ -78,7 +79,8 @@ In progress:
 
 - **Connectors**: mail and cloud accounts (IMAP, Google Drive) as sources beside folders.
 - **Signed installers**: a notarised Mac app, and proper packages for Linux and Windows.
-- **Updates**: the app and the `trove` command learn of a new release and install it.
+- **Updates**: the app and `trove update` install a new release today; installing by itself, package
+  managers and a group's versions are next.
 - **Multi-device hardening**: recovery codes, better search of devices that are away, a parser sandbox
   off macOS.
 

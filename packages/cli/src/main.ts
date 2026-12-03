@@ -9,6 +9,7 @@ import { get, history, search } from './commands/search.ts'
 import { UsageError } from './commands/shared.ts'
 import { add, exclude, excluded, failed, pauseOrResume, read, removeOrRescan, sources } from './commands/sources.ts'
 import { status, stop } from './commands/status.ts'
+import { update } from './commands/update.ts'
 
 const USAGE = `Usage: trove <command> [options]
 
@@ -46,6 +47,9 @@ const USAGE = `Usage: trove <command> [options]
                                  by name again; the source is scanned again
   history [on | off | clear]     Show, switch or forget the record of results you opened (kept on this Mac)
   stop                           Ask the daemon to shut down
+  update                         Install the latest release in place of this one
+  update --check                 Only say whether there is a newer release
+  update on | off                Ask GitHub once a day whether there is one (on at first), or never
   search ... --local             Search this machine only, without asking the other devices in its group
   search ... --all               Also list results well below the best match
   peer invite                    Print a one-time invite into this device's group (the first one creates it)
@@ -107,6 +111,8 @@ async function main(argv: string[]): Promise<void> {
       return pauseOrResume(command)
     case 'stop':
       return stop()
+    case 'update':
+      return update(rest)
     case 'peer':
       return peer(rest)
     case 'mcp':

@@ -152,6 +152,33 @@ describe('sources view', () => {
     expect((await m.engine.listContexts()).map((c) => c.name)).toEqual(['NGO', 'Work'])
   })
 
+  it('offers a newer release, with what changed, and installs it when asked', async () => {
+    const m = await setup({ view: 'sources', engineOptions: { update: '0.2.0' } })
+    await click(m, 'tab-settings')
+    await until(() => m.exists('update-state'), Boolean)
+    expect(await m.text('update-state')).toBe('Trove 0.2.0 is available')
+    for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+    await click(m, 'update-notes')
+    await until(async () => m.calls.browse.length, (n) => n === 1)
+    expect(m.calls.browse).toEqual(['https://github.com/somus/trove/releases/tag/v0.2.0'])
+    await click(m, 'update-install')
+    await until(async () => m.calls.update, (n) => n === 1)
+    expect(await m.text('status')).toBe('Downloading the new version. Trove opens again when it is installed.')
+  })
+
+  it('says it is the latest after a check that finds nothing, and stops looking when told', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-settings')
+    await until(() => m.exists('update-state'), Boolean)
+    expect(await m.text('update-state')).toBe('Trove 0.1.0-fake')
+    expect(await m.exists('update-install')).toBe(false)
+    for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+    await click(m, 'update-check')
+    await until(() => m.text('status'), (s) => s === 'Trove 0.1.0-fake is the latest')
+    await click(m, 'update-toggle')
+    await until(async () => (await m.engine.updates({})).check, (on) => !on)
+  })
+
   it('shows the history, turns it off and clears it', async () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-settings')

@@ -33,20 +33,16 @@ whether trove ships its own OAuth client or asks you to bring one.
 ### Updates
 
 The app and the `trove` command learn of a new release and install it, in place of downloading an
-archive again.
+archive again. The daily check, `trove update` and the app's Install button are there (see
+[usage.md](usage.md#updates)); what is left:
 
-- The check asks GitHub for the latest release and sends nothing about you or your files. It is the
-  only request trove makes besides model downloads, it is said in [privacy.md](privacy.md), and it can
-  be turned off.
-- The app says a new version is there and installs it when you say so, or by itself if you choose
-  that. The daemon is restarted with it; indexing carries on where it stopped.
-- `trove update` does the same from a terminal, and `trove update --check` only says what is new. On a
-  server it is the whole mechanism.
-- A download is verified before it replaces anything: against the release's signature once builds are
-  signed, and against its checksums until then.
+- The app installs a new version by itself if you choose that.
+- A download is verified against the release's signature once builds are signed. Until then it is
+  verified against the release's checksums, which come from the same place as the archive.
 - An install from a package manager (Homebrew, `apt`) is left to that manager: trove says a version is
   there and how to get it.
 - In a group, a device says which of the others runs a version too old to search with it.
+- The Windows installer is run in the background and has not been tried on a release yet.
 
 ### Multi-device hardening
 

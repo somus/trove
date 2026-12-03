@@ -2,6 +2,7 @@
 export type * from './types.ts'
 export { EMBEDDING_DIM, MAX_QUEUE_ATTEMPTS } from './types.ts'
 export { createEngine, VERSION, type EngineOptions } from './engine.ts'
+export type { Release, UpdateStatus } from './update.ts'
 export { trovePaths, nativeDir, nativePath } from './paths.ts'
 export { readSettings, writeSettings, updateSettings, defaultSettings, type Settings, type McpSettings } from './settings.ts'
 export { parseQuery, removeChip, formatChipDate } from './query/index.ts'
