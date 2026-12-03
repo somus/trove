@@ -20,7 +20,7 @@ jobs:
     # The release starts as a draft that the builds add their files to, and is published once all of them passed.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The tag is the version in the code
         if: env.TAGGED == 'true'
         run: |
@@ -37,10 +37,10 @@ jobs:
     needs: draft
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       # Signed ad hoc: no Developer ID, so the app is not notarised and a downloaded copy has to be let through.
       - run: bun run package
@@ -64,7 +64,7 @@ jobs:
       - if: env.TAGGED == 'true'
         run: gh release upload "$GITHUB_REF_NAME" dist/Trove-macos-arm64.zip
       - if: env.TAGGED != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trove-macos-arm64
           path: dist/Trove-macos-arm64.zip
@@ -84,16 +84,16 @@ jobs:
           - { arch: x64, libc: musl }
           - { arch: arm64, libc: musl }
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bash packages/cli/scripts/build-linux.sh ${{ matrix.arch }} ${{ matrix.libc }}
       # What the installed Trove fetches in the test, about 1.9 GB, kept between runs. On x64 it is the folder CI keeps
       # on the default branch, the only branch whose caches a tag can read; llama.cpp and ffmpeg differ on ARM.
       - id: models
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/trove-data/models
           key: trove-models-${{ runner.os }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}-${{ hashFiles('packages/core/src/embed/model.ts') }}
@@ -104,14 +104,14 @@ jobs:
       - if: steps.models.outputs.cache-hit != 'true'
         run: sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/trove-data"
       - if: steps.models.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/trove-data/models
           key: ${{ steps.models.outputs.cache-primary-key }}
       - if: env.TAGGED == 'true'
         run: gh release upload "$GITHUB_REF_NAME" dist/trove-linux-*.tar.gz
       - if: env.TAGGED != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trove-linux-${{ matrix.arch }}${{ matrix.libc == 'musl' && '-musl' || '' }}
           path: dist/trove-linux-*.tar.gz
@@ -122,17 +122,17 @@ jobs:
     needs: draft
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - shell: bash
         run: bash packages/cli/scripts/build-windows.sh
       # The models, llama.cpp and ffmpeg, fetched as on a user's machine into a folder kept between runs, as in the
       # Windows workflow.
       - id: models
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/trove-data/models
           key: trove-models-${{ runner.os }}-${{ hashFiles('packages/core/src/embed/model.ts') }}
@@ -141,7 +141,7 @@ jobs:
           TROVE_DATA_DIR: ${{ runner.temp }}/trove-data
         run: bun packages/cli/scripts/fetch-media-models.ts "$RUNNER_TEMP/ffmpeg-bin"
       - if: steps.models.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/trove-data/models
           key: ${{ steps.models.outputs.cache-primary-key }}
@@ -154,7 +154,7 @@ jobs:
         shell: bash
         run: gh release upload "$GITHUB_REF_NAME" dist/trove-windows-x64.zip
       - if: env.TAGGED != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trove-windows-x64
           path: dist/trove-windows-x64.zip

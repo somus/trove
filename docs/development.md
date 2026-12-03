@@ -14,7 +14,7 @@
 
 - macOS 13 or later on Apple silicon for the whole project. The engine and the CLI also build and test on Linux
   and Windows, without the native helpers.
-- Bun 1.4.4
+- Bun 1.4.5
 - Xcode Command Line Tools (`clang`, `swiftc`); full Xcode is not needed
 
 ## Build

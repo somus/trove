@@ -39,7 +39,7 @@ Invoke-WebRequest https://nodejs.org/dist/v22.12.0/node-v22.12.0-x64.msi -OutFil
 Start-Process msiexec -ArgumentList '/i','C:\setup\node.msi','/qn','/norestart' -Wait
 Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile C:\setup\vc.exe
 Start-Process C:\setup\vc.exe -ArgumentList '/install','/quiet','/norestart' -Wait
-Invoke-WebRequest https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-windows-x64.zip -OutFile C:\setup\bun.zip
+Invoke-WebRequest https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip -OutFile C:\setup\bun.zip
 Expand-Archive C:\setup\bun.zip C:\setup\bun -Force
 Copy-Item C:\setup\bun\bun-windows-x64\bun.exe C:\tools\bun\bun.exe
 [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','Machine') + ';C:\tools\bun', 'Machine')

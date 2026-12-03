@@ -12,6 +12,6 @@
   "dependencies": {
     "@number0/iroh": "1.2.0",
     "@parcel/watcher": "2.6.0",
-    "@xberg-io/xberg": "1.5.1"
+    "@xberg-io/xberg": "1.5.5"
   }
 }

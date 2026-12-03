@@ -14,10 +14,10 @@ jobs:
     # The index, the helpers and the app are macOS only, so the suite runs there.
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run build:native
       - run: bun run typecheck
@@ -28,15 +28,15 @@ jobs:
     # which is not built for Linux.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       # What the media paths fetch on a user's machine, fetched the same way into a data folder kept between runs.
       # About 2.1 GB; the key changes when a pin in model.ts does.
       - id: models
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/trove-data/models
           key: trove-models-${{ runner.os }}-${{ hashFiles('packages/core/src/embed/model.ts') }}
@@ -48,7 +48,7 @@ jobs:
           echo "$RUNNER_TEMP/ffmpeg-bin" >> "$GITHUB_PATH"
       # Kept at once rather than at the end of the job, which a failing test would stop it from keeping.
       - if: steps.models.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/trove-data/models
           key: ${{ steps.models.outputs.cache-primary-key }}
