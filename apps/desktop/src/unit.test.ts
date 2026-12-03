@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'bun:test'
+import type { SearchHit } from '@trove/core/types'
+
+import { parseQuery } from './dev/fake-parser'
+import { excerptOf, formatSize, parseSnippet, splitMoment, whereLine } from './format'
+import { removeChip } from '@trove/core/query'
+import { mergeStable, SearchSession, SENTINEL } from './ui/search-session'
+import { FakeEngine } from './dev/fake-engine'
+import { FIXED_NOW, sleep } from './testing/harness'
+
+const hit = (itemId: number, title = `item ${itemId}`) => ({ itemId, title, provenance: {} }) as SearchHit
+const ids = (hits: SearchHit[]) => hits.map((h) => h.itemId)
+const vocab = { sources: [{ id: 3, name: 'Old Laptop' }], contexts: [{ id: 1, name: 'NGO' }], now: FIXED_NOW }
+
+describe('mergeStable', () => {
+  it('keeps rows at and above the selection in place', () => {
+    const r = mergeStable([hit(1), hit(2), hit(3), hit(4)], [hit(9), hit(3), hit(1), hit(4), hit(2)], 2)
+    expect(ids(r.hits)).toEqual([1, 2, 3, 9, 4])
+    expect(r.selected).toBe(2)
+  })
+
+  it('drops rows above the selection that disappeared and follows the selected item', () => {
+    const r = mergeStable([hit(1), hit(2), hit(3)], [hit(3), hit(7), hit(1)], 2)
+    expect(ids(r.hits)).toEqual([1, 3, 7])
+    expect(r.selected).toBe(1)
+  })
+
+  it('replaces the list and resets the selection when the selected item is gone', () => {
+    const r = mergeStable([hit(1), hit(2)], [hit(5), hit(6)], 1)
+    expect(ids(r.hits)).toEqual([5, 6])
+    expect(r.selected).toBe(0)
+  })
+
+  it('refreshes kept rows from the new response', () => {
+    const r = mergeStable([hit(1, 'old')], [hit(1, 'new')], 0)
+    expect(r.hits[0]!.title).toBe('new')
+  })
+})
+
+describe('format', () => {
+  it('strips match markers and collects the matched terms', () => {
+    expect(parseSnippet('the \u0001Budget\u0002 for \u0001budget\u0002s')).toEqual({ text: 'the Budget for budgets', terms: ['budget'] })
+    expect(parseSnippet('plain')).toEqual({ text: 'plain', terms: [] })
+    expect(parseSnippet('open \u0001end')).toEqual({ text: 'open end', terms: ['end'] })
+  })
+
+  it('says where a file is from the device down, its size, and the passage that found it with more of the file', () => {
+    const p = { sourceId: 1, sourceName: 'Projects', volumeUuid: 'v', volumeName: 'Work SSD', online: true, folder: 'Acme/Contracts', absolutePath: '/x' }
+    expect(whereLine(p)).toBe('Work SSD › Projects › Acme › Contracts')
+    expect(whereLine({ ...p, folder: '', device: { id: 'd', name: 'Studio Mac' } })).toBe('Studio Mac › Work SSD › Projects')
+    expect([formatSize(512), formatSize(2_400_000), formatSize(187_000_000)]).toEqual(['512 bytes', '2.4 MB', '187 MB'])
+
+    const text = `${'Opening remarks. '.repeat(10)}The budget was approved in March.\nNext comes the hiring plan.`
+    expect(excerptOf(text, '… The budget was approved', 0)).toBe('… The budget was approved in March. Next comes the hiring plan.')
+    // A snippet that is not in the text as written falls back to where the engine says the passage starts.
+    expect(excerptOf('Opening remarks. The budget was approved.', 'not in the text', 17)).toBe('… The budget was approved.')
+    expect(excerptOf('  ', 'anything', 0)).toBe('')
+  })
+})
+
+describe('chip removal (core removeChip + fake parser)', () => {
+  it('turns a chip back into literal text that is not extracted again', () => {
+    const input = 'tax pdf in Old Laptop @NGO'
+    const parsed = parseQuery(input, vocab)
+    expect(parsed.chips.map((c) => [c.kind, c.label])).toEqual([['kind', 'PDFs'], ['source', 'In Old Laptop'], ['context', 'NGO']])
+    expect(parsed.text).toBe('tax')
+    const without = removeChip(input, parsed.chips[1]!)
+    expect(without).toBe('tax pdf "in Old Laptop" @NGO')
+    const again = parseQuery(without, vocab)
+    expect(again.chips.map((c) => c.label)).toEqual(['PDFs', 'NGO'])
+    expect(again.text).toBe('tax in Old Laptop')
+    expect(again.filters.sourceIds).toBeUndefined()
+  })
+})
+
+describe('SearchSession', () => {
+  it('lifts finished chips, then removes the last one when the empty field is backspaced', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
+    const s = new SearchSession({ keywordDelayMs: 0, hybridDelayMs: 5 })
+    s.setEngine(engine)
+    s.input('pdf ')
+    await sleep(40)
+    expect(s.getSnapshot().committed.map((c) => c.chip.label)).toEqual(['PDFs'])
+    expect(s.getSnapshot().draft).toBe('')
+    expect(s.getSnapshot().inputValue).toBe(SENTINEL)
+    s.input('') // Backspace deleted the sentinel
+    expect(s.getSnapshot().committed).toEqual([])
+    expect(s.getSnapshot().draft).toBe('"pdf"')
+    s.dispose()
+    await engine.shutdown()
+  })
+
+  it('applies only the newest generation', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: (q) => (q === 'a' ? 60 : 0), hybrid: (q) => (q === 'a' ? 60 : 0) } })
+    const s = new SearchSession({ keywordDelayMs: 0, hybridDelayMs: 5 })
+    s.setEngine(engine)
+    s.input('a')
+    await sleep(10)
+    s.input('acme')
+    await sleep(120)
+    const want = await engine.search({ query: 'acme', mode: 'hybrid', limit: 200 })
+    expect(ids(s.getSnapshot().hits)).toEqual(ids(want.hits))
+    expect(s.getSnapshot().query).toBe('acme')
+    s.dispose()
+    await engine.shutdown()
+  })
+})
+
+describe('splitMoment', () => {
+  const audio = { kind: 'audio' as const, loc: null }
+  it('takes the moment out of a recording\'s snippet and keeps the words', () => {
+    expect(splitMoment(audio, 'at 0:30: the lease runs out')).toEqual({ moment: '0:30', words: 'the lease runs out' })
+    expect(splitMoment(audio, 'at 41:05')).toEqual({ moment: '41:05', words: '' })
+    expect(splitMoment({ kind: 'video', loc: null }, 'at 1:02:10: and this room')).toEqual({ moment: '1:02:10', words: 'and this room' })
+  })
+  it('prefers loc.second, and leaves any other snippet alone', () => {
+    expect(splitMoment({ kind: 'audio', loc: { charStart: 0, charEnd: 0, second: 75 } }, 'at 1:15: words')).toEqual({ moment: '1:15', words: 'words' })
+    expect(splitMoment({ kind: 'audio', loc: { charStart: 0, charEnd: 0, second: 75 } }, 'words without a moment')).toEqual({ moment: '1:15', words: 'words without a moment' })
+    expect(splitMoment({ kind: 'text', loc: null }, 'at 12:30: lunch with the team')).toEqual({ moment: null, words: 'at 12:30: lunch with the team' })
+    expect(splitMoment(audio, 'at the harbour')).toEqual({ moment: null, words: 'at the harbour' })
+  })
+})

@@ -1,0 +1,28 @@
+{
+  "name": "@trove/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "test -x ../../native/bin/trove-hotkey-helper || bash ../../native/hotkey-helper/build.sh; TROVE_FAKE=1 bun src/main.tsx",
+    "start": "bun src/main.tsx",
+    "test": "bun test ./src",
+    "typecheck": "tsc --noEmit -p .",
+    "shot": "bun scripts/shot.tsx",
+    "build:helper": "bash ../../native/hotkey-helper/build.sh",
+    "package": "bash scripts/package.sh",
+    "live-check": "bun scripts/live-check.ts"
+  },
+  "dependencies": {
+    "@gpuix/native": "0.11.0",
+    "@gpuix/react": "0.11.0",
+    "@trove/core": "workspace:*",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.1"
+  },
+  "optionalDependencies": {
+    "@gpuix/native-darwin-arm64": "0.11.0"
+  }
+}

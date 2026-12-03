@@ -1,0 +1,235 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { FILE_MANAGER, MACHINE } from '../platform'
+import type { Engine, SearchHit } from '@trove/core/types'
+
+import type { Actions } from '../actions'
+import { statusLine } from '../format'
+import { FONT, themeOf, type Appearance } from '../theme'
+import { SearchSession } from './search-session'
+import { SearchView } from './SearchView'
+import { SourcesView } from './SourcesView'
+import { DEFAULT_RETRY, useEngineConnection, type RetryPolicy } from './use-engine'
+
+export const PANEL_WIDTH = 760
+export const PANEL_HEIGHT = 500
+
+export type View = 'search' | 'sources'
+export type Notice = { text: string; tone: 'info' | 'warn' | 'error' }
+export type HotkeyInfo = { label: string; registered: boolean }
+/** The left of the footer: a message, or what the engine is doing. */
+export type FooterInfo = { text: string; tone: 'status' | 'info' | 'warn' | 'error'; busy: boolean }
+export type FileAction = 'open' | 'reveal' | 'copy' | 'quickLook'
+
+export type AppProps = {
+  connect: () => Promise<Engine>
+  actions: Actions
+  appearance: Appearance
+  /** The window is blurred: let it show through the surface. */
+  glass?: boolean
+  /** Increments every time the panel is summoned. */
+  summon: number
+  view: View
+  onViewChange: (view: View) => void
+  /** Hide the panel. */
+  onDismiss: () => void
+  /** Ask the helper for a folder; null when cancelled. */
+  chooseFolder: () => Promise<string | null>
+  /** Increments when the menu bar asks to toggle pause. */
+  pauseToggle?: number
+  onPausedChange?: (paused: boolean) => void
+  hotkey?: HotkeyInfo | null
+  onChangeHotkey?: () => void
+  retry?: RetryPolicy
+  /** Fires after the first frame that painted summon `n` (latency probe). */
+  onPainted?: (summon: number) => void
+}
+
+const OFFLINE_VERB: Record<FileAction, string> = {
+  open: 'to open',
+  reveal: `to show it in ${FILE_MANAGER}`,
+  copy: 'to copy its path',
+  quickLook: 'to preview',
+}
+
+export function App(props: AppProps) {
+  const { actions, appearance, summon, view, onViewChange, onDismiss, chooseFolder } = props
+  const t = useMemo(() => themeOf(appearance, props.glass), [appearance, props.glass])
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const reconnectRef = useRef<() => void>(() => {})
+  const session = useMemo(() => new SearchSession({ onError: () => reconnectRef.current() }), [])
+  useEffect(() => () => session.dispose(), [session])
+  const conn = useEngineConnection(props.connect, props.retry ?? DEFAULT_RETRY, () => session.refresh())
+  reconnectRef.current = conn.reconnect
+  const snap = useSyncExternalStore(session.subscribe, session.getSnapshot)
+
+  useEffect(() => session.setEngine(conn.engine), [session, conn.engine])
+  // The query model stops after ten idle minutes; start it while the user is still typing.
+  useEffect(() => void conn.engine?.warm().catch(() => {}), [conn.engine, summon])
+
+  // Any edit clears a message about the previous result.
+  useEffect(() => setNotice(null), [snap.query])
+
+  // Enter says where it will open the selected recording or video, when the app that opens it can be told.
+  const chosen = snap.hits[snap.selected]
+  const moment = chosen && !chosen.provenance.device && chosen.provenance.absolutePath && (chosen.loc?.second ?? 0) >= 1 ? { path: chosen.provenance.absolutePath, second: chosen.loc!.second! } : null
+  const [openAt, setOpenAt] = useState<number | null>(null)
+  useEffect(() => {
+    setOpenAt(null)
+    if (!moment) return
+    let live = true
+    void actions.opensAt(moment.path).then((yes) => live && yes && setOpenAt(moment.second), () => {})
+    return () => {
+      live = false
+    }
+  }, [actions, moment?.path, moment?.second])
+
+  const paused = conn.status?.indexing.paused ?? false
+  const onPausedChange = props.onPausedChange
+  useEffect(() => onPausedChange?.(paused), [paused, onPausedChange])
+
+  const setPaused = useCallback(
+    async (next: boolean) => {
+      if (!conn.engine) return
+      await conn.engine.setPaused({ paused: next })
+      await conn.refreshStatus()
+    },
+    [conn.engine, conn.refreshStatus],
+  )
+
+  // The menu bar's Pause/Resume item.
+  const pauseToggle = props.pauseToggle ?? 0
+  const lastToggle = useRef(pauseToggle)
+  useEffect(() => {
+    if (pauseToggle === lastToggle.current) return
+    lastToggle.current = pauseToggle
+    setPaused(!paused).catch((e) => setNotice({ text: String(e.message ?? e), tone: 'error' }))
+  }, [pauseToggle, paused, setPaused])
+
+  const act = useCallback(
+    (kind: FileAction, hit: SearchHit | null) => {
+      if (!hit) return
+      const p = hit.provenance
+      const fail = (e: unknown) => setNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
+      if (p.device) {
+        // A file on another device is copied here first, into Downloads, and then opened like any other.
+        const from = p.device
+        if (kind === 'copy' || !conn.engine) {
+          setNotice({ text: `This file is on ${from.name}. Open it to copy it to this ${MACHINE}.`, tone: 'warn' })
+          return
+        }
+        setNotice({ text: `Copying from ${from.name}…`, tone: 'info' })
+        conn.engine.getRemoteFile({ device: from.id, itemId: hit.itemId }).then((got) => {
+          if (got.queued) return setNotice({ text: `${from.name} isn't connected. The file will be copied to Downloads when it is.`, tone: 'warn' })
+          setNotice({ text: 'Saved to Downloads', tone: 'info' })
+          if (kind === 'quickLook') return actions.quickLook(got.path, hit.loc ?? undefined).catch(fail)
+          onDismiss()
+          return (kind === 'open' ? actions.open(got.path, hit.loc?.second) : actions.reveal(got.path)).catch(fail)
+        }, fail)
+        return
+      }
+      if (!p.online || !p.absolutePath) {
+        setNotice({ text: `Connect ${p.volumeName} ${OFFLINE_VERB[kind]}`, tone: 'warn' })
+        return
+      }
+      const path = p.absolutePath
+      switch (kind) {
+        case 'open':
+          session.opened(hit)
+          onDismiss()
+          actions.open(path, hit.loc?.second).catch(fail)
+          break
+        case 'reveal':
+          session.opened(hit)
+          onDismiss()
+          actions.reveal(path).catch(fail)
+          break
+        case 'copy':
+          actions.copy(path).then(() => setNotice({ text: 'Copied path', tone: 'info' }), fail)
+          break
+        case 'quickLook':
+          actions.quickLook(path, hit.loc ?? undefined).catch(fail)
+          break
+      }
+    },
+    [actions, conn.engine, onDismiss, session],
+  )
+
+  const addFolder = useCallback(async () => {
+    if (!conn.engine) return
+    const path = await chooseFolder()
+    if (!path) return
+    try {
+      const source = await conn.engine.addFolder({ path })
+      setNotice({ text: `Added ${source.name}. Indexing starts now.`, tone: 'info' })
+      await conn.refreshStatus()
+    } catch (e) {
+      setNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
+    }
+  }, [conn.engine, conn.refreshStatus, chooseFolder])
+
+  const connectionNotice: Notice | null = conn.engine
+    ? null
+    : conn.error
+      ? { text: `Can't reach the Trove indexer. Retrying in ${conn.retryInSec ?? 1} s.`, tone: 'warn' }
+      : null
+  const searchNotice: Notice | null = snap.error ? { text: `Search failed: ${snap.error}`, tone: 'error' } : null
+  const hotkeyTaken = props.hotkey && !props.hotkey.registered
+  const shownNotice: Notice | null =
+    connectionNotice ?? notice ?? searchNotice ?? (hotkeyTaken ? { text: `${props.hotkey!.label} is taken by another app. Choose another shortcut in Settings.`, tone: 'warn' } : null)
+  const strip = conn.status ? statusLine(conn.status) : conn.engine ? '' : 'Connecting'
+  const footer: FooterInfo = shownNotice
+    ? { text: shownNotice.text, tone: shownNotice.tone, busy: false }
+    : { text: strip, tone: 'status', busy: conn.status?.indexing.active ?? false }
+
+  return (
+    <div
+      testId="root"
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        backgroundColor: t.surface,
+        fontFamily: FONT,
+      }}
+    >
+      {view === 'search' ? (
+        <SearchView
+          t={t}
+          session={session}
+          snap={snap}
+          conn={conn}
+          summon={summon}
+          footer={footer}
+          openAt={openAt}
+          onAction={act}
+          onAddFolder={addFolder}
+          onEscapeEmpty={onDismiss}
+          onOpenSources={() => onViewChange('sources')}
+        />
+      ) : (
+        <SourcesView
+          t={t}
+          conn={conn}
+          footer={footer}
+          paused={paused}
+          onSetPaused={(p) => setPaused(p).catch((e) => setNotice({ text: String(e.message ?? e), tone: 'error' }))}
+          onAddFolder={addFolder}
+          actions={actions}
+          onBack={() => onViewChange('search')}
+          onChanged={() => session.refresh()}
+          onNotice={setNotice}
+          hotkey={props.hotkey ?? null}
+          onChangeHotkey={props.onChangeHotkey}
+        />
+      )}
+
+      {/* Latency probe: its width flips on every summon, so onLayout fires after the
+          first frame that painted that summon. */}
+      <div
+        style={{ position: 'absolute', left: 0, bottom: 0, width: 1 + (summon % 2), height: 1 }}
+        onLayout={() => props.onPainted?.(summon)}
+      />
+    </div>
+  )
+}

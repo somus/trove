@@ -1,0 +1,86 @@
+name: Windows
+
+# The engine and the CLI on Windows, then the archive built, installed and searched. Run by hand, or by a push to the
+# branch named windows: it takes too long to run for every pull request.
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    # The engine and the CLI on Windows.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      # Everything the media paths fetch on a user's machine, fetched the same way into a data folder kept between runs.
+      # About 2.1 GB; the key changes when a pin in model.ts does.
+      - id: models
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/trove-data/models
+          key: trove-models-${{ runner.os }}-${{ hashFiles('packages/core/src/embed/model.ts') }}
+      - name: Fetch the models and ffmpeg
+        shell: bash
+        env:
+          TROVE_DATA_DIR: ${{ runner.temp }}/trove-data
+        run: |
+          bun packages/cli/scripts/fetch-media-models.ts "$RUNNER_TEMP/ffmpeg-bin"
+          cygpath -w "$RUNNER_TEMP/ffmpeg-bin" >> "$GITHUB_PATH"
+      # Kept at once rather than at the end of the job, which a failing test would stop it from keeping.
+      - if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/trove-data/models
+          key: ${{ steps.models.outputs.cache-primary-key }}
+      # With the models there, scanned pages are read by PaddleOCR in the tests as in a build. With ffmpeg on the PATH,
+      # pictures, sound and film are read through it too.
+      - if: always()
+        shell: bash
+        run: bash packages/cli/scripts/fetch-ocr-models.sh "$RUNNER_TEMP/ocr-models"
+      - if: always()
+        shell: bash
+        run: TROVE_OCR_MODELS="$RUNNER_TEMP/ocr-models" bun test packages
+      # The panel's tests need a window; this one asks Windows which program opens a kind of file.
+      - if: always()
+        run: bun test apps/desktop/src/moments.test.ts
+      # The real model server and model, from the fetched data folder: embeds text and checks the vectors against the
+      # reference set, then a picture, a window of speech, the frames of the film, a transcript and the three servers
+      # at once.
+      - if: always()
+        run: bun test packages/core/src/embed/embedder.real.test.ts
+        env:
+          TROVE_REAL_EMBEDDER: 1
+          TROVE_DATA_DIR: ${{ runner.temp }}/trove-data
+      # The server, its model, its socket and a recording in a folder named with accents, and a server that must die
+      # when the process that started it is killed.
+      - name: The server in a folder named with accents, and killed with trove
+        if: always()
+        run: bun test packages/core/src/embed/server.real.test.ts
+        env:
+          TROVE_REAL_EMBEDDER: 1
+          TROVE_DATA_DIR: ${{ runner.temp }}/trove-data
+      # The archive as a user gets it: installed with its installer, then indexing, search and MCP for real.
+      - if: always()
+        shell: bash
+        run: bash packages/cli/scripts/build-windows.sh
+      - if: always()
+        shell: bash
+        run: bash packages/cli/scripts/test-windows.sh
+        env:
+          TROVE_CI_MODELS: ${{ runner.temp }}/trove-data/models
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trove-windows-x64
+          path: dist/trove-windows-x64.zip
+          # Every push uploads 230 MB, and 90 days of them filled the account's storage.
+          retention-days: 3

@@ -1,0 +1,11 @@
+.vendor/
+node_modules/
+dist/
+*.gguf
+*.db
+*.db-*
+.DS_Store
+bundle/
+.build/
+native/bin/
+fixtures-large/

@@ -1,0 +1,31 @@
+#!/bin/bash
+# Builds the trove snapshot: the Bun CI pins with the install cache, the models, llama.cpp and ffmpeg the media
+# paths fetch (2.1 GB), the OCR models, the container images the archive tests run in, and VHS for terminal
+# recordings.
+set -euo pipefail
+. "$BOAT_DIR/env"
+
+bun_version=$(grep -m1 -oE 'bun-version: [0-9.]+' .github/workflows/ci.yml | grep -oE '[0-9.]+')
+curl -fsSL https://bun.sh/install | bash -s "bun-v$bun_version" >/dev/null
+sudo ln -sf "$HOME/.bun/bin/bun" /usr/local/bin/bun
+sudo ln -sf "$HOME/.bun/bin/bun" /usr/local/bin/bunx
+printf 'node_modules/\n' >.boatignore
+echo .boatignore >>.git/info/exclude
+bun install --frozen-lockfile
+TROVE_DATA_DIR="$HOME/td" bun packages/cli/scripts/fetch-media-models.ts "$HOME/ffbin" | tail -1
+bash packages/cli/scripts/fetch-ocr-models.sh "$HOME/ocr-models" | tail -1
+"$BOAT_KIT/install-vhs.sh"
+
+# test-linux.sh keeps what an installed Trove fetches in dist/.models: the same files, already here.
+mkdir -p dist
+ln -sfn "$HOME/td/models" dist/.models
+docker pull -q debian:stable-slim
+docker pull -q alpine:3.22
+
+# The command, run from the checkout with a data folder of its own that capture fills.
+sudo tee /usr/local/bin/trove >/dev/null <<'SH'
+#!/bin/sh
+export TROVE_DATA_DIR=/tmp/trove-data TROVE_OCR_MODELS="$HOME/ocr-models" PATH="$HOME/ffbin:$PATH"
+exec bun "$HOME/repo/packages/cli/src/main.ts" "$@"
+SH
+sudo chmod +x /usr/local/bin/trove

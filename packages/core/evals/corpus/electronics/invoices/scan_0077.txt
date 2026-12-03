@@ -1,0 +1,33 @@
+TAX INVOICE
+
+Circuitwala Store
+Shop 14, Lamington Road, Mumbai 400007
+GSTIN: 27ABCDC1234F1Z9 (fictional)
+
+Invoice No: INV-2026-0417
+Invoice date: 17 April 2026
+Order placed online on 15 April 2026
+
+Bill to:
+Rohan Deshpande
+Flat 304, Sai Sharan Co-op Housing Society, Kharadi, Pune 411014
+
+| # | Item | Qty | Rate | Amount |
+|---|---|---|---|---|
+| 1 | ESP32 DevKit V1 (38 pin) | 2 | 410 | 820 |
+| 2 | Capacitive soil moisture sensor v1.2 | 3 | 95 | 285 |
+| 3 | 5 V single channel relay module | 2 | 70 | 140 |
+| 4 | Mini submersible pump 3 to 6 V with 1 m tube | 2 | 145 | 290 |
+| 5 | Noctua style 120 mm 12 V PWM fan (generic) | 1 | 640 | 640 |
+| 6 | MT3608 boost converter | 2 | 55 | 110 |
+| 7 | Brass nozzle 0.4 mm pack of 5 | 1 | 199 | 199 |
+| 8 | Jumper wires male to female 40 pcs | 1 | 80 | 80 |
+
+Subtotal: Rs 2,564
+CGST 9%: Rs 230.76
+SGST 9%: Rs 230.76
+Shipping: Rs 60
+Grand total: Rs 3,085.52, rounded to Rs 3,086
+
+Payment: UPI, reference received
+Goods once sold will be replaced only for manufacturing defects within 7 days.

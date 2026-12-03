@@ -1,0 +1,31 @@
+QuickFix Mobile Care, Kharadi
+Service job sheet
+
+Job number: JS-2026-88174
+Date in: 27 October 2026
+Customer: Rohan D.
+Device: Nexora N12 smartphone, 128 GB, black
+IMEI: recorded on the shop copy only
+
+Problem reported by customer:
+- Screen cracked at the bottom left corner after the phone fell from the scooter seat
+- Touch not working on the bottom row of the keyboard
+- Battery drains fast, phone is 2.5 years old
+
+Checks done:
+- Display and touch panel damaged, needs replacement of the full display assembly
+- Battery health 74 percent, swelling not found
+
+Estimate given and approved:
+- Original display assembly: Rs 6,900
+- Battery replacement: Rs 1,850
+- Labour: Rs 500
+- Screen guard and back cover: free
+Total: Rs 9,250
+
+Advance paid: Rs 3,000 by UPI
+Ready by: 29 October 2026, after 5 pm
+Warranty: 3 months on the display, 6 months on the battery, not covered for physical or liquid damage
+
+Customer note: data backup taken by me before giving the phone. Shop asked for the screen lock code, gave a temporary one and changed it after pickup.
+Picked up on 29 October, paid the balance Rs 6,250. Touch works fine.

@@ -1,0 +1,14 @@
+Kreon K3 layer shift problem, notes (july 2026)
+
+Problem kya tha: print aadhe mein achanak right side shift ho jaata tha, jaise poora upar wala hissa 3 4 mm khisak gaya ho. Teen baar hua, teeno baar tall prints mein (phone stand aur NGO ke liye pencil holder).
+
+Kya kya check kiya:
+- X axis belt dheela tha. Ungli se dabaya to bahut aaram se neeche ja raha tha. Tensioner wala knob 2 round tight kiya. Belt ko guitar string jaisa "twang" aana chahiye, bahut zyada tight bhi nahi.
+- Pulley ka grub screw dheela tha motor shaft pe! Ye asli culprit tha shayad. Allen key se tight kiya, ek screw flat side pe hona chahiye.
+- Print speed 80 se 60 mm/s kar di, aur travel acceleration 1500 se 800.
+- Nozzle print ke upar takra raha tha curling wale corners pe, isliye "z hop" on kiya 0.4 mm.
+- Stepper driver garam ho raha tha. Board ke paas ek chhota 40 mm fan laga diya.
+
+Result: 6 tall prints ke baad bhi koi shift nahi.
+
+Yaad rakhna: agar fir se ho to pehle grub screw dekhna, uske baad belt. Driver ka vref badalne ki zaroorat nahi padi.

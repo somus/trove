@@ -1,0 +1,130 @@
+import { basename, join } from 'node:path'
+import { formatEtaLater } from '@trove/core/eta'
+import type { EngineStatus, Provenance, SearchHit, SourceStatus } from '@trove/core/types'
+import { clock } from './moments'
+
+const MATCH_START = '\u0001'
+const MATCH_END = '\u0002'
+
+/** Strips the contract's match markers and returns the matched runs for highlighting. */
+export function parseSnippet(snippet: string): { text: string; terms: string[] } {
+  const terms = new Set<string>()
+  let text = ''
+  let i = 0
+  while (i < snippet.length) {
+    const open = snippet.indexOf(MATCH_START, i)
+    if (open < 0) {
+      text += snippet.slice(i)
+      break
+    }
+    text += snippet.slice(i, open)
+    const close = snippet.indexOf(MATCH_END, open + 1)
+    const run = snippet.slice(open + 1, close < 0 ? undefined : close)
+    text += run
+    if (run.trim()) terms.add(run.toLowerCase())
+    i = close < 0 ? snippet.length : close + 1
+  }
+  return { text: text.replaceAll(MATCH_END, '').replace(/\s+/g, ' ').trim(), terms: [...terms] }
+}
+
+/** The engine's snippet for a moment of a recording or a video: "at 41:05" alone, or "at 0:30: the words". */
+const MOMENT = /^at (\d+(?::\d{2}){1,2})(?:: ([\s\S]*))?$/
+
+/**
+ * The moment of a hit, for its badge, and the words of its snippet without it. The moment comes from `loc.second`,
+ * or from the snippet of a recording or a video when that is missing. Any other snippet is left as it is.
+ */
+export function splitMoment(hit: Pick<SearchHit, 'kind' | 'loc'>, text: string): { moment: string | null; words: string } {
+  const second = hit.loc?.second
+  const m = second !== undefined || hit.kind === 'audio' || hit.kind === 'video' ? MOMENT.exec(text) : null
+  if (!m) return { moment: second === undefined ? null : clock(second), words: text }
+  return { moment: second === undefined ? m[1]! : clock(second), words: (m[2] ?? '').trim() }
+}
+
+/** How a picture, recording or video with no words to show was found, for the line where its words would be. */
+export function matchedBy(hit: Pick<SearchHit, 'matchedIn'>): string | null {
+  if (hit.matchedIn === 'picture') return 'Found by what it shows'
+  if (hit.matchedIn === 'sound') return 'Found by how it sounds'
+  return null
+}
+
+export const formatCount = (n: number) => n.toLocaleString('en-US')
+
+const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+/** Identity of a hit across devices: item ids are only unique per device. */
+export const hitKey = (h: SearchHit) => `${h.provenance.device?.id ?? ''}:${h.itemId}`
+
+/** "14 Mar 2026" in the local time zone. */
+export function formatDate(unixSeconds: number): string {
+  return dateFormat.format(new Date(unixSeconds * 1000))
+}
+
+/** "Volume › Source › folder": where a file is, from the device down. */
+export function whereLine(p: Provenance): string {
+  const parts = [...(p.device ? [p.device.name] : []), p.volumeName, p.sourceName]
+  if (p.folder) parts.push(...p.folder.split('/'))
+  return parts.join(' › ')
+}
+
+/** "2.4 MB". */
+export function formatSize(bytes: number): string {
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB']
+  let n = bytes
+  let u = 0
+  while (n >= 1000 && u < units.length - 1) {
+    n /= 1000
+    u++
+  }
+  return `${u === 0 || n >= 100 ? Math.round(n) : n.toFixed(1)} ${units[u]}`
+}
+
+const EXCERPT_CHARS = 900
+
+/**
+ * The passage that found a file with more of the file after it, cut from the file's `text`: from where the snippet
+ * starts in it, or from `charStart` when the snippet is not there as written. Empty when there is no text.
+ */
+export function excerptOf(text: string, snippet: string, charStart: number): string {
+  if (!text.trim()) return ''
+  const probe = snippet.replace(/^[…\s]+/, '').slice(0, 32)
+  const found = probe ? text.indexOf(probe) : -1
+  let from = found >= 0 ? found : Math.max(0, Math.min(charStart, text.length - 1))
+  // Not from the middle of a word.
+  while (from > 0 && from < text.length && /\S/.test(text[from - 1]!) && found < 0) from++
+  const cut = text.slice(from, from + EXCERPT_CHARS).replace(/\s+/g, ' ').trim()
+  return `${from > 0 ? '… ' : ''}${cut}${from + EXCERPT_CHARS < text.length ? ' …' : ''}`
+}
+
+/** One line for the status strip, from the latest status event. */
+export function statusLine(status: EngineStatus): string {
+  const s = status.stats
+  if (!status.sources.length) return 'No sources yet'
+  if (status.indexing.paused) return `Indexing paused · ${formatCount(s.indexed)} of ${formatCount(s.items - s.metaOnly)} files indexed`
+  const busy = status.sources.find((x) => x.state === 'scanning' || x.state === 'indexing')
+  if (busy?.state === 'scanning') return `Scanning ${busy.source.name} · ${formatCount(busy.items)} found`
+  if (busy) {
+    const { etaSeconds: eta, etaLater, media, currentPath } = status.indexing
+    // A recording or video takes minutes: where its reading has got, and of how long, shows it is moving. The name
+    // comes last, where a long one is cut short.
+    const now = media && currentPath ? `${clock(media.second)}${media.duration ? ` of ${clock(media.duration)} in` : ' into'} ${basename(currentPath)}` : eta === null ? busy.source.name : formatEtaLater(eta, etaLater)
+    return `Indexing ${formatCount(s.indexed)} of ${formatCount(s.items - s.metaOnly)} files · ${now}`
+  }
+  return `Up to date · ${formatCount(s.items)} items`
+}
+
+export const SOURCE_STATE_LABEL: Record<SourceStatus['state'], string> = {
+  idle: 'Up to date',
+  scanning: 'Scanning',
+  indexing: 'Indexing',
+  offline: 'Offline',
+  paused: 'Paused',
+  error: 'Error',
+}
+
+/** "~/Documents"-style display of a source root on its volume. */
+export function sourceLocation(s: SourceStatus): string {
+  const mount = s.volume.mountPoint
+  if (!mount) return `${s.volume.name}/${s.source.root}`
+  return join(mount, s.source.root)
+}

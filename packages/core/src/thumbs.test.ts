@@ -1,0 +1,76 @@
+import { afterAll, describe, expect, test } from 'bun:test'
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Unreadable } from './extract/extractor.ts'
+import { defaultPictures, type PictureReader } from './extract/picture.ts'
+import { defaultVideo, FfmpegVideo, type VideoReader } from './extract/video.ts'
+import { nativeDir } from './paths.ts'
+import { createThumbs } from './thumbs.ts'
+import type { Item } from './types.ts'
+
+const fixtures = join(import.meta.dir, '..', 'test-fixtures')
+const dir = mkdtempSync(join(tmpdir(), 'trove-thumbs-'))
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+const item = (over: Partial<Item>): Item => ({ id: 1, sourceId: 1, kind: 'image', path: 'a.jpg', title: 'a.jpg', ext: 'jpg', size: 50_000, mtime: 1, birthtime: null, inode: null, contentHash: null, state: 'indexed', error: null, indexedAt: 1, ...over })
+const noVideo: VideoReader = { exts: new Set(), command: () => [] }
+
+describe('small pictures', () => {
+  test('a picture is made small once, and a file of another kind has none', async () => {
+    let made = 0
+    const pictures: PictureReader = {
+      exts: new Set(['jpg']),
+      read: async () => ({ image: new Uint8Array(), text: '' }),
+      thumbnail: async () => (made++, new Uint8Array([0xff, 0xd8, 1, 2])),
+    }
+    const thumbs = createThumbs({ dir: join(dir, 'a'), pictures, video: noVideo })
+    const [one, two] = await Promise.all([thumbs.of(item({}), '/x/a.jpg'), thumbs.of(item({}), '/x/a.jpg')])
+    expect(one).toBe(join(dir, 'a', '1-1-0.jpg'))
+    expect(two).toBe(one)
+    expect(made).toBe(1)
+    expect(statSync(one!).size).toBe(4)
+    expect(await thumbs.of(item({ kind: 'pdf', ext: 'pdf' }), '/x/a.pdf')).toBeNull()
+    expect(await thumbs.of(item({ id: 2, ext: 'svg' }), '/x/a.svg')).toBeNull()
+  })
+
+  test('a picture that cannot be read has none', async () => {
+    const pictures: PictureReader = { exts: new Set(['jpg']), read: async () => ({ image: new Uint8Array(), text: '' }), thumbnail: () => Promise.reject(new Unreadable('damaged')) }
+    expect(await createThumbs({ dir: join(dir, 'b'), pictures, video: noVideo }).of(item({}), '/x/a.jpg')).toBeNull()
+  })
+
+  test('with no decoder here yet, a small picture shows itself and a large one keeps its icon', async () => {
+    const pictures: PictureReader = { exts: new Set(['jpg', 'heic']), read: async () => ({ image: new Uint8Array(), text: '' }), thumbnail: () => Promise.reject(new Error('ENOENT')) }
+    const thumbs = createThumbs({ dir: join(dir, 'd'), pictures, video: noVideo })
+    expect(await thumbs.of(item({}), '/x/a.jpg')).toBe('/x/a.jpg')
+    expect(await thumbs.of(item({ id: 2, size: 5_000_000 }), '/x/b.jpg')).toBeNull()
+    expect(await thumbs.of(item({ id: 3, ext: 'heic' }), '/x/c.heic')).toBeNull()
+  })
+})
+
+const helper = existsSync(join(nativeDir(), 'ocr-helper'))
+const film = join(fixtures, 'sample-film.mp4')
+
+describe.skipIf(!helper)('small pictures on macOS', () => {
+  test('of a picture and of a video at a second', async () => {
+    const thumbs = createThumbs({ dir: join(dir, 'c'), pictures: defaultPictures(), video: defaultVideo() })
+    const photo = await thumbs.of(item({}), join(fixtures, 'sample-picture.jpg'))
+    expect(new Uint8Array(await Bun.file(photo!).arrayBuffer()).subarray(0, 2)).toEqual(new Uint8Array([0xff, 0xd8]))
+    const frame = await thumbs.of(item({ id: 3, kind: 'video', ext: 'mp4' }), film, 5)
+    expect(frame).toBe(join(dir, 'c', '3-1-5.bmp'))
+    const bmp = new DataView(await Bun.file(frame!).arrayBuffer())
+    expect(Math.max(bmp.getInt32(18, true), Math.abs(bmp.getInt32(22, true)))).toBeLessThanOrEqual(96)
+  })
+})
+
+const ffmpeg = Bun.which('ffmpeg')
+describe.skipIf(!ffmpeg || !existsSync(film))('a video frame through ffmpeg', () => {
+  test('is at most the asked side', async () => {
+    const { videoFrames } = await import('./extract/video.ts')
+    for await (const f of videoFrames(new FfmpegVideo(ffmpeg!), film, 0, undefined, 96)) {
+      const v = new DataView(f.data.buffer, f.data.byteOffset)
+      expect(Math.max(v.getInt32(18, true), Math.abs(v.getInt32(22, true)))).toBeLessThanOrEqual(96)
+      break
+    }
+  })
+})

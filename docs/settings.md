@@ -1,0 +1,95 @@
+# Settings
+
+Everything has a default and works without being set. What you change is kept in `settings.json` in the data
+directory, in one section per subject, and nothing in it is a fixed list: every default list can be added to,
+cut down or replaced.
+
+| Section | What it holds | Changed with |
+|---|---|---|
+| `indexing` | When indexing runs, and what every source leaves out | `trove config` |
+| `mcp` | Whether agents may search, and which sources and devices | `trove mcp` |
+| `p2p` | The device group, what this device shares, its address | `trove peer`, the app's Devices section |
+| `hotkey`, `history` | The search shortcut; the record of opened results | the app, `trove history` |
+
+`trove config` shows the indexing settings in force, with a `*` beside the ones you changed:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `onBattery` | `recent` | On battery, index only files changed in the last day and leave a backlog for mains power. `all` goes on as usual, `nothing` waits. Under 20% everything waits |
+| `pauseWhenHot` | on | Wait while macOS reports heavy thermal pressure |
+| `hours` | any time | Index only between two times of day: `trove config set hours 22:00-07:00` |
+| `gentle` | off | Rest between batches: half the speed, a cooler and quieter machine |
+| `ocr` | on | Read scanned PDF pages, and the text in pictures when `pictures` is on. Off by default on Linux and Windows with less than 4 GB of memory |
+| `pictures` | off | Find pictures by what they show and the text in them. Downloads the model's picture encoder once (555 MB), and on Linux and Windows ffmpeg to decode pictures, recordings and videos (59 MB on Linux, 178 MB on Windows); indexing holds about 1.2 GB of memory while it reads pictures. Turned off, pictures go back to being found by name |
+| `audio` | off | Find recordings by how they sound: the query is compared with ten seconds of sound at a time, which finds speech loosely. With `transcripts` they are found by the words as well. Uses the same encoder file as `pictures`, and on Linux and Windows the same ffmpeg to decode them. Every recording is listened to in full: about two minutes for an hour of sound on a recent Mac, about twenty minutes on four processor cores without a graphics chip the model can use, and forty or more on two (38 minutes measured on a two-core Linux machine, 49 to 62 on a Windows one). Turned off, recordings go back to being found by name |
+| `video` | off | Find videos by what they show and how they sound, and by the words with `transcripts`. A frame for every five seconds is read as a picture is, and the sound as a recording is, with the same downloads. An hour of video takes about as long as an hour of sound and up to 720 pictures: some five minutes on a recent Mac, about forty minutes on four processor cores without a graphics chip the model can use, and about two hours on two. Turned off, videos go back to being found by name |
+| `transcripts` | off | Write down what is said in the recordings and videos that are read (`audio`, `video`); with both off it does nothing. Downloads a model for speech once (Qwen3-ASR 0.6B, 1.0 GB), which holds about 2 GB of memory while it listens. Each is listened to once more: about three minutes for an hour of sound on a recent Mac, about a quarter of an hour on four processor cores without a graphics chip the model can use, and about forty minutes on two (41 to 43 measured on two-core Linux and Windows machines). Turned on later, files already read are listened to for their words only. Turned off, what was written stays |
+| `exclude.hidden` | on | Leave out names starting with a dot |
+| `exclude.folders` | `node_modules`, `.git`, caches ... | Folder names excluded wherever they are |
+| `exclude.projectFolders` | `build`, `dist`, `vendor` ... | Folder names excluded only inside a code project |
+| `exclude.packages` | `app`, `framework`, `photoslibrary` ... | Folders that are one thing to you and are not opened |
+| `exclude.projectMarkers` | `.git`, `package.json`, `Cargo.toml` ... | What makes a folder a code project |
+| `exclude.patterns` | none | Your own exclusions: glob patterns such as `Archive/**` or `*.log` |
+| `unread.extensions`, `unread.nameStarts`, `unread.nameHas` | keys, certificates, password exports | Files listed by name whose contents are never opened |
+
+```bash
+trove config set onBattery all
+trove config remove exclude.projectFolders build dist   # index build folders after all
+trove config add exclude.patterns 'Archive/**'
+trove config reset exclude.projectFolders               # back to the default list
+trove excluded 2                                        # what source 2 leaves out, and why
+```
+
+`trove sources` says for each source how much its last scan excluded and for which reasons. A change to what is
+ignored scans every source again: files the rules now leave out go from the index, and files they now let in
+are read. It also says how many files could not be read, such as a damaged video; `trove failed 2` lists them
+with the reason, and `trove rescan 2` tries them again.
+
+These settings apply to every source. A source can also have exclusions of its own, glob patterns matched against
+the path inside it, for a folder that should be excluded from that source only:
+
+```bash
+trove exclude 3                       # the exclusions of source 3
+trove exclude 3 add 'Scratch/**'      # leave out its Scratch folder, and scan it again
+trove exclude 3 remove 'Scratch/**'
+```
+
+In the app they are under a source's Exclusions button, on the Sources tab; the settings for every source are on
+the Settings tab.
+
+A folder with hundreds of numbered pictures, recordings or videos is most likely training data or an export, not
+your own: 300 or more of one kind, of which at least 70% have names a program makes ("000000486112.jpg",
+"frame-0042.png", "3f9a1c0e-7b2d.wav"). Its pictures, recordings and videos are found by name and date and are
+not read, which would take seconds to minutes each; its documents are read as usual. Names that cameras, phones,
+scanners and voice recorders write ("IMG_1234", "PXL_20261021_143022", "Scan 042", "ZOOM0001") never count, nor
+does the folder you added, only the folders inside it. Such a folder stays one until it has fewer than 200 of
+them, or under half of them so named. It is judged only for the kinds that are read: with `pictures` off, a
+folder of pictures is not reported. `trove sources` says how many folders look like this, `trove excluded`
+names them, and you can have one read anyway, or listed by name again:
+
+```bash
+trove read 3 add Downloads/coco/val2017     # read its pictures after all, and scan source 3 again
+trove read 3                                # the folders of source 3 read anyway
+trove read 3 remove Downloads/coco/val2017  # back to their names
+```
+
+In the app the folder shows under the source's Exclusions button, with Read Anyway, and Undo once it is read.
+
+## Behind a firewall
+
+The model and llama-server are downloaded once, from huggingface.co and github.com, and checked against pinned
+SHA-256 sums. If that fails the daemon tries again every minute, `trove status` says why, and search works by
+words and names meanwhile. Two ways round it:
+
+- A proxy: the daemon honours `HTTPS_PROXY` (and `https_proxy`), not the proxy set in System Settings. A daemon
+  started by the app does not see your shell's variables, so start it from a terminal first:
+  `HTTPS_PROXY=http://proxy:3128 trove daemon`.
+- By hand: fetch the two files on another machine (their URLs and checksums are in
+  `packages/core/src/embed/model.ts`) and put `embeddinggemma-2-Q8_0.gguf` and the unpacked
+  `llama-b12681/` folder into the `models` folder of the data directory, and with `pictures` on
+  `mmproj-embeddinggemma-2-Q8_0.gguf` as well, and with `transcripts` on `Qwen3-ASR-0.6B-Q8_0.gguf` and
+  `mmproj-Qwen3-ASR-0.6B-Q8_0.gguf`. With `pictures`, `audio` or `video` on, Linux and Windows also need ffmpeg
+  there, as one file named `ffmpeg-n9.1-7-gb19b76de55` (with `.exe` on Windows): the `bin/ffmpeg` of the pinned
+  archive. On Alpine it is `ffmpeg-b6.1.1`, unpacked from its pinned `.gz`. Files found
+  there are used as they are, without the checksum, so check it yourself (`shasum -a 256`).
+

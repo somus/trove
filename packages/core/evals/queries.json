@@ -1,0 +1,1102 @@
+[
+  {
+    "q": "whispering dishes planetarium",
+    "expect": [
+      "ngo/science-park-trip-report.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "heat creep cold pull nylon",
+    "expect": [
+      "electronics/3d-printer/scan_0042.txt"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "petg retraction tower",
+    "expect": [
+      "electronics/3d-printer/petg-stringing-notes.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "silicone spacers z offset",
+    "expect": [
+      "electronics/3d-printer/bed-leveling-troubleshooting.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "MAX7219 clock ldr brightness",
+    "expect": [
+      "electronics/led-matrix-clock.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "PMS5003 ATtiny1616",
+    "expect": [
+      "projects/air-purifier/fan-controller-pcb-notes.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "drain filter shock absorbers",
+    "expect": [
+      "home/purchases/washing-machine-warranty.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "zirconia crown root canal",
+    "expect": [
+      "home/health/dentist-appointment.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "phaco monofocal lens co-payment",
+    "expect": [
+      "home/health/cataract-claim-papa.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "coracle ride matanga hill",
+    "expect": [
+      "travel/hampi-itinerary-2025.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "alleppey houseboat taxi shibu",
+    "expect": [
+      "travel/kerala-trip-plan.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "ragi banana bread jaggery",
+    "expect": [
+      "recipes/notes (1).txt"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "sabudana sendha namak peanuts",
+    "expect": [
+      "recipes/sabudana-khichdi.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "ammonite fossils langza",
+    "expect": [
+      "travel/spiti-trip-journal-2025.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "ppf closing balance",
+    "expect": [
+      "home/bank/scan_0150.txt"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "private water tankers society",
+    "expect": [
+      "home/society-water-tanker-notice.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "fibre re-spliced junction box",
+    "expect": [
+      "home/bills/broadband-complaint.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "tubular battery pure sine wave",
+    "expect": [
+      "home/purchases/inverter-battery-quote.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "rubber bands tens and ones",
+    "expect": [
+      "ngo/lessons/maths-place-value-lesson-plan.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "veltrona oscilloscope",
+    "expect": [
+      "electronics/oscilloscope-purchase-notes.md"
+    ],
+    "tag": "keyword"
+  },
+  {
+    "q": "relatives grumbling over homebuilt air cleaner",
+    "expect": [
+      "projects/air-purifier/user-complaints-report.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "dates i swapped cartridges in the air cleaner",
+    "expect": [
+      "projects/air-purifier/filter-replacement-log.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "shortlisting store bought air cleaners for the lounge",
+    "expect": [
+      "home/purchases/air-purifier-comparison.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "plastic feed choked in a sweltering room",
+    "expect": [
+      "electronics/3d-printer/scan_0042.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "cobweb strands on 3d prints fix",
+    "expect": [
+      "electronics/3d-printer/petg-stringing-notes.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "initial coat refuses to grip",
+    "expect": [
+      "electronics/3d-printer/bed-leveling-troubleshooting.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "timepiece that chimes when lessons begin",
+    "expect": [
+      "electronics/led-matrix-clock.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "picking a waveform viewing instrument",
+    "expect": [
+      "electronics/oscilloscope-purchase-notes.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "conditions of my flat lease with landlord",
+    "expect": [
+      "home/rent/rental-agreement-2025.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "housing payments list for employer",
+    "expect": [
+      "home/rent/rent-receipts-2026.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "web connection went dead for days",
+    "expect": [
+      "home/bills/broadband-complaint.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "new chiller cabinet for groceries",
+    "expect": [
+      "home/purchases/scan_0115.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "laundry appliance breakdowns and fixes",
+    "expect": [
+      "home/purchases/washing-machine-warranty.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "what i paid for endodontic work and cap",
+    "expect": [
+      "home/health/dentist-appointment.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "sunshine nutrient shortfall in my checkup",
+    "expect": [
+      "home/health/scan_0107.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "two wheeler protection plan payment",
+    "expect": [
+      "home/vehicle/scooter-insurance-renewal.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "what the revenue department paid back",
+    "expect": [
+      "home/tax/itr-2025-26-notes.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "reinvesting a term savings that came due",
+    "expect": [
+      "home/bank/doc-b7d2.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "rapids getaway in uttarakhand",
+    "expect": [
+      "travel/doc-7f3a.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "stuff to take along on any journey",
+    "expect": [
+      "travel/packing-list.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "verses i wrote about drizzle on glass",
+    "expect": [
+      "misc/song-lyrics-monsoon.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "rainfall i measured at home",
+    "expect": [
+      "misc/weather-notes-july.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "literacy survey outcome halfway through the year",
+    "expect": [
+      "ngo/reading-assessment-oct-2026.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "newsletter to backers mid year",
+    "expect": [
+      "ngo/reports/quarterly-update-q2.md"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "paying helpers back for out of pocket costs",
+    "expect": [
+      "ngo/finance/scan_0164.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "acknowledgement for a benefactor's gift",
+    "expect": [
+      "ngo/donations/receipt_0219.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "fretboard drills diary",
+    "expect": [
+      "personal/learning/doc-55e0.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "neighbourhood bat and ball league standings",
+    "expect": [
+      "misc/doc-e1f2.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "presents for a relative's marriage",
+    "expect": [
+      "misc/doc-2d08.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "handset glass shattered, cost to mend",
+    "expect": [
+      "home/purchases/doc-4c19.txt"
+    ],
+    "tag": "paraphrase"
+  },
+  {
+    "q": "hampi itinerary",
+    "expect": [
+      "travel/hampi-itinerary-2025.md"
+    ],
+    "tag": "name"
+  },
+  {
+    "q": "rental agreement 2025",
+    "expect": [
+      "home/rent/rental-agreement-2025.md"
+    ],
+    "tag": "name"
+  },
+  {
+    "q": "electricity bill 2026-10",
+    "expect": [
+      "home/bills/electricity-bill-2026-10.txt"
+    ],
+    "tag": "name"
+  },
+  {
+    "q": "budget 2024-25",
+    "expect": [
+      "ngo/finance/budget-2024-25.md"
+    ],
+    "tag": "name"
+  },
+  {
+    "q": "spoken english session 3",
+    "expect": [
+      "ngo/lessons/spoken-english-session-3.md"
+    ],
+    "tag": "name"
+  },
+  {
+    "q": "printer purchase warranty",
+    "expect": [
+      "electronics/3d-printer/printer-purchase-warranty.md"
+    ],
+    "tag": "name"
+  },
+  {
+    "q": "volunteer onboarding checklist",
+    "expect": [
+      "ngo/volunteer-onboarding-checklist.md"
+    ],
+    "tag": "name"
+  },
+  {
+    "q": "pcb order notes",
+    "expect": [
+      "electronics/pcb-order-notes.md"
+    ],
+    "tag": "name"
+  },
+  {
+    "q": "kerala trip plan",
+    "expect": [
+      "travel/kerala-trip-plan.md"
+    ],
+    "tag": "name"
+  },
+  {
+    "q": "appraisal notes 2026",
+    "expect": [
+      "personal/job/appraisal-notes-2026.md"
+    ],
+    "tag": "name"
+  },
+  {
+    "q": "INV-2026-0417",
+    "expect": [
+      "electronics/invoices/scan_0077.txt"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "SN-KX3D-22A9047",
+    "expect": [
+      "electronics/3d-printer/printer-purchase-warranty.md"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "SCT/GR/2026/031",
+    "expect": [
+      "ngo/grants/sahyadri-community-trust-proposal.md"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "AKS/80G/2026/0219",
+    "expect": [
+      "ngo/donations/receipt_0219.txt"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "HVL-2-4472-2025",
+    "expect": [
+      "home/rent/rental-agreement-2025.md"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "EB-0726-55190",
+    "expect": [
+      "home/bills/electricity-bill-2026-07.txt"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "TCK-58213",
+    "expect": [
+      "home/bills/broadband-complaint.md"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "OD4417829930",
+    "expect": [
+      "home/purchases/scan_0115.txt"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "HSP/2025/884213",
+    "expect": [
+      "home/health/health-insurance-policy-summary.md"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "LAB-PN-660913",
+    "expect": [
+      "home/health/scan_0107.txt"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "MTR-7719-0042-26",
+    "expect": [
+      "home/vehicle/scooter-insurance-renewal.md"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "4527819360",
+    "expect": [
+      "travel/kerala-trip-plan.md"
+    ],
+    "tag": "id"
+  },
+  {
+    "q": "volunteer meeting where the bus hire was approved",
+    "expect": [
+      "ngo/meetings/2026-03-volunteer-meeting.md"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "volunteer meeting about roof leak and police verification",
+    "expect": [
+      "ngo/meetings/2026-06-volunteer-meeting.md"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "meeting that kept the 5:30 session timing",
+    "expect": [
+      "ngo/meetings/2026-01-volunteer-meeting.md"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "ngo budget year tablets were first added",
+    "expect": [
+      "ngo/finance/budget-2025-26.md"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "budget draft with rent for a second centre",
+    "expect": [
+      "ngo/finance/notes (3).txt"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "grant proposal for reading corners",
+    "expect": [
+      "ngo/grants/sahyadri-community-trust-proposal.md"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "proposal asking funding for a computer lab",
+    "expect": [
+      "ngo/grants/banyan-roots-proposal.md"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "funding request for girls science club",
+    "expect": [
+      "ngo/grants/doc-3be1.txt"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "spoken english lesson on giving directions",
+    "expect": [
+      "ngo/lessons/spoken-english-session-7.md"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "maths lesson using rotis",
+    "expect": [
+      "ngo/lessons/maths-fractions-lesson-plan.md"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "scooter service when battery and rear tyre replaced",
+    "expect": [
+      "home/vehicle/doc-91ae.txt"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "electricity bill when ac use dropped in rain",
+    "expect": [
+      "home/bills/electricity-bill-2026-07.txt"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "3d printer fix that needed new bed springs",
+    "expect": [
+      "electronics/3d-printer/bed-leveling-troubleshooting.md"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "trip itinerary with a flight to dehradun",
+    "expect": [
+      "travel/doc-7f3a.txt"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "insurance claim for eye surgery",
+    "expect": [
+      "home/health/cataract-claim-papa.md"
+    ],
+    "tag": "cluster"
+  },
+  {
+    "q": "स्वतंत्रता दिवस कार्यक्रम लैपटॉप दान",
+    "expect": [
+      "ngo/meetings/2026-08-volunteer-meeting.md"
+    ],
+    "tag": "hindi"
+  },
+  {
+    "q": "प्यासा कौआ कहानी",
+    "expect": [
+      "ngo/lessons/hindi-kahani-satra.md"
+    ],
+    "tag": "hindi"
+  },
+  {
+    "q": "आँखों की जाँच शिविर अभिभावक बैठक",
+    "expect": [
+      "ngo/notices/abhibhavak-baithak-suchna.md"
+    ],
+    "tag": "hindi"
+  },
+  {
+    "q": "शनिवार कक्षा कक्ष अनुमति पत्र",
+    "expect": [
+      "ngo/letters/principal-letter.txt"
+    ],
+    "tag": "hindi"
+  },
+  {
+    "q": "रखरखाव शुल्क बढ़ोतरी सूचना",
+    "expect": [
+      "home/notice.txt"
+    ],
+    "tag": "hindi"
+  },
+  {
+    "q": "गैस सिलेंडर बुकिंग",
+    "expect": [
+      "home/gas-cylinder-booking.txt"
+    ],
+    "tag": "hindi"
+  },
+  {
+    "q": "दादी की दवाइयों की सूची",
+    "expect": [
+      "home/health/scan_0213.txt"
+    ],
+    "tag": "hindi"
+  },
+  {
+    "q": "आलू पराठा विधि",
+    "expect": [
+      "recipes/aloo-paratha.md"
+    ],
+    "tag": "hindi"
+  },
+  {
+    "q": "वाराणसी गंगा आरती यात्रा",
+    "expect": [
+      "travel/varanasi-yatra.md"
+    ],
+    "tag": "hindi"
+  },
+  {
+    "q": "चाय पर कविता",
+    "expect": [
+      "misc/kavita.md"
+    ],
+    "tag": "hindi"
+  },
+  {
+    "q": "rajma cooker mein kitni seeti",
+    "expect": [
+      "recipes/rajma-chawal.txt"
+    ],
+    "tag": "hinglish"
+  },
+  {
+    "q": "printer ka grub screw dheela",
+    "expect": [
+      "electronics/3d-printer/layer-shift-notes.txt"
+    ],
+    "tag": "hinglish"
+  },
+  {
+    "q": "relay on nahi ho raha 3.3V",
+    "expect": [
+      "electronics/plant-watering-debug.txt"
+    ],
+    "tag": "hinglish"
+  },
+  {
+    "q": "bachon ki photos share karne ke rules",
+    "expect": [
+      "ngo/whatsapp-group-rules.txt"
+    ],
+    "tag": "hinglish"
+  },
+  {
+    "q": "sports day medals aur glucose kharcha",
+    "expect": [
+      "ngo/chat export 2.txt"
+    ],
+    "tag": "hinglish"
+  },
+  {
+    "q": "geyser ka element jal gaya",
+    "expect": [
+      "home/notes (4).txt"
+    ],
+    "tag": "hinglish"
+  },
+  {
+    "q": "khana banane wali ki salary chhutti",
+    "expect": [
+      "home/hisaab.txt"
+    ],
+    "tag": "hinglish"
+  },
+  {
+    "q": "goa trip hisaab kisko kitna dena",
+    "expect": [
+      "travel/chat export.txt"
+    ],
+    "tag": "hinglish"
+  },
+  {
+    "q": "grandmother daily medicine schedule",
+    "expect": [
+      "home/health/scan_0213.txt"
+    ],
+    "tag": "cross"
+  },
+  {
+    "q": "solar water pump at village farm",
+    "expect": [
+      "electronics/solar-pump-gaon.md"
+    ],
+    "tag": "cross"
+  },
+  {
+    "q": "varanasi trip with grandmother",
+    "expect": [
+      "travel/varanasi-yatra.md"
+    ],
+    "tag": "cross"
+  },
+  {
+    "q": "cooking gas cylinder refill dates",
+    "expect": [
+      "home/gas-cylinder-booking.txt"
+    ],
+    "tag": "cross"
+  },
+  {
+    "q": "society maintenance charge increase",
+    "expect": [
+      "home/notice.txt"
+    ],
+    "tag": "cross"
+  },
+  {
+    "q": "cook salary and leave record",
+    "expect": [
+      "home/hisaab.txt"
+    ],
+    "tag": "cross"
+  },
+  {
+    "q": "हवा साफ़ करने वाली मशीन का फ़िल्टर बदला",
+    "expect": [
+      "projects/air-purifier/filter-replacement-log.md"
+    ],
+    "tag": "cross"
+  },
+  {
+    "q": "bus kiraye pe lene ka faisla meeting",
+    "expect": [
+      "ngo/meetings/2026-03-volunteer-meeting.md"
+    ],
+    "tag": "cross"
+  },
+  {
+    "q": "when will the mundhwa centre open",
+    "expect": [
+      "ngo/reports/annual-report-2025-26.md"
+    ],
+    "tag": "long"
+  },
+  {
+    "q": "attendance app pilot start date",
+    "expect": [
+      "projects/attendance-app/design-doc.md"
+    ],
+    "tag": "long"
+  },
+  {
+    "q": "spiti trip my total spend",
+    "expect": [
+      "travel/spiti-trip-journal-2025.md"
+    ],
+    "tag": "long"
+  },
+  {
+    "q": "bench power supply replacement fuse rating",
+    "expect": [
+      "electronics/manuals/bench-power-supply-manual.md"
+    ],
+    "tag": "long"
+  },
+  {
+    "q": "rental agreements 2025",
+    "expect": [
+      "home/rent/rental-agreement-2025.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "rentel agreement",
+    "expect": [
+      "home/rent/rental-agreement-2025.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "electricty bill 2026-10",
+    "expect": [
+      "home/bills/electricity-bill-2026-10.txt"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "washing machines warranty",
+    "expect": [
+      "home/purchases/washing-machine-warranty.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "packinglist",
+    "expect": [
+      "travel/packing-list.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "shopping lists",
+    "expect": [
+      "misc/shopping-list.txt"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "anual report 2025-26",
+    "expect": [
+      "ngo/reports/annual-report-2025-26.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "scooter insurence renewal",
+    "expect": [
+      "home/vehicle/scooter-insurance-renewal.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "hampi itineraries",
+    "expect": [
+      "travel/hampi-itinerary-2025.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "lesson plans fractions",
+    "expect": [
+      "ngo/lessons/maths-fractions-lesson-plan.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "air purifiers comparison",
+    "expect": [
+      "home/purchases/air-purifier-comparison.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "oscilloscop purchase",
+    "expect": [
+      "electronics/oscilloscope-purchase-notes.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "led matrixclock",
+    "expect": [
+      "electronics/led-matrix-clock.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "budget2025-26",
+    "expect": [
+      "ngo/finance/budget-2025-26.md"
+    ],
+    "tag": "variant"
+  },
+  {
+    "q": "scuba diving certificate",
+    "expect": [],
+    "tag": "none"
+  },
+  {
+    "q": "corporate tax return germany",
+    "expect": [],
+    "tag": "none"
+  },
+  {
+    "q": "pet dog vaccination record",
+    "expect": [],
+    "tag": "none"
+  },
+  {
+    "q": "passport renewal appointment",
+    "expect": [],
+    "tag": "none"
+  },
+  {
+    "q": "mortgage refinancing offer",
+    "expect": [],
+    "tag": "none"
+  },
+  {
+    "q": "piano grade exam result",
+    "expect": [],
+    "tag": "none"
+  },
+  {
+    "q": "japan visa application",
+    "expect": [],
+    "tag": "none"
+  },
+  {
+    "q": "aquarium tank cleaning",
+    "expect": [],
+    "tag": "none"
+  },
+  {
+    "q": "cryptocurrency wallet seed backup",
+    "expect": [],
+    "tag": "none"
+  },
+  {
+    "q": "knitting pattern for a sweater",
+    "expect": [],
+    "tag": "none"
+  },
+  {
+    "q": "ಶಾಲೆ ಸಭೆ",
+    "expect": [
+      "languages/kannada-school-meeting.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "ಗ್ರಂಥಾಲಯ ಪುಸ್ತಕ",
+    "expect": [
+      "languages/kannada-school-meeting.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "தண்ணீர் தொட்டி",
+    "expect": [
+      "languages/tamil-water-tank.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "தன்னார்வலர் மோட்டார்",
+    "expect": [
+      "languages/tamil-water-tank.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "বইমেলা শুক্রবার",
+    "expect": [
+      "languages/bengali-book-fair.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "স্বেচ্ছাসেবক গল্পের বই",
+    "expect": [
+      "languages/bengali-book-fair.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "مكتبة المدرسة",
+    "expect": [
+      "languages/arabic-library.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "المتطوعون للأطفال",
+    "expect": [
+      "languages/arabic-library.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "预算 会议",
+    "expect": [
+      "languages/chinese-budget.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "学校厨房屋顶",
+    "expect": [
+      "languages/chinese-budget.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "議事録",
+    "expect": [
+      "languages/japanese-minutes.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "屋根の修理",
+    "expect": [
+      "languages/japanese-minutes.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "학교 회의",
+    "expect": [
+      "languages/korean-meeting.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "도서관 자원봉사자",
+    "expect": [
+      "languages/korean-meeting.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "ประชุมโรงเรียน",
+    "expect": [
+      "languages/thai-meeting.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "หนังสือ ห้องสมุด",
+    "expect": [
+      "languages/thai-meeting.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "פגישת המתנדבים",
+    "expect": [
+      "languages/hebrew-volunteers.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "registration certificate community kitchen",
+    "expect": [
+      "languages/kitchen-registration.txt"
+    ],
+    "tag": "script"
+  },
+  {
+    "q": "fire safety inspection",
+    "expect": [
+      "languages/kitchen-registration.txt"
+    ],
+    "tag": "script"
+  }
+]

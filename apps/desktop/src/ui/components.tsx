@@ -1,0 +1,416 @@
+import { Children, type ReactNode } from 'react'
+import { FloatingLayer } from '@gpuix/react/floating'
+import type { ItemKind } from '@trove/core/types'
+import { RADIUS, TYPE, type Theme } from '../theme'
+
+/** Text button. `tone` picks the fill; every variant keeps the same height so rows line up. */
+export function Button({ t, label, onClick, tone = 'plain', disabled = false, testId }: {
+  t: Theme
+  label: string
+  onClick: () => void
+  tone?: 'plain' | 'primary' | 'danger'
+  disabled?: boolean
+  testId?: string
+}) {
+  const bg = tone === 'primary' ? t.accent : tone === 'danger' ? t.danger : t.button
+  const hover = tone === 'primary' ? t.accentHover : tone === 'danger' ? t.danger : t.buttonHover
+  const color = tone === 'plain' ? t.text : t.onAccent
+  return (
+    <div
+      testId={testId}
+      role="button"
+      aria-label={label}
+      onClick={disabled ? undefined : onClick}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        height: 26,
+        paddingLeft: 10,
+        paddingRight: 10,
+        borderRadius: RADIUS.control,
+        flexShrink: 0,
+        backgroundColor: bg,
+        opacity: disabled ? 0.45 : 1,
+        cursor: disabled ? 'default' : 'pointer',
+        hover: disabled ? undefined : { backgroundColor: hover },
+      }}
+    >
+      <text style={{ color, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{label}</text>
+    </div>
+  )
+}
+
+/** A parsed filter, shown as a token before the text of the query. Click removes it. */
+export function ChipView({ t, label, onRemove, testId }: { t: Theme; label: string; onRemove: () => void; testId: string }) {
+  return (
+    <div
+      testId={testId}
+      role="button"
+      aria-label={`Remove filter ${label}`}
+      onClick={onRemove}
+      style={{
+        display: 'flex',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        height: 24,
+        paddingLeft: 9,
+        paddingRight: 7,
+        borderRadius: RADIUS.control,
+        backgroundColor: t.accentWash,
+        flexShrink: 0,
+        cursor: 'pointer',
+        hover: { backgroundColor: t.chipHover },
+      }}
+    >
+      <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap' }}>{label}</text>
+      <svg source={CLOSE_SVG} style={{ width: 9, height: 9, color: t.secondary, flexShrink: 0 }} />
+    </div>
+  )
+}
+
+/** The keys of a shortcut, as a key cap. */
+export function Keys({ t, keys }: { t: Theme; keys: string }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 18, minWidth: 18, paddingLeft: 5, paddingRight: 5, borderRadius: RADIUS.badge, backgroundColor: t.chip, flexShrink: 0 }}>
+      <text style={{ color: t.secondary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{keys}</text>
+    </div>
+  )
+}
+
+/** Key hint for the footer: "↵ Open". A hint with `onClick` is also a button. */
+export function Hint({ t, keys, label, onClick, testId }: { t: Theme; keys: string; label: string; onClick?: () => void; testId?: string }) {
+  return (
+    <div
+      testId={testId}
+      role={onClick ? 'button' : undefined}
+      aria-label={onClick ? label : undefined}
+      onClick={onClick}
+      style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0, cursor: onClick ? 'pointer' : 'default' }}
+    >
+      <text style={{ color: t.secondary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{label}</text>
+      <Keys t={t} keys={keys} />
+    </div>
+  )
+}
+
+export function Badge({ t, label, tone = 'neutral', testId }: { t: Theme; label: string; tone?: 'neutral' | 'warn'; testId?: string }) {
+  return (
+    <div
+      testId={testId}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        height: 17,
+        paddingLeft: 5,
+        paddingRight: 5,
+        borderRadius: RADIUS.badge,
+        flexShrink: 0,
+        backgroundColor: tone === 'warn' ? t.warnWash : t.chip,
+      }}
+    >
+      <text style={{ color: tone === 'warn' ? t.warn : t.secondary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>
+        {label}
+      </text>
+    </div>
+  )
+}
+
+const icon = (body: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
+const PAGE = '<path d="M13.5 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M13.5 3v5.5H19"/>'
+
+/** One glyph a kind, in the colour of the text beside it: the kinds differ by shape, not by hue. */
+const KIND_SVG: Record<ItemKind, string> = {
+  pdf: icon(`${PAGE}<path d="M8.5 13h7M8.5 16.5h7"/>`),
+  document: icon(`${PAGE}<path d="M8.5 13h7M8.5 16.5h4.5"/>`),
+  text: icon(`${PAGE}<path d="M8.5 13h7M8.5 16.5h4.5"/>`),
+  spreadsheet: icon('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 14.5h16M10 4v16"/>'),
+  presentation: icon('<rect x="3.5" y="4" width="17" height="11.5" rx="1.5"/><path d="M12 15.5V20M8.5 20h7"/>'),
+  code: icon('<path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.3 5.5l-2.6 13"/>'),
+  image: icon('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4.5 17.5 5-4.5 3.5 3 2.5-2 4.5 4"/>'),
+  audio: icon('<path d="M5 10v4M8.5 7v10M12 4.5v15M15.5 8v8M19 10.5v3"/>'),
+  video: icon('<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m10.5 9.3 4.5 2.7-4.5 2.7z"/>'),
+  archive: icon('<rect x="4" y="4" width="16" height="5" rx="1"/><path d="M5.5 9v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9M10 13h4"/>'),
+  other: icon(PAGE),
+}
+
+/** The tile a file shows where it has no picture of its own. */
+export function KindIcon({ t, kind, dim = false, size = 32 }: { t: Theme; kind: ItemKind; dim?: boolean; size?: number }) {
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size > 36 ? RADIUS.card : RADIUS.row,
+        backgroundColor: t.chip,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+        opacity: dim ? 0.55 : 1,
+      }}
+    >
+      <svg source={KIND_SVG[kind]} style={{ width: Math.round(size * 0.56), height: Math.round(size * 0.56), color: t.icon }} />
+    </div>
+  )
+}
+
+const SEARCH_SVG = icon('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>')
+const CLOSE_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>'
+const CHECK_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2l2.4 2.4 4.6-5"/></svg>'
+const MORE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#000"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>'
+const FOLDER_SVG = icon('<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>')
+
+export function SearchGlyph({ color }: { color: string }) {
+  return <svg source={SEARCH_SVG} style={{ width: 20, height: 20, color, flexShrink: 0 }} />
+}
+
+export function FolderGlyph({ color }: { color: string }) {
+  return <svg source={FOLDER_SVG} style={{ width: 18, height: 18, color, flexShrink: 0 }} />
+}
+
+export function Checkbox({ t, checked, onToggle, testId, label }: {
+  t: Theme
+  checked: boolean
+  onToggle: () => void
+  testId: string
+  label: string
+}) {
+  return (
+    <div
+      testId={testId}
+      role="checkbox"
+      aria-label={label}
+      aria-selected={checked}
+      onClick={onToggle}
+      style={{
+        width: 16,
+        height: 16,
+        borderRadius: RADIUS.badge,
+        flexShrink: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: checked ? 0 : 1,
+        borderColor: t.border,
+        backgroundColor: checked ? t.accent : t.raised,
+        cursor: 'pointer',
+      }}
+    >
+      {checked && <svg source={CHECK_SVG} style={{ width: 10, height: 10, color: t.onAccent }} />}
+    </div>
+  )
+}
+
+/** On or off, for a setting that takes effect at once. */
+export function Switch({ t, checked, onToggle, testId, label }: { t: Theme; checked: boolean; onToggle: () => void; testId: string; label: string }) {
+  return (
+    <div
+      testId={testId}
+      role="checkbox"
+      aria-label={label}
+      aria-selected={checked}
+      onClick={onToggle}
+      style={{ width: 32, height: 20, borderRadius: 10, flexShrink: 0, display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: checked ? 'flex-end' : 'flex-start', paddingLeft: 2, paddingRight: 2, backgroundColor: checked ? t.accent : t.track, cursor: 'pointer' }}
+    >
+      <div style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: t.knob, pointerEvents: 'none' }} />
+    </div>
+  )
+}
+
+/** One of a few choices, all in view. */
+export function Segmented<V extends string>({ t, value, options, onChange, testId }: {
+  t: Theme
+  value: V
+  options: ReadonlyArray<{ value: V; label: string }>
+  onChange: (value: V) => void
+  /** Each choice is `${testId}-${value}`. */
+  testId: string
+}) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 2, height: 26, padding: 2, borderRadius: RADIUS.control + 1, backgroundColor: t.chip, flexShrink: 0 }}>
+      {options.map((o) => (
+        <div
+          key={o.value}
+          testId={`${testId}-${o.value}`}
+          role="button"
+          aria-label={o.label}
+          aria-selected={o.value === value}
+          onClick={() => o.value !== value && onChange(o.value)}
+          style={{ display: 'flex', alignItems: 'center', height: 22, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control - 1, cursor: 'pointer', backgroundColor: o.value === value ? t.buttonHover : undefined }}
+        >
+          <text style={{ color: o.value === value ? t.text : t.secondary, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{o.label}</text>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** A state as a dot and a word: green up to date, blue working, amber away, red failed, grey waiting. */
+export function StatusDot({ t, tone, label, testId }: { t: Theme; tone: 'ok' | 'busy' | 'warn' | 'error' | 'idle'; label: string; testId?: string }) {
+  const color = { ok: t.ok, busy: t.accent, warn: t.warn, error: t.danger, idle: t.tertiary }[tone]
+  return (
+    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+      <div style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color, flexShrink: 0 }} />
+      <text testId={testId} style={{ color: tone === 'warn' ? t.warn : tone === 'error' ? t.danger : t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{label}</text>
+    </div>
+  )
+}
+
+/** How far something has got, from 0 to 1. */
+export function ProgressBar({ t, value, width = 72, testId }: { t: Theme; value: number; width?: number; testId?: string }) {
+  const done = Math.round(width * Math.max(0, Math.min(1, value)))
+  return (
+    <div testId={testId} style={{ width, height: 4, borderRadius: 2, backgroundColor: t.track, flexShrink: 0, overflow: 'hidden' }}>
+      <div style={{ width: done, height: 4, borderRadius: 2, backgroundColor: t.accent }} />
+    </div>
+  )
+}
+
+/** A group of settings: its rows on one raised surface, a hairline between them. A row of the list it is in. */
+export function Card({ t, children, testId }: { t: Theme; children: ReactNode; testId?: string }) {
+  const rows = Children.toArray(children)
+  if (!rows.length) return null
+  return (
+    <div style={{ width: '100%', paddingLeft: 16, paddingRight: 16 }}>
+      <div testId={testId} style={{ display: 'flex', flexDirection: 'column', borderRadius: RADIUS.card, borderWidth: 1, borderColor: t.separator, backgroundColor: t.raised, overflow: 'hidden' }}>
+        {rows.flatMap((row, i) => (i ? [<div key={`line-${i}`} style={{ height: 1, marginLeft: 14, backgroundColor: t.separator, flexShrink: 0 }} />, row] : [row]))}
+      </div>
+    </div>
+  )
+}
+
+/** One setting in a card: what it is, what it does in a sentence, and the control that changes it. */
+export function SettingRow({ t, title, detail, detailTestId, titleTestId, testId, dim = false, indent = false, children }: {
+  t: Theme
+  title: string
+  detail?: string
+  detailTestId?: string
+  titleTestId?: string
+  testId?: string
+  /** A setting that does nothing as things are. */
+  dim?: boolean
+  /** A setting that belongs to the one above it. */
+  indent?: boolean
+  children?: ReactNode
+}) {
+  return (
+    <div testId={testId} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingTop: 8, paddingBottom: 8, paddingLeft: indent ? 34 : 14, paddingRight: 12 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flexGrow: 1, minWidth: 0 }}>
+        <text testId={titleTestId} style={{ color: dim ? t.secondary : t.text, fontSize: TYPE.body, fontWeight: 500 }}>{title}</text>
+        {detail && <text testId={detailTestId} style={{ color: dim ? t.tertiary : t.secondary, fontSize: TYPE.small, lineHeight: 17 }}>{detail}</text>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/** What a card or a group of rows is, above it: a name, and a sentence where the name is not enough. */
+export function SectionTitle({ t, title, detail }: { t: Theme; title: string; detail?: string }) {
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: 38, paddingBottom: 7, paddingLeft: 30, paddingRight: 20 }}>
+      <text style={{ color: t.text, fontSize: TYPE.small, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>{title}</text>
+      {detail && <text style={{ color: t.tertiary, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{detail}</text>}
+    </div>
+  )
+}
+
+export type MenuItem = { id: string; label: string; keys?: string; tone?: 'danger'; disabled?: boolean; run: () => void }
+
+/** The surface a menu floats on: the style of its floating layer. */
+export const menuSurface = (t: Theme) =>
+  ({ display: 'flex', flexDirection: 'column', minWidth: 170, padding: 4, borderRadius: RADIUS.card, borderWidth: 1, borderColor: t.border, backgroundColor: t.menu, boxShadow: { offsetX: 0, offsetY: 8, blurRadius: 24, spreadRadius: 0, color: t.shadow } }) as const
+
+/** The items of a menu, for a floating layer with `menuSurface`. `active` is the one the arrow keys are on, where the keys move it. */
+export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuItem[]; active?: number; onDone: () => void }) {
+  return (
+    <>
+      {items.map((item, i) => (
+        <div
+          key={item.id}
+          testId={item.id}
+          role="button"
+          aria-label={item.label}
+          aria-selected={i === active}
+          onClick={
+            item.disabled
+              ? undefined
+              : () => {
+                  onDone()
+                  item.run()
+                }
+          }
+          style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 16, height: 28, paddingLeft: 9, paddingRight: 7, borderRadius: RADIUS.control, opacity: item.disabled ? 0.45 : 1, cursor: item.disabled ? 'default' : 'pointer', backgroundColor: i === active ? t.selectedRow : undefined, hover: item.disabled ? undefined : { backgroundColor: t.selectedRow } }}
+        >
+          <text style={{ color: item.tone === 'danger' ? t.danger : t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{item.label}</text>
+          {item.keys && <Keys t={t} keys={item.keys} />}
+        </div>
+      ))}
+    </>
+  )
+}
+
+/** The "…" of a row: a button that opens the actions the row does not show. */
+export function MoreMenu({ t, testId, label, items, open, onOpenChange }: { t: Theme; testId: string; label: string; items: MenuItem[]; open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <div style={{ flexShrink: 0 }}>
+      <div
+        testId={testId}
+        role="button"
+        aria-label={label}
+        onClick={() => onOpenChange(!open)}
+        style={{ width: 26, height: 26, borderRadius: RADIUS.control, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', backgroundColor: open ? t.buttonHover : undefined, hover: { backgroundColor: t.buttonHover } }}
+      >
+        <svg source={MORE_SVG} style={{ width: 16, height: 16, color: t.secondary }} />
+      </div>
+      {open && (
+        <FloatingLayer side="bottom" align="end" sideOffset={4} onMouseDownOutside={() => onOpenChange(false)} style={menuSurface(t)}>
+          <MenuItems t={t} items={items} onDone={() => onOpenChange(false)} />
+        </FloatingLayer>
+      )}
+    </div>
+  )
+}
+
+/** The strip at the foot of the panel: what the engine is doing or a message on the left, the keys of the view on the right. */
+export function Footer({ t, text, tone, busy, children }: { t: Theme; text: string; tone: 'status' | 'info' | 'warn' | 'error'; busy: boolean; children: ReactNode }) {
+  const color = { status: t.tertiary, info: t.secondary, warn: t.warn, error: t.danger }[tone]
+  return (
+    <div style={{ borderTopWidth: 1, borderColor: t.separator, display: 'flex', flexDirection: 'row', alignItems: 'center', height: 36, paddingLeft: 16, paddingRight: 12, gap: 14, flexShrink: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 7, flexGrow: 1, minWidth: 0 }}>
+        {busy && <div style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.accent, flexShrink: 0 }} />}
+        <text testId="status" style={{ color, fontSize: TYPE.caption, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+          {text}
+        </text>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/** Centered message used by empty states. */
+export function EmptyState({ t, title, body, action, testId, children }: {
+  t: Theme
+  title: string
+  body?: string
+  action?: { label: string; onClick: () => void }
+  testId?: string
+  children?: ReactNode
+}) {
+  return (
+    <div testId={testId} style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, paddingLeft: 40, paddingRight: 40 }}>
+      <text style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600 }}>{title}</text>
+      {body && <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 18, textAlign: 'center' }}>{body}</text>}
+      {action && (
+        <div style={{ marginTop: 10 }}>
+          <Button t={t} tone="primary" label={action.label} onClick={action.onClick} testId="empty-action" />
+        </div>
+      )}
+      {children}
+    </div>
+  )
+}

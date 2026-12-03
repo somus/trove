@@ -1,0 +1,287 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { serveEngine } from '@trove/core/rpc/index'
+import { type FakeEngine, createFakeEngine } from '@trove/core/testing/fake-engine'
+
+const MAIN = join(import.meta.dir, 'main.ts')
+
+let dir: string
+let engine: FakeEngine
+let server: { close(): Promise<void> }
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'trove-cli-'))
+  engine = createFakeEngine()
+  server = await serveEngine(engine, join(dir, 'core.sock'))
+})
+
+afterAll(async () => {
+  await server.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+/** Runs the CLI in a subprocess. Async so the in-process daemon keeps serving. */
+async function trove(args: string[], dataDir = dir) {
+  const proc = Bun.spawn([process.execPath, MAIN, ...args], {
+    env: { ...process.env, TROVE_DATA_DIR: dataDir, TZ: 'UTC' },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+  return { stdout, stderr, code }
+}
+
+const lastCall = (method: string) => engine.calls.filter(([m]) => m === method).at(-1)?.[1]
+
+describe('trove against a running daemon', () => {
+  test('search prints chips, ranked hits, provenance and snippets', async () => {
+    const r = await trove(['search', 'budget', 'pdf', 'in', 'ngo'])
+    expect(r.code).toBe(0)
+    expect(r.stdout).toBe(
+      [
+        '[PDF] [In: NGO]  1 result in 3 ms',
+        '',
+        '1. budget plan.pdf',
+        '   Macintosh HD › NGO Drive › grants · modified 14 Mar 2026',
+        '   the budget for budget plan.pdf',
+        '',
+      ].join('\n'),
+    )
+    // Not a TTY: no ANSI codes.
+    expect(r.stdout).not.toContain('\x1b[')
+    expect(lastCall('search')).toEqual({ query: 'budget pdf in ngo', limit: 10, mode: 'hybrid', personal: true })
+  })
+
+  test('search marks offline items and passes --limit and --keyword', async () => {
+    const r = await trove(['search', 'old', '--limit', '3', '--keyword'])
+    expect(r.stdout).toContain('Backup › Old Backup › old · modified 8 Jun 2019 · offline')
+    expect(r.stdout.split('\n')[0]).toBe('1 result in 3 ms (keyword only)')
+    expect(lastCall('search')).toEqual({ query: 'old', limit: 3, mode: 'keyword', personal: true })
+  })
+
+  test('search --json prints the raw response', async () => {
+    const r = await trove(['search', 'budget', '--json'])
+    const body = JSON.parse(r.stdout)
+    expect(body.hits).toHaveLength(3)
+    expect(body.parsed.text).toBe('budget')
+  })
+
+  test('sources and status', async () => {
+    const sources = await trove(['sources'])
+    expect(sources.stdout).toContain(`   1  Documents  [idle]  1 indexed\n      ${join('/', 'Users/me/Documents')}`)
+    expect(sources.stdout).toContain('Old Backup  [offline]')
+    const status = await trove(['status'])
+    expect(status.stdout).toContain('trove 0.0.1-test  indexing: idle  embedder: fake-model (ready)')
+    expect(status.stdout).toContain('database 4.0 KB')
+  })
+
+  test('add, rescan, remove', async () => {
+    const add = await trove(['add', 'relative/Projects', '--name', 'Projects', '--code'])
+    expect(add.stdout).toContain('Added source 4 "Projects"')
+    expect(lastCall('addFolder')).toEqual({ path: join(process.cwd(), 'relative/Projects'), name: 'Projects', includeCode: true })
+    expect((await trove(['rescan', '4'])).stdout).toBe('Rescanning source 4\n')
+    expect((await trove(['remove', '4'])).stdout).toBe('Removed source 4\n')
+    expect(lastCall('removeSource')).toEqual({ id: 4 })
+  })
+
+  test('contexts', async () => {
+    expect((await trove(['context', 'list'])).stdout).toBe('  10  NGO: NGO Drive\n')
+    expect((await trove(['context', 'save', 'Home', '1', '3'])).stdout).toBe('Saved context 11 "Home"\n')
+    expect((await trove(['context', 'save', 'home', '1'])).stdout).toBe('Saved context 11 "home"\n')
+    expect(lastCall('saveContext')).toEqual({ id: 11, name: 'home', sourceIds: [1] })
+    expect((await trove(['context', 'remove', '11'])).stdout).toBe('Removed context 11\n')
+  })
+
+  test('config shows the indexing settings and changes them, lists included', async () => {
+    const shown = (await trove(['config'])).stdout
+    expect(shown).toContain('  onBattery     recent')
+    expect(shown).toContain('  exclude.projectFolders  vendor, Vendor, third_party, build')
+    expect(shown).toContain('  unread.extensions       pem, key, p12')
+    expect(shown).toContain('  hours         any time')
+    expect(shown).toContain('  pictures      off')
+    expect((await trove(['config', 'set', 'pictures', 'on'])).code).toBe(0)
+    expect(lastCall('setIndexing')).toEqual({ pictures: true })
+    expect((await trove(['config', 'reset', 'pictures'])).code).toBe(0)
+    expect(shown).toContain('  audio         off')
+    expect((await trove(['config', 'set', 'audio', 'on'])).code).toBe(0)
+    expect(lastCall('setIndexing')).toEqual({ audio: true })
+    expect((await trove(['config', 'reset', 'audio'])).code).toBe(0)
+    expect(shown).toContain('  video         off')
+    expect((await trove(['config', 'set', 'video', 'on'])).code).toBe(0)
+    expect(lastCall('setIndexing')).toEqual({ video: true })
+    expect((await trove(['config', 'reset', 'video'])).code).toBe(0)
+    // With audio and video off nothing is written down, and that is said rather than a bare "Changed."
+    expect(shown).toContain('does nothing while audio and video are off')
+    expect((await trove(['config', 'set', 'transcripts', 'on'])).stdout).toContain('Nothing is written down while audio and video are off')
+    expect((await trove(['config', 'reset', 'transcripts'])).code).toBe(0)
+    expect((await trove(['config', 'set', 'onBattery', 'all'])).code).toBe(0)
+    expect((await trove(['config', 'set', 'hours', '22:00-07:00'])).code).toBe(0)
+    expect((await trove(['config', 'remove', 'exclude.projectFolders', 'build', 'dist'])).stdout).toContain('scanned again')
+    expect((await trove(['config', 'add', 'exclude.patterns', 'Archive/**'])).code).toBe(0)
+    expect(lastCall('setIndexing')).toMatchObject({ onBattery: 'all', hours: { from: '22:00', to: '07:00' }, exclude: { patterns: ['Archive/**'] } })
+    expect((lastCall('setIndexing') as { exclude: { projectFolders: string[] } }).exclude.projectFolders).not.toContain('build')
+    const changed = (await trove(['config'])).stdout
+    expect(changed).toContain('* onBattery     all')
+    expect(changed).toContain('* hours         22:00-07:00')
+    expect(changed).toContain('* exclude.patterns        Archive/**')
+    // One key back to its default, then all of them.
+    await trove(['config', 'reset', 'exclude.projectFolders'])
+    expect((lastCall('setIndexing') as { exclude: object }).exclude).toEqual({ patterns: ['Archive/**'] })
+    await trove(['config', 'reset', 'all'])
+    expect(lastCall('setIndexing')).toEqual({})
+    expect((await trove(['config', 'set', 'onBattery', 'sometimes'])).stderr).toContain('recent, all or nothing')
+    expect((await trove(['config', 'add', 'exclude.things', 'x'])).stderr).toContain('exclude.folders')
+    // Which names are never read is a list like the others.
+    await trove(['config', 'remove', 'unread.nameStarts', 'secret'])
+    expect((lastCall('setIndexing') as { unread: { nameStarts: string[] } }).unread.nameStarts).not.toContain('secret')
+    await trove(['config', 'reset', 'all'])
+  })
+
+  test('excluded lists what a source leaves out and why', async () => {
+    const out = (await trove(['excluded', '1'])).stdout
+    expect(out).toContain('node_modules/  (dependency or system folder)')
+    expect(out).toContain('.env  (hidden)')
+    expect(out).toContain('Photos/coco/  (looks like a dataset: 600 files listed by name)')
+    expect(out).toContain('To read one anyway: trove read 1 add <folder>')
+    expect(lastCall('listSkipped')).toEqual({ sourceId: 1, limit: 200 })
+  })
+
+  test('read reads a folder that looks like a dataset anyway, and undoes it', async () => {
+    expect((await trove(['read', '1'])).stdout).toContain('reads no folder that looks like a dataset')
+    expect((await trove(['read', '1', 'add', 'Photos/coco/'])).stdout).toContain('is being scanned again')
+    expect(lastCall('setSourceReadAnyway')).toEqual({ id: 1, folders: ['Photos/coco'] })
+    expect((await trove(['read', '1'])).stdout.trim()).toBe('Photos/coco')
+    expect((await trove(['sources'])).stdout).toContain('read anyway: Photos/coco  (trove read 1)')
+    await trove(['read', '1', 'remove', 'Photos/coco/'])
+    expect(lastCall('setSourceReadAnyway')).toEqual({ id: 1, folders: [] })
+    expect((await trove(['read', '1', 'keep'])).stderr).toContain('usage: trove read')
+  })
+
+  test('failed lists the files of a source that could not be read and why', async () => {
+    const out = (await trove(['failed', '1', '--limit', '5'])).stdout
+    expect(out).toContain('Videos/broken.mp4  (the file could not be read: no video stream)')
+    expect(out).toContain('trove rescan 1')
+    expect(lastCall('listFailed')).toEqual({ sourceId: 1, limit: 5 })
+  })
+
+  test('exclude gives one source patterns of its own', async () => {
+    expect((await trove(['exclude', '1'])).stdout).toContain('has no exclusions of its own')
+    await trove(['exclude', '1', 'add', 'Codex/**', '*.log'])
+    expect(lastCall('setSourceIgnore')).toEqual({ id: 1, patterns: ['Codex/**', '*.log'] })
+    expect((await trove(['sources'])).stdout).toContain('its own exclusions: Codex/**, *.log')
+    await trove(['exclude', '1', 'remove', '*.log'])
+    expect(lastCall('setSourceIgnore')).toEqual({ id: 1, patterns: ['Codex/**'] })
+    expect((await trove(['exclude', '1'])).stdout.trim()).toBe('Codex/**')
+    expect((await trove(['exclude', '1', 'add'])).stderr).toContain('usage: trove exclude')
+  })
+
+  test('pause and resume', async () => {
+    expect((await trove(['pause'])).stdout).toBe('Indexing paused\n')
+    expect(lastCall('setPaused')).toEqual({ paused: true })
+    await trove(['resume'])
+    expect(lastCall('setPaused')).toEqual({ paused: false })
+  })
+
+  test('errors', async () => {
+    const engineError = await trove(['remove', '99'])
+    expect(engineError).toMatchObject({ code: 1, stderr: 'trove: no source with id 99\n' })
+    const badId = await trove(['remove', 'abc'])
+    expect(badId.code).toBe(2)
+    expect(badId.stderr).toContain('expected a numeric source id, got abc')
+    const unknown = await trove(['frobnicate'])
+    expect(unknown.code).toBe(2)
+    expect(unknown.stderr).toContain('unknown command: frobnicate')
+    const badFlag = await trove(['search', 'x', '--nope'])
+    expect(badFlag.code).toBe(2)
+  })
+
+  test('a second daemon refuses to start', async () => {
+    const r = await trove(['daemon'])
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('a trove daemon is already running')
+  })
+
+  test('stop asks the daemon to shut down', async () => {
+    expect((await trove(['stop'])).stdout).toBe('trove daemon stopped\n')
+    expect(engine.shutdownCalled).toBe(true)
+  })
+})
+
+describe('trove without a daemon', () => {
+  test('status and stop say it is not running', async () => {
+    const empty = mkdtempSync(join(tmpdir(), 'trove-cli-empty-'))
+    try {
+      expect((await trove(['status'], empty)).stdout).toBe('trove daemon is not running. Start it with: trove daemon\n')
+      expect((await trove(['stop'], empty)).stdout).toBe('trove daemon is not running\n')
+    } finally {
+      rmSync(empty, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('trove mcp', () => {
+  test('settings subcommands and refusal when disabled', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'trove-cli-mcp-'))
+    try {
+      expect((await trove(['mcp', 'status'], home)).stdout).toBe('MCP access: disabled\nScope: all sources\n')
+      const refused = await trove(['mcp'], home)
+      expect(refused.code).toBe(1)
+      expect(refused.stderr).toContain('MCP access is disabled')
+      expect(refused.stdout).toBe('')
+
+      expect((await trove(['mcp', 'enable'], home)).stdout).toBe('MCP access enabled\n')
+      const file = join(home, 'settings.json')
+      if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ mcp: { enabled: true } })
+
+      expect((await trove(['mcp', 'allow-context', '10', '12'], home)).stdout).toBe('MCP access: enabled\nAllowed contexts: 10, 12\n')
+      expect((await trove(['mcp', 'allow-source', '1'], home)).stdout).toContain('Allowed sources: 1')
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ mcp: { enabled: true, allowedContextIds: [10, 12], allowedSourceIds: [1] } })
+      await trove(['mcp', 'allow-context', '--clear'], home)
+      await trove(['mcp', 'disable'], home)
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ mcp: { enabled: false, allowedSourceIds: [1] } })
+      expect((await trove(['mcp', 'allow-context'], home)).code).toBe(2)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  test('refuses to start on a settings problem', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'trove-cli-mcp-'))
+    try {
+      writeFileSync(join(home, 'settings.json'), JSON.stringify({ mcp: { enabled: true, allowedSourceIDs: [1] } }))
+      const typo = await trove(['mcp'], home)
+      expect(typo.code).toBe(1)
+      expect(typo.stderr).toContain('unknown key under mcp: allowedSourceIDs')
+      expect(typo.stdout).toBe('')
+      writeFileSync(join(home, 'settings.json'), '{"mcp": {"enabled": true,')
+      const malformed = await trove(['mcp'], home)
+      expect(malformed.code).toBe(1)
+      expect(malformed.stderr).toContain('settings.json')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  test('serves MCP over stdio with the allow-list applied', async () => {
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ mcp: { enabled: true, allowedContextIds: [10] } }))
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [MAIN, 'mcp'],
+      env: { ...(process.env as Record<string, string>), TROVE_DATA_DIR: dir },
+      stderr: 'pipe',
+    })
+    const client = new Client({ name: 'cli-test', version: '1.0.0' })
+    await client.connect(transport)
+    try {
+      const res = (await client.callTool({ name: 'search', arguments: { query: 'budget' } })) as { content: Array<{ text: string }> }
+      expect(JSON.parse(res.content[0]!.text).results.map((r: { itemId: number }) => r.itemId)).toEqual([200])
+    } finally {
+      await client.close()
+    }
+  })
+})

@@ -1,0 +1,694 @@
+/**
+ * A full-featured in-memory Engine for development, screenshots and tests
+ * (selected with TROVE_FAKE=1). Deterministic corpus of a few thousand items
+ * across five sources on three volumes (one offline), two contexts, a cheap
+ * chip parser, keyword and "semantic" search with configurable latency, an
+ * embedder that warms up, and status events that simulate indexing progress.
+ */
+import type {
+  Context,
+  Engine,
+  EngineEvent,
+  EngineStatus,
+  Item,
+  ItemKind,
+  MediaProgress,
+  MediaStatus,
+  P2pStatus,
+  ParsedQuery,
+  Provenance,
+  SearchHit,
+  SearchResponse,
+  SkipReason,
+  Source,
+  SourceStatus,
+  Volume,
+} from '@trove/core/types'
+import { existsSync } from 'node:fs'
+import { parseQuery } from './fake-parser'
+import { clock } from '../moments'
+import { type IndexingSettings, indexingInForce } from '@trove/core/settings'
+import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MEDIA, NOUNS, PICTURE, RELATED, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
+
+export type FakeEngineOptions = {
+  /** Corpus seed. */
+  seed?: number
+  /** Approximate number of items across the default sources. */
+  itemCount?: number
+  /** Start with no sources (first run). */
+  empty?: boolean
+  /** Unix seconds used for dates and relative date chips. */
+  now?: number
+  /** Simulated latency per mode, in ms. A function lets tests make one call slow. */
+  latency?: {
+    keyword?: number | ((query: string) => number)
+    hybrid?: number | ((query: string) => number)
+  }
+  /** ms until the embedder reports ready. 0 means ready at once, Infinity never. */
+  embedderReadyAfterMs?: number
+  /** Run the indexing simulation on a timer. Tests drive it with tick() instead. */
+  simulate?: boolean
+  /** Items indexed per simulation tick (250 ms). */
+  indexRate?: number
+}
+
+type FakeItem = Item & { body: string; pages: number | null; media?: FakeMedia['found'] }
+
+type SourceRuntime = {
+  source: Source
+  /** Items with index < indexedCount are indexed; the rest are pending. */
+  indexedCount: number
+  scanning: number
+  errors: number
+}
+
+const DAY = 86_400
+const VERSION = '0.1.0-fake'
+const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+const sleep = (ms: number) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve())
+const titleCase = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+
+export class FakeEngine implements Engine {
+  private readonly rand: () => number
+  private readonly now: number
+  private readonly opts: FakeEngineOptions
+  private readonly volumes = new Map<string, Volume>()
+  private readonly sources = new Map<number, SourceRuntime>()
+  private readonly items = new Map<number, FakeItem[]>()
+  private contexts: Context[] = []
+  private paused = false
+  private embedderReady: boolean
+  private nextSourceId = 1
+  private nextItemId = 1
+  private nextContextId = 1
+  private readonly listeners = new Set<(e: EngineEvent) => void>()
+  private timer: ReturnType<typeof setInterval> | null = null
+  private closed = false
+  /** Call counts per mode, for tests. */
+  readonly calls: Array<{ query: string; mode: 'hybrid' | 'keyword' }> = []
+
+  constructor(opts: FakeEngineOptions = {}) {
+    this.opts = opts
+    this.rand = mulberry32(opts.seed ?? 7)
+    this.now = opts.now ?? Math.floor(Date.now() / 1000)
+    for (const v of VOLUMES) this.volumes.set(v.uuid, { ...v, lastSeenAt: this.now - (v.online ? 0 : 40 * DAY) })
+    const readyAfter = opts.embedderReadyAfterMs ?? 0
+    this.embedderReady = readyAfter === 0
+    if (readyAfter > 0 && Number.isFinite(readyAfter)) {
+      const t = setTimeout(() => {
+        this.embedderReady = true
+        this.emitStatus()
+      }, readyAfter)
+      t.unref?.()
+    }
+    if (!opts.empty) this.seedDefaults(opts.itemCount ?? 3200)
+    if (opts.simulate) this.ensureTimer()
+  }
+
+  // ---------- corpus ----------
+
+  private seedDefaults(total: number) {
+    for (const def of DEFAULT_SOURCES) {
+      const rt = this.createSource(def.name, def.volumeUuid, def.root)
+      this.generateItems(rt.source, Math.round(total * def.share), def.folders)
+      rt.indexedCount = this.items.get(rt.source.id)!.length
+    }
+    const documents = [...this.sources.values()].find((s) => s.source.name === 'Documents')!
+    this.addMedia(documents.source)
+    documents.indexedCount = this.items.get(documents.source.id)!.length
+    // One source still indexing so the status strip has something to show.
+    const projects = [...this.sources.values()].find((s) => s.source.name === 'Projects')!
+    projects.indexedCount = Math.floor(this.items.get(projects.source.id)!.length * 0.35)
+    const ids = (names: string[]) =>
+      [...this.sources.values()].filter((s) => names.includes(s.source.name)).map((s) => s.source.id)
+    this.contexts.push({ id: this.nextContextId++, name: 'NGO', sourceIds: ids(['NGO Shared', 'Documents']) })
+    this.contexts.push({ id: this.nextContextId++, name: 'Work', sourceIds: ids(['Projects', 'Desktop']) })
+  }
+
+  private createSource(name: string, volumeUuid: string, root: string): SourceRuntime {
+    const source: Source = {
+      id: this.nextSourceId++,
+      kind: 'folder',
+      name,
+      volumeUuid,
+      root,
+      enabled: true,
+      config: { includeCode: false, excludeGlobs: [] },
+      createdAt: this.now - 90 * DAY,
+    }
+    const rt: SourceRuntime = { source, indexedCount: 0, scanning: 0, errors: 0 }
+    this.sources.set(source.id, rt)
+    this.items.set(source.id, [])
+    return rt
+  }
+
+  private pickKind(): [ItemKind, string] {
+    const total = KIND_WEIGHTS.reduce((n, k) => n + k[2], 0)
+    let r = this.rand() * total
+    for (const [kind, ext, w] of KIND_WEIGHTS) {
+      if ((r -= w) < 0) return [kind, ext]
+    }
+    return ['document', 'docx']
+  }
+
+  private generateItems(source: Source, count: number, folders: string[]) {
+    const pick = <T,>(xs: readonly T[]) => xs[Math.floor(this.rand() * xs.length)]!
+    const list = this.items.get(source.id)!
+    for (let i = 0; i < count; i++) {
+      const subject = pick(SUBJECTS)
+      const [kind, ext] = this.pickKind()
+      const version = this.rand() < 0.25 ? ` v${1 + Math.floor(this.rand() * 4)}` : ''
+      const title = kind === 'image' ? `IMG_${4000 + Math.floor(this.rand() * 5000)}` : `${titleCase(subject)} ${pick(NOUNS)}${version}`
+      const body = [pick(SENTENCES), pick(SENTENCES), pick(SENTENCES)]
+        .map((s) => s.replace('{s}', this.rand() < 0.7 ? subject : pick(SUBJECTS)))
+        .join(' ')
+      const folder = pick(folders)
+      const file = `${title}.${ext}`
+      const mtime = this.now - Math.floor(this.rand() * 720) * DAY - Math.floor(this.rand() * DAY)
+      const hasText = !['image', 'video', 'audio', 'archive'].includes(kind)
+      list.push({
+        id: this.nextItemId++,
+        sourceId: source.id,
+        kind,
+        path: folder ? `${folder}/${file}` : file,
+        title,
+        ext,
+        size: Math.floor(2_000 + this.rand() * 4_000_000),
+        mtime,
+        birthtime: mtime - Math.floor(this.rand() * 30) * DAY,
+        inode: null,
+        contentHash: null,
+        state: hasText ? 'indexed' : 'meta_only',
+        error: null,
+        indexedAt: mtime + 60,
+        body: hasText ? body : '',
+        pages: kind === 'pdf' || kind === 'presentation' ? 1 + Math.floor(this.rand() * 40) : null,
+      })
+    }
+  }
+
+  private addMedia(source: Source) {
+    const list = this.items.get(source.id)!
+    MEDIA.forEach((m, i) => {
+      const mtime = this.now - (3 + i) * DAY
+      list.push({
+        id: this.nextItemId++, sourceId: source.id, kind: m.kind, path: `${m.folder}/${m.title}.${m.ext}`, title: m.title, ext: m.ext,
+        size: 2_000_000 + i * 750_000, mtime, birthtime: mtime, inode: null, contentHash: null, state: 'indexed', error: null,
+        indexedAt: mtime + 60, body: '', pages: null, media: m.found,
+      })
+    })
+  }
+
+  // ---------- search ----------
+
+  private vocabulary() {
+    return {
+      sources: [...this.sources.values()].map((s) => ({ id: s.source.id, name: s.source.name })),
+      contexts: this.contexts.map((c) => ({ id: c.id, name: c.name })),
+      now: this.now,
+    }
+  }
+
+  private provenance(item: FakeItem): Provenance {
+    const source = this.sources.get(item.sourceId)!.source
+    const volume = this.volumes.get(source.volumeUuid)!
+    const slash = item.path.lastIndexOf('/')
+    const mount = volume.mountPoint === '/' ? '' : volume.mountPoint
+    return {
+      sourceId: source.id,
+      sourceName: source.name,
+      volumeUuid: volume.uuid,
+      volumeName: volume.name,
+      online: volume.online,
+      folder: slash < 0 ? '' : item.path.slice(0, slash),
+      absolutePath: volume.online ? `${mount}/${source.root ? `${source.root}/` : ''}${item.path}` : null,
+    }
+  }
+
+  private latency(mode: 'hybrid' | 'keyword', query: string): number {
+    const l = this.opts.latency?.[mode]
+    if (typeof l === 'function') return l(query)
+    if (typeof l === 'number') return l
+    return mode === 'keyword' ? 8 + Math.floor(Math.random() * 25) : 120 + Math.floor(Math.random() * 160)
+  }
+
+  async search(input: { query: string; limit?: number; mode?: 'hybrid' | 'keyword' }): Promise<SearchResponse & { query: string; parsed: ParsedQuery }> {
+    const started = performance.now()
+    const mode = input.mode ?? 'hybrid'
+    this.calls.push({ query: input.query, mode })
+    const parsed = parseQuery(input.query, this.vocabulary())
+    const semantic = mode === 'hybrid' && this.embedderReady
+    await sleep(this.latency(mode, input.query))
+    const hits = this.rank(parsed, semantic).slice(0, input.limit ?? 50)
+    return { hits, tookMs: Math.round(performance.now() - started), keywordOnly: !semantic, query: input.query, parsed }
+  }
+
+  private rank(parsed: ParsedQuery, semantic: boolean): SearchHit[] {
+    const f = parsed.filters
+    const terms = words(parsed.text)
+    const related = semantic ? terms.flatMap((t) => RELATED[t] ?? []) : []
+    let sourceIds = f.sourceIds ? new Set(f.sourceIds) : null
+    if (f.contextIds) {
+      const fromContexts = new Set(this.contexts.filter((c) => f.contextIds!.includes(c.id)).flatMap((c) => c.sourceIds))
+      sourceIds = sourceIds ? new Set([...sourceIds].filter((id) => fromContexts.has(id))) : fromContexts
+    }
+    const hits: SearchHit[] = []
+    for (const [sourceId, list] of this.items) {
+      if (sourceIds && !sourceIds.has(sourceId)) continue
+      const rt = this.sources.get(sourceId)!
+      for (let index = 0; index < list.length; index++) {
+        const item = list[index]!
+        if (f.kinds && !f.kinds.includes(item.kind)) continue
+        if (f.exts && !f.exts.includes(item.ext)) continue
+        if (f.modified?.from !== undefined && item.mtime < f.modified.from) continue
+        if (f.modified?.to !== undefined && item.mtime >= f.modified.to) continue
+        if (f.pathContains && !item.path.toLowerCase().includes(f.pathContains.toLowerCase())) continue
+        const prov = this.provenance(item)
+        if (f.includeOffline === false && !prov.online) continue
+        if (item.media && terms.length) {
+          const found = mediaHit(item.kind, item.media, terms, semantic)
+          if (found) {
+            hits.push({ itemId: item.id, kind: item.kind, title: item.title, ext: item.ext, size: item.size, mtime: item.mtime, ...found, provenance: prov })
+            continue
+          }
+        }
+        const indexed = index < rt.indexedCount
+        const scored = this.score(item, terms, related, indexed)
+        if (!scored) continue
+        hits.push({
+          itemId: item.id,
+          kind: item.kind,
+          title: item.title,
+          ext: item.ext,
+          size: item.size,
+          mtime: item.mtime,
+          score: scored.score,
+          snippet: scored.snippetTerms.length ? snippet(item.body, scored.snippetTerms) : '',
+          loc: item.pages && scored.snippetTerms.length ? { page: 1 + (item.id % item.pages), charStart: 0, charEnd: 0 } : null,
+          matched: scored.matched,
+          ...(scored.snippetTerms.length ? { matchedIn: 'text' as const } : {}),
+          provenance: prov,
+        })
+      }
+    }
+    hits.sort((a, b) => b.score - a.score || b.mtime - a.mtime)
+    return hits
+  }
+
+  private score(item: FakeItem, terms: string[], related: string[], indexed: boolean) {
+    const recency = 1 - Math.min(1, (this.now - item.mtime) / (720 * DAY))
+    if (!terms.length) return { score: recency, matched: ['name' as const], snippetTerms: [] as string[] }
+    const titleWords = words(item.title)
+    const bodyWords = indexed ? words(item.body) : []
+    const hasPrefix = (ws: string[], t: string) => ws.some((w) => w.startsWith(t))
+    let score = 0
+    let inName = true
+    let inBody = true
+    for (const t of terms) {
+      const n = hasPrefix(titleWords, t)
+      const b = hasPrefix(bodyWords, t)
+      if (!n) inName = false
+      if (!b) inBody = false
+      if (!n && !b) {
+        inName = inBody = false
+        break
+      }
+      score += (n ? 3 : 0) + (b ? 1 : 0)
+    }
+    const keywordMatch = score > 0 && terms.every((t) => hasPrefix(titleWords, t) || hasPrefix(bodyWords, t))
+    const relatedHits = related.filter((r) => hasPrefix(titleWords, r) || hasPrefix(bodyWords, r))
+    if (!keywordMatch && !relatedHits.length) return null
+    const matched: SearchHit['matched'] = []
+    if (keywordMatch && inName) matched.push('name')
+    if (keywordMatch && (inBody || !inName)) matched.push('keyword')
+    if (relatedHits.length) matched.push('semantic')
+    // Semantic matches add a boost large enough to reorder the keyword list.
+    const total = (keywordMatch ? score : 0) + relatedHits.length * 2.5 + recency
+    const snippetTerms = keywordMatch && bodyWords.length ? terms : relatedHits.length && bodyWords.length ? relatedHits : []
+    return { score: total, matched, snippetTerms }
+  }
+
+  // ---------- status ----------
+
+  async status(): Promise<EngineStatus> {
+    return this.buildStatus()
+  }
+
+  private buildStatus(): EngineStatus {
+    const sources: SourceStatus[] = []
+    let active = false
+    let currentPath: string | null = null
+    const stats = { items: 0, indexed: 0, metaOnly: 0, pending: 0, errors: 0, chunks: 0, queued: 0, dbBytes: 0 }
+    for (const rt of this.sources.values()) {
+      const list = this.items.get(rt.source.id)!
+      const volume = this.volumes.get(rt.source.volumeUuid)!
+      const total = list.length + rt.scanning
+      const pending = total - rt.indexedCount
+      let state: SourceStatus['state'] = 'idle'
+      if (!volume.online) state = 'offline'
+      else if (rt.scanning > 0) state = this.paused ? 'paused' : 'scanning'
+      else if (pending > 0) state = this.paused ? 'paused' : 'indexing'
+      if ((state === 'indexing' || state === 'scanning') && !active) {
+        active = true
+        currentPath = `${volume.mountPoint === '/' ? '' : volume.mountPoint}/${rt.source.root}/${list[rt.indexedCount]?.path ?? ''}`
+      }
+      sources.push({ source: rt.source, volume, items: total, indexed: rt.indexedCount, pending, errors: this.failed.get(rt.source.id)?.length ?? rt.errors, state, lastError: null, ...(rt.source.id === 1 ? { leftOut: { hidden: { folders: 0, files: 1 }, folder: { folders: 1, files: 0 }, ...(this.datasetRead() ? {} : { dataset: { folders: 1, files: FAKE_DATASET.files } }) } } : {}) })
+      stats.items += total
+      stats.indexed += rt.indexedCount
+      stats.pending += pending
+      stats.chunks += rt.indexedCount * 3
+    }
+    stats.queued = stats.pending
+    stats.dbBytes = stats.chunks * 3_400
+    return {
+      sources,
+      stats,
+      indexing: active && this.reading
+        ? { paused: this.paused, active, currentPath: this.reading.path, chunksPerSecond: 0.2, etaSeconds: null, media: this.reading.media }
+        : { paused: this.paused, active, currentPath, chunksPerSecond: active ? 180 : 0, etaSeconds: active ? 720 : null, etaLater: active ? this.etaLater : 0 },
+      embedder: { modelId: 'fake-embedder-768', ready: this.embedderReady },
+      ...this.mediaStatus(),
+      version: VERSION,
+    }
+  }
+
+  /**
+   * What reads pictures, recordings and videos, and what writes down what is said, as far as it has come: null when
+   * all of it is here. `received` counts the shared encoder first and the speech model after it, as the real engine
+   * fetches them; `error` stands for a download that keeps failing.
+   */
+  mediaDownload: { received: number; error?: string } | null = null
+
+  setMediaDownload(download: { received: number; error?: string } | null) {
+    this.mediaDownload = download
+    this.emitStatus()
+  }
+
+  private mediaStatus(): Pick<EngineStatus, 'pictures' | 'audio' | 'video' | 'transcripts'> {
+    const on = indexingInForce(this.indexing)
+    const d = this.mediaDownload
+    const encoder = on.pictures || on.audio || on.video
+    const fetched = { encoder: !d || !encoder ? ENCODER_BYTES : Math.min(d.received, ENCODER_BYTES), speech: !d ? SPEECH_BYTES : encoder ? Math.max(0, d.received - ENCODER_BYTES) : d.received }
+    const state = (wanted: boolean, received: number, total: number): MediaStatus =>
+      !wanted ? { state: 'off' } : received >= total ? { state: 'ready' } : { state: 'downloading', received, total, ...(d?.error ? { error: d.error } : {}) }
+    return {
+      pictures: state(on.pictures, fetched.encoder, ENCODER_BYTES),
+      audio: state(on.audio, fetched.encoder, ENCODER_BYTES),
+      video: state(on.video, fetched.encoder, ENCODER_BYTES),
+      transcripts: state(on.transcripts, Math.min(fetched.speech, SPEECH_BYTES), SPEECH_BYTES),
+    }
+  }
+
+  /** Advance the indexing simulation by one step. */
+  tick() {
+    if (this.paused) return
+    const rate = this.opts.indexRate ?? 40
+    for (const rt of this.sources.values()) {
+      const volume = this.volumes.get(rt.source.volumeUuid)!
+      if (!volume.online) continue
+      if (rt.scanning > 0) {
+        const n = Math.min(rt.scanning, rate * 3)
+        rt.scanning -= n
+        return this.emitStatus()
+      }
+      const total = this.items.get(rt.source.id)!.length
+      if (rt.indexedCount < total) {
+        rt.indexedCount = Math.min(total, rt.indexedCount + rate)
+        return this.emitStatus()
+      }
+    }
+  }
+
+  private ensureTimer() {
+    if (this.timer || this.closed || !this.opts.simulate) return
+    this.timer = setInterval(() => {
+      this.tick()
+      if (!this.buildStatus().indexing.active && this.timer) {
+        clearInterval(this.timer)
+        this.timer = null
+      }
+    }, 250)
+    this.timer.unref?.()
+  }
+
+  private emitStatus() {
+    const status = this.buildStatus()
+    for (const l of this.listeners) l({ type: 'status', status })
+  }
+
+  subscribe(listener: (e: EngineEvent) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  // ---------- management ----------
+
+  async addFolder(input: { path: string; name?: string; includeCode?: boolean }): Promise<Source> {
+    await sleep(this.opts.simulate ? 80 : 0)
+    const path = input.path.replace(/\/+$/, '')
+    const work = this.volumes.get('vol-work')!
+    const onWork = work.mountPoint && path.startsWith(`${work.mountPoint}/`)
+    const volumeUuid = onWork ? 'vol-work' : 'vol-mac'
+    const root = onWork ? path.slice(work.mountPoint!.length + 1) : path.replace(/^\//, '')
+    const name = input.name ?? path.split('/').pop() ?? path
+    if ([...this.sources.values()].some((s) => s.source.volumeUuid === volumeUuid && s.source.root === root)) {
+      throw new Error(`${name} is already a source`)
+    }
+    const rt = this.createSource(name, volumeUuid, root)
+    rt.source.config.includeCode = input.includeCode ?? false
+    rt.source.createdAt = this.now
+    this.generateItems(rt.source, 240, ['', 'Notes', 'Archive'])
+    rt.scanning = 240
+    this.emitStatus()
+    this.ensureTimer()
+    return rt.source
+  }
+
+  async removeSource(input: { id: number }): Promise<void> {
+    if (!this.sources.delete(input.id)) throw new Error(`no source ${input.id}`)
+    this.items.delete(input.id)
+    this.contexts = this.contexts.map((c) => ({ ...c, sourceIds: c.sourceIds.filter((id) => id !== input.id) }))
+    this.emitStatus()
+  }
+
+  async rescanSource(input: { id: number }): Promise<void> {
+    const rt = this.sources.get(input.id)
+    if (!rt) throw new Error(`no source ${input.id}`)
+    if (!this.volumes.get(rt.source.volumeUuid)!.online) throw new Error(`${rt.source.name} is offline`)
+    rt.indexedCount = 0
+    this.emitStatus()
+    this.ensureTimer()
+  }
+
+  async listContexts(): Promise<Context[]> {
+    return this.contexts.map((c) => ({ ...c, sourceIds: [...c.sourceIds] }))
+  }
+
+  async saveContext(input: { id?: number; name: string; sourceIds: number[] }): Promise<Context> {
+    const name = input.name.trim()
+    if (!name) throw new Error('A context needs a name')
+    if (this.contexts.some((c) => c.name.toLowerCase() === name.toLowerCase() && c.id !== input.id)) {
+      throw new Error(`A context named ${name} already exists`)
+    }
+    const ctx: Context = { id: input.id ?? this.nextContextId++, name, sourceIds: [...input.sourceIds] }
+    this.contexts = [...this.contexts.filter((c) => c.id !== ctx.id), ctx]
+    return ctx
+  }
+
+  async removeContext(input: { id: number }): Promise<void> {
+    this.contexts = this.contexts.filter((c) => c.id !== input.id)
+  }
+
+  private historyOn = true
+  private opens = 0
+
+  /** The items opened, newest first, each once. */
+  private recent: number[] = []
+
+  async recordOpen(input?: { query: string; itemId: number; rank: number }): Promise<void> {
+    if (!this.historyOn) return
+    this.opens++
+    if (input) this.recent = [input.itemId, ...this.recent.filter((id) => id !== input.itemId)]
+  }
+
+  async recentOpens(input: { limit?: number }): Promise<SearchHit[]> {
+    if (!this.historyOn) return []
+    const all = [...this.items.values()].flat()
+    return this.recent.slice(0, input.limit ?? 8).flatMap((id) => {
+      const item = all.find((i) => i.id === id)
+      return item ? [{ itemId: id, kind: item.kind, title: item.title, ext: item.ext, size: item.size, mtime: item.mtime, score: 0, snippet: '', loc: null, matched: [], provenance: this.provenance(item) }] : []
+    })
+  }
+
+  async history(input: { enabled?: boolean; clear?: boolean }): Promise<{ enabled: boolean; opens: number }> {
+    if (input.enabled !== undefined) this.historyOn = input.enabled
+    if (input.clear) {
+      this.opens = 0
+      this.recent = []
+    }
+    return { enabled: this.historyOn, opens: this.opens }
+  }
+
+  indexing: IndexingSettings = {}
+  async getIndexing() {
+    return { set: this.indexing, inForce: indexingInForce(this.indexing) }
+  }
+  async setIndexing(input: IndexingSettings) {
+    this.indexing = input
+    this.emitStatus()
+  }
+  async setSourceIgnore(input: { id: number; patterns: string[] }) {
+    const s = this.sources.get(input.id)
+    if (s) s.source.config.excludeGlobs = input.patterns
+    this.emitStatus()
+  }
+  async setSourceReadAnyway(input: { id: number; folders: string[] }) {
+    const s = this.sources.get(input.id)
+    if (s) s.source.config.readAnyway = input.folders
+    this.emitStatus()
+  }
+  /** Source 1 holds a folder that looks like a dataset, until it is read anyway. */
+  private datasetRead() {
+    return this.sources.get(1)?.source.config.readAnyway?.includes(FAKE_DATASET.path) ?? false
+  }
+  async listSkipped(input: { sourceId: number }): Promise<Array<{ path: string; folder: boolean; why: SkipReason; files?: number }>> {
+    const dataset = input.sourceId === 1 && !this.datasetRead() ? [{ path: FAKE_DATASET.path, folder: true, why: 'dataset' as const, files: FAKE_DATASET.files }] : []
+    return [...dataset, { path: 'node_modules', folder: true, why: 'folder' }, { path: '.env', folder: false, why: 'hidden' }]
+  }
+  /** Files of each source that could not be read, with why; counted as the source's errors. */
+  failed = new Map<number, Array<{ path: string; error: string }>>()
+  async listFailed(input: { sourceId: number; limit?: number }) {
+    return (this.failed.get(input.sourceId) ?? []).slice(0, input.limit ?? 200)
+  }
+  /** A recording or video being read, as the real engine reports it: its path and how far into it. */
+  reading: { path: string; media: MediaProgress } | null = null
+  setReading(reading: { path: string; media: MediaProgress } | null) {
+    this.reading = reading
+    this.emitStatus()
+  }
+  /** Recordings and videos waiting, which the estimate leaves out. */
+  etaLater = 0
+  setEtaLater(n: number) {
+    this.etaLater = n
+    this.emitStatus()
+  }
+  async setPaused(input: { paused: boolean }): Promise<void> {
+    this.paused = input.paused
+    this.emitStatus()
+    if (!input.paused) this.ensureTimer()
+  }
+
+  async warm() {}
+  /** The device group, as far as the UI needs it: tests and the dev app set these directly. */
+  p2p: P2pStatus = { enabled: false, id: null, name: 'This Mac', relay: true, address: null, sharedSourceIds: [], keepText: false, recovery: false, waiting: [], transfers: [], peers: [] }
+  async p2pStatus() {
+    return structuredClone(this.p2p)
+  }
+  async peerInvite() {
+    Object.assign(this.p2p, { enabled: true, id: 'self' })
+    return { invite: 'trove2.fake-invite', expiresAt: Math.floor(Date.now() / 1000) + 600 }
+  }
+  async peerJoin(input: { invite: string }) {
+    if (!input.invite.startsWith('trove')) throw new Error('that is not a trove invite')
+    Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', files: 0, sources: [] }] })
+    return { id: 'dev-a', name: 'Studio Mac' }
+  }
+  async removePeer(input: { id: string; code?: string }) {
+    if (this.p2p.recovery && input.code !== 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA') throw new Error('that is not the recovery code of this group')
+    this.p2p.peers = this.p2p.peers.filter((p) => p.id !== input.id)
+  }
+  async peerRecovery() {
+    this.p2p.recovery = true
+    return { code: 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA' }
+  }
+  async leaveGroup() {
+    Object.assign(this.p2p, { enabled: false, id: null, peers: [], waiting: [], transfers: [] })
+  }
+  async setPeerAddress() {}
+  async setShared(input: { sourceIds: number[] }) {
+    this.p2p.sharedSourceIds = input.sourceIds
+  }
+  async cancelRemoteFile(input: { device: string; itemId: number }) {
+    const other = (x: { device: string; itemId: number }) => x.device !== input.device || x.itemId !== input.itemId
+    this.p2p.waiting = this.p2p.waiting.filter(other)
+    this.p2p.transfers = this.p2p.transfers.filter(other)
+  }
+  async setKeepText() {}
+  async getRemoteText(): Promise<{ title: string; text: string; truncated: boolean }> {
+    throw new Error('not connected')
+  }
+  getRemoteFile: Engine['getRemoteFile'] = async () => {
+    throw new Error('not connected')
+  }
+
+  /** The pictures and videos among the media items show a small picture; everything else keeps its icon. */
+  thumbnail: Engine['thumbnail'] = async (input) => {
+    const item = [...this.items.values()].flat().find((i) => i.id === input.itemId)
+    return item?.media && item.kind !== 'audio' && existsSync(PICTURE) ? { path: PICTURE } : null
+  }
+
+  async getItemText(input: { itemId: number; maxChars?: number }) {
+    for (const list of this.items.values()) {
+      const item = list.find((i) => i.id === input.itemId)
+      if (!item) continue
+      const { body, pages: _pages, media: _media, ...rest } = item
+      const max = input.maxChars ?? 20_000
+      return { item: rest, provenance: this.provenance(item), text: body.slice(0, max), truncated: body.length > max }
+    }
+    throw new Error(`no item ${input.itemId}`)
+  }
+
+  /** Mount or unmount a volume (dev and tests). */
+  setVolumeOnline(uuid: string, online: boolean) {
+    const v = this.volumes.get(uuid)
+    if (!v) return
+    const mountPoint = online ? (v.mountPoint ?? `/Volumes/${v.name}`) : null
+    const next = { ...v, online, mountPoint, lastSeenAt: this.now }
+    this.volumes.set(uuid, next)
+    for (const l of this.listeners) l({ type: 'volume', volume: next })
+    this.emitStatus()
+  }
+
+  async shutdown(): Promise<void> {
+    this.closed = true
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    this.listeners.clear()
+  }
+}
+
+/** Window of the body around the first match, with matched words wrapped in \u0001 ... \u0002. */
+function snippet(body: string, terms: string[]): string {
+  const lower = body.toLowerCase()
+  let at = -1
+  for (const t of terms) {
+    const m = new RegExp(`(^|[^\\p{L}\\p{N}])${escape(t)}`, 'u').exec(lower)
+    if (m && (at < 0 || m.index < at)) at = m.index + m[1]!.length
+  }
+  const start = at < 40 ? 0 : body.lastIndexOf(' ', at - 30) + 1
+  let text = body.slice(start, start + 140)
+  if (start + 140 < body.length) text = `${text.slice(0, text.lastIndexOf(' '))}…`
+  if (start > 0) text = `…${text}`
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])(${terms.map(escape).join('|')})[\\p{L}\\p{N}]*`, 'giu')
+  return text.replace(re, (m) => `\u0001${m}\u0002`)
+}
+
+/** A picture, recording or video found by what it shows, how it sounds or the words in it, as the real engine returns it. */
+function mediaHit(kind: ItemKind, found: FakeMedia['found'], terms: string[], semantic: boolean): Pick<SearchHit, 'score' | 'snippet' | 'loc' | 'matched' | 'matchedIn'> | null {
+  const said = found.words ? words(found.words) : []
+  const inWords = terms.some((t) => said.some((w) => w.startsWith(t)))
+  // What a picture shows and how a recording sounds are compared by the model: not without it.
+  if (!inWords && !(semantic && terms.some((t) => found.about.includes(t)))) return null
+  const text = inWords ? snippet(found.words!, terms) : ''
+  return {
+    score: inWords ? 9 : 8,
+    snippet: found.second === undefined ? text : `at ${clock(found.second)}${text ? `: ${text}` : ''}`,
+    loc: found.second === undefined ? null : { charStart: 0, charEnd: 0, second: found.second },
+    matched: inWords ? ['keyword', 'semantic'] : ['semantic'],
+    matchedIn: inWords ? 'text' : kind === 'audio' ? 'sound' : 'picture',
+  }
+}
+
+function escape(s: string) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}

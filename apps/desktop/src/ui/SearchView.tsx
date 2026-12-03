@@ -1,0 +1,594 @@
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { FloatingLayer } from '@gpuix/react/floating'
+import { FILE_MANAGER, keys, MAC, MACHINE, mod } from '../platform'
+import { useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
+import type { Chip, ItemKind, SearchHit } from '@trove/core/types'
+
+import { excerptOf, formatCount, formatDate, formatSize, hitKey, matchedBy, parseSnippet, splitMoment, whereLine } from '../format'
+import { clock } from '../moments'
+import { RADIUS, TYPE, type Theme } from '../theme'
+import type { FileAction, FooterInfo } from './App'
+import { Badge, ChipView, EmptyState, Footer, Hint, Keys, KindIcon, MenuItems, menuSurface, SearchGlyph, type MenuItem } from './components'
+import type { SearchSession, SearchSnapshot } from './search-session'
+import type { Connection } from './use-engine'
+
+export const ROW_HEIGHT = 54
+const WINDOW = 40
+const LIST_PADDING = 6
+const LIST_WIDTH = 330
+/** The most of a file read for the passage beside a result. A match further in shows the engine's own snippet. */
+const PREVIEW_MAX_CHARS = 60_000
+
+/** The kinds a tab under the field narrows to. `raw` is the word the parser reads as that kind; `words` are the ones a typed filter may use. */
+const KIND_TABS = [
+  { id: 'pdf', label: 'PDFs', raw: 'pdf', words: ['pdf', 'pdfs'] },
+  { id: 'document', label: 'Documents', raw: 'document', words: ['doc', 'docs', 'document', 'documents'] },
+  { id: 'image', label: 'Pictures', raw: 'image', words: ['image', 'images', 'photo', 'photos', 'picture', 'pictures'] },
+  { id: 'audio', label: 'Recordings', raw: 'recording', words: ['audio', 'recording', 'recordings'] },
+  { id: 'video', label: 'Videos', raw: 'video', words: ['video', 'videos', 'movie', 'movies', 'clip', 'clips'] },
+] as const
+const tabOf = (chip: Chip) => (chip.kind === 'kind' ? KIND_TABS.find((k) => (k.words as readonly string[]).includes(chip.raw.toLowerCase())) : undefined)
+
+type Props = {
+  t: Theme
+  session: SearchSession
+  snap: SearchSnapshot
+  conn: Connection
+  summon: number
+  footer: FooterInfo
+  /** The moment Enter opens the selected result at, when its app can be told one. */
+  openAt: number | null
+  onAction: (kind: FileAction, hit: SearchHit | null) => void
+  onAddFolder: () => void
+  onEscapeEmpty: () => void
+  onOpenSources: () => void
+}
+
+export function SearchView({ t, session, snap, conn, summon, footer, openAt, onAction, onAddFolder, onEscapeEmpty, onOpenSources }: Props) {
+  const renderer = useGpuixRequired()
+  const inputRef = useRef<PublicInstance>(null)
+  const listRef = useRef<PublicInstance>(null)
+  const visible = useRef({ start: 0, end: 0 })
+  const [start, setStart] = useState(0)
+  /** The item of the actions menu the arrow keys are on; null while it is closed. */
+  const [menu, setMenu] = useState<number | null>(null)
+  /** The small pictures asked for so far, so a row scrolled back into view has its own at once. */
+  const thumbs = useRef(new Map<string, Promise<string | null>>())
+  /** The text read for the passage beside a result, so going back to one shows it at once. */
+  const texts = useRef(new Map<string, Promise<string>>())
+  const engine = conn.engine
+  const thumbOf = useCallback(
+    (hit: SearchHit): Promise<string | null> => {
+      if (!engine) return Promise.resolve(null)
+      const key = `${hit.itemId}:${hit.mtime}:${hit.loc?.second ?? 0}`
+      let p = thumbs.current.get(key)
+      if (!p) {
+        p = engine.thumbnail({ itemId: hit.itemId, ...(hit.loc?.second ? { second: hit.loc.second } : {}) }).then((r) => r?.path ?? null, () => null)
+        thumbs.current.set(key, p)
+      }
+      return p
+    },
+    [engine],
+  )
+  const textOf = useCallback(
+    (hit: SearchHit): Promise<string> => {
+      const at = hit.loc?.charStart ?? 0
+      // Another device is not asked for text on every move of the selection, and a picture has none beyond its snippet.
+      if (!engine || hit.provenance.device || hit.kind === 'image' || at > PREVIEW_MAX_CHARS - 1000) return Promise.resolve('')
+      const key = `${hit.itemId}:${hit.mtime}:${at}`
+      let p = texts.current.get(key)
+      if (!p) {
+        p = engine.getItemText({ itemId: hit.itemId, maxChars: Math.min(PREVIEW_MAX_CHARS, (hit.loc?.charEnd ?? 0) + 1200) }).then((r) => r.text, () => '')
+        texts.current.set(key, p)
+      }
+      return p
+    },
+    [engine],
+  )
+  const { hits, selected } = snap
+
+  // New result set: back to the top.
+  useEffect(() => {
+    setStart(0)
+    visible.current = { start: 0, end: 0 }
+    if (listRef.current) renderer.scrollToItem?.(listRef.current.id, 0)
+  }, [snap.resultsVersion, renderer])
+
+  // Summon: focus the field and select its text so typing replaces the last query.
+  useEffect(() => {
+    setMenu(null)
+    if (summon === 0 || !inputRef.current) return
+    session.loadRecent()
+    renderer.focusElement?.(inputRef.current.id)
+    // No select-all API on <input>; replay the editor's own Cmd+A binding.
+    ;(renderer as { simulateKeystrokes?: (keys: string) => void }).simulateKeystrokes?.(MAC ? 'cmd-a' : 'ctrl-a')
+  }, [summon, renderer, session])
+
+  // Keep the selected row mounted (windowed list) and inside the viewport.
+  useEffect(() => {
+    if (selected < start || selected >= start + WINDOW) setStart(Math.max(0, selected - WINDOW / 2))
+    const list = listRef.current
+    if (!list) return
+    const { start: vs, end: ve } = visible.current
+    if (selected <= vs) renderer.scrollToItem?.(list.id, selected)
+    else if (selected >= ve - 1) {
+      const viewport = renderer.getListScrollTop?.(list.id)?.[2] ?? ROW_HEIGHT * 5
+      renderer.scrollToItem?.(list.id, selected, -(viewport - ROW_HEIGHT - 2 * LIST_PADDING))
+    }
+  }, [selected]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const chips: Chip[] = [...snap.committed.map((c) => c.chip), ...snap.draftChips]
+  const kindTab = chips.map(tabOf).find(Boolean)
+  const pickKind = (tab: (typeof KIND_TABS)[number] | null) => session.setKind(tab && tab.id !== kindTab?.id ? tab.raw : null, tab?.label)
+  const firstRun = conn.status !== null && conn.status.sources.length === 0
+  const status = conn.status
+  const idle = !snap.query.trim()
+  const noResults = !idle && snap.phase !== 'none' && hits.length === 0 && !snap.loading && !snap.hybridPending
+
+  /** What widens a search that found nothing, the likeliest first. Cmd and its number runs one. */
+  const relaxations: Array<{ label: string; run: () => void }> = noResults
+    ? [
+        ...chips.map((chip, i) => ({
+          label: `Search without ${chip.label}`,
+          run: () => (chip.kind === 'kind' && i < snap.committed.length ? session.setKind(null) : session.removeChipAt(i)),
+        })),
+        ...(snap.weaker ? [{ label: `Show ${formatCount(snap.weaker)} weaker ${snap.weaker === 1 ? 'match' : 'matches'}`, run: () => session.toggleWeak() }] : []),
+        ...(snap.draft.includes('"') ? [{ label: 'Search the words without the quotes', run: () => session.input(snap.draft.replaceAll('"', '')) }] : []),
+      ].slice(0, 9)
+    : []
+
+  const chosen = session.selectedHit()
+  const actions: MenuItem[] = [
+    { id: 'action-open', label: openAt === null ? 'Open' : `Open at ${clock(openAt)}`, keys: '↵', disabled: !chosen, run: () => onAction('open', session.selectedHit()) },
+    { id: 'action-reveal', label: `Show in ${FILE_MANAGER}`, keys: keys('↵'), disabled: !chosen, run: () => onAction('reveal', session.selectedHit()) },
+    { id: 'action-copy', label: 'Copy path', keys: keys('⇧', 'C'), disabled: !chosen, run: () => onAction('copy', session.selectedHit()) },
+    ...(MAC ? [{ id: 'action-quicklook', label: 'Quick Look', keys: keys('Y'), disabled: !chosen, run: () => onAction('quickLook', session.selectedHit()) }] : []),
+    ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', label: snap.showWeak ? 'Hide weaker matches' : `Show ${formatCount(snap.weaker)} weaker`, keys: keys('.'), run: () => session.toggleWeak() }] : []),
+    { id: 'action-sources', label: 'Sources and settings', keys: keys(','), run: onOpenSources },
+  ]
+  const moveMenu = (delta: number) => {
+    let next = menu ?? 0
+    for (let i = 0; i < actions.length; i++) {
+      next = (next + delta + actions.length) % actions.length
+      if (!actions[next]!.disabled) break
+    }
+    setMenu(next)
+  }
+  const firstEnabled = Math.max(0, actions.findIndex((a) => !a.disabled))
+
+  const onKeyDown = (event: KeyEvent) => {
+    const cmd = mod(event)
+    const shift = event.modifiers?.shift ?? false
+    const key = event.key ?? ''
+    if (menu !== null && (key === 'down' || key === 'up' || key === 'escape')) {
+      if (key === 'escape') setMenu(null)
+      else moveMenu(key === 'down' ? 1 : -1)
+    } else if (key === 'k' && cmd) setMenu(menu === null ? firstEnabled : null)
+    else if (cmd && /^[1-9]$/.test(key)) {
+      // With nothing found the numbers widen the search; otherwise they open the nth result in view.
+      const relax = relaxations[Number(key) - 1]
+      const hit = session.getSnapshot().hits[visible.current.start + Number(key) - 1]
+      if (relax) relax.run()
+      else if (hit) onAction('open', hit)
+    } else if (key === 'down') session.move(1)
+    else if (key === 'up') session.move(-1)
+    else if (key === 'pagedown') session.move(6)
+    else if (key === 'pageup') session.move(-6)
+    else if (key === 'tab') {
+      // Through All and the kinds, and round again.
+      const at = kindTab ? KIND_TABS.indexOf(kindTab) + 1 : 0
+      const next = (at + (shift ? -1 : 1) + KIND_TABS.length + 1) % (KIND_TABS.length + 1)
+      session.setKind(next ? KIND_TABS[next - 1]!.raw : null, next ? KIND_TABS[next - 1]!.label : '')
+    } else if (key === 'escape') {
+      if (!session.clear()) onEscapeEmpty()
+    }
+    // Plain Enter is the input's Submit action; only Cmd+Enter lands here.
+    else if (key === 'enter' && cmd) onAction('reveal', session.selectedHit())
+    // Cmd+C is consumed by the field's Copy action, so copying the path is Cmd+Shift+C.
+    else if (key === 'c' && cmd && shift) onAction('copy', session.selectedHit())
+    else if (key === 'y' && cmd) onAction('quickLook', session.selectedHit())
+    else if (key === ',' && cmd) onOpenSources()
+    else if (key === '.' && cmd) session.toggleWeak()
+    else return
+    event.preventDefault()
+  }
+  const onSubmit = () => {
+    if (menu === null) return onAction('open', session.selectedHit())
+    const item = actions[menu]
+    setMenu(null)
+    if (item && !item.disabled) item.run()
+  }
+
+  const split = (
+    <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'row' }}>
+      <div style={{ width: LIST_WIDTH, flexShrink: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        {idle && (
+          <div style={{ display: 'flex', alignItems: 'flex-end', height: 28, paddingLeft: 18, paddingBottom: 2, flexShrink: 0 }}>
+            <text testId="recent" style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500 }}>Recently opened</text>
+          </div>
+        )}
+        <virtual-list
+          ref={listRef}
+          testId="results"
+          itemCount={hits.length}
+          windowStart={start}
+          estimatedItemHeight={ROW_HEIGHT}
+          overdraw={ROW_HEIGHT * 4}
+          style={{ flexGrow: 1, minHeight: 0, paddingTop: LIST_PADDING, paddingBottom: LIST_PADDING, scrollbarColor: t.scrollbar, scrollbarWidth: 5 }}
+          onVisibleRange={(e) => {
+            const vs = Math.floor(e.startIndex ?? 0)
+            const ve = Math.floor(e.endIndex ?? vs)
+            visible.current = { start: vs, end: ve }
+            if (vs < start + 5 || ve > start + WINDOW - 5) setStart(Math.max(0, vs - WINDOW / 4))
+          }}
+        >
+          {hits.slice(start, start + WINDOW).map((hit, i) => (
+            <Row
+              key={hitKey(hit)}
+              hit={hit}
+              t={t}
+              index={start + i}
+              selected={start + i === selected}
+              onPick={(index) => session.select(index)}
+              onOpen={(h) => onAction('open', h)}
+              thumbOf={thumbOf}
+            />
+          ))}
+        </virtual-list>
+      </div>
+      <div style={{ width: 1, backgroundColor: t.separator, flexShrink: 0 }} />
+      {chosen && <Preview key={hitKey(chosen)} t={t} hit={chosen} thumbOf={thumbOf} textOf={textOf} />}
+    </div>
+  )
+
+  let body
+  if (!conn.engine && conn.error) {
+    body = (
+      <EmptyState
+        t={t}
+        testId="unreachable"
+        title={"Can't reach the Trove indexer"}
+        body="Trove keeps retrying. Searches start as soon as it answers."
+      />
+    )
+  } else if (firstRun) {
+    body = (
+      <EmptyState
+        t={t}
+        testId="welcome"
+        title="Welcome to Trove"
+        body={`Add a folder and Trove indexes it, so you can find any file by name or content.\nEverything stays on this ${MACHINE}.`}
+        action={{ label: 'Add a Folder…', onClick: onAddFolder }}
+      />
+    )
+  } else if (idle && !hits.length) {
+    const source = status?.sources[0]?.source.name
+    const context = conn.contexts[0]?.name.split(/\s+/)[0]
+    const examples = [
+      { query: 'invoice pdf', means: 'a kind of file' },
+      { query: 'notes last week', means: 'when it changed' },
+      ...(source ? [{ query: `budget in ${source}`, means: 'one source' }] : []),
+      ...(context ? [{ query: `@${context} report`, means: 'a context' }] : []),
+      { query: '"annual report"', means: 'an exact phrase' },
+    ]
+    body = (
+      <EmptyState
+        t={t}
+        testId="idle"
+        title={status ? `Search ${formatCount(status.stats.items)} items in ${status.sources.length} ${status.sources.length === 1 ? 'source' : 'sources'}` : 'Search your files'}
+        body="By name, by the words inside, or by what a file is about. Filters work as you type."
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 14 }}>
+          {examples.map((e, i) => (
+            <div key={e.query} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <div
+                testId={`example-${i}`}
+                role="button"
+                aria-label={`Search ${e.query}`}
+                onClick={() => session.setQuery(e.query)}
+                style={{ display: 'flex', alignItems: 'center', height: 24, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control, backgroundColor: t.chip, cursor: 'pointer', hover: { backgroundColor: t.chipHover } }}
+              >
+                <text style={{ color: t.text, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{e.query}</text>
+              </div>
+              <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{e.means}</text>
+            </div>
+          ))}
+        </div>
+      </EmptyState>
+    )
+  } else if (noResults) {
+    body = (
+      <EmptyState
+        t={t}
+        testId="no-results"
+        title="No results"
+        body={relaxations.length ? 'Nothing matches all of that. Widen the search:' : 'Try fewer or different words. Words in "quotes" must appear exactly as typed.'}
+      >
+        {relaxations.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10, alignItems: 'stretch' }}>
+            {relaxations.map((r, i) => (
+              <div
+                key={r.label}
+                testId={`relax-${i}`}
+                role="button"
+                aria-label={r.label}
+                onClick={r.run}
+                style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 14, height: 30, paddingLeft: 10, paddingRight: 6, borderRadius: RADIUS.control, backgroundColor: t.button, cursor: 'pointer', hover: { backgroundColor: t.buttonHover } }}
+              >
+                <text style={{ color: t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{r.label}</text>
+                <Keys t={t} keys={keys(String(i + 1))} />
+              </div>
+            ))}
+          </div>
+        )}
+      </EmptyState>
+    )
+  } else {
+    body = split
+  }
+
+  return (
+    <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      {/* Search field: the filters lifted out of the text stand before it, as tokens. The top padding clears the hidden titlebar strip. */}
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10, height: 54, paddingTop: 6, paddingLeft: 18, paddingRight: 18, flexShrink: 0 }}>
+        <SearchGlyph color={t.tertiary} />
+        <div testId="chips" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0, marginRight: chips.some((c) => !tabOf(c)) ? 0 : -10 }}>
+          {/* A kind its tab already shows is not said twice. */}
+          {chips.map((chip, i) => (tabOf(chip) ? null : <ChipView key={`${chip.kind}:${chip.raw}:${i}`} t={t} label={chip.label} testId={`chip-${i}`} onRemove={() => session.removeChipAt(i)} />))}
+        </div>
+        <input
+          ref={inputRef}
+          testId="query"
+          autoFocus
+          value={snap.inputValue}
+          placeholder={chips.length ? '' : 'Search files, folders and drives'}
+          onChange={(e) => session.input(e.value ?? '')}
+          onSubmit={onSubmit}
+          onKeyDown={onKeyDown}
+          theme={{ caret: t.accent }}
+          style={{ flexGrow: 1, minWidth: 80, fontSize: TYPE.query, lineHeight: 28, height: 28, color: t.text, selectionColor: t.selection }}
+        />
+      </div>
+
+      {/* Kinds and result meta. */}
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12, height: 34, paddingLeft: 12, paddingRight: 18, paddingBottom: 8, flexShrink: 0 }}>
+        <div testId="kinds" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+          <KindTab t={t} id="all" label="All" active={!kindTab} onPick={() => pickKind(null)} />
+          {KIND_TABS.map((k) => (
+            <KindTab key={k.id} t={t} id={k.id} label={k.label} active={kindTab?.id === k.id} onPick={() => pickKind(k)} />
+          ))}
+        </div>
+        <text testId="meta" style={{ color: t.tertiary, fontSize: TYPE.caption, flexGrow: 1, minWidth: 0, textAlign: 'right', whiteSpace: 'nowrap', textOverflow: 'ellipsis-start' }}>
+          {resultMeta(snap, conn.status?.embedder.ready ?? true)}
+        </text>
+      </div>
+
+      <div style={{ height: 1, backgroundColor: t.separator, flexShrink: 0 }} />
+      <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{body}</div>
+
+      <Footer t={t} {...footer}>
+        <div testId="hints" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 14, flexShrink: 0 }}>
+          <Hint t={t} keys={'↵'} label={openAt === null ? 'Open' : `Open at ${clock(openAt)}`} />
+          <Hint t={t} keys={keys('↵')} label="Reveal" />
+          <div style={{ flexShrink: 0 }}>
+            <Hint t={t} testId="actions" keys={keys('K')} label="Actions" onClick={() => setMenu(menu === null ? firstEnabled : null)} />
+            {menu !== null && (
+              <FloatingLayer side="top" align="end" sideOffset={10} onMouseDownOutside={() => setMenu(null)} style={menuSurface(t)}>
+                <MenuItems t={t} items={actions} active={menu} onDone={() => setMenu(null)} />
+              </FloatingLayer>
+            )}
+          </div>
+        </div>
+      </Footer>
+    </div>
+  )
+}
+
+function KindTab({ t, id, label, active, onPick }: { t: Theme; id: string; label: string; active: boolean; onPick: () => void }) {
+  return (
+    <div
+      testId={`kind-${id}`}
+      role="button"
+      aria-label={label}
+      aria-selected={active}
+      onClick={onPick}
+      style={{ display: 'flex', alignItems: 'center', height: 24, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', backgroundColor: active ? t.button : undefined, hover: active ? undefined : { backgroundColor: t.hoverRow } }}
+    >
+      <text style={{ color: active ? t.text : t.secondary, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{label}</text>
+    </div>
+  )
+}
+
+/** "48 results · 12 ms · keyword + semantic". */
+export function resultMeta(snap: SearchSnapshot, embedderReady: boolean): string {
+  if (!snap.query.trim() || snap.phase === 'none') return snap.loading ? 'Searching' : ''
+  const count = `${formatCount(snap.hits.length)}${snap.hits.length >= 200 ? '+' : ''} ${snap.hits.length === 1 ? 'result' : 'results'}`
+  let semantic: string
+  if (!embedderReady) semantic = 'semantic results warming up'
+  else if (snap.phase === 'hybrid') semantic = snap.keywordOnly ? 'keyword only' : 'keyword + semantic'
+  else semantic = snap.hybridPending ? 'semantic pending' : 'keyword only'
+  const weaker = snap.weaker ? ` · ${formatCount(snap.weaker)} weaker (${keys('.')})` : ''
+  // A filter that matched nothing was searched as words: say so, or the results pass for that period's.
+  const dropped = snap.dropped.length ? `Nothing for ${snap.dropped.join(', ')}, searched as words · ` : ''
+  return `${dropped}${count}${weaker} · ${snap.tookMs} ms · ${semantic}`
+}
+
+/** The small picture of a picture or a video on this machine, once it is made; null until then, and for any other file. */
+function useThumb(hit: SearchHit, thumbOf: (hit: SearchHit) => Promise<string | null>): string | null {
+  const pictured = hit.provenance.online && !hit.provenance.device && (hit.kind === 'image' || hit.kind === 'video')
+  const [thumb, setThumb] = useState<string | null>(null)
+  useEffect(() => {
+    if (!pictured) return
+    let live = true
+    void thumbOf(hit).then((path) => live && setThumb(path))
+    return () => {
+      live = false
+    }
+  }, [pictured, thumbOf, hit])
+  return thumb
+}
+
+const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf }: {
+  hit: SearchHit
+  t: Theme
+  index: number
+  selected: boolean
+  onPick: (i: number) => void
+  onOpen: (hit: SearchHit) => void
+  thumbOf: (hit: SearchHit) => Promise<string | null>
+}) {
+  const offline = !hit.provenance.online
+  // A picture or a video on this machine shows itself in place of its icon, once that is made.
+  const thumb = useThumb(hit, thumbOf)
+  const { text, terms } = parseSnippet(hit.snippet)
+  // A recording's or a video's moment goes in a badge, as a page does; the words stay as the snippet.
+  const { moment, words: snippet } = splitMoment(hit, text)
+  const how = snippet ? null : matchedBy(hit)
+  return (
+    <div style={{ height: ROW_HEIGHT, paddingTop: 1, paddingBottom: 1, paddingLeft: 8, paddingRight: 8 }}>
+      <div
+        testId={`row-${index}`}
+        role="option"
+        aria-selected={selected}
+        aria-label={hit.title}
+        onClick={(e) => (e.clickCount === 2 ? onOpen(hit) : onPick(index))}
+        style={{
+          display: 'flex',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          height: ROW_HEIGHT - 2,
+          overflow: 'hidden',
+          paddingRight: 10,
+          borderRadius: RADIUS.row,
+          backgroundColor: selected ? t.selectedRow : 'transparent',
+          hover: selected ? undefined : { backgroundColor: t.hoverRow },
+        }}
+      >
+        {/* The one accent of the list: which row Enter acts on. */}
+        <div style={{ width: 3, height: 22, borderRadius: 2, flexShrink: 0, backgroundColor: selected ? t.accent : 'transparent' }} />
+        {thumb ? (
+          <img testId={`thumb-${index}`} src={thumb} objectFit="cover" style={{ width: 32, height: 32, borderRadius: RADIUS.row, flexShrink: 0, opacity: offline ? 0.55 : 1 }} />
+        ) : (
+          <KindIcon t={t} kind={hit.kind} dim={offline} />
+        )}
+        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', flexGrow: 1, minWidth: 0, gap: 3 }}>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <Runs text={hit.title} terms={terms} color={offline ? t.secondary : t.text} wash={t.matchWash} size={TYPE.body} weight={500} />
+            {hit.loc?.page !== undefined && <Badge t={t} label={`p. ${hit.loc.page}`} />}
+            {moment && <Badge t={t} testId={`moment-${index}`} label={moment} />}
+            {offline && <Badge t={t} tone="warn" label="Offline" />}
+            {hit.provenance.device && <Badge t={t} label={hit.provenance.device.name} />}
+          </div>
+          {snippet ? (
+            <Runs text={snippet} terms={terms} color={t.secondary} wash={t.matchWash} size={TYPE.small} weight={400} />
+          ) : how ? (
+            <text testId={`how-${index}`} style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{how}</text>
+          ) : (
+            <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{whereLine(hit.provenance)}</text>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+})
+
+const KIND_NAME: Record<ItemKind, string> = {
+  pdf: 'PDF',
+  document: 'Document',
+  spreadsheet: 'Spreadsheet',
+  presentation: 'Presentation',
+  text: 'Text',
+  code: 'Code',
+  image: 'Picture',
+  audio: 'Recording',
+  video: 'Video',
+  archive: 'Archive',
+  other: 'File',
+}
+
+/** The selected result at length: what it is, where it is, and the passage that found it with more of the file around it. */
+function Preview({ t, hit, thumbOf, textOf }: {
+  t: Theme
+  hit: SearchHit
+  thumbOf: (hit: SearchHit) => Promise<string | null>
+  textOf: (hit: SearchHit) => Promise<string>
+}) {
+  const p = hit.provenance
+  const thumb = useThumb(hit, thumbOf)
+  const { text, terms } = parseSnippet(hit.snippet)
+  const { moment, words: snippet } = splitMoment(hit, text)
+  const [more, setMore] = useState('')
+  useEffect(() => {
+    let live = true
+    // Not for every row the selection passes on its way down the list.
+    const timer = setTimeout(() => void textOf(hit).then((full) => live && setMore(excerptOf(full, snippet, hit.loc?.charStart ?? 0))), 120)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [hit, textOf, snippet])
+  const passage = more || snippet
+  const how = matchedBy(hit)
+  const found =
+    hit.loc?.page !== undefined ? `On page ${hit.loc.page}` : moment ? `At ${moment}` : passage ? (hit.snippet ? 'Matching text' : 'From the file') : null
+  const kind = hit.ext && hit.ext.length <= 5 ? hit.ext.toUpperCase() : KIND_NAME[hit.kind]
+  const where = !p.online
+    ? { text: `On ${p.volumeName}, which is not connected. Connect it to open this file.`, color: t.warn }
+    : p.device
+      ? { text: `On ${p.device.name}. Opening it copies it to Downloads on this ${MACHINE}.`, color: t.secondary }
+      : null
+  return (
+    <div testId="preview" style={{ flexGrow: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 16, paddingBottom: 14, paddingLeft: 20, paddingRight: 20, overflow: 'hidden' }}>
+      {thumb && <img testId="preview-picture" src={thumb} objectFit="cover" style={{ width: '100%', height: 150, borderRadius: RADIUS.card, flexShrink: 0 }} />}
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: 12, flexShrink: 0 }}>
+        {!thumb && <KindIcon t={t} kind={hit.kind} dim={!p.online} size={44} />}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flexGrow: 1, minWidth: 0 }}>
+          <text testId="preview-title" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, lineHeight: 20, lineClamp: 2 }}>{hit.title}</text>
+          <text style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+            {[kind, formatSize(hit.size), `modified ${formatDate(hit.mtime)}`, ...(hit.copies ? [`${hit.copies} ${hit.copies === 1 ? 'copy' : 'copies'} elsewhere`] : [])].join(' · ')}
+          </text>
+        </div>
+      </div>
+
+      {(found || how) && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flexGrow: 1, minHeight: 0, overflow: 'hidden' }}>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            {found && <text style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{found}</text>}
+            {how && <text style={{ color: t.tertiary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{found ? `· ${how}` : how}</text>}
+          </div>
+          {passage && (
+            <div testId="preview-text" highlight={terms.map((query) => ({ query, color: t.matchWash, radius: 3 }))} style={{ minWidth: 0 }}>
+              <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 19, lineClamp: thumb ? 4 : 11 }}>{passage}</text>
+            </div>
+          )}
+        </div>
+      )}
+      {!found && !how && <div style={{ flexGrow: 1 }} />}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flexShrink: 0, borderTopWidth: 1, borderColor: t.separator, paddingTop: 10 }}>
+        <text testId="preview-where" style={{ color: t.tertiary, fontSize: TYPE.caption, lineHeight: 16, lineClamp: 2 }}>{whereLine(p)}</text>
+        {where && <text style={{ color: where.color, fontSize: TYPE.caption, lineHeight: 16 }}>{where.text}</text>}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Matched terms get GPUIX's native highlight wash. Inline styled runs are not
+ * possible: sibling <text> nodes in a block stack as lines, nested <text> becomes a div.
+ */
+function Runs({ text, terms, color, wash, size, weight }: {
+  text: string
+  terms: string[]
+  color: string
+  wash: string
+  size: number
+  weight: number
+}) {
+  return (
+    <div highlight={terms.map((query) => ({ query, color: wash, radius: 3 }))} style={{ minWidth: 0, flexShrink: 1 }}>
+      <text style={{ color, fontSize: size, fontWeight: weight, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{text}</text>
+    </div>
+  )
+}

@@ -1,0 +1,38 @@
+{
+ "shift_jis": {
+  "text": "ボランティア会議の議事録です。学校の台所の屋根を修理することが決まりました。",
+  "hex": "837b8389839383658342834189ef8b6382cc8b638e96985e82c582b781428a778d5a82cc91e48f8a82cc89ae8daa82f08f43979d82b782e982b182c682aa8c8882dc82e882dc82b582bd8142"
+ },
+ "euc-jp": {
+  "text": "ボランティア会議の議事録です。学校の台所の屋根を修理することが決まりました。",
+  "hex": "a5dca5e9a5f3a5c6a5a3a5a2b2f1b5c4a4ceb5c4bbf6cfbfa4c7a4b9a1a3b3d8b9bba4cec2e6bdeaa4ceb2b0baaca4f2bda4cdfda4b9a4eba4b3a4c8a4acb7e8a4dea4eaa4dea4b7a4bfa1a3"
+ },
+ "euc-kr": {
+  "text": "토요일에 학교에서 자원봉사자 회의를 했습니다. 도서관에 새 책을 사기로 결정했습니다.",
+  "hex": "c5e4bfe4c0cfbfa120c7d0b1b3bfa1bcad20c0dabff8bac0bbe7c0da20c8b8c0c7b8a620c7dfbdc0b4cfb4d92e20b5b5bcadb0fcbfa120bbf520c3a5c0bb20bbe7b1e2b7ce20b0e1c1a4c7dfbdc0b4cfb4d92e"
+ },
+ "gb18030": {
+  "text": "志愿者协会今年的预算已经通过。我们计划在北京的学校修理厨房屋顶，并为图书馆购买新书。",
+  "hex": "d6bed4b8d5dfd0adbbe1bdf1c4eab5c4d4a4cbe3d2d1beadcda8b9fda1a3ced2c3c7bcc6bbaed4dab1b1bea9b5c4d1a7d0a3d0dec0edb3f8b7bfceddb6a5a3acb2a2ceaacdbccae9b9ddb9bac2f2d0c2cae9a1a3"
+ },
+ "big5": {
+  "text": "志願者協會今年的預算已經通過。我們計劃在台北的學校修理廚房屋頂，並為圖書館購買新書。",
+  "hex": "a7d3c440aacca8f3b77ca4b5a67eaabab977bae2a477b867b371b94ca143a7daadccad70b9baa662a578a55faababec7aed5add7b27abc70a9d0abceb3bba141a8c3acb0b9cfaed1c05dc1cab652b773aed1a143"
+ },
+ "windows-1252": {
+  "text": "Compte rendu de la réunion : le toit de la cuisine sera réparé avant l’été, pour 9 000 €.",
+  "hex": "436f6d7074652072656e6475206465206c612072e9756e696f6e203a206c6520746f6974206465206c612063756973696e6520736572612072e9706172e9206176616e74206c92e974e92c20706f757220392030303020802e"
+ },
+ "windows-1251": {
+  "text": "Протокол собрания волонтёров: крышу кухни починят до начала дождей.",
+  "hex": "cff0eef2eeeaeeeb20f1eee1f0e0ede8ff20e2eeebeeedf2b8f0eee23a20eaf0fbf8f320eaf3f5ede820efeef7e8edfff220e4ee20ede0f7e0ebe020e4eee6e4e5e92e"
+ },
+ "utf-16le": {
+  "text": "Minutes of the meeting: दान की रसीद and the kitchen roof.",
+  "hex": "4d0069006e00750074006500730020006f006600200074006800650020006d0065006500740069006e0067003a00200026093e09280920001509400920003009380940092609200061006e006400200074006800650020006b00690074006300680065006e00200072006f006f0066002e00"
+ },
+ "utf-16be": {
+  "text": "Minutes of the meeting: दान की रसीद and the kitchen roof.",
+  "hex": "004d0069006e00750074006500730020006f006600200074006800650020006d0065006500740069006e0067003a00200926093e09280020091509400020093009380940092600200061006e006400200074006800650020006b00690074006300680065006e00200072006f006f0066002e"
+ }
+}

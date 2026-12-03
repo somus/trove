@@ -1,0 +1,58 @@
+import { readSettings, updateSettings } from '@trove/core/settings'
+import { DISABLED_MESSAGE, runMcp } from '../mcp.ts'
+import { args, engine, id, UsageError, withEngine } from './shared.ts'
+
+export async function mcp(rest: string[]): Promise<void> {
+  const [sub, ...more] = rest
+  if (sub === undefined) {
+    const settings = () => readSettings()
+    // Refuse before starting anything; the server also re-checks on every call.
+    if (!settings().mcp.enabled) throw new Error(DISABLED_MESSAGE)
+    return runMcp(await engine({ reconnect: true }), settings)
+  }
+  if (sub === 'enable' || sub === 'disable') {
+    updateSettings((s) => {
+      s.mcp.enabled = sub === 'enable'
+    })
+    return console.log(`MCP access ${sub}d`)
+  }
+  if (sub === 'allow-context' || sub === 'allow-source') {
+    const { values, positionals } = args(more, { clear: { type: 'boolean' } })
+    const field = sub === 'allow-context' ? 'allowedContextIds' : 'allowedSourceIds'
+    if (!values.clear && positionals.length === 0) throw new UsageError(`usage: trove mcp ${sub} <id...> | --clear`)
+    const ids = positionals.map((p) => id(p))
+    updateSettings((s) => {
+      if (values.clear) delete s.mcp[field]
+      else s.mcp[field] = ids
+    })
+    return mcpStatus()
+  }
+  if (sub === 'allow-device') {
+    const { values, positionals } = args(more, { clear: { type: 'boolean' } })
+    if (!values.clear && positionals.length === 0) throw new UsageError('usage: trove mcp allow-device <id[:sourceId,...]>... | --clear')
+    // Ids as `trove peer list` prints them: a prefix is enough. After a colon, the device's sources to keep MCP to.
+    const peers = values.clear ? [] : await withEngine(async (e) => (await e.p2pStatus()).peers)
+    const allowed = positionals.map((arg) => {
+      const [prefix, sources] = arg.split(':')
+      const matches = peers.filter((p) => p.id.startsWith(prefix!))
+      if (matches.length !== 1) throw new Error(matches.length ? `${prefix} matches more than one device` : `no device in the group with id ${prefix}`)
+      return { id: matches[0]!.id, ...(sources ? { sourceIds: sources.split(',').map((v) => id(v, 'source id')) } : {}) }
+    })
+    updateSettings((s) => {
+      if (values.clear) delete s.mcp.allowedDevices
+      else s.mcp.allowedDevices = allowed
+    })
+    return mcpStatus()
+  }
+  if (sub === 'status') return mcpStatus()
+  throw new UsageError('usage: trove mcp [enable | disable | status | allow-context <id...> | allow-source <id...> | allow-device <id...>]')
+}
+
+export function mcpStatus(): void {
+  const { mcp } = readSettings()
+  console.log(`MCP access: ${mcp.enabled ? 'enabled' : 'disabled'}`)
+  if (!mcp.allowedContextIds && !mcp.allowedSourceIds) console.log('Scope: all sources')
+  if (mcp.allowedContextIds) console.log(`Allowed contexts: ${mcp.allowedContextIds.join(', ') || 'none'}`)
+  if (mcp.allowedSourceIds) console.log(`Allowed sources: ${mcp.allowedSourceIds.join(', ') || 'none'}`)
+  if (mcp.allowedDevices) console.log(`Other devices: ${mcp.allowedDevices.map((d) => `${d.id.slice(0, 10)}${d.sourceIds ? ` (sources ${d.sourceIds.join(', ')})` : ''}`).join(', ') || 'none'}`)
+}

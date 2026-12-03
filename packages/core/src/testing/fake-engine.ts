@@ -1,0 +1,267 @@
+// In-memory Engine for tests of the RPC layer, the CLI and the MCP server.
+
+import { parseQuery } from '../query/index.ts'
+import { narrowFilters, scopedVocabulary } from '../search/filters.ts'
+import { type IndexingSettings, indexingInForce } from '../settings.ts'
+import type { Context, Engine, EngineEvent, EngineStatus, Item, Provenance, SearchHit, Source, SourceStatus, Volume } from '../types.ts'
+
+export interface FakeEngine extends Engine {
+  /** Every call as [method, input]. */
+  calls: Array<[string, unknown]>
+  emit(e: EngineEvent): void
+  listenerCount(): number
+  shutdownCalled: boolean
+  indexing: IndexingSettings
+}
+
+const volume: Volume = {
+  uuid: 'VOL-1',
+  name: 'Macintosh HD',
+  mountPoint: '/',
+  isExternal: false,
+  isRemovable: false,
+  fsType: 'apfs',
+  online: true,
+  lastSeenAt: 1_790_000_000,
+}
+const backup: Volume = { ...volume, uuid: 'VOL-2', name: 'Backup', mountPoint: null, isExternal: true, online: false }
+
+function source(id: number, name: string, vol: Volume, root: string): Source {
+  return { id, kind: 'folder', name, volumeUuid: vol.uuid, root, enabled: true, config: { includeCode: false, excludeGlobs: [] }, createdAt: 1_780_000_000 }
+}
+
+function item(id: number, sourceId: number, path: string, mtime: number): Item {
+  const title = path.split('/').pop()!
+  return {
+    id,
+    sourceId,
+    kind: 'pdf',
+    path,
+    title,
+    ext: 'pdf',
+    size: 1000 * id,
+    mtime,
+    birthtime: null,
+    inode: id,
+    contentHash: new Uint8Array([id, 0, 255, 128]),
+    state: 'indexed',
+    error: null,
+    indexedAt: mtime,
+  }
+}
+
+export function createFakeEngine(): FakeEngine {
+  const sources = [
+    source(1, 'Documents', volume, 'Users/me/Documents'),
+    source(2, 'NGO Drive', volume, 'Users/me/NGO'),
+    source(3, 'Old Backup', backup, 'Archive'),
+  ]
+  const volumes = new Map([volume, backup].map((v) => [v.uuid, v]))
+  let contexts: Context[] = [{ id: 10, name: 'NGO', sourceIds: [2] }]
+  const items = [
+    item(100, 1, 'tax/2026 budget.pdf', 1_773_446_400), // 14 Mar 2026
+    item(200, 2, 'grants/budget plan.pdf', 1_773_446_400),
+    item(300, 3, 'old/budget 2019.pdf', 1_560_000_000),
+  ]
+  const listeners = new Set<(e: EngineEvent) => void>()
+  let paused = false
+
+  const provenance = (it: Item): Provenance => {
+    const s = sources.find((x) => x.id === it.sourceId)!
+    const v = volumes.get(s.volumeUuid)!
+    const folder = it.path.includes('/') ? it.path.slice(0, it.path.lastIndexOf('/')) : ''
+    return {
+      sourceId: s.id,
+      sourceName: s.name,
+      volumeUuid: v.uuid,
+      volumeName: v.name,
+      online: v.online,
+      folder,
+      absolutePath: v.online ? `/${s.root}/${it.path}` : null,
+    }
+  }
+
+  const status = (): EngineStatus => ({
+    sources: sources.map(
+      (s): SourceStatus => ({
+        source: s,
+        volume: volumes.get(s.volumeUuid)!,
+        items: items.filter((i) => i.sourceId === s.id).length,
+        indexed: items.filter((i) => i.sourceId === s.id).length,
+        metaOnly: 0,
+        pending: 0,
+        errors: 0,
+        state: volumes.get(s.volumeUuid)!.online ? 'idle' : 'offline',
+        lastError: null,
+      }),
+    ),
+    stats: { items: items.length, indexed: items.length, metaOnly: 0, pending: 0, errors: 0, chunks: 9, queued: 0, dbBytes: 4096 },
+    indexing: { paused, active: false, currentPath: null, chunksPerSecond: 0, etaSeconds: null },
+    embedder: { modelId: 'fake-model', ready: true },
+    version: '0.0.1-test',
+  })
+
+  const engine: FakeEngine = {
+    calls: [],
+    shutdownCalled: false,
+    indexing: {},
+    emit: (e) => listeners.forEach((l) => l(e)),
+    listenerCount: () => listeners.size,
+
+    async search(input) {
+      engine.calls.push(['search', input])
+      if (input.query === 'boom') throw new Error('search exploded: boom')
+      const names = sources.map((s) => ({ id: s.id, name: s.name }))
+      const vocab = input.scopeVocabulary ? scopedVocabulary(input.filters, names, contexts) : scopedVocabulary(undefined, names, contexts)
+      const parsed = parseQuery(input.query, { ...vocab, now: 1_795_000_000, timeZone: 'UTC' })
+      const filters = narrowFilters(parsed.filters, input.filters, contexts)
+      const allowed = filters.sourceIds || filters.contextIds
+        ? new Set([
+            ...(filters.sourceIds ?? []),
+            ...contexts.filter((c) => filters.contextIds?.includes(c.id)).flatMap((c) => c.sourceIds),
+          ])
+        : null
+      const words = parsed.text.toLowerCase().split(/\s+/).filter(Boolean)
+      const hits: SearchHit[] = items
+        .filter((it) => !allowed || allowed.has(it.sourceId))
+        .filter((it) => words.every((w) => it.path.toLowerCase().includes(w)))
+        .slice(0, input.limit ?? 20)
+        .map((it, i) => ({
+          itemId: it.id,
+          kind: it.kind,
+          title: it.title,
+          ext: it.ext,
+          size: it.size,
+          mtime: it.mtime,
+          score: 1 / (i + 1),
+          snippet: `the \u0001budget\u0002 for ${it.title}`,
+          loc: { page: 1, charStart: 0, charEnd: 20 },
+          matched: ['keyword'],
+          provenance: provenance(it),
+        }))
+      return { hits, tookMs: 3, keywordOnly: input.mode === 'keyword', query: input.query, parsed }
+    },
+    async status() {
+      engine.calls.push(['status', undefined])
+      return status()
+    },
+    async addFolder(input) {
+      engine.calls.push(['addFolder', input])
+      const s = source(sources.length + 1, input.name ?? input.path.split('/').pop()!, volume, input.path.slice(1))
+      s.config.includeCode = input.includeCode ?? false
+      sources.push(s)
+      return s
+    },
+    async removeSource(input) {
+      engine.calls.push(['removeSource', input])
+      const i = sources.findIndex((s) => s.id === input.id)
+      if (i < 0) throw new Error(`no source with id ${input.id}`)
+      sources.splice(i, 1)
+    },
+    async rescanSource(input) {
+      engine.calls.push(['rescanSource', input])
+    },
+    async listContexts() {
+      engine.calls.push(['listContexts', undefined])
+      return contexts
+    },
+    async saveContext(input) {
+      engine.calls.push(['saveContext', input])
+      const c = { id: input.id ?? 10 + contexts.length, name: input.name, sourceIds: input.sourceIds }
+      contexts = [...contexts.filter((x) => x.id !== c.id), c]
+      return c
+    },
+    async removeContext(input) {
+      engine.calls.push(['removeContext', input])
+      contexts = contexts.filter((c) => c.id !== input.id)
+    },
+    async setPaused(input) {
+      engine.calls.push(['setPaused', input])
+      paused = input.paused
+    },
+    async getIndexing() {
+      return { set: engine.indexing, inForce: indexingInForce(engine.indexing) }
+    },
+    async setIndexing(input) {
+      engine.calls.push(['setIndexing', input])
+      engine.indexing = input
+    },
+    async setSourceIgnore(input) {
+      engine.calls.push(['setSourceIgnore', input])
+      const s = sources.find((x) => x.id === input.id)
+      if (!s) throw new Error(`no source with id ${input.id}`)
+      s.config.excludeGlobs = input.patterns
+    },
+    async setSourceReadAnyway(input) {
+      engine.calls.push(['setSourceReadAnyway', input])
+      const s = sources.find((x) => x.id === input.id)
+      if (!s) throw new Error(`no source with id ${input.id}`)
+      s.config.readAnyway = input.folders
+    },
+    async listSkipped(input) {
+      engine.calls.push(['listSkipped', input])
+      return [{ path: 'Photos/coco', folder: true, why: 'dataset', files: 600 }, { path: 'node_modules', folder: true, why: 'folder' }, { path: '.env', folder: false, why: 'hidden' }]
+    },
+    async listFailed(input) {
+      engine.calls.push(['listFailed', input])
+      return [{ path: 'Videos/broken.mp4', error: 'the file could not be read: no video stream' }]
+    },
+    async recordOpen(input) {
+      engine.calls.push(['recordOpen', input])
+    },
+    async recentOpens(input) {
+      engine.calls.push(['recentOpens', input])
+      return []
+    },
+    async history(input) {
+      engine.calls.push(['history', input])
+      return { enabled: input.enabled ?? true, opens: 0 }
+    },
+    async thumbnail(input) {
+      engine.calls.push(['thumbnail', input])
+      return null
+    },
+    async getItemText(input) {
+      engine.calls.push(['getItemText', input])
+      const it = items.find((i) => i.id === input.itemId)
+      if (!it) throw new Error(`no item with id ${input.itemId}`)
+      const full = `Full text of ${it.title}. `.repeat(50)
+      const max = input.maxChars ?? full.length
+      return { item: it, provenance: provenance(it), text: full.slice(0, max), truncated: full.length > max }
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    async warm() {},
+    async p2pStatus() {
+      return { enabled: false, id: null, name: 'test', relay: true, address: null, sharedSourceIds: [], keepText: false, recovery: false, waiting: [], transfers: [], peers: [] }
+    },
+    async peerInvite(): Promise<{ invite: string; expiresAt: number }> {
+      throw new Error('device sharing is not available in the fake engine')
+    },
+    async peerJoin(): Promise<{ id: string; name: string }> {
+      throw new Error('device sharing is not available in the fake engine')
+    },
+    async removePeer() {},
+    async peerRecovery() {
+      return { code: 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA' }
+    },
+    async leaveGroup() {},
+    async setPeerAddress() {},
+    async setShared() {},
+    async cancelRemoteFile() {},
+    async setKeepText() {},
+    async getRemoteText(): Promise<{ title: string; text: string; truncated: boolean }> {
+      throw new Error('not connected')
+    },
+    async getRemoteFile(): Promise<{ queued: true }> {
+      throw new Error('not connected')
+    },
+    async shutdown() {
+      engine.calls.push(['shutdown', undefined])
+      engine.shutdownCalled = true
+    },
+  }
+  return engine
+}

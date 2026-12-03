@@ -1,0 +1,504 @@
+// The core engine: one per data directory, run by the daemon (`trove daemon`) and exposed over RPC.
+// It owns the store, the indexer with its watchers, the searcher and the embedding model.
+import { chmodSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { openStore } from './db/store.ts'
+import { EmbedderUnavailableError } from './embed/embedder.ts'
+import { MODEL_ID } from './embed/model.ts'
+import type { Extractor } from './extract/extractor.ts'
+import { defaultPictures } from './extract/picture.ts'
+import { defaultVideo } from './extract/video.ts'
+import { helperVolumes, linuxVolumes, windowsVolumes, type VolumeEvent, type VolumeService } from './fs/volumes.ts'
+import { createIndexer, type Indexer, OCR_OFF_NOTE, SPEECH_REASON } from './index/indexer.ts'
+import type { PowerSource } from './index/power.ts'
+import { addFolderSource } from './index/sources.ts'
+import { trovePaths } from './paths.ts'
+import { createThumbs, type Thumbs } from './thumbs.ts'
+import { createSearcher, type Scoring } from './search/searcher.ts'
+import { type IndexingSettings, indexingInForce, parseIndexing, pruneMcpAllowList, readSettings, updateSettings } from './settings.ts'
+import type { ChunkLoc, Embedder, Engine, EngineEvent, EngineStatus, SourceStatus } from './types.ts'
+import { MEDIA_KINDS, type MediaKind, backgroundEmbedder } from './embed/background.ts'
+import { provenanceOf } from './search/provenance.ts'
+import { createEngineSearch } from './engine-search.ts'
+import { createSharing } from './p2p/sharing.ts'
+
+export const VERSION = '0.1.0'
+
+/** Status events are coalesced to at most one per this interval. */
+const STATUS_INTERVAL_MS = 300
+const MAX_HISTORY_QUERY_CHARS = 500
+const MAX_RECENT_OPENS = 50
+const META_MODEL = 'embedding_model_id'
+const IDLE_COLLECT_MS = 60_000
+/** Which model the vectors kept for other devices came from. */
+const META_KEPT_MODEL = 'kept_vectors_model'
+
+export interface EngineOptions {
+  /** Default: trovePaths().dataDir (TROVE_DATA_DIR, or the platform's folder for application data). */
+  dataDir?: string
+  /**
+   * A device that indexes nothing: it joins a group, searches the other devices and fetches from them. No model,
+   * extractor or volume helper is started, so it runs where those do not exist. Default: true where trove has no
+   * build that indexes (anything but macOS, Linux and Windows), or with TROVE_CLIENT=1.
+   */
+  client?: boolean
+  /** Test seam: replaces the managed llama-server embedder. Treated as always ready. */
+  embedder?: Embedder
+  /** Test seam: default is the native volume-helper. */
+  volumes?: VolumeService
+  /** Test seam: default is the Xberg child process with Vision OCR. */
+  extractor?: Extractor
+  /** Test seam: default is pmset; null disables the battery policy. */
+  power?: PowerSource | null
+  /** Test seam: clock for date phrases, unix seconds. */
+  now?: () => number
+  /** Test seam: IANA zone for date phrases. Default: the system zone. */
+  timeZone?: string
+  /** For the evals: the numbers of the relevance score to try in place of SCORING's. */
+  scoring?: Partial<Scoring>
+  /** Tells the user something happened while they were not looking. Default: a macOS notification; nothing elsewhere. */
+  notify?: (text: string) => void
+  /** Log sink for model download and server messages. Default: stderr (the daemon's log file). */
+  log?: (line: string) => void
+}
+
+export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
+  const paths = trovePaths(opts.dataDir)
+  // The index holds file names and text: only this user may enter the directory, even one created earlier with a
+  // looser mode, and every file the daemon creates (database, WAL, log, model downloads, sockets) is 0600 / 0700.
+  mkdirSync(paths.dataDir, { recursive: true, mode: 0o700 })
+  chmodSync(paths.dataDir, 0o700)
+  process.umask(0o077)
+  // Log lines carry file and source names, so control characters are stripped before they reach a terminal or the log file.
+  const sink = opts.log ?? ((line: string) => console.error(`[trove] ${line}`))
+  const log = (line: string) => sink(line.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '\ufffd'))
+  // A removed id must not stay in the MCP allow-list. A malformed settings file already disables MCP, so only log.
+  const pruneAllowList = (removed: { sourceIds?: number[]; contextIds?: number[] }) => {
+    try {
+      pruneMcpAllowList(removed, paths.dataDir)
+    } catch (err) {
+      log(`could not update MCP allow-list: ${(err as Error).message}`)
+    }
+  }
+  const now = opts.now ?? (() => Math.floor(Date.now() / 1000))
+  const timeZone = opts.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+
+  const store = openStore(paths.dbFile)
+  const listeners = new Set<(e: EngineEvent) => void>()
+  let closing: Promise<void> | null = null
+  const emit = (e: EngineEvent) => {
+    for (const l of listeners) l(e)
+  }
+
+  // ---------- status events, throttled ----------
+
+  let statusTimer: ReturnType<typeof setTimeout> | null = null
+  let lastStatusAt = 0
+  // A search or a round of indexing leaves the heap full of what it used. Nothing gives that back while the daemon
+  // then sits for hours, so it is collected once after a minute without work (measured on the store and searcher
+  // alone: 44 MB after forty searches, 25 MB once collected).
+  let lastWork = Date.now()
+  let collected = false
+  const worked = () => {
+    lastWork = Date.now()
+    collected = false
+  }
+  const idleTimer = setInterval(() => {
+    if (collected || Date.now() - lastWork < IDLE_COLLECT_MS) return
+    collected = true
+    Bun.gc(true)
+  }, IDLE_COLLECT_MS)
+  idleTimer.unref?.()
+  const statusChanged = () => {
+    worked()
+    if (statusTimer || listeners.size === 0) return
+    const wait = Math.max(0, lastStatusAt + STATUS_INTERVAL_MS - Date.now())
+    statusTimer = setTimeout(() => {
+      statusTimer = null
+      lastStatusAt = Date.now()
+      if (listeners.size > 0 && !closing) emit({ type: 'status', status: status() })
+    }, wait)
+  }
+
+  // Indexing needs the extractor, the watcher and a llama-server build: macOS, Linux and Windows have them. A build for
+  // anything else is made with TROVE_CLIENT set, and searches the other devices in its group.
+  const client = opts.client ?? (process.env.TROVE_CLIENT === '1' || !['darwin', 'linux', 'win32'].includes(process.platform))
+  // The text goes in as an argument, never into the script: a file name cannot become AppleScript.
+  const banner = (text: string) => void Bun.spawn(['osascript', '-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Trove"', '-e', 'end run', '--', text], { stdout: 'ignore', stderr: 'ignore' })
+  const notify = opts.notify ?? (process.platform === 'darwin' ? banner : () => {})
+  const noIndex = () => Promise.reject(new Error('this device does not index files; it searches the other devices in its group'))
+  const managed = opts.embedder || client
+    ? null
+    : backgroundEmbedder(
+        paths.dataDir,
+        log,
+        () => {
+          // Runs after a download and warm-up, long after `indexer` below is assigned.
+          indexer.wake()
+          statusChanged()
+        },
+        true,
+        // What pictures or recordings waited for arrived: those listed by name so far are read.
+        () => {
+          rescanAll()
+          transcribeRead()
+        },
+      )
+  // With nothing indexed there is nothing for a model to search: queries fall back to keywords, which find nothing.
+  const noModel: Embedder = { modelId: 'none', embedDocuments: noIndex, embedQuery: () => Promise.reject(new EmbedderUnavailableError('no model on this device')), stop: async () => {} }
+  const embedder = opts.embedder ?? (client ? noModel : managed!.embedder)
+  // A device that indexes nothing still needs the model for one thing: to search, by meaning, what it keeps for
+  // the others. It is downloaded and started only once that is turned on.
+  let keeperModel: ReturnType<typeof backgroundEmbedder> | null = null
+  const queryModel = (): Embedder => (client && !opts.embedder ? (keeperModel ??= backgroundEmbedder(paths.dataDir, log, () => {}, false)).embedder : embedder)
+  // Kept vectors are searched with this device's model, so they are only kept from devices with the same one.
+  const keptModel = client && !opts.embedder ? MODEL_ID : embedder.modelId
+  if (store.getMeta(META_KEPT_MODEL) !== keptModel) {
+    store.dropRemoteVectors()
+    store.setMeta(META_KEPT_MODEL, keptModel)
+  }
+
+  // Vectors from another model are not comparable: drop them and embed everything again.
+  const storedModel = store.getMeta(META_MODEL)
+  if (storedModel !== embedder.modelId) {
+    if (storedModel !== null || store.stats().chunks > 0) {
+      log(`embedding model changed (${storedModel ?? 'unknown'} -> ${embedder.modelId}); re-embedding all items`)
+      store.invalidateEmbeddings()
+      for (const s of store.listSources()) {
+        const entries = []
+        for (const it of store.iterateItemStats(s.id)) {
+          if (it.state === 'pending') entries.push({ sourceId: s.id, path: it.path, op: 'upsert' as const, reason: 'model' })
+        }
+        store.enqueue(entries)
+      }
+    }
+    store.setMeta(META_MODEL, embedder.modelId)
+  }
+
+  // Volume events reach the indexer first (it updates the store), then the engine's subscribers.
+  const noVolumes: VolumeService = { info: noIndex, listMounted: async () => [], watch: () => ({ stop() {} }) }
+  const baseVolumes = opts.volumes ?? (client ? noVolumes : process.platform === 'darwin' ? helperVolumes(undefined, { log }) : process.platform === 'win32' ? windowsVolumes({ log }) : linuxVolumes({ log }))
+  const volumes: VolumeService = {
+    info: (path) => baseVolumes.info(path),
+    listMounted: () => baseVolumes.listMounted(),
+    watch(onEvent) {
+      return baseVolumes.watch((e: VolumeEvent) => {
+        const uuid =
+          e.type === 'mount' || e.type === 'rename'
+            ? e.volume.uuid
+            : e.type === 'unmount'
+              ? store.listVolumes().find((v) => v.online && v.mountPoint === e.mountPoint)?.uuid
+              : undefined
+        onEvent(e)
+        const volume = uuid ? store.getVolume(uuid) : null
+        if (volume) emit({ type: 'volume', volume })
+        statusChanged()
+      })
+    },
+  }
+
+  // The indexing settings are read once and kept here; setIndexing changes both this and the file.
+  let indexing: IndexingSettings = {}
+  try {
+    indexing = readSettings(paths.dataDir).indexing ?? {}
+  } catch {}
+  const mediaReady = (kind: MediaKind) => (managed ? managed.media(kind).state === 'ready' : true)
+  /** `retryErrors`: also files that could not be read, which a change of what is read may have settled. */
+  const rescanAll = (retryErrors = false) => {
+    for (const s of store.listSources()) void indexer.rescan(s.id, { retryErrors }).catch((err) => log(`rescan of source ${s.id} failed: ${(err as Error).message}`))
+    statusChanged()
+  }
+  /**
+   * Once what is said can be written down, at start or when it is turned on, the recordings and videos read without
+   * being listened to for their words are listened to. They keep the vectors they have. One being read when it is
+   * turned on is queued again by the indexer once it is stored.
+   */
+  let transcribing = false
+  const transcribeRead = () => {
+    const now = mediaReady('transcripts') && indexingInForce(indexing).transcripts
+    if (now && !transcribing && managed) {
+      store.enqueue(store.untranscribed().map((it) => ({ ...it, op: 'upsert' as const, reason: SPEECH_REASON })))
+      indexer.wake()
+    }
+    transcribing = now
+  }
+  const indexer: Indexer = createIndexer({
+    store,
+    policy: () => {
+      const p = indexingInForce(indexing)
+      return { ...p, pictures: p.pictures && mediaReady('pictures'), audio: p.audio && mediaReady('audio'), video: p.video && mediaReady('video'), transcripts: p.transcripts && mediaReady('transcripts') }
+    },
+    ...(managed ? { transcriber: managed.transcriber } : {}),
+    modelsDir: join(paths.dataDir, 'models'),
+    embedder,
+    volumes,
+    ...(opts.extractor ? { extractor: opts.extractor } : client ? { extractor: { extract: noIndex, close: async () => {} } } : {}),
+    power: client ? null : opts.power,
+    onStatus: statusChanged,
+    log,
+  })
+  const searcher = createSearcher({ store, embedder, ...(opts.scoring ? { scoring: opts.scoring } : {}) })
+  // Pictures and recordings are read once they are asked for and what reads them is here; until then they are listed
+  // by name. After the indexer is made: the model can be ready, and wake it, while this is waited for.
+  await managed?.setMedia(indexingInForce(indexing))
+  // What was read but not listened to for its words when the daemon last stopped is listened to now.
+  transcribeRead()
+
+  // A malformed settings.json must not keep the daemon from starting: log it and index unpaused.
+  let paused = false
+  // On unless turned off: which results the user opens, kept in this database only.
+  let historyOn = true
+  try {
+    const settings = readSettings(paths.dataDir)
+    paused = settings.paused === true
+    historyOn = settings.history !== false
+  } catch (err) {
+    log(`ignoring settings: ${(err as Error).message}`)
+  }
+  indexer.setPaused(paused)
+  await indexer.start()
+
+  function status(): EngineStatus {
+    const ix = indexer.status()
+    const sources = store.listSources().map((source): SourceStatus => {
+      const counts = store.sourceStats(source.id)
+      const s = ix.sources[source.id] ?? { state: 'idle' as const, lastError: null }
+      return {
+        source,
+        volume: store.getVolume(source.volumeUuid)!,
+        items: counts.items,
+        indexed: counts.indexed,
+        pending: counts.pending,
+        errors: counts.errors,
+        metaOnly: counts.metaOnly,
+        state: s.state,
+        lastError: s.lastError,
+        ...(s.leftOut ? { leftOut: s.leftOut } : {}),
+      }
+    })
+    return {
+      sources,
+      stats: store.stats(),
+      // An embedder outage shows as paused indexing with a not-ready embedder (the reason is in the log).
+      indexing: { paused: ix.paused, ...(ix.pauseReason ? { why: ix.pauseReason } : {}), active: ix.active, currentPath: ix.currentPath, chunksPerSecond: Math.round(ix.chunksPerSecond * 10) / 10, etaSeconds: ix.etaSeconds, ...(ix.etaLater ? { etaLater: ix.etaLater } : {}), ...(ix.media ? { media: ix.media } : {}) },
+      embedder: { modelId: embedder.modelId, ready: ix.pauseReason !== 'embedder' && (managed ? managed.ready() : true), ...((managed ?? keeperModel)?.error() ? { error: (managed ?? keeperModel)!.error()! } : {}) },
+      ...(managed ? { pictures: managed.media('pictures'), audio: managed.media('audio'), video: managed.media('video'), transcripts: managed.media('transcripts') } : {}),
+      version: VERSION,
+    }
+  }
+
+  /** Made when a small picture is first asked for: only the daemon is asked, and making it empties the directory. */
+  let thumbs: Thumbs | undefined
+  const sharing = createSharing({
+    store,
+    dataDir: paths.dataDir,
+    log,
+    notify,
+    now,
+    embedder,
+    queryModel,
+    keptModel,
+    closing: () => closing !== null,
+    search: (input) => engine.search(input),
+    getItemText: (input) => engine.getItemText(input),
+  })
+
+  const engine: Engine = {
+    search: createEngineSearch({ store, searcher, now, timeZone, client, worked, historyOn: () => historyOn, node: sharing.node, awayHits: sharing.awayHits }),
+
+    async warm() {
+      embedder.warm?.()
+      if (sharing.keepText()) queryModel().warm?.()
+    },
+
+    ...sharing.methods,
+
+    async status() {
+      return status()
+    },
+
+    async addFolder(input) {
+      const source = await addFolderSource(store, input.path, {
+        volumes,
+        ...(input.name ? { name: input.name } : {}),
+        includeCode: input.includeCode ?? false,
+      })
+      // Scanning a large folder takes a while; callers follow progress through status.
+      void indexer.rescan(source.id).catch((err) => log(`scan of ${source.name} failed: ${(err as Error).message}`))
+      statusChanged()
+      return source
+    },
+
+    async removeSource(input) {
+      if (!store.getSource(input.id)) throw new Error(`no source with id ${input.id}`)
+      await indexer.removeSource(input.id)
+      pruneAllowList({ sourceIds: [input.id] })
+      statusChanged()
+    },
+
+    async getIndexing() {
+      return { set: indexing, inForce: indexingInForce(indexing) }
+    },
+    async setIndexing(input) {
+      const next = parseIndexing(input)
+      const rules = (i: IndexingSettings) => JSON.stringify([indexingInForce(i).exclude, indexingInForce(i).unread])
+      const ignoreChanged = rules(next) !== rules(indexing)
+      updateSettings((s) => {
+        if (Object.keys(next).length) s.indexing = next
+        else delete s.indexing
+      }, paths.dataDir)
+      const ocrTurnedOn = indexingInForce(next).ocr && !indexingInForce(indexing).ocr
+      const mediaChanged = MEDIA_KINDS.filter((k) => indexingInForce(next)[k] !== indexingInForce(indexing)[k])
+      indexing = next
+      // Turned on without what reads them here, that is fetched first, and the scan follows when it has arrived.
+      if (mediaChanged.length) await managed?.setMedia(indexingInForce(next))
+      await indexer.policyChanged()
+      // The scans read while OCR was off are read again, now with it.
+      if (ocrTurnedOn) {
+        store.enqueue(store.reopenNoted(OCR_OFF_NOTE).map((it) => ({ ...it, op: 'upsert' as const, reason: 'ocr' })))
+        indexer.wake()
+      }
+      transcribeRead()
+      // What is ignored decides what is in the index: every source is walked again, which also drops what the
+      // rules now leave out and starts its watcher with them.
+      // The same when pictures or recordings start or stop being read: each is read, or goes back to being listed by name.
+      // Turned off, a picture or recording that could not be read is no longer an error: it is listed by name like the rest.
+      // Transcripts change no file's kind: what was written down stays, and what was not is queued above.
+      const kinds = mediaChanged.filter((k) => k !== 'transcripts')
+      if (ignoreChanged || kinds.some((k) => mediaReady(k) || !indexingInForce(next)[k])) rescanAll(kinds.some((k) => !indexingInForce(next)[k]))
+      statusChanged()
+    },
+    async setSourceIgnore(input) {
+      const source = store.getSource(input.id)
+      if (!source) throw new Error(`no source with id ${input.id}`)
+      if (!Array.isArray(input.patterns) || input.patterns.length > 200 || input.patterns.some((p) => typeof p !== 'string' || !p.trim())) throw new Error('patterns must be a list of up to 200 glob patterns')
+      store.updateSource(source.id, { config: { ...source.config, excludeGlobs: [...new Set(input.patterns.map((p) => p.trim()))] } })
+      // As with the shared rules: the walk drops what is now left out and restarts the watcher.
+      void indexer.rescan(source.id).catch((err) => log(`rescan of source ${source.id} failed: ${(err as Error).message}`))
+      statusChanged()
+    },
+    async setSourceReadAnyway(input) {
+      const source = store.getSource(input.id)
+      if (!source) throw new Error(`no source with id ${input.id}`)
+      // As `trove excluded` prints them: relative to the source's root, with a slash after the name. Its root is never a dataset.
+      const folders = Array.isArray(input.folders) ? [...new Set(input.folders.map((f) => (typeof f === 'string' ? f.trim().replace(/^\.\/|\/+$/g, '') : '')))] : []
+      if (!Array.isArray(input.folders) || folders.length > 200 || folders.some((f) => !f || f.startsWith('/'))) throw new Error('folders must be a list of up to 200 folders inside the source, relative to its root')
+      store.updateSource(source.id, { config: { ...source.config, readAnyway: folders } })
+      // The scan judges each folder again: what is now to be read is queued, and what is not goes back to its name.
+      void indexer.rescan(source.id).catch((err) => log(`rescan of source ${source.id} failed: ${(err as Error).message}`))
+      statusChanged()
+    },
+    async listSkipped(input) {
+      if (!store.getSource(input.sourceId)) throw new Error(`no source with id ${input.sourceId}`)
+      return indexer.listSkipped(input.sourceId, Math.min(5000, Math.max(1, Math.floor(input.limit ?? 200))))
+    },
+    async listFailed(input) {
+      if (!store.getSource(input.sourceId)) throw new Error(`no source with id ${input.sourceId}`)
+      return store.failedItems(input.sourceId, Math.min(5000, Math.max(1, Math.floor(input.limit ?? 200))))
+    },
+    async rescanSource(input) {
+      if (!store.getSource(input.id)) throw new Error(`no source with id ${input.id}`)
+      // An explicit rescan also retries files that failed before.
+      void indexer.rescan(input.id, { retryErrors: true }).catch((err) => log(`rescan of source ${input.id} failed: ${(err as Error).message}`))
+    },
+
+    async listContexts() {
+      return store.listContexts()
+    },
+
+    async saveContext(input) {
+      for (const id of input.sourceIds) if (!store.getSource(id)) throw new Error(`no source with id ${id}`)
+      return store.saveContext(input)
+    },
+
+    async removeContext(input) {
+      store.removeContext(input.id)
+      pruneAllowList({ contextIds: [input.id] })
+    },
+
+    async recordOpen(input) {
+      if (!historyOn || !store.getItem(input.itemId)) return
+      store.recordOpen({ at: now(), query: input.query.slice(0, MAX_HISTORY_QUERY_CHARS), itemId: input.itemId, rank: Math.max(1, Math.floor(input.rank)) })
+    },
+
+    async recentOpens(input) {
+      if (!historyOn) return []
+      return store.recentOpens(Math.min(Math.max(1, Math.floor(input.limit ?? 8)), MAX_RECENT_OPENS)).flatMap(({ itemId }) => {
+        const item = store.getItem(itemId)
+        if (!item) return []
+        return [{ itemId, kind: item.kind, title: item.title, ext: item.ext, size: item.size, mtime: item.mtime, score: 0, snippet: '', loc: null, matched: [], provenance: provenanceOf(store, item) }]
+      })
+    },
+
+    async history(input) {
+      if (input.enabled !== undefined) {
+        updateSettings((s) => {
+          s.history = input.enabled!
+        }, paths.dataDir)
+        historyOn = input.enabled
+      }
+      if (input.clear) store.clearOpens()
+      return { enabled: historyOn, opens: store.openCount() }
+    },
+
+    async setPaused(input) {
+      updateSettings((s) => {
+        s.paused = input.paused
+      }, paths.dataDir)
+      indexer.setPaused(input.paused)
+      statusChanged()
+    },
+
+    async getItemText(input) {
+      const item = store.getItem(input.itemId)
+      if (!item) throw new Error(`no item with id ${input.itemId}`)
+      // Consecutive chunks overlap; their char ranges rebuild the extracted text without repeats.
+      const rows = store.db.query('select text, loc from chunks where item_id = ? order by ord').all(item.id) as Array<{ text: string; loc: string }>
+      let text = ''
+      let end = 0
+      for (const r of rows) {
+        const loc = JSON.parse(r.loc) as ChunkLoc
+        const skip = Math.max(0, end - loc.charStart)
+        if (skip < r.text.length) text += (text && skip === 0 ? '\n' : '') + r.text.slice(skip)
+        end = Math.max(end, loc.charEnd)
+      }
+      const max = input.maxChars ?? text.length
+      return { item, provenance: provenanceOf(store, item), text: text.slice(0, max), truncated: text.length > max }
+    },
+
+    async thumbnail(input) {
+      const item = store.getItem(input.itemId)
+      const path = item && provenanceOf(store, item).absolutePath
+      thumbs ??= createThumbs({ dir: join(paths.dataDir, 'thumbs'), pictures: defaultPictures(join(paths.dataDir, 'models')), video: defaultVideo(join(paths.dataDir, 'models')) })
+      const file = path ? await thumbs.of(item!, path, input.second) : null
+      return file ? { path: file } : null
+    },
+
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+
+    shutdown() {
+      closing ??= (async () => {
+        if (statusTimer) clearTimeout(statusTimer)
+        statusTimer = null
+        listeners.clear()
+        // End waits on the model download first, so the indexer can finish its round and stop.
+        managed?.close()
+        keeperModel?.close()
+        clearInterval(idleTimer)
+        await sharing.close()
+        await indexer.stop()
+        await embedder.stop()
+        await keeperModel?.embedder.stop()
+        store.checkpoint()
+        store.close()
+      })()
+      return closing
+    },
+  }
+  return engine
+}

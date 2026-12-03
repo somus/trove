@@ -1,0 +1,957 @@
+// End to end through createEngine: real store, crawl, watcher, parser and searcher; fake embedder and volumes.
+import { afterAll, afterEach, describe, expect, test } from 'bun:test'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
+import { createEngine } from './engine.ts'
+import { FakeEmbedder as ScriptedEmbedder, FakeVolumes, fakeVolume } from './testing/fakes.ts'
+import { createExtractor, type Extractor } from './extract/extractor.ts'
+import { FakeEmbedder, hashEmbed } from './testing/fake-embedder.ts'
+import { nativeDir } from './paths.ts'
+import { writeSettings } from './settings.ts'
+import type { Engine, EngineEvent, SearchFilters } from './types.ts'
+
+const base = realpathSync(mkdtempSync(join(tmpdir(), 'trove-engine-')))
+afterAll(() => rmSync(base, { recursive: true, force: true }))
+
+const engines: Engine[] = []
+/** What engines told the user while nobody was looking. */
+const notices: string[] = []
+afterEach(async () => {
+  for (const e of engines.splice(0)) await e.shutdown()
+})
+
+let n = 0
+/** A fresh data dir, a corpus folder on volume MAIN and one on the removable volume EXT. */
+function workspace() {
+  const root = join(base, `ws${++n}`)
+  const dataDir = join(root, 'data')
+  const main = join(root, 'main')
+  const ext = join(root, 'ext')
+  mkdirSync(join(main, 'corpus'), { recursive: true })
+  mkdirSync(join(ext, 'backup'), { recursive: true })
+  const volumes = new FakeVolumes([fakeVolume('MAIN', main), { ...fakeVolume('EXT', ext), isExternal: true, isRemovable: true }])
+  const write = (path: string, body: string, mtime?: Date) => {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, body)
+    if (mtime) utimesSync(path, mtime, mtime)
+  }
+  return { dataDir, corpus: join(main, 'corpus'), backup: join(ext, 'backup'), ext, volumes, write }
+}
+
+async function start(dataDir: string, volumes: FakeVolumes, embedder = new FakeEmbedder()) {
+  const engine = await createEngine({ dataDir, embedder, volumes, power: null, timeZone: 'UTC', log: () => {}, notify: (text) => void notices.push(text) })
+  engines.push(engine)
+  return engine
+}
+
+async function settled(engine: Engine, timeoutMs = 15_000) {
+  const end = Date.now() + timeoutMs
+  for (;;) {
+    const s = await engine.status()
+    if (!s.indexing.active && s.stats.queued === 0 && s.stats.pending === 0) return s
+    if (Date.now() > end) throw new Error(`indexing did not settle: ${JSON.stringify(s.stats)}`)
+    await Bun.sleep(25)
+  }
+}
+
+async function titles(engine: Engine, query: string, filters?: SearchFilters) {
+  const res = await engine.search({ query, limit: 50, ...(filters ? { filters } : {}) })
+  return res.hits.map((h) => h.title).sort()
+}
+
+/** Polls a search until `ok` holds; the watcher debounces for 500 ms. */
+async function eventually(engine: Engine, query: string, ok: (t: string[]) => boolean, timeoutMs = 10_000) {
+  const end = Date.now() + timeoutMs
+  let last: string[] = []
+  while (Date.now() < end) {
+    last = await titles(engine, query)
+    if (ok(last)) return last
+    await Bun.sleep(50)
+  }
+  throw new Error(`search "${query}" never matched; last: ${JSON.stringify(last)}`)
+}
+
+describe('engine', () => {
+  test('indexes a folder and searches by content, name, date, kind and context', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'notes/garden.md'), '# Garden\n\nTomatoes need full sun and regular watering.', new Date('2026-06-02T10:00:00Z'))
+    w.write(join(w.corpus, 'finance/quarterly-budget.txt'), 'The grant budget for the library roof repair.', new Date('2023-03-15T10:00:00Z'))
+    w.write(join(w.corpus, 'finance/invoices.csv'), 'invoice,amount\nroof repair,1200\n', new Date('2023-04-01T10:00:00Z'))
+    w.write(join(w.corpus, 'photos/holiday.jpg'), 'not really a jpeg')
+    w.write(join(w.backup, 'old-budget.txt'), 'An old budget for the school bus.')
+    const engine = await start(w.dataDir, w.volumes)
+
+    const source = await engine.addFolder({ path: w.corpus, name: 'Corpus' })
+    const backup = await engine.addFolder({ path: w.backup, name: 'Backup' })
+    expect(source).toMatchObject({ name: 'Corpus', volumeUuid: 'MAIN', root: 'corpus' })
+    const status = await settled(engine)
+    expect(status.stats).toMatchObject({ items: 5, indexed: 4, metaOnly: 1, errors: 0 })
+    expect(status.sources.find((s) => s.source.id === source.id)).toMatchObject({ items: 4, indexed: 3, pending: 0, errors: 0, state: 'idle' })
+    expect(status.embedder).toEqual({ modelId: 'fake-hashed-bow-768', ready: true })
+    if (process.platform !== 'win32') expect(statSync(w.dataDir).mode & 0o777).toBe(0o700)
+
+    // Content, with provenance and the query echoed back.
+    const res = await engine.search({ query: 'tomatoes sun' })
+    expect(res.query).toBe('tomatoes sun')
+    expect(res.hits[0]).toMatchObject({ title: 'garden.md', kind: 'text', matched: expect.arrayContaining(['keyword']) })
+    expect(res.hits[0]!.snippet).toContain('\u0001Tomatoes\u0002')
+    expect(res.hits[0]!.provenance).toMatchObject({ sourceName: 'Corpus', folder: 'notes', online: true, absolutePath: join(w.corpus, 'notes/garden.md') })
+    // Name, including a meta_only file.
+    expect(await titles(engine, 'holiday')).toEqual(['holiday.jpg'])
+    expect(await titles(engine, 'quarterly')).toEqual(['quarterly-budget.txt'])
+    // Date phrase: only the 2023 files.
+    const dated = await engine.search({ query: 'budget in march 2023' })
+    expect(dated.parsed.chips.map((c) => c.label)).toEqual(['March 2023'])
+    expect(dated.hits.map((h) => h.title)).toEqual(['quarterly-budget.txt'])
+    // Kind word: CSV counts as a spreadsheet.
+    const sheets = await engine.search({ query: 'roof spreadsheet' })
+    expect(sheets.parsed.filters.kinds).toEqual(['spreadsheet'])
+    expect(sheets.hits.map((h) => h.title)).toEqual(['invoices.csv'])
+    // Context: "budget" matches both sources; the context narrows to one.
+    expect(await titles(engine, 'budget')).toEqual(['old-budget.txt', 'quarterly-budget.txt'])
+    const ctx = await engine.saveContext({ name: 'Work', sourceIds: [source.id] })
+    expect(await engine.listContexts()).toEqual([ctx])
+    expect(await titles(engine, 'budget in Work')).toEqual(['quarterly-budget.txt'])
+    expect(await titles(engine, 'budget in Backup')).toEqual(['old-budget.txt'])
+    // Caller filters narrow but never widen.
+    expect(await titles(engine, 'budget in Backup', { sourceIds: [source.id] })).toEqual([])
+    expect(await titles(engine, 'budget', { sourceIds: [backup.id] })).toEqual(['old-budget.txt'])
+    // Empty text with a filter lists the filtered items, newest first.
+    expect((await engine.search({ query: 'spreadsheet' })).hits.map((h) => h.title)).toEqual(['invoices.csv'])
+
+    const text = await engine.getItemText({ itemId: res.hits[0]!.itemId })
+    expect(text.text).toBe('# Garden\n\nTomatoes need full sun and regular watering.')
+    expect(text.provenance.sourceName).toBe('Corpus')
+    expect((await engine.getItemText({ itemId: res.hits[0]!.itemId, maxChars: 8 })).truncated).toBe(true)
+  })
+
+  test.skipIf(process.platform !== 'darwin' || !existsSync(join(nativeDir(), 'ocr-helper')))('a picture and a video have a small picture to show, other files none', async () => {
+    const w = workspace()
+    const fixtures = join(import.meta.dir, '..', 'test-fixtures')
+    copyFileSync(join(fixtures, 'sample-picture.jpg'), join(w.corpus, 'harbour-scan.jpg'))
+    copyFileSync(join(fixtures, 'sample-film.mp4'), join(w.corpus, 'harbour-walk.mp4'))
+    w.write(join(w.corpus, 'harbour-notes.txt'), 'the harbour at dawn')
+    const engine = await start(w.dataDir, w.volumes)
+    await engine.addFolder({ path: w.corpus })
+    await settled(engine)
+    const hits = (await engine.search({ query: 'harbour', limit: 10 })).hits
+    const id = (title: string) => hits.find((h) => h.title === title)!.itemId
+
+    const picture = await engine.thumbnail({ itemId: id('harbour-scan.jpg') })
+    expect(picture!.path).toStartWith(join(w.dataDir, 'thumbs'))
+    expect(statSync(picture!.path).size).toBeLessThan(20_000)
+    const frame = await engine.thumbnail({ itemId: id('harbour-walk.mp4'), second: 5 })
+    expect(frame!.path).toEndWith('-5.bmp')
+    expect(await engine.thumbnail({ itemId: id('harbour-notes.txt') })).toBeNull()
+    expect(await engine.thumbnail({ itemId: 99_999 })).toBeNull()
+  })
+
+  test('a kind word keeps its chip when pictures show the rest of the query, and is dropped when a document has it', async () => {
+    const w = workspace()
+    // What each photo shows, which the fake picture model puts at cosine 0.8 to a query of those words. A query of
+    // one word would reach only 0.5: vectors are kept as 8-bit integers, which cut a component at 0.5.
+    const shows = new Map([
+      ['IMG_0001.jpg', 'giraffe eating acacia leaves'],
+      ['IMG_0002.jpg', 'beach umbrella'],
+    ])
+    for (const [name] of shows) w.write(join(w.corpus, 'photos', name), 'x'.repeat(20_000))
+    w.write(join(w.corpus, 'giraffe-feeding.txt'), 'the giraffe feeding times at the zoo')
+    w.write(join(w.corpus, 'recording consent form.txt'), 'I agree that the interview may be recorded and kept.')
+    writeSettings({ mcp: { enabled: false }, indexing: { pictures: true } }, w.dataDir)
+    const other = hashEmbed('zzzunrelated')
+    const sight = (what: string) => hashEmbed(what).map((x, i) => 0.8 * x + 0.6 * other[i]!)
+    const embedder = Object.assign(new FakeEmbedder(), { embedPictures: async (images: Uint8Array[]) => images.map((b) => sight(new TextDecoder().decode(b))) })
+    const text = createExtractor()
+    const extractor: Extractor = {
+      pictureExts: new Set(['jpg']),
+      extract: async (abs, c, x) => (c.mode === 'picture' ? { text: '', picture: new TextEncoder().encode(shows.get(basename(abs))!), ocrPages: 0, truncated: false } : text.extract(abs, c, x)),
+      close: () => text.close(),
+    }
+    const engine = await createEngine({ dataDir: w.dataDir, embedder, extractor, volumes: w.volumes, power: null, timeZone: 'UTC', log: () => {} })
+    engines.push(engine)
+    await engine.addFolder({ path: w.corpus })
+    await settled(engine)
+
+    for (const mode of ['hybrid', 'keyword'] as const) {
+      const photos = await engine.search({ query: 'giraffe eating acacia leaves photos', mode })
+      expect(photos.parsed.chips.map((c) => c.kind)).toEqual(['kind'])
+      expect(photos.parsed.dropped).toBeUndefined()
+      expect(photos.hits.every((h) => h.kind === 'image')).toBe(true)
+      if (mode === 'hybrid') expect(photos.hits[0]).toMatchObject({ title: 'IMG_0001.jpg', matchedIn: 'picture' })
+
+      const form = await engine.search({ query: 'recording consent form', mode })
+      expect(form.parsed.chips).toEqual([])
+      expect(form.parsed.dropped?.map((c) => c.kind)).toEqual(['kind'])
+      expect(form.hits[0]?.title).toBe('recording consent form.txt')
+    }
+  })
+
+  test('picture, photo or image finds the videos a frame of which shows the rest of the query too, and no other videos', async () => {
+    const w = workspace()
+    // What each picture or frame shows, put by the fake picture model at cosine 0.8 to a query of those words. The
+    // bodies differ, so no two files are one.
+    const shows = new Map([
+      ['IMG_0001.png', ['a giraffe eating leaves of acacia']],
+      ['safari.mp4', ['dusty road at noon', 'a giraffe eating leaves of acacia']],
+      ['giraffe eating acacia.mp4', ['empty parking lot', 'empty parking lot']],
+    ])
+    for (const [name] of shows) w.write(join(w.corpus, name), name.repeat(2_000))
+    writeSettings({ mcp: { enabled: false }, indexing: { pictures: true, video: true } }, w.dataDir)
+    const other = hashEmbed('zzzunrelated')
+    const sight = (what: string) => hashEmbed(what).map((x, i) => 0.8 * x + 0.6 * other[i]!)
+    const embedder = Object.assign(new FakeEmbedder(), {
+      embedPictures: async (images: Uint8Array[]) => images.map((b) => sight(new TextDecoder().decode(b))),
+      embedSounds: async (wavs: Uint8Array[]) => wavs.map(() => other),
+    })
+    const frames = (seen: string[]) =>
+      async function* (from: number) {
+        for (let i = from / 5; i < seen.length; i++) yield { start: i * 5, data: new TextEncoder().encode(seen[i]!) }
+      }
+    const text = createExtractor()
+    const extractor: Extractor = {
+      pictureExts: new Set(['png']),
+      videoExts: new Set(['mp4']),
+      extract: async (abs, c, x) => {
+        const seen = shows.get(basename(abs))!
+        if (c.mode === 'picture') return { text: '', picture: new TextEncoder().encode(seen[0]!), ocrPages: 0, truncated: false }
+        if (c.mode === 'video') return { text: '', ocrPages: 0, truncated: false, frames: frames(seen), sound: frames(['hiss']) }
+        return text.extract(abs, c, x)
+      },
+      close: () => text.close(),
+    }
+    const engine = await createEngine({ dataDir: w.dataDir, embedder, extractor, volumes: w.volumes, power: null, timeZone: 'UTC', log: () => {} })
+    engines.push(engine)
+    await engine.addFolder({ path: w.corpus })
+    await settled(engine)
+
+    // Without the word, the video named for it is found too.
+    expect((await engine.search({ query: 'a giraffe eating leaves of acacia', mode: 'hybrid' })).hits.map((h) => h.title).sort()).toEqual(['IMG_0001.png', 'giraffe eating acacia.mp4', 'safari.mp4'])
+    const picture = await engine.search({ query: 'a picture of a giraffe eating leaves of acacia', mode: 'hybrid' })
+    expect(picture.parsed.frames).toBe(true)
+    expect(picture.hits.map((h) => h.title).sort()).toEqual(['IMG_0001.png', 'safari.mp4'])
+    expect(picture.hits.find((h) => h.kind === 'video')).toMatchObject({ title: 'safari.mp4', matchedIn: 'picture', loc: { second: 5 } })
+
+    for (const query of ['screenshot a giraffe eating leaves of acacia', 'type:image a giraffe eating leaves of acacia']) {
+      expect((await engine.search({ query, mode: 'hybrid' })).hits.map((h) => h.title)).toEqual(['IMG_0001.png'])
+    }
+    const keyword = await engine.search({ query: 'a picture of a giraffe eating leaves of acacia', mode: 'keyword' })
+    expect(keyword.parsed.chips.map((c) => c.kind)).toEqual(['kind'])
+    expect(keyword.hits.filter((h) => h.kind === 'video')).toEqual([])
+  })
+
+  test('follows modifications, renames and deletions through the live watcher, and removes a source', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'a.txt'), 'the first draft mentions zebras')
+    w.write(join(w.corpus, 'b.txt'), 'giraffes are tall')
+    const engine = await start(w.dataDir, w.volumes)
+    const source = await engine.addFolder({ path: w.corpus })
+    await settled(engine)
+    expect(await titles(engine, 'zebras')).toEqual(['a.txt'])
+
+    writeFileSync(join(w.corpus, 'a.txt'), 'the second draft mentions okapis')
+    await eventually(engine, 'okapis', (t) => t.length === 1)
+    expect(await titles(engine, 'zebras')).toEqual([])
+
+    renameSync(join(w.corpus, 'b.txt'), join(w.corpus, 'tall-animals.txt'))
+    await eventually(engine, 'giraffes', (t) => t.join() === 'tall-animals.txt')
+
+    unlinkSync(join(w.corpus, 'a.txt'))
+    await eventually(engine, 'okapis', (t) => t.length === 0)
+
+    w.write(join(w.corpus, 'deep/new/c.md'), 'lemurs live on Madagascar')
+    await eventually(engine, 'lemurs', (t) => t.join() === 'c.md')
+
+    await engine.removeSource({ id: source.id })
+    expect(await titles(engine, 'giraffes')).toEqual([])
+    expect((await engine.status()).sources).toEqual([])
+    await expect(engine.removeSource({ id: source.id })).rejects.toThrow('no source')
+  })
+
+  test('a pattern of one source leaves its folder out of that source only, and comes back when removed', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'Codex/notes.md'), 'pangolins in the first folder')
+    w.write(join(w.corpus, 'kept.md'), 'pangolins beside it')
+    w.write(join(w.backup, 'Codex/notes.md'), 'pangolins in the second folder')
+    const engine = await start(w.dataDir, w.volumes)
+    const source = await engine.addFolder({ path: w.corpus, name: 'Corpus' })
+    await engine.addFolder({ path: w.backup, name: 'Backup' })
+    await settled(engine)
+    expect(await titles(engine, 'pangolins')).toEqual(['kept.md', 'notes.md', 'notes.md'])
+
+    await engine.setSourceIgnore({ id: source.id, patterns: [' Codex/** ', 'Codex/**'] })
+    await eventually(engine, 'pangolins', (t) => t.length === 2)
+    const hits = (await engine.search({ query: 'pangolins', limit: 10 })).hits
+    expect(hits.map((h) => h.provenance.sourceName).sort()).toEqual(['Backup', 'Corpus'])
+    expect((await engine.status()).sources.find((s) => s.source.id === source.id)!.source.config.excludeGlobs).toEqual(['Codex/**'])
+    expect(await engine.listSkipped({ sourceId: source.id })).toEqual([{ path: 'Codex', folder: true, why: 'pattern' }])
+    // The watcher follows the pattern too: a new file under the folder is not picked up. It is back once the scan is done.
+    while ((await engine.status()).sources.some((x) => x.state === 'scanning')) await Bun.sleep(10)
+    w.write(join(w.corpus, 'Codex/later.md'), 'pangolins written afterwards')
+    w.write(join(w.corpus, 'beside.md'), 'aardvarks beside it')
+    await eventually(engine, 'aardvarks', (t) => t.length === 1)
+    expect(await titles(engine, 'pangolins')).toHaveLength(2)
+
+    await engine.setSourceIgnore({ id: source.id, patterns: [] })
+    await eventually(engine, 'pangolins', (t) => t.length === 4)
+    await expect(engine.setSourceIgnore({ id: 99, patterns: [] })).rejects.toThrow('no source')
+    await expect(engine.setSourceIgnore({ id: source.id, patterns: [''] })).rejects.toThrow('glob patterns')
+  })
+
+  test('the folders of a source read although they look like a dataset are kept with it, as the user names them', async () => {
+    const w = workspace()
+    const first = await start(w.dataDir, w.volumes)
+    const source = await first.addFolder({ path: w.corpus, name: 'Corpus' })
+    await first.setSourceReadAnyway({ id: source.id, folders: [' Downloads/coco/ ', './Downloads/coco', 'Data'] })
+    await settled(first)
+    await first.shutdown()
+    engines.splice(engines.indexOf(first), 1)
+    const engine = await start(w.dataDir, w.volumes)
+    expect((await engine.status()).sources[0]!.source.config).toEqual({ includeCode: false, excludeGlobs: [], readAnyway: ['Downloads/coco', 'Data'] })
+    await expect(engine.setSourceReadAnyway({ id: 99, folders: [] })).rejects.toThrow('no source')
+    for (const folders of [[''], ['/'], ['./'], ['/Users/me/coco']]) await expect(engine.setSourceReadAnyway({ id: source.id, folders })).rejects.toThrow('relative to its root')
+  })
+
+  test('pause and resume persist in settings', async () => {
+    const w = workspace()
+    const engine = await start(w.dataDir, w.volumes)
+    await engine.addFolder({ path: w.corpus })
+    await settled(engine)
+    await engine.setPaused({ paused: true })
+    expect(JSON.parse(readFileSync(join(w.dataDir, 'settings.json'), 'utf8')).paused).toBe(true)
+    w.write(join(w.corpus, 'later.txt'), 'pelicans gather at dawn')
+    // The watcher still catalogues the file by name, but its content waits.
+    await eventually(engine, 'later', (t) => t.join() === 'later.txt')
+    await Bun.sleep(300)
+    expect(await titles(engine, 'pelicans')).toEqual([])
+    const paused = await engine.status()
+    expect(paused.indexing.paused).toBe(true)
+    expect(paused.sources[0]!.state).toBe('paused')
+
+    await engine.setPaused({ paused: false })
+    await eventually(engine, 'pelicans', (t) => t.join() === 'later.txt')
+  })
+
+  test('state persists across a restart; a paused engine stays paused', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'kept.txt'), 'walruses sunbathe on the ice')
+    const first = await start(w.dataDir, w.volumes)
+    const source = await first.addFolder({ path: w.corpus, name: 'Kept' })
+    await first.saveContext({ name: 'Arctic', sourceIds: [source.id] })
+    await settled(first)
+    await first.setPaused({ paused: true })
+    await first.shutdown()
+    engines.splice(engines.indexOf(first), 1)
+
+    const embedder = new FakeEmbedder()
+    const second = await start(w.dataDir, w.volumes, embedder)
+    const status = await second.status()
+    expect(status.indexing.paused).toBe(true)
+    expect(status.sources.map((s) => s.source.name)).toEqual(['Kept'])
+    expect(status.stats.indexed).toBe(1)
+    expect(await titles(second, 'walruses in Arctic')).toEqual(['kept.txt'])
+    await second.setPaused({ paused: false })
+    await settled(second)
+    // Unchanged files are not embedded again.
+    expect((await second.status()).stats.chunks).toBe(1)
+  })
+
+  test('a model change re-embeds every item instead of mixing vectors', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'one.txt'), 'herons fish in shallow water')
+    w.write(join(w.corpus, 'two.txt'), 'kingfishers dive for fish')
+    const first = await start(w.dataDir, w.volumes)
+    await first.addFolder({ path: w.corpus })
+    await settled(first)
+    await first.shutdown()
+    engines.splice(engines.indexOf(first), 1)
+
+    class OtherModel extends FakeEmbedder {
+      override readonly modelId = 'other-model'
+      documents = 0
+      override async embedDocuments(inputs: Parameters<FakeEmbedder['embedDocuments']>[0]) {
+        this.documents += inputs.length
+        return super.embedDocuments(inputs)
+      }
+    }
+    const other = new OtherModel()
+    const second = await start(w.dataDir, w.volumes, other)
+    const s = await settled(second)
+    expect(s.embedder.modelId).toBe('other-model')
+    expect(s.stats).toMatchObject({ indexed: 2, pending: 0, chunks: 2 })
+    expect(other.documents).toBe(2)
+    expect(await titles(second, 'fish')).toEqual(['one.txt', 'two.txt'])
+  })
+
+  test('an unmounted volume keeps its items searchable, flagged offline', async () => {
+    const w = workspace()
+    w.write(join(w.backup, 'tapes.txt'), 'the reel-to-reel tapes of 1974')
+    const engine = await start(w.dataDir, w.volumes)
+    const events: EngineEvent[] = []
+    engine.subscribe((e) => events.push(e))
+    await engine.addFolder({ path: w.backup, name: 'Tapes' })
+    await settled(engine)
+
+    w.volumes.emit({ type: 'unmount', mountPoint: w.ext })
+    const res = await engine.search({ query: 'reel tapes' })
+    expect(res.hits.map((h) => h.title)).toEqual(['tapes.txt'])
+    expect(res.hits[0]!.provenance).toMatchObject({ online: false, absolutePath: null, volumeName: 'EXT' })
+    expect(await titles(engine, 'tapes', { includeOffline: false })).toEqual([])
+    const status = await engine.status()
+    expect(status.sources[0]).toMatchObject({ state: 'offline', items: 1, indexed: 1 })
+    expect(events.some((e) => e.type === 'volume' && e.volume.uuid === 'EXT' && !e.volume.online)).toBe(true)
+
+    w.volumes.emit({ type: 'mount', volume: { ...fakeVolume('EXT', w.ext), isExternal: true, isRemovable: true } })
+    expect((await engine.search({ query: 'tapes' })).hits[0]!.provenance.absolutePath).toBe(join(w.backup, 'tapes.txt'))
+  })
+
+  test('status events are throttled', async () => {
+    const w = workspace()
+    for (let i = 0; i < 60; i++) w.write(join(w.corpus, `f${i}.txt`), `file number ${i} about otters`)
+    const engine = await start(w.dataDir, w.volumes)
+    const at: number[] = []
+    engine.subscribe((e) => e.type === 'status' && at.push(Date.now()))
+    await engine.addFolder({ path: w.corpus })
+    await settled(engine)
+    await Bun.sleep(400)
+    expect(at.length).toBeGreaterThan(0)
+    for (let i = 1; i < at.length; i++) expect(at[i]! - at[i - 1]!).toBeGreaterThanOrEqual(250)
+  })
+
+  test('search falls back to keyword results when the embedder fails', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'x.txt'), 'quokkas smile')
+    const embedder = new FakeEmbedder()
+    const engine = await start(w.dataDir, w.volumes, embedder)
+    await engine.addFolder({ path: w.corpus })
+    await settled(engine)
+    embedder.fail = true
+    const res = await engine.search({ query: 'quokkas' })
+    expect(res.keywordOnly).toBe(true)
+    expect(res.hits.map((h) => h.title)).toEqual(['x.txt'])
+  })
+
+  test('shutdown leaves a checkpointed database', async () => {
+    const w = workspace()
+    const engine = await start(w.dataDir, w.volumes)
+    await engine.shutdown()
+    engines.splice(engines.indexOf(engine), 1)
+    expect(existsSync(join(w.dataDir, 'index.db'))).toBe(true)
+    const wal = join(w.dataDir, 'index.db-wal')
+    expect(existsSync(wal) ? statSync(wal).size : 0).toBe(0)
+  })
+
+  // Windows has no file modes: the data folder is under the user's profile, which is the user's own.
+  test.skipIf(process.platform === 'win32')('an existing data dir is tightened to 0700 and the files created in it are private', async () => {
+    const w = workspace()
+    mkdirSync(w.dataDir, { recursive: true, mode: 0o755 })
+    chmodSync(w.dataDir, 0o755)
+    const engine = await start(w.dataDir, w.volumes)
+    if (process.platform !== 'win32') expect(statSync(w.dataDir).mode & 0o777).toBe(0o700)
+    expect(statSync(join(w.dataDir, 'index.db')).mode & 0o777).toBe(0o600)
+    await engine.shutdown()
+    engines.splice(engines.indexOf(engine), 1)
+  })
+
+  test('removing a source or context drops it from the MCP allow-list', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'a', 'one.txt'), 'alpha notes')
+    w.write(join(w.corpus, 'b', 'two.txt'), 'beta notes')
+    const engine = await start(w.dataDir, w.volumes)
+    const a = await engine.addFolder({ path: join(w.corpus, 'a'), name: 'Alpha' })
+    const b = await engine.addFolder({ path: join(w.corpus, 'b'), name: 'Beta' })
+    const ctx = await engine.saveContext({ name: 'Both', sourceIds: [a.id, b.id] })
+    writeFileSync(join(w.dataDir, 'settings.json'), JSON.stringify({ mcp: { enabled: true, allowedSourceIds: [a.id, b.id], allowedContextIds: [ctx.id] } }))
+    await engine.removeContext({ id: ctx.id })
+    await engine.removeSource({ id: a.id })
+    const mcp = JSON.parse(readFileSync(join(w.dataDir, 'settings.json'), 'utf8')).mcp
+    expect(mcp.allowedSourceIds).toEqual([b.id])
+    expect(mcp.allowedContextIds).toEqual([])
+    // A folder added afterwards never inherits the removed id.
+    const c = await engine.addFolder({ path: join(w.corpus, 'a'), name: 'Again' })
+    expect(c.id).not.toBe(a.id)
+  })
+
+  test('a scoped search resolves only names inside the caller filters', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'a', 'one.txt'), 'alpha notes')
+    w.write(join(w.corpus, 'b', 'two.txt'), 'beta notes')
+    const engine = await start(w.dataDir, w.volumes)
+    const a = await engine.addFolder({ path: join(w.corpus, 'a'), name: 'Alpha' })
+    await engine.addFolder({ path: join(w.corpus, 'b'), name: 'Private' })
+    await settled(engine)
+    const open = await engine.search({ query: 'notes in private' })
+    expect(open.parsed.chips.map((c) => c.kind)).toContain('source')
+    const scoped = await engine.search({ query: 'notes in private', filters: { sourceIds: [a.id] }, scopeVocabulary: true })
+    expect(scoped.parsed.chips).toEqual([])
+    expect(scoped.hits.every((h) => h.provenance.sourceId === a.id)).toBe(true)
+    const status = await engine.status()
+    expect(status.sources.every((s) => typeof s.metaOnly === 'number')).toBe(true)
+  })
+
+  test('a malformed settings.json is logged and indexing runs unpaused', async () => {
+    const w = workspace()
+    mkdirSync(w.dataDir, { recursive: true })
+    writeFileSync(join(w.dataDir, 'settings.json'), '{"paused": tru')
+    const logs: string[] = []
+    const engine = await createEngine({ dataDir: w.dataDir, embedder: new FakeEmbedder(), volumes: w.volumes, power: null, timeZone: 'UTC', log: (l) => logs.push(l) })
+    engines.push(engine)
+    expect((await engine.status()).indexing.paused).toBe(false)
+    expect(logs.some((l) => l.startsWith('ignoring settings:') && l.includes('settings.json'))).toBe(true)
+  })
+
+  test('an embedder outage shows as paused with the embedder not ready, and resume retries at once', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'otters.txt'), 'otters hold hands while they sleep')
+    const embedder = new ScriptedEmbedder()
+    embedder.unavailable = 'llama-server not healthy after 60000 ms'
+    const engine = await start(w.dataDir, w.volumes, embedder as unknown as FakeEmbedder)
+    await engine.addFolder({ path: w.corpus })
+    const end = Date.now() + 5000
+    while (!(await engine.status()).indexing.paused && Date.now() < end) await Bun.sleep(20)
+    const down = await engine.status()
+    expect(down.indexing.paused).toBe(true)
+    expect(down.embedder.ready).toBe(false)
+    expect(down.stats).toMatchObject({ pending: 1, errors: 0 })
+
+    embedder.unavailable = null
+    await engine.setPaused({ paused: false })
+    const up = await settled(engine)
+    expect(up.stats).toMatchObject({ indexed: 1, errors: 0 })
+    expect(up.embedder.ready).toBe(true)
+  })
+
+  test('a long file is indexed in two passes and ends up complete', async () => {
+    const w = workspace()
+    const para = (i: number) => `Paragraph ${i} of the long field report covers rainfall, soil and harvest figures in detail. `.repeat(8)
+    const body = Array.from({ length: 400 }, (_, i) => para(i)).join('\n\n')
+    w.write(join(w.corpus, 'field-report.md'), `${body}\n\nThe closing appendix mentions zymurgy.`)
+    for (let i = 0; i < 5; i++) w.write(join(w.corpus, `note-${i}.md`), `Short note ${i} about irrigation.`)
+    const embedder = new FakeEmbedder()
+    let embedded = 0
+    const embedDocuments = embedder.embedDocuments.bind(embedder)
+    embedder.embedDocuments = (inputs) => {
+      embedded += inputs.length
+      return embedDocuments(inputs)
+    }
+    const engine = await start(w.dataDir, w.volumes, embedder)
+    await engine.addFolder({ path: w.corpus })
+    await settled(engine)
+    const hit = (await engine.search({ query: 'zymurgy', limit: 5, mode: 'keyword' })).hits[0]!
+    expect(hit.title).toBe('field-report.md')
+    const { item } = await engine.getItemText({ itemId: hit.itemId, maxChars: 10 })
+    expect(item.state).toBe('indexed')
+    expect(item.error ?? null).toBeNull()
+    expect(item.contentHash?.length).toBeGreaterThan(0)
+    // The second pass takes the vectors of the 64 passages the first one embedded.
+    const { stats } = await engine.status()
+    expect(embedded).toBe(stats.chunks)
+  })
+
+  test('a file opened from a search ranks first for that search, for this user only', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'a/rental agreement draft.md'), 'Rental agreement draft for the flat, with the deposit and the notice period.')
+    w.write(join(w.corpus, 'b/rental agreement signed.md'), 'Rental agreement as signed for the flat, with the deposit and the notice period.')
+    w.write(join(w.corpus, 'c/rental agreement notes.md'), 'Rental agreement notes for the flat: the deposit and the notice period.')
+    const engine = await start(w.dataDir, w.volumes)
+    await engine.addFolder({ path: w.corpus })
+    await settled(engine)
+    const find = async (query: string, personal: boolean) => (await engine.search({ query, limit: 5, local: true, personal })).hits
+    const before = await find('rental agreement', true)
+    const last = before.at(-1)!
+    expect(before).toHaveLength(3)
+
+    await engine.recordOpen({ query: 'rental agreement', itemId: last.itemId, rank: 3 })
+    expect((await engine.history({})).opens).toBe(1)
+    expect((await find('rental agreement', true))[0]!.itemId).toBe(last.itemId)
+    // Also while the same search is still being typed.
+    expect((await find('rental agr', true))[0]!.itemId).toBe(last.itemId)
+    // Another device or the MCP server does not search as this user: the order is as it was.
+    expect((await find('rental agreement', false)).map((h) => h.itemId)).toEqual(before.map((h) => h.itemId))
+
+    // What was opened is listed, each file once, newest first.
+    await engine.recordOpen({ query: 'rental', itemId: before[0]!.itemId, rank: 2 })
+    await engine.recordOpen({ query: 'rental agreement', itemId: last.itemId, rank: 1 })
+    const recent = await engine.recentOpens({})
+    expect(recent.map((h) => h.itemId).sort()).toEqual([before[0]!.itemId, last.itemId].sort())
+    expect(recent[0]).toMatchObject({ title: expect.any(String), snippet: '', provenance: { online: true } })
+    await engine.history({ clear: true })
+    await engine.recordOpen({ query: 'rental agreement', itemId: last.itemId, rank: 3 })
+
+    // Off: nothing is recorded, listed or ranked by it; clear forgets what was.
+    expect(await engine.history({ enabled: false })).toEqual({ enabled: false, opens: 1 })
+    expect(await engine.recentOpens({})).toEqual([])
+    await engine.recordOpen({ query: 'rental agreement', itemId: before[0]!.itemId, rank: 1 })
+    expect((await find('rental agreement', true)).map((h) => h.itemId)).toEqual(before.map((h) => h.itemId))
+    expect(await engine.history({ enabled: true, clear: true })).toEqual({ enabled: true, opens: 0 })
+  })
+
+  test('a passage the index already holds is not embedded again', async () => {
+    const w = workspace()
+    const para = (i: number) => `Section ${i} of the handbook explains the leave policy, the notice period and the travel rules. `.repeat(10)
+    const body = (edit = '') => Array.from({ length: 12 }, (_, i) => (i === 7 ? para(i) + edit : para(i))).join('\n\n')
+    w.write(join(w.corpus, 'hr/handbook.md'), body())
+    const embedder = new FakeEmbedder()
+    let embedded = 0
+    const embedDocuments = embedder.embedDocuments.bind(embedder)
+    embedder.embedDocuments = (inputs) => {
+      embedded += inputs.length
+      return embedDocuments(inputs)
+    }
+    const engine = await start(w.dataDir, w.volumes, embedder)
+    await engine.addFolder({ path: w.corpus })
+    const first = (await settled(engine)).stats.chunks
+    expect(embedded).toBe(first)
+
+    // A copy under the same name: nothing to embed, and it is found like the original.
+    w.write(join(w.corpus, 'archive/handbook.md'), body())
+    for (let i = 0; i < 200 && (await engine.status()).stats.chunks < 2 * first; i++) await Bun.sleep(50)
+    await settled(engine)
+    expect(embedded).toBe(first)
+    expect((await engine.status()).stats.chunks).toBe(2 * first)
+    expect((await engine.search({ query: 'handbook leave policy', limit: 5 })).hits[0]!.copies).toBe(1)
+
+    // An edit to one section: only the passages it touches.
+    w.write(join(w.corpus, 'hr/handbook.md'), body('The sabbatical clause is new.'))
+    await eventually(engine, 'sabbatical', (t) => t.length === 1)
+    await settled(engine)
+    expect(embedded - first).toBeGreaterThan(0)
+    expect(embedded - first).toBeLessThanOrEqual(2)
+  }, 30_000)
+
+  test('a folder that becomes a code project drops its build output from the index on the next scan', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'app/dist/changelog.md'), 'Quartz release notes.')
+    w.write(join(w.corpus, 'app/guide.md'), 'Quartz user guide.')
+    const engine = await start(w.dataDir, w.volumes)
+    const source = await engine.addFolder({ path: w.corpus })
+    await settled(engine)
+    expect(await titles(engine, 'quartz')).toEqual(['changelog.md', 'guide.md'])
+    w.write(join(w.corpus, 'app/package.json'), '{}')
+    await engine.rescanSource({ id: source.id })
+    await eventually(engine, 'quartz', (t) => t.length === 1)
+    expect(await titles(engine, 'quartz')).toEqual(['guide.md'])
+  })
+
+  test('devices in a group answer each other\'s searches; a removed device gets nothing and can join again', async () => {
+    const [a, b, c] = [workspace(), workspace(), workspace()]
+    a.write(join(a.corpus, 'kiln-notes.md'), 'Firing schedule for the stoneware kiln.')
+    b.write(join(b.corpus, 'glaze-recipes.md'), 'Celadon glaze recipe for the stoneware kiln.')
+    c.write(join(c.corpus, 'clay-order.md'), 'Order of clay for the stoneware kiln.')
+    // relay: false keeps the test off the public relays and discovery servers.
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, c.dataDir)
+    const [ea, eb, ec] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes), await start(c.dataDir, c.volumes)]
+    for (const [e, w] of [[ea, a], [eb, b], [ec, c]] as const) {
+      await e.setShared({ sourceIds: [(await e.addFolder({ path: w.corpus })).id] })
+      await settled(e)
+    }
+    const until = async (what: () => Promise<boolean>) => {
+      for (let i = 0; i < 200 && !(await what()); i++) await Bun.sleep(50)
+      expect(await what()).toBe(true)
+    }
+    const connected = async (e: typeof ea) => (await e.p2pStatus()).peers.filter((p) => p.connected).map((p) => p.name).sort()
+    const found = async (e: typeof ea, local = false) => (await e.search({ query: 'stoneware kiln', limit: 10, local })).hits.map((h) => h.title).sort()
+    expect((await ea.p2pStatus()).enabled).toBe(false)
+
+    const { invite } = await ea.peerInvite()
+    expect(await eb.peerJoin({ invite })).toMatchObject({ name: 'Studio Mac' })
+    // An invite works once, and a device that fails to join is left with sharing off.
+    await expect(ec.peerJoin({ invite })).rejects.toThrow(/not valid/)
+    expect((await ec.p2pStatus()).enabled).toBe(false)
+    await expect(eb.peerJoin({ invite: (await ea.peerInvite()).invite })).rejects.toThrow(/already in a group/)
+
+    const fromB = await eb.search({ query: 'stoneware kiln', limit: 10 })
+    const remote = fromB.hits.find((h) => h.title === 'kiln-notes.md')!
+    expect(remote.provenance.device?.name).toBe('Studio Mac')
+    expect(remote.provenance.absolutePath).toBeNull()
+    expect(fromB.hits.find((h) => h.title === 'glaze-recipes.md')!.provenance.device).toBeUndefined()
+    expect(await found(ea, true)).toEqual(['kiln-notes.md'])
+
+    // Any member can invite: the server joins through the laptop, and the studio Mac, which was not part of
+    // that, learns of it and connects.
+    expect(await ec.peerJoin({ invite: (await eb.peerInvite()).invite })).toMatchObject({ name: 'Laptop' })
+    await until(async () => (await connected(ea)).join() === 'Laptop,Server' && (await connected(ec)).join() === 'Laptop,Studio Mac')
+    expect(await found(ea)).toEqual(['clay-order.md', 'glaze-recipes.md', 'kiln-notes.md'])
+    expect(await found(ec)).toEqual(['clay-order.md', 'glaze-recipes.md', 'kiln-notes.md'])
+
+    // A search can name the devices to ask; with filters of its own it asks none unless it does.
+    const server = (await ea.p2pStatus()).peers.find((p) => p.name === 'Server')!.id
+    expect((await ea.search({ query: 'stoneware kiln', limit: 10, devices: [{ id: server }] })).hits.map((h) => h.title).sort()).toEqual(['clay-order.md', 'kiln-notes.md'])
+    const own = (await ea.status()).sources[0]!.source.id
+    expect((await ea.search({ query: 'stoneware kiln', limit: 10, filters: { sourceIds: [own] } })).hits.map((h) => h.title)).toEqual(['kiln-notes.md'])
+    expect((await ea.search({ query: 'stoneware kiln', limit: 10, filters: { sourceIds: [] }, devices: [{ id: server }] })).hits.map((h) => h.title)).toEqual(['clay-order.md'])
+
+    // A fixed address moves the server to its port; the others are back in touch with it there.
+    const address = `127.0.0.1:${20000 + Math.floor(Math.random() * 20000)}`
+    await ec.setPeerAddress({ address })
+    expect(await ec.p2pStatus()).toMatchObject({ address, enabled: true })
+    await until(async () => (await connected(ea)).join() === 'Laptop,Server' && (await connected(eb)).join() === 'Server,Studio Mac')
+    expect(await found(ea)).toEqual(['clay-order.md', 'glaze-recipes.md', 'kiln-notes.md'])
+    await expect(ec.setPeerAddress({ address: 'server.local' })).rejects.toThrow(/IPv4/)
+
+    // Any member can remove: the server takes the laptop out, and the studio Mac drops it too.
+    const laptop = (await ec.p2pStatus()).peers.find((p) => p.name === 'Laptop')!.id
+    await ec.removePeer({ id: laptop })
+    await until(async () => (await connected(ea)).join() === 'Server' && !(await eb.p2pStatus()).enabled)
+    expect(await found(eb)).toEqual(['glaze-recipes.md'])
+    expect(await found(ea)).toEqual(['clay-order.md', 'kiln-notes.md'])
+
+    // The laptop joins again, as a new device.
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await until(async () => (await connected(ec)).join() === 'Laptop,Studio Mac' && (await connected(eb)).join() === 'Server,Studio Mac')
+    expect((await ec.p2pStatus()).peers.find((p) => p.name === 'Laptop')!.id).not.toBe(laptop)
+    expect(await found(eb)).toEqual(['clay-order.md', 'glaze-recipes.md', 'kiln-notes.md'])
+
+    // A recovery code, made by the device that created the group. After it a member removes nobody: a stolen
+    // laptop cannot take the others out, and the code takes it out, typed on any device and in any case.
+    await expect(eb.peerRecovery()).rejects.toThrow(/created the group/)
+    const { code } = await ea.peerRecovery()
+    expect(code).toMatch(/^([2-9A-Z]{5}-){4}[2-9A-Z]{5}$/)
+    await expect(ea.peerRecovery()).rejects.toThrow(/already has/)
+    await until(async () => (await eb.p2pStatus()).recovery && (await ec.p2pStatus()).recovery)
+    const [stolen, serverId] = [(await ec.p2pStatus()).peers.find((p) => p.name === 'Laptop')!.id, (await eb.p2pStatus()).peers.find((p) => p.name === 'Server')!.id]
+    await expect(eb.removePeer({ id: serverId })).rejects.toThrow(/recovery code/)
+    await expect(eb.removePeer({ id: serverId, code: 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA' })).rejects.toThrow(/not the recovery code/)
+    expect((await connected(ea)).join()).toBe('Laptop,Server')
+    await ec.removePeer({ id: stolen, code: code.toLowerCase().replaceAll('-', ' ') })
+    await until(async () => (await connected(ea)).join() === 'Server' && !(await eb.p2pStatus()).enabled)
+    await eb.peerJoin({ invite: (await ec.peerInvite()).invite })
+    await until(async () => (await connected(ec)).join() === 'Laptop,Studio Mac' && (await connected(eb)).join() === 'Server,Studio Mac')
+    expect((await eb.p2pStatus()).recovery).toBe(true)
+
+    // A device that leaves is gone for the others, and the group goes on without its founder.
+    await ea.leaveGroup()
+    expect((await ea.p2pStatus()).enabled).toBe(false)
+    await until(async () => (await connected(eb)).join() === 'Server' && (await connected(ec)).join() === 'Laptop')
+    // They know it has left, and so do not go on listing its files from memory.
+    expect((await ec.p2pStatus()).peers.map((p) => p.name)).toEqual(['Laptop'])
+    expect((await eb.p2pStatus()).peers.map((p) => p.name)).toEqual(['Server'])
+    expect(await found(ea)).toEqual(['kiln-notes.md'])
+    expect(await found(ec)).toEqual(['clay-order.md', 'glaze-recipes.md'])
+  }, 60_000)
+
+  test('a device fetches text and files from another, from the folders that one shares and no others', async () => {
+    const [a, b] = [workspace(), workspace()]
+    const body = `Firing schedule for the stoneware kiln.\n${'Cone six, slow cool. '.repeat(40_000)}`
+    a.write(join(a.corpus, 'shared/kiln-notes.md'), body)
+    a.write(join(a.corpus, 'private/kiln-costs.md'), 'What the stoneware kiln cost to build.')
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
+    const shared = await ea.addFolder({ path: join(a.corpus, 'shared') })
+    const kept = await ea.addFolder({ path: join(a.corpus, 'private') })
+    await settled(ea)
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    const search = async () => (await eb.search({ query: 'stoneware kiln', limit: 10 })).hits
+
+    // Nothing is shared until the device says so.
+    expect(await search()).toEqual([])
+    await expect(ea.setShared({ sourceIds: [999] })).rejects.toThrow(/no source/)
+    await ea.setShared({ sourceIds: [shared.id] })
+    expect((await ea.p2pStatus()).sharedSourceIds).toEqual([shared.id])
+    const hits = await search()
+    expect(hits.map((h) => h.title)).toEqual(['kiln-notes.md'])
+    const device = hits[0]!.provenance.device!.id
+    // A query cannot reach into the other folder by naming it.
+    expect((await eb.search({ query: 'kiln in private', limit: 10 })).hits.map((h) => h.title)).not.toContain('kiln-costs.md')
+
+    const text = await eb.getRemoteText({ device, itemId: hits[0]!.itemId, maxChars: 60 })
+    expect(text).toMatchObject({ title: 'kiln-notes.md', truncated: true })
+    expect(text.text).toBe(body.slice(0, 60))
+
+    const into = join(b.corpus, 'fetched')
+    const got = await eb.getRemoteFile({ device, itemId: hits[0]!.itemId, dir: into })
+    expect(got).toEqual({ queued: false, path: join(into, 'kiln-notes.md'), size: body.length })
+    expect(readFileSync(join(into, 'kiln-notes.md'), 'utf8')).toBe(body)
+    // A second copy does not replace the first.
+    expect(await eb.getRemoteFile({ device, itemId: hits[0]!.itemId, dir: into })).toMatchObject({ path: join(into, 'kiln-notes (1).md') })
+
+    // The other folder's file is not there for the asking, by any id.
+    const hidden = (await ea.search({ query: 'kiln cost', limit: 10, local: true })).hits.find((h) => h.provenance.sourceId === kept.id)!
+    await expect(eb.getRemoteText({ device, itemId: hidden.itemId })).rejects.toThrow(/no such file/)
+    await expect(eb.getRemoteFile({ device, itemId: hidden.itemId, dir: into })).rejects.toThrow(/no such file/)
+    await expect(eb.getRemoteFile({ device, itemId: 987654, dir: into })).rejects.toThrow(/no such file/)
+    await expect(eb.getRemoteFile({ device: 'nobody', itemId: 1, dir: into })).rejects.toThrow(/no device in the group/)
+    expect((await eb.p2pStatus()).waiting).toEqual([])
+
+    // The laptop knows the names of what the studio Mac shares, and only those, so it finds them while the Mac is off.
+    const until = async (what: () => Promise<boolean> | boolean) => {
+      for (let i = 0; i < 300 && !(await what()); i++) await Bun.sleep(50)
+      expect(await what()).toBe(true)
+    }
+    await until(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
+    await ea.shutdown()
+    await until(async () => !(await eb.p2pStatus()).peers[0]!.connected)
+    const away = (await eb.search({ query: 'kiln notes', limit: 10 })).hits
+    expect(away).toMatchObject([{ title: 'kiln-notes.md', matched: ['name'], provenance: { online: false, folder: '', device: { name: 'Studio Mac' } } }])
+    // A name with half the words still counts, lower down. Words that are only in the text find nothing: that
+    // stayed on the Mac.
+    expect(await search()).toMatchObject([{ title: 'kiln-notes.md', matched: ['name'] }])
+    expect((await search())[0]!.score).toBeLessThan(away[0]!.score)
+    expect((await eb.search({ query: 'firing schedule', limit: 10 })).hits).toEqual([])
+
+    // A file asked for now is copied when the Mac is back.
+    expect(await eb.getRemoteFile({ device, itemId: away[0]!.itemId, dir: into })).toEqual({ queued: true })
+    expect((await eb.p2pStatus()).waiting).toMatchObject([{ name: 'kiln-notes.md', dir: into }])
+    await start(a.dataDir, a.volumes)
+    await until(() => existsSync(join(into, 'kiln-notes (2).md')))
+    expect(readFileSync(join(into, 'kiln-notes (2).md'), 'utf8')).toBe(body)
+    await until(async () => (await eb.p2pStatus()).waiting.length === 0)
+    // The user is told, since it was asked for a while ago.
+    await until(() => notices.some((n) => n === `kiln-notes (2).md was copied from Studio Mac to ${into}`))
+  }, 60_000)
+
+  test('a copy that is waiting can be cancelled', async () => {
+    const [a, b] = [workspace(), workspace()]
+    a.write(join(a.corpus, 'kiln-notes.md'), 'Firing schedule for the stoneware kiln.')
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
+    await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
+    await settled(ea)
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    const until = async (what: () => Promise<boolean> | boolean) => {
+      for (let i = 0; i < 300 && !(await what()); i++) await Bun.sleep(50)
+      expect(await what()).toBe(true)
+    }
+    await until(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
+    const hit = (await eb.search({ query: 'kiln notes', limit: 5 })).hits[0]!
+    const device = hit.provenance.device!.id
+    // Limited to a source the file is not in, it is not there to ask for.
+    await expect(eb.getRemoteFile({ device, itemId: hit.itemId, sourceIds: [999] })).rejects.toThrow(/no such file/)
+    await expect(eb.getRemoteText({ device, itemId: hit.itemId, sourceIds: [999] })).rejects.toThrow(/no such file/)
+    expect((await eb.search({ query: 'stoneware kiln', limit: 5, devices: [{ id: device, sourceIds: [999] }] })).hits).toEqual([])
+    expect((await eb.search({ query: 'stoneware kiln', limit: 5, devices: [{ id: device, sourceIds: [hit.provenance.sourceId] }] })).hits).toHaveLength(1)
+
+    await ea.shutdown()
+    await until(async () => !(await eb.p2pStatus()).peers[0]!.connected)
+    expect(await eb.getRemoteFile({ device, itemId: hit.itemId, dir: join(b.corpus, 'fetched') })).toEqual({ queued: true })
+    expect((await eb.p2pStatus()).waiting).toHaveLength(1)
+    await eb.cancelRemoteFile({ device, itemId: hit.itemId })
+    expect((await eb.p2pStatus()).waiting).toEqual([])
+  }, 60_000)
+
+  test('a device that keeps the text of the others finds their files by content while they are away, and answers the rest of the group for them', async () => {
+    const [a, b, c] = [workspace(), workspace(), workspace()]
+    a.write(join(a.corpus, 'kiln-notes.md'), 'Firing schedule for the stoneware kiln: cone six, slow cool.')
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, b.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, c.dataDir)
+    const [ea, eb, ec] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes), await start(c.dataDir, c.volumes)]
+    await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
+    await settled(ea)
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await ec.peerJoin({ invite: (await ea.peerInvite()).invite })
+    const until = async (what: () => Promise<boolean> | boolean) => {
+      for (let i = 0; i < 300 && !(await what()); i++) await Bun.sleep(50)
+      expect(await what()).toBe(true)
+    }
+    const mac = async (e: typeof ea) => (await e.p2pStatus()).peers.find((p) => p.name === 'Studio Mac')!
+    await eb.setKeepText({ enabled: true })
+    expect((await eb.p2pStatus()).keepText).toBe(true)
+    await until(async () => (await mac(eb)).sources[0]?.kept === 1 && (await mac(ec)).files === 1 && (await ec.p2pStatus()).peers.every((p) => p.connected))
+    expect((await mac(ec)).sources[0]!.kept).toBe(0)
+
+    await ea.shutdown()
+    await until(async () => !(await mac(eb)).connected && !(await mac(ec)).connected)
+    // On the server itself, by words that are only in the text.
+    const kept = (await eb.search({ query: 'slow cool', limit: 5 })).hits
+    expect(kept).toMatchObject([{ title: 'kiln-notes.md', matched: ['keyword', 'semantic'], provenance: { online: false, device: { name: 'Studio Mac' } } }])
+    // By meaning, from the Mac's own vectors: not every word is in the text, so the words alone find nothing.
+    expect((await eb.search({ query: 'kiln cooling timetable', limit: 5, mode: 'keyword' })).hits).toEqual([])
+    const near = (await eb.search({ query: 'kiln cooling timetable', limit: 5 })).hits
+    expect(near).toMatchObject([{ title: 'kiln-notes.md', matched: ['semantic'], snippet: 'Firing schedule for the stoneware kiln: cone six, slow cool.', provenance: { online: false, device: { name: 'Studio Mac' } } }])
+    expect((await ec.search({ query: 'kiln cooling timetable', limit: 5 })).hits).toMatchObject([{ title: 'kiln-notes.md', matched: ['semantic'] }])
+    // Scored as a file on this device would be, so they sort among its results: words that are only in the text
+    // count for what they do locally, and a file named by the whole query for much more.
+    expect((await eb.search({ query: 'slow cool', limit: 5, mode: 'keyword' })).hits).toMatchObject([{ matched: ['keyword'], score: 2 }])
+    expect((await eb.search({ query: 'the kiln notes', limit: 5, mode: 'keyword' })).hits).toMatchObject([{ matched: ['name'], score: 13 }])
+    expect(kept[0]!.snippet).toContain('slow cool')
+    expect((await eb.getRemoteText({ device: kept[0]!.provenance.device!.id, itemId: kept[0]!.itemId, maxChars: 6 })).text).toBe('Firing')
+    // On the laptop, which keeps nothing: the server answers for the Mac.
+    const relayed = (await ec.search({ query: 'slow cool', limit: 5 })).hits
+    expect(relayed).toMatchObject([{ title: 'kiln-notes.md', provenance: { online: false, device: { name: 'Studio Mac' } } }])
+    const device = relayed[0]!.provenance.device!.id
+    expect((await ec.getRemoteText({ device, itemId: relayed[0]!.itemId })).text).toBe('Firing schedule for the stoneware kiln: cone six, slow cool.')
+    // The file itself is only on the Mac.
+    expect(await ec.getRemoteFile({ device, itemId: relayed[0]!.itemId, dir: join(c.corpus, 'fetched') })).toEqual({ queued: true })
+
+    // Turning it off discards the text.
+    await eb.setKeepText({ enabled: false })
+    expect((await eb.search({ query: 'slow cool', limit: 5 })).hits).toEqual([])
+    expect((await ec.search({ query: 'slow cool', limit: 5 })).hits).toEqual([])
+    // An endpoint that is still dialling the absent Mac takes a few seconds to close: more than the cleanup hook allows for two.
+    await Promise.all([eb.shutdown(), ec.shutdown()])
+  }, 60_000)
+
+  test('a search for the latest files puts the files of every device in date order', async () => {
+    const [a, b] = [workspace(), workspace()]
+    const day = (n: number) => new Date(Date.UTC(2026, 5, n))
+    a.write(join(a.corpus, 'firing-one.md'), 'Kiln firing log for the first glaze batch.', day(1))
+    a.write(join(a.corpus, 'firing-three.md'), 'Kiln firing log for the third glaze batch.', day(20))
+    b.write(join(b.corpus, 'firing-two.md'), 'Kiln firing log for the second glaze batch.', day(10))
+    b.write(join(b.corpus, 'firing-four.md'), 'Kiln firing log for the fourth glaze batch.', day(28))
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
+    await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
+    await eb.setShared({ sourceIds: [(await eb.addFolder({ path: b.corpus })).id] })
+    await Promise.all([settled(ea), settled(eb)])
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    const order = async (query: string) => (await ea.search({ query, limit: 10 })).hits.filter((h) => !h.weak).map((h) => h.title)
+    // Both devices' files, newest first whichever device holds them, and the other way round when asked.
+    expect(await order('latest kiln firing log')).toEqual(['firing-four.md', 'firing-three.md', 'firing-two.md', 'firing-one.md'])
+    expect(await order('oldest kiln firing log')).toEqual(['firing-one.md', 'firing-two.md', 'firing-three.md', 'firing-four.md'])
+    // Without the word, by how well they match: not that order.
+    expect(await order('kiln firing log third batch')).not.toEqual(['firing-four.md', 'firing-three.md', 'firing-two.md', 'firing-one.md'])
+  }, 30_000)
+
+  test('a device that keeps text holds no vectors from a device on another model, and still finds its files by their words', async () => {
+    const [a, b] = [workspace(), workspace()]
+    a.write(join(a.corpus, 'kiln-notes.md'), 'Firing schedule for the stoneware kiln: cone six, slow cool.')
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, b.dataDir)
+    // The Mac runs a newer model than the server.
+    const newer = Object.assign(new FakeEmbedder(), { modelId: 'fake-hashed-bow-768-v2' })
+    const [ea, eb] = [await start(a.dataDir, a.volumes, newer), await start(b.dataDir, b.volumes)]
+    await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
+    await settled(ea)
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await eb.setKeepText({ enabled: true })
+    const mac = async () => (await eb.p2pStatus()).peers.find((p) => p.name === 'Studio Mac')!
+    for (let i = 0; i < 300 && (await mac()).sources[0]?.kept !== 1; i++) await Bun.sleep(50)
+    expect((await mac()).sources[0]!.kept).toBe(1)
+    await ea.shutdown()
+    for (let i = 0; i < 300 && (await mac()).connected; i++) await Bun.sleep(50)
+    // Vectors of two models cannot be compared: by meaning the file is not found, by its words it is.
+    expect((await eb.search({ query: 'kiln cooling timetable', limit: 5 })).hits).toEqual([])
+    expect((await eb.search({ query: 'slow cool', limit: 5 })).hits).toMatchObject([{ title: 'kiln-notes.md', matched: ['keyword'] }])
+    await eb.shutdown()
+  }, 60_000)
+
+  test('a device that indexes nothing searches the others in its group and fetches from them', async () => {
+    const [a, c] = [workspace(), workspace()]
+    a.write(join(a.corpus, 'kiln-notes.md'), 'Firing schedule for the stoneware kiln.')
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, c.dataDir)
+    const ea = await start(a.dataDir, a.volumes)
+    await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
+    await settled(ea)
+    // No model, extractor, volume helper or power check: what the engine starts off macOS.
+    const ec = await createEngine({ dataDir: c.dataDir, client: true, log: () => {}, notify: () => {} })
+    engines.push(ec)
+    await expect(ec.addFolder({ path: c.corpus })).rejects.toThrow(/does not index/)
+    expect((await ec.status()).sources).toEqual([])
+    expect((await ec.search({ query: 'stoneware kiln', limit: 10 })).hits).toEqual([])
+
+    await ec.peerJoin({ invite: (await ea.peerInvite()).invite })
+    const hits = (await ec.search({ query: 'stoneware kiln', limit: 10 })).hits
+    expect(hits).toMatchObject([{ title: 'kiln-notes.md', provenance: { device: { name: 'Studio Mac' } } }])
+    const device = hits[0]!.provenance.device!.id
+    expect((await ec.getRemoteText({ device, itemId: hits[0]!.itemId })).text).toBe('Firing schedule for the stoneware kiln.')
+    const got = await ec.getRemoteFile({ device, itemId: hits[0]!.itemId, dir: join(c.corpus, 'fetched') })
+    expect(got).toMatchObject({ queued: false, path: join(c.corpus, 'fetched', 'kiln-notes.md') })
+  }, 60_000)
+})

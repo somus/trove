@@ -1,0 +1,59 @@
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { trovePaths } from '@trove/core/paths'
+import { serveEngine } from '@trove/core/rpc/index'
+import { loadCreateEngine } from '../engine-loader.ts'
+import { runningEngine } from './shared.ts'
+
+export async function runDaemon(): Promise<void> {
+  const paths = trovePaths()
+  // Fail before opening the database if a daemon already owns the socket.
+  const existing = await runningEngine()
+  if (existing) {
+    existing.close()
+    throw new Error(`a trove daemon is already running (${paths.socketFile})`)
+  }
+  const createEngine = await loadCreateEngine()
+  const core = await createEngine({ dataDir: paths.dataDir })
+  // Lines for trove.log that say when and why a daemon ended. A daemon that is killed outright (SIGKILL, out of
+  // memory) cannot write one, so it leaves a state file behind, refreshed every minute, for the next start to report.
+  const note = (message: string) => console.error(`[trove] ${new Date().toISOString()} daemon ${message}`)
+  const stateFile = join(paths.dataDir, 'daemon.state')
+  const startedAt = new Date().toISOString()
+  const beat = () => {
+    const state = { pid: process.pid, startedAt, seenAt: new Date().toISOString(), memoryMb: Math.round(process.memoryUsage.rss() / 1e6) }
+    try {
+      writeFileSync(stateFile, JSON.stringify(state), { mode: 0o600 })
+    } catch {}
+  }
+  let stopping = false
+  const stop = async (reason: string, callShutdown: boolean) => {
+    if (stopping) return
+    stopping = true
+    note(`stopping: ${reason}`)
+    try {
+      if (callShutdown) await core.shutdown()
+    } finally {
+      await server.close()
+      rmSync(stateFile, { force: true })
+      process.exit(0)
+    }
+  }
+  // A `shutdown` request has already shut the engine down; only close and exit.
+  const server = await serveEngine(core, paths.socketFile, { onShutdown: () => void stop('shutdown request', false) })
+  try {
+    const prev = JSON.parse(readFileSync(stateFile, 'utf8')) as { pid: number; startedAt: string; seenAt: string; memoryMb: number }
+    note(`the previous daemon (pid ${prev.pid}, started ${prev.startedAt}) ended without shutting down: killed or crashed after ${prev.seenAt}, when it used ${prev.memoryMb} MB`)
+  } catch {}
+  beat()
+  setInterval(beat, 60_000).unref()
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => void stop(signal, true))
+  process.on('uncaughtException', (err) => {
+    note(`crashed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`)
+    process.exit(1)
+  })
+  // One failed promise is not worth the whole daemon; it is recorded and the daemon carries on.
+  process.on('unhandledRejection', (err) => note(`unhandled error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`))
+  note(`started (pid ${process.pid})`)
+  console.log(`trove daemon listening on ${paths.socketFile}`)
+}

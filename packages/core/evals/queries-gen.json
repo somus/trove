@@ -1,0 +1,1203 @@
+[
+  {
+    "q": "making my hot iron heads last longer",
+    "expect": [
+      "electronics/notes.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "lithium cell capacity test",
+    "expect": [
+      "electronics/batt-discharge.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "dust and humidity readings in a room over several days",
+    "expect": [
+      "electronics/data_0193.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "keeping houseplants alive while on holiday",
+    "expect": [
+      "electronics/esp32-plant-watering.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "pot sensor readings spreadsheet",
+    "expect": [
+      "electronics/sensor-log-2026-09.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "hex memory contents of a chip",
+    "expect": [
+      "electronics/dump_01.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "boards made at a fab where delivery cost more than the boards",
+    "expect": [
+      "electronics/pcb-order-notes.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "bill for dev boards and tiny pumps",
+    "expect": [
+      "electronics/invoices/scan_0077.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "instructions for my variable dc source",
+    "expect": [
+      "electronics/manuals/bench-power-supply-manual.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "long term tax free savings yearly balances",
+    "expect": [
+      "home/bank/scan_0150.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "what our medical insurance covers",
+    "expect": [
+      "home/health/health-insurance-policy-summary.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "my eyeglass power numbers",
+    "expect": [
+      "home/health/scan_0188.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "bathroom water heater repair cost",
+    "expect": [
+      "home/notes (4).txt"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "price estimate for power backup during cuts",
+    "expect": [
+      "home/purchases/inverter-battery-quote.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "summer water rationing in our building",
+    "expect": [
+      "home/society-water-tanker-notice.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "which tax savings i claimed last year",
+    "expect": [
+      "home/tax/itr-2025-26-notes.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "talking points for my yearly review at work",
+    "expect": [
+      "personal/job/appraisal-notes-2026.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "diary after the south india holiday with parents",
+    "expect": [
+      "personal/journal-2026-05.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "diary entry when i got a raise and a new fridge",
+    "expect": [
+      "personal/journal-2026-09.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "picking up a systems programming language",
+    "expect": [
+      "personal/learning/rust-notes.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "script that sorts my bank spending into categories",
+    "expect": [
+      "projects/doc-c41d.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "topics i could write posts about",
+    "expect": [
+      "projects/blog-ideas.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "defects found in the roll call app",
+    "expect": [
+      "projects/attendance-app/bug-notes.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "technical plan for an app to track which kids showed up",
+    "expect": [
+      "projects/attendance-app/design-doc.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "board that sets purifier blower speed from dust level",
+    "expect": [
+      "projects/air-purifier/fan-controller-pcb-notes.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "fasting dish with tapioca pearls",
+    "expect": [
+      "recipes/sabudana-khichdi.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "kidney bean curry with rice",
+    "expect": [
+      "recipes/rajma-chawal.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "stuffed potato flatbread",
+    "expect": [
+      "recipes/aloo-paratha.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "eggless millet loaf",
+    "expect": [
+      "recipes/notes (1).txt"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "splitting costs of a beach holiday with four friends",
+    "expect": [
+      "travel/chat export.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "three day trip to temple ruins in karnataka",
+    "expect": [
+      "travel/hampi-itinerary-2025.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "watching the evening river prayer from a boat with grandma",
+    "expect": [
+      "travel/varanasi-yatra.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "mountain road trip diary with friends",
+    "expect": [
+      "travel/spiti-trip-journal-2025.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "hindi verses about family mornings",
+    "expect": [
+      "misc/kavita.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "books i plan to read",
+    "expect": [
+      "misc/list.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "ghar ka kiraana saamaan list",
+    "expect": [
+      "misc/shopping-list.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "dos and donts for the helpers chat group",
+    "expect": [
+      "ngo/whatsapp-group-rules.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "form to tick off when a new tutor joins",
+    "expect": [
+      "ngo/volunteer-onboarding-checklist.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "athletics day prizes and drinks planning",
+    "expect": [
+      "ngo/chat export 2.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "letter asking a school for a classroom on weekends",
+    "expect": [
+      "ngo/letters/principal-letter.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "craft class pressing foliage with paint",
+    "expect": [
+      "ngo/lessons/art-leaf-printing.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "newsletter piece on how the kids outing went",
+    "expect": [
+      "ngo/science-park-trip-report.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "the charity's year in review",
+    "expect": [
+      "ngo/reports/annual-report-2025-26.md"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "how much i paid for the printer and when coverage ends",
+    "expect": [
+      "electronics/3d-printer/printer-purchase-warranty.md"
+    ],
+    "tag": "paraphrase",
+    "split": "test"
+  },
+  {
+    "q": "sunday colony match mein mera score",
+    "expect": [
+      "misc/doc-e1f2.txt"
+    ],
+    "tag": "paraphrase",
+    "split": "dev"
+  },
+  {
+    "q": "brownout jugaad BC547",
+    "expect": [
+      "electronics/plant-watering-debug.txt"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "ball toss sentence frames",
+    "expect": [
+      "ngo/lessons/spoken-english-session-3.md"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "VGA adapter chargers claim",
+    "expect": [
+      "ngo/finance/scan_0164.txt"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "coin cell NPN acrylic",
+    "expect": [
+      "electronics/led-matrix-clock.md"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "barre F metronome",
+    "expect": [
+      "personal/learning/doc-55e0.txt"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "constant current crocodile clips",
+    "expect": [
+      "electronics/manuals/bench-power-supply-manual.md"
+    ],
+    "tag": "keyword",
+    "split": "test"
+  },
+  {
+    "q": "I2C decoding prescaler",
+    "expect": [
+      "electronics/oscilloscope-purchase-notes.md"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "salt march play",
+    "expect": [
+      "ngo/reports/quarterly-update-q2.md"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "Nimbus mentors exhibition",
+    "expect": [
+      "ngo/grants/doc-3be1.txt"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "PTFE tube cutter mushroom",
+    "expect": [
+      "electronics/3d-printer/scan_0042.txt"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "honorarium revision prepaid data",
+    "expect": [
+      "ngo/finance/budget-2025-26.md"
+    ],
+    "tag": "keyword",
+    "split": "test"
+  },
+  {
+    "q": "form 15G nominee",
+    "expect": [
+      "home/bank/doc-b7d2.md"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "compressor warranty registration",
+    "expect": [
+      "home/purchases/scan_0115.txt"
+    ],
+    "tag": "keyword",
+    "split": "test"
+  },
+  {
+    "q": "door gasket mould",
+    "expect": [
+      "home/purchases/washing-machine-warranty.md"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "Mattancherry rose garden",
+    "expect": [
+      "travel/kerala-trip-plan.md"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "zero depreciation pollution certificate",
+    "expect": [
+      "home/vehicle/scooter-insurance-renewal.md"
+    ],
+    "tag": "keyword",
+    "split": "test"
+  },
+  {
+    "q": "Simon says treasure hunt",
+    "expect": [
+      "ngo/lessons/spoken-english-session-7.md"
+    ],
+    "tag": "keyword",
+    "split": "test"
+  },
+  {
+    "q": "TCA0 tach interrupt",
+    "expect": [
+      "projects/air-purifier/fan-controller-pcb-notes.md"
+    ],
+    "tag": "keyword",
+    "split": "test"
+  },
+  {
+    "q": "Intl.Collator midnight UTC",
+    "expect": [
+      "projects/attendance-app/bug-notes.md"
+    ],
+    "tag": "keyword",
+    "split": "dev"
+  },
+  {
+    "q": "Diwali bonus chhutti",
+    "expect": [
+      "home/hisaab.txt"
+    ],
+    "tag": "keyword",
+    "split": "test"
+  },
+  {
+    "q": "layer shift notes",
+    "expect": [
+      "electronics/3d-printer/layer-shift-notes.txt"
+    ],
+    "tag": "name",
+    "split": "dev"
+  },
+  {
+    "q": "sensor log 2026-09",
+    "expect": [
+      "electronics/sensor-log-2026-09.txt"
+    ],
+    "tag": "name",
+    "split": "test"
+  },
+  {
+    "q": "solar pump gaon",
+    "expect": [
+      "electronics/solar-pump-gaon.md"
+    ],
+    "tag": "name",
+    "split": "dev"
+  },
+  {
+    "q": "water tanker notice society",
+    "expect": [
+      "home/society-water-tanker-notice.md"
+    ],
+    "tag": "name",
+    "split": "test"
+  },
+  {
+    "q": "itr notes",
+    "expect": [
+      "home/tax/itr-2025-26-notes.md"
+    ],
+    "tag": "name",
+    "split": "test"
+  },
+  {
+    "q": "design doc",
+    "expect": [
+      "projects/attendance-app/design-doc.md"
+    ],
+    "tag": "name",
+    "split": "dev"
+  },
+  {
+    "q": "user complaints report",
+    "expect": [
+      "projects/air-purifier/user-complaints-report.md"
+    ],
+    "tag": "name",
+    "split": "dev"
+  },
+  {
+    "q": "place value lesson",
+    "expect": [
+      "ngo/lessons/maths-place-value-lesson-plan.md"
+    ],
+    "tag": "name",
+    "split": "dev"
+  },
+  {
+    "q": "journal 2026-05",
+    "expect": [
+      "personal/journal-2026-05.md"
+    ],
+    "tag": "name",
+    "split": "dev"
+  },
+  {
+    "q": "rust notes",
+    "expect": [
+      "personal/learning/rust-notes.md"
+    ],
+    "tag": "name",
+    "split": "dev"
+  },
+  {
+    "q": "abhibhavak baithak",
+    "expect": [
+      "ngo/notices/abhibhavak-baithak-suchna.md"
+    ],
+    "tag": "name",
+    "split": "dev"
+  },
+  {
+    "q": "kahani satra hindi",
+    "expect": [
+      "ngo/lessons/hindi-kahani-satra.md"
+    ],
+    "tag": "name",
+    "split": "dev"
+  },
+  {
+    "q": "rent receipts",
+    "expect": [
+      "home/rent/rent-receipts-2026.txt"
+    ],
+    "tag": "name",
+    "split": "dev"
+  },
+  {
+    "q": "quarterly update q2",
+    "expect": [
+      "ngo/reports/quarterly-update-q2.md"
+    ],
+    "tag": "name",
+    "split": "test"
+  },
+  {
+    "q": "blog ideas",
+    "expect": [
+      "projects/blog-ideas.md"
+    ],
+    "tag": "name",
+    "split": "dev"
+  },
+  {
+    "q": "petg stringing note",
+    "expect": [
+      "electronics/3d-printer/petg-stringing-notes.md"
+    ],
+    "tag": "variant",
+    "split": "test"
+  },
+  {
+    "q": "bed leveling troubleshoting",
+    "expect": [
+      "electronics/3d-printer/bed-leveling-troubleshooting.md"
+    ],
+    "tag": "variant",
+    "split": "dev"
+  },
+  {
+    "q": "dentist appointments",
+    "expect": [
+      "home/health/dentist-appointment.md"
+    ],
+    "tag": "variant",
+    "split": "dev"
+  },
+  {
+    "q": "broadband complant",
+    "expect": [
+      "home/bills/broadband-complaint.md"
+    ],
+    "tag": "variant",
+    "split": "dev"
+  },
+  {
+    "q": "sneha weding gifts",
+    "expect": [
+      "misc/doc-2d08.txt"
+    ],
+    "tag": "variant",
+    "split": "dev"
+  },
+  {
+    "q": "gas cylinder bookings",
+    "expect": [
+      "home/gas-cylinder-booking.txt"
+    ],
+    "tag": "variant",
+    "split": "test"
+  },
+  {
+    "q": "weather note july",
+    "expect": [
+      "misc/weather-notes-july.txt"
+    ],
+    "tag": "variant",
+    "split": "test"
+  },
+  {
+    "q": "catarct claim",
+    "expect": [
+      "home/health/cataract-claim-papa.md"
+    ],
+    "tag": "variant",
+    "split": "dev"
+  },
+  {
+    "q": "reading assesment october",
+    "expect": [
+      "ngo/reading-assessment-oct-2026.md"
+    ],
+    "tag": "variant",
+    "split": "test"
+  },
+  {
+    "q": "health insurance policy summery",
+    "expect": [
+      "home/health/health-insurance-policy-summary.md"
+    ],
+    "tag": "variant",
+    "split": "dev"
+  },
+  {
+    "q": "filter replacement logs",
+    "expect": [
+      "projects/air-purifier/filter-replacement-log.md"
+    ],
+    "tag": "variant",
+    "split": "test"
+  },
+  {
+    "q": "sabudana kichdi",
+    "expect": [
+      "recipes/sabudana-khichdi.md"
+    ],
+    "tag": "variant",
+    "split": "dev"
+  },
+  {
+    "q": "science park trip reprot",
+    "expect": [
+      "ngo/science-park-trip-report.md"
+    ],
+    "tag": "variant",
+    "split": "test"
+  },
+  {
+    "q": "plantwatering debug",
+    "expect": [
+      "electronics/plant-watering-debug.txt"
+    ],
+    "tag": "variant",
+    "split": "test"
+  },
+  {
+    "q": "song lyric monsoon",
+    "expect": [
+      "misc/song-lyrics-monsoon.md"
+    ],
+    "tag": "variant",
+    "split": "dev"
+  },
+  {
+    "q": "fn26118734",
+    "expect": [
+      "electronics/pcb-order-notes.md"
+    ],
+    "tag": "id",
+    "split": "test"
+  },
+  {
+    "q": "QTN PWR 3318",
+    "expect": [
+      "home/purchases/inverter-battery-quote.md"
+    ],
+    "tag": "id",
+    "split": "test"
+  },
+  {
+    "q": "js-2026-88174",
+    "expect": [
+      "home/purchases/doc-4c19.txt"
+    ],
+    "tag": "id",
+    "split": "test"
+  },
+  {
+    "q": "CLM-88-2026-40211",
+    "expect": [
+      "home/health/cataract-claim-papa.md"
+    ],
+    "tag": "id",
+    "split": "test"
+  },
+  {
+    "q": "170032459871",
+    "expect": [
+      "home/bills/electricity-bill-2026-07.txt",
+      "home/bills/electricity-bill-2026-10.txt"
+    ],
+    "tag": "id",
+    "split": "dev"
+  },
+  {
+    "q": "swf pn 0088123",
+    "expect": [
+      "home/bills/broadband-complaint.md"
+    ],
+    "tag": "id",
+    "split": "test"
+  },
+  {
+    "q": "qx7plm",
+    "expect": [
+      "travel/doc-7f3a.txt"
+    ],
+    "tag": "id",
+    "split": "test"
+  },
+  {
+    "q": "MH12XY4821",
+    "expect": [
+      "home/vehicle/scooter-insurance-renewal.md"
+    ],
+    "tag": "id",
+    "split": "dev"
+  },
+  {
+    "q": "asfl7012",
+    "expect": [
+      "home/purchases/washing-machine-warranty.md"
+    ],
+    "tag": "id",
+    "split": "dev"
+  },
+  {
+    "q": "7734019",
+    "expect": [
+      "home/gas-cylinder-booking.txt"
+    ],
+    "tag": "id",
+    "split": "test"
+  },
+  {
+    "q": "volunteer meeting about starting the library hour",
+    "expect": [
+      "ngo/meetings/2026-01-volunteer-meeting.md"
+    ],
+    "tag": "cluster",
+    "split": "test"
+  },
+  {
+    "q": "meeting that planned board exam revision",
+    "expect": [
+      "ngo/meetings/2026-03-volunteer-meeting.md"
+    ],
+    "tag": "cluster",
+    "split": "dev"
+  },
+  {
+    "q": "meeting when nss students joined",
+    "expect": [
+      "ngo/meetings/2026-06-volunteer-meeting.md"
+    ],
+    "tag": "cluster",
+    "split": "dev"
+  },
+  {
+    "q": "meeting that chose to merge classes during college exams",
+    "expect": [
+      "ngo/meetings/2026-08-volunteer-meeting.md"
+    ],
+    "tag": "cluster",
+    "split": "test"
+  },
+  {
+    "q": "budget with a one time storybook set",
+    "expect": [
+      "ngo/finance/budget-2024-25.md"
+    ],
+    "tag": "cluster",
+    "split": "test"
+  },
+  {
+    "q": "budget draft with laptop repair money",
+    "expect": [
+      "ngo/finance/notes (3).txt"
+    ],
+    "tag": "cluster",
+    "split": "test"
+  },
+  {
+    "q": "electricity bill when purifier was mostly off",
+    "expect": [
+      "home/bills/electricity-bill-2026-10.txt"
+    ],
+    "tag": "cluster",
+    "split": "test"
+  },
+  {
+    "q": "scooter service where they warned the battery was weak",
+    "expect": [
+      "home/vehicle/scooter-service-2026-02.md"
+    ],
+    "tag": "cluster",
+    "split": "test"
+  },
+  {
+    "q": "lesson with a crow puppet and pebbles",
+    "expect": [
+      "ngo/lessons/hindi-kahani-satra.md"
+    ],
+    "tag": "cluster",
+    "split": "dev"
+  },
+  {
+    "q": "english session where children talked about themselves",
+    "expect": [
+      "ngo/lessons/spoken-english-session-3.md"
+    ],
+    "tag": "cluster",
+    "split": "dev"
+  },
+  {
+    "q": "grant application measuring typing speed",
+    "expect": [
+      "ngo/grants/banyan-roots-proposal.md"
+    ],
+    "tag": "cluster",
+    "split": "dev"
+  },
+  {
+    "q": "grant proposal aiming for 40 percent kids reading a paragraph",
+    "expect": [
+      "ngo/grants/sahyadri-community-trust-proposal.md"
+    ],
+    "tag": "cluster",
+    "split": "test"
+  },
+  {
+    "q": "journal entry about laptop with swollen battery",
+    "expect": [
+      "personal/journal-2026-09.md"
+    ],
+    "tag": "cluster",
+    "split": "test"
+  },
+  {
+    "q": "trip where the night bus broke down",
+    "expect": [
+      "travel/spiti-trip-journal-2025.md"
+    ],
+    "tag": "cluster",
+    "split": "test"
+  },
+  {
+    "q": "maths lesson where kids think a quarter beats a third",
+    "expect": [
+      "ngo/lessons/maths-fractions-lesson-plan.md"
+    ],
+    "tag": "cluster",
+    "split": "test"
+  },
+  {
+    "q": "volunteer meeting minutes november 2026",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "test"
+  },
+  {
+    "q": "electricity bill december 2025",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "car insurance renewal",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "ngo budget 2023-24",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "spoken english session 5",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "lesson plan multiplication tables",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "ladakh trip itinerary",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "test"
+  },
+  {
+    "q": "gokarna trip plan",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "test"
+  },
+  {
+    "q": "dentist appointment for papa",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "test"
+  },
+  {
+    "q": "microwave oven purchase",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "grant proposal rotary club",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "scooter service june 2026",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "rent receipts 2025",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "test"
+  },
+  {
+    "q": "itr 2024-25 notes",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "test"
+  },
+  {
+    "q": "pondicherry trip plan",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "reading assessment march 2027 results",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "test"
+  },
+  {
+    "q": "annual report 2024-25",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "cataract surgery claim for aai",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "pcb order for the plant watering board",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "test"
+  },
+  {
+    "q": "esp32 weather station",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "spiti trip journal 2024",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "test"
+  },
+  {
+    "q": "gas cylinder booking 2025",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "varanasi trip with papa",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "test"
+  },
+  {
+    "q": "resin printer wash and cure",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "postpaid phone bill",
+    "expect": [],
+    "tag": "nearmiss",
+    "split": "dev"
+  },
+  {
+    "q": "gym membership cancellation",
+    "expect": [],
+    "tag": "none",
+    "split": "test"
+  },
+  {
+    "q": "chess tournament results",
+    "expect": [],
+    "tag": "none",
+    "split": "test"
+  },
+  {
+    "q": "baby shower invitation",
+    "expect": [],
+    "tag": "none",
+    "split": "dev"
+  },
+  {
+    "q": "kubernetes cluster upgrade",
+    "expect": [],
+    "tag": "none",
+    "split": "test"
+  },
+  {
+    "q": "sourdough starter feeding",
+    "expect": [],
+    "tag": "none",
+    "split": "test"
+  },
+  {
+    "q": "stock options vesting schedule",
+    "expect": [],
+    "tag": "none",
+    "split": "dev"
+  },
+  {
+    "q": "birdwatching checklist",
+    "expect": [],
+    "tag": "none",
+    "split": "dev"
+  },
+  {
+    "q": "orchid repotting",
+    "expect": [],
+    "tag": "none",
+    "split": "test"
+  },
+  {
+    "q": "cat litter brand comparison",
+    "expect": [],
+    "tag": "none",
+    "split": "dev"
+  },
+  {
+    "q": "board game night scores",
+    "expect": [],
+    "tag": "none",
+    "split": "dev"
+  },
+  {
+    "q": "wine tasting notes",
+    "expect": [],
+    "tag": "none",
+    "split": "test"
+  },
+  {
+    "q": "salsa dance class schedule",
+    "expect": [],
+    "tag": "none",
+    "split": "test"
+  },
+  {
+    "q": "surfing lessons in bali",
+    "expect": [],
+    "tag": "none",
+    "split": "dev"
+  },
+  {
+    "q": "pottery wheel class",
+    "expect": [],
+    "tag": "none",
+    "split": "test"
+  },
+  {
+    "q": "drone flying permit",
+    "expect": [],
+    "tag": "none",
+    "split": "test"
+  }
+]

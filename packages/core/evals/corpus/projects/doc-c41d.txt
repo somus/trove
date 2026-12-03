@@ -1,0 +1,20 @@
+expense tracker script, notes to self
+
+what it does now: reads the bank statement CSV export (columns: date, narration, ref, withdrawal, deposit, balance), tags each row using a rules file, prints monthly totals per category.
+
+rules file (yaml):
+- "SWIGGY|ZOMATO" -> food delivery
+- "MAHAVIDYUT" -> electricity
+- "SWIFTLINK" -> internet
+- "UPI/.*/GOKHALE" -> rent
+- "PETROL|HPCL|IOCL" -> scooter fuel
+
+problems:
+- UPI narrations cut off the payee name after 20 characters, so some rules miss. Added a manual override file keyed by ref number.
+- the same transfer to my own savings account shows twice (debit in one, credit in other). Need a "transfer" category that is excluded from spend.
+- refunds show as deposits and inflate income. Match refunds to the original debit by amount and merchant within 30 days.
+
+numbers for Sept 2026 after cleanup:
+rent 18,500 | groceries 7,940 | food delivery 3,120 | electricity 1,863 | internet 799 | fuel 1,460 | ngo donation 2,000 | misc 4,310
+
+next: write it in TypeScript with Bun instead of the python script, and make a tiny chart in the terminal.

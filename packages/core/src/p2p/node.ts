@@ -1,0 +1,556 @@
+// Device-to-device transport on iroh: QUIC connections dialled by public key, direct when a path exists and
+// through a relay otherwise. One bidirectional stream per request, JSON in both directions:
+//   -> {"method": string, "params": unknown}     <- {"result": unknown} | {"error": string}
+// The method `file` is answered with the file itself (transfer.ts).
+// Only members of this device's group (group.ts) are answered. A device outside it may call only `join`, with the
+// token of a live invite, or `group`, with the records that show it is a member.
+
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import type { Connection, Endpoint } from '@number0/iroh'
+import type { P2pStatus, Peer } from '../types.ts'
+import { type FileHeader, receiveFile, resumePoint, sendError, sendFile } from './transfer.ts'
+import { type Group, type Signer, checkInfo, createGroup, isRemoved, members, merge, signAdd, signInfo, signRecovery, signRemoval } from './group.ts'
+
+const ALPN = [...Buffer.from('trove/1')]
+const MAX_REQUEST_BYTES = 64 * 1024
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+const INVITE_TTL_MS = 10 * 60 * 1000
+const REDIAL_MS = 30_000
+const DIAL_TIMEOUT_MS = 15_000
+// Two forms of invite. With relays on, the inviter is found by its id, so the invite is its id, a token and the
+// group's id (about 75 characters, 115 from a device that did not found the group). With relays off it carries
+// the inviter's addresses as a ticket, which is several times as long.
+const INVITE_PREFIX = 'trove1.'
+const SHORT_INVITE_PREFIX = 'trove2.'
+const GROUP_TIMEOUT_MS = 10_000
+/** How long removing a device waits to tell the others before going ahead. */
+const TELL_TIMEOUT_MS = 3000
+/** Requests one device may have in progress here at a time. */
+const MAX_PEER_REQUESTS = 4
+/** Connections from outside the group held at once, and how long each has to join or show it is a member. */
+const MAX_STRANGERS = 4
+const PAIR_WINDOW_MS = 15_000
+
+export interface P2pOptions {
+  dataDir: string
+  /** Name other devices show for this one. */
+  name: string
+  /** false stays off the public relays and discovery servers. */
+  relay: boolean
+  /** A fixed `ip:port` this device can always be reached on (a tailnet address), if it has one. */
+  address(): string | undefined
+  /** The UDP port to listen on. Any free one if absent. */
+  port?: number
+  group(): Group | null
+  /** Stores the group. null: this device left it or was removed from it. */
+  setGroup(group: Group | null): void
+  /** Answers a request from a member of the group. */
+  handle(method: string, params: unknown, peer: Peer): Promise<unknown>
+  /** A member has just connected. */
+  connected(peer: Peer): void
+  /** The file a member asked for, if it may have it. */
+  file(params: unknown, peer: Peer): Promise<{ path: string; name: string }>
+  log(line: string): void
+}
+
+export interface P2pNode {
+  id: string
+  /** The UDP port it listens on. */
+  port: number
+  /** Tells the group this device's name and addresses, if they have changed. */
+  announce(): Promise<void>
+  /** A one-time invite into this device's group, which is created if there is none. */
+  invite(): Promise<{ invite: string; expiresAt: number }>
+  /** Joins the group of the device that issued `invite`, and returns that device. */
+  join(invite: string): Promise<Peer>
+  /**
+   * Sends one request to every connected member, or to those in `only`. Those that are offline, slow or failing
+   * are left out. `params` may be a function, for a request that differs by member.
+   */
+  ask(method: string, params: unknown | ((peer: Peer) => unknown), timeoutMs: number, only?: string[]): Promise<Array<{ peer: Peer; result: unknown }>>
+  /** Sends one request to one member. */
+  call(peerId: string, method: string, params: unknown, timeoutMs: number): Promise<unknown>
+  /** Fetches a member's file into `part`, continuing from what `part` already holds. */
+  download(peerId: string, params: object, part: string, progress?: (received: number, size: number) => void): Promise<FileHeader>
+  peers(): Array<Omit<P2pStatus['peers'][number], 'files' | 'sources'>>
+  /**
+   * Takes a device out of the group for every member. With this device's own id, leaves the group. In a group
+   * with a recovery code, taking another device out needs the code.
+   */
+  remove(id: string, code?: string): Promise<void>
+  /** Turns the recovery code on, on the device that created the group, and returns the code. It is kept nowhere. */
+  recovery(): Promise<string>
+  close(): Promise<void>
+}
+
+const bytes = (text: string) => [...Buffer.from(text)]
+const text = (data: number[]) => Buffer.from(data).toString('utf8')
+
+function timeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms)
+  })
+  return Promise.race([p, late]).finally(() => clearTimeout(timer))
+}
+
+async function loadIroh(): Promise<typeof import('@number0/iroh')> {
+  // The compiled daemon points NAPI_RS_NATIVE_LIBRARY_PATH at the extractor's addon; iroh must load its own. That
+  // is the one built into the binary, or, in a build for another platform, native/iroh.node beside it.
+  const saved = process.env.NAPI_RS_NATIVE_LIBRARY_PATH
+  const beside = join(dirname(process.execPath), 'native', 'iroh.node')
+  if (existsSync(beside)) process.env.NAPI_RS_NATIVE_LIBRARY_PATH = beside
+  else delete process.env.NAPI_RS_NATIVE_LIBRARY_PATH
+  try {
+    return await import('@number0/iroh')
+  } finally {
+    if (saved !== undefined) process.env.NAPI_RS_NATIVE_LIBRARY_PATH = saved
+    else delete process.env.NAPI_RS_NATIVE_LIBRARY_PATH
+  }
+}
+
+/** The device's identity in its group. A device that leaves or is removed deletes it and joins again under a new one. */
+export const keyFile = (dataDir: string) => join(dataDir, 'p2p.key')
+
+export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
+  const iroh = await loadIroh()
+  const file = keyFile(opts.dataDir)
+  if (!existsSync(file)) writeFileSync(file, Buffer.from(iroh.SecretKey.generate().toBytes()), { mode: 0o600 })
+  const secret = iroh.SecretKey.fromBytes([...readFileSync(file)])
+  const builder = iroh.Endpoint.builder()
+  if (opts.relay) builder.applyN0()
+  else builder.applyN0DisableRelay()
+  builder.secretKey(secret.toBytes())
+  builder.alpns([ALPN])
+  if (opts.port) builder.bindAddr(`0.0.0.0:${opts.port}`)
+  const endpoint: Endpoint = await builder.bind()
+  const id = endpoint.id().toString()
+  const signer: Signer = {
+    id,
+    sign: (message) => Buffer.from(secret.sign(bytes(message)).toBytes()).toString('hex'),
+    verify(who, message, sig) {
+      try {
+        iroh.EndpointId.fromString(who).verify(bytes(message), iroh.Signature.fromBytes([...Buffer.from(sig, 'hex')]))
+        return true
+      } catch {
+        return false
+      }
+    },
+  }
+
+  /** The key a recovery code stands for. Only its letters and digits count, in either case. */
+  function recoverySigner(code: string): Signer {
+    const key = iroh.SecretKey.fromBytes([...createHash('sha256').update(`trove-recovery/1\n${code.toUpperCase().replace(/[^A-Z0-9]/g, '')}`).digest()])
+    return { id: key.public().toString(), sign: (message) => Buffer.from(key.sign(bytes(message)).toBytes()).toString('hex'), verify: signer.verify }
+  }
+
+  const conns = new Map<string, Connection>()
+  const lastDial = new Map<string, number>()
+  const busy = new Map<string, number>()
+  let pending: { token: Buffer; expiresAt: number } | null = null
+  let closed = false
+  let strangers = 0
+
+  /** Keeps `conn` as the connection to a device, and says so once the device is known as a member. */
+  function hold(remote: string, conn: Connection): void {
+    conns.set(remote, conn)
+    queueMicrotask(() => {
+      const peer = findPeer(remote)
+      if (peer && conns.get(remote) === conn) opts.connected(peer)
+    })
+  }
+  const inviteOpen = () => pending !== null && pending.expiresAt > Date.now()
+  /** The other members, from the stored group. */
+  let peers: Peer[] = []
+  function readPeers(): void {
+    const group = opts.group()
+    peers = !group
+      ? []
+      : members(group)
+          .filter((m) => m !== id)
+          .map((m) => {
+            const info = group.infos.find((i) => i.id === m)
+            return { id: m, name: info?.name ?? 'Unnamed device', ticket: info?.ticket ?? '', addrs: info?.addrs ?? [] }
+          })
+  }
+  readPeers()
+  const findPeer = (peerId: string) => peers.find((p) => p.id === peerId)
+  const records = (part: Partial<Group>, group: Group): Group => ({ id: group.id, adds: [], removals: [], infos: [], ...part })
+
+  /** Takes `next` as the group. False if it is what this device already has. */
+  function apply(next: Group): boolean {
+    const current = opts.group()
+    if (current && JSON.stringify(current) === JSON.stringify(next)) return false
+    const out = !members(next).includes(id)
+    if (out) opts.log('p2p: this device is no longer in its group')
+    opts.setGroup(out ? null : next)
+    readPeers()
+    for (const [peerId, conn] of conns) {
+      if (findPeer(peerId)) continue
+      conn.close(0n, [])
+      conns.delete(peerId)
+    }
+    for (const peer of peers) dial(peer.id)
+    return true
+  }
+
+  /** Exchanges the group with one member: each side ends up with the records of both. */
+  async function sync(conn: Connection): Promise<void> {
+    const mine = opts.group()
+    if (!mine) return
+    const res = (await timeout(request(conn, 'group', { group: mine }), GROUP_TIMEOUT_MS, 'group')) as { group?: unknown } | null
+    const now = opts.group()
+    if (now && apply(merge(now, res?.group, signer))) share()
+  }
+  /** Passes the group on to every connected member. A member that already has it answers and stops there. */
+  function share(except?: string): void {
+    for (const [peerId, conn] of conns) if (peerId !== except) void sync(conn).catch(() => {})
+  }
+
+  async function ownInfo() {
+    return signInfo(signer, { name: opts.name, ticket: await ownTicket(), addrs: [opts.address()].filter((a) => a !== undefined) })
+  }
+  async function announce(): Promise<void> {
+    if (!opts.group()) return
+    const info = await ownInfo()
+    const group = opts.group()
+    const old = group?.infos.find((i) => i.id === id)
+    if (!group || (old && old.name === info.name && old.ticket === info.ticket && old.addrs.join() === info.addrs.join())) return
+    if (apply(merge(group, records({ infos: [info] }, group), signer))) share()
+  }
+
+  async function ownTicket(): Promise<string> {
+    // With relays on, wait for the home relay so the ticket works from other networks.
+    if (opts.relay) await timeout(endpoint.online(), 8000, 'reaching a relay').catch((err) => opts.log(`p2p: ${(err as Error).message}`))
+    return iroh.EndpointTicket.fromAddr(endpoint.addr()).toString()
+  }
+
+  async function request(conn: Connection, method: string, params: unknown): Promise<unknown> {
+    const stream = await conn.openBi()
+    await stream.send.writeAll(bytes(JSON.stringify({ method, params })))
+    await stream.send.finish()
+    const res = JSON.parse(text(await stream.recv.readToEnd(MAX_RESPONSE_BYTES))) as { result?: unknown; error?: string }
+    if (res.error !== undefined) throw new Error(String(res.error).slice(0, 200))
+    return res.result
+  }
+
+  async function dispatch(conn: Connection, method: string, params: unknown): Promise<unknown> {
+    const remote = conn.remoteId().toString()
+    if (method === 'join') {
+      const p = params as { token?: unknown; info?: unknown }
+      const token = typeof p?.token === 'string' ? Buffer.from(p.token, 'hex') : null
+      const group = opts.group()
+      if (!group || !inviteOpen() || !token || token.length !== pending!.token.length || !timingSafeEqual(token, pending!.token)) {
+        throw new Error('invite is not valid or has expired')
+      }
+      // The info is dialled later: it must be this device's own, and its ticket must parse and name it.
+      const info = checkInfo(p.info, signer)
+      if (!info || info.id !== remote || iroh.EndpointTicket.fromString(info.ticket).endpointAddr().id().toString() !== remote) {
+        throw new Error('join: the device did not say who it is')
+      }
+      const next = merge(group, records({ adds: [signAdd(signer, group, remote)], infos: [info] }, group), signer)
+      if (!members(next).includes(remote)) throw new Error('that device was removed from this group')
+      pending = null
+      const previous = conns.get(remote)
+      hold(remote, conn)
+      if (previous && previous !== conn) previous.close(0n, [])
+      apply(next)
+      share(remote)
+      opts.log(`p2p: ${info.name} joined the group`)
+      return { group: next }
+    }
+    if (method === 'group') {
+      // Records are signed, so it does not matter who carries them: a device this one has not heard of yet may
+      // bring the ones that make it a member. That is how a new device reaches members its inviter never told.
+      const group = opts.group()
+      const merged = group && merge(group, (params as { group?: unknown } | null)?.group, signer)
+      // A member is heard out even when what it brings is its own leaving.
+      if (!merged || (!findPeer(remote) && !members(merged).includes(remote))) throw new Error('not in a group with this device')
+      if (apply(merged)) share(remote)
+      if (!conns.has(remote) && findPeer(remote)) hold(remote, conn)
+      return { group: merged }
+    }
+    return limited(remote, (peer) => opts.handle(method, params, peer))
+  }
+
+  /** Runs a member's request, unless the device is not a member or has too many running. */
+  async function limited<T>(remote: string, run: (peer: Peer) => Promise<T>): Promise<T> {
+    const peer = findPeer(remote)
+    if (!peer) throw new Error('not in a group with this device')
+    // Typing sends a search per keystroke; a device that sends more than this at once is told to back off.
+    const running = busy.get(remote) ?? 0
+    if (running >= MAX_PEER_REQUESTS) throw new Error('busy')
+    busy.set(remote, running + 1)
+    try {
+      return await run(peer)
+    } finally {
+      busy.set(remote, (busy.get(remote) ?? 1) - 1)
+    }
+  }
+
+  /** Answers requests on a connection until it closes. Both sides run this, so either may ask. */
+  async function serve(conn: Connection): Promise<void> {
+    const remote = conn.remoteId().toString()
+    for (;;) {
+      let stream
+      try {
+        stream = await conn.acceptBi()
+      } catch {
+        break
+      }
+      void (async () => {
+        let out: { result: unknown } | { error: string }
+        try {
+          const { method, params } = JSON.parse(text(await stream.recv.readToEnd(MAX_REQUEST_BYTES))) as { method: string; params: unknown }
+          if (method === 'file') {
+            let sending = false
+            try {
+              await limited(remote, async (peer) => {
+                const file = await opts.file(params, peer)
+                sending = true
+                await sendFile(stream.send, file.path, file.name, params as object | null)
+              })
+            } catch (err) {
+              // Once the file is on its way there is no telling why it stopped: the stream is cut and the asker,
+              // who keeps what arrived, asks again.
+              if (sending) return void (await stream.send.reset(1n).catch(() => {}))
+              await sendError(stream.send, err instanceof Error ? err.message : String(err))
+            }
+            return await stream.send.finish()
+          }
+          out = { result: (await dispatch(conn, method, params)) ?? null }
+        } catch (err) {
+          out = { error: err instanceof Error ? err.message : String(err) }
+        }
+        await stream.send.writeAll(bytes(JSON.stringify(out)))
+        await stream.send.finish()
+      })().catch(() => {})
+    }
+    if (conns.get(remote) === conn) conns.delete(remote)
+    // Idle connections time out; keep members connected so a search never waits on a dial.
+    if (!closed && findPeer(remote)) {
+      // The device was just reachable, so this is not the retry the throttle is for.
+      lastDial.delete(remote)
+      setTimeout(() => dial(remote), 2000)
+      // The first attempt is skipped when the last dial was recent; this one is past the throttle.
+      setTimeout(() => dial(remote), REDIAL_MS + 2000).unref?.()
+    }
+  }
+
+  /** Connects to a member in the background. At most one attempt per member per REDIAL_MS. */
+  function dial(peerId: string): void {
+    const peer = findPeer(peerId)
+    if (closed || !peer || conns.has(peerId) || Date.now() - (lastDial.get(peerId) ?? 0) < REDIAL_MS) return
+    lastDial.set(peerId, Date.now())
+    void (async () => {
+      // Discovery by id finds the device's current address. With relays off, the addresses it last announced do:
+      // those of its ticket, and the fixed ones it named.
+      const addrs = []
+      try {
+        const eid = iroh.EndpointId.fromString(peerId)
+        if (opts.relay) addrs.push(new iroh.EndpointAddr(eid))
+        const last = peer.ticket ? iroh.EndpointTicket.fromString(peer.ticket).endpointAddr() : null
+        addrs.push(new iroh.EndpointAddr(eid, last?.relayUrl(), [...(last?.directAddresses() ?? []), ...peer.addrs]))
+      } catch (err) {
+        // A stored id or address that does not parse (hand-edited settings) must not take the daemon down.
+        opts.log(`p2p: cannot dial ${peer.name}: ${(err as Error).message}`)
+      }
+      for (const addr of addrs) {
+        try {
+          const conn = await timeout(endpoint.connect(addr, ALPN), DIAL_TIMEOUT_MS, 'dial')
+          if (closed || conns.has(peerId)) return conn.close(0n, [])
+          hold(peerId, conn)
+          void serve(conn)
+          void sync(conn).catch(() => {})
+          return
+        } catch {
+          // try the next address
+        }
+      }
+    })().catch((err) => opts.log(`p2p: dial failed: ${(err as Error).message}`))
+  }
+
+  void (async () => {
+    for (;;) {
+      const incoming = await endpoint.acceptNext().catch(() => null)
+      if (!incoming) return
+      void (async () => {
+        const conn = await (await incoming.accept()).connect()
+        const remote = conn.remoteId().toString()
+        // Only members may send requests. A few others at a time get a moment to show they are one (`group`) or
+        // to become one (`join`).
+        if (!findPeer(remote)) {
+          // A removed device that was away when it happened is told, so it stops calling.
+          const group = opts.group()
+          if (group && isRemoved(group, remote)) {
+            await timeout(request(conn, 'group', { group }), TELL_TIMEOUT_MS, 'group').catch(() => {})
+            return conn.close(0n, [])
+          }
+          if (!group || strangers >= MAX_STRANGERS) return conn.close(0n, [])
+          strangers++
+          let counted = true
+          const release = () => {
+            if (counted) strangers--
+            counted = false
+          }
+          setTimeout(() => {
+            release()
+            if (!findPeer(remote)) conn.close(0n, [])
+          }, PAIR_WINDOW_MS).unref?.()
+          try {
+            return await serve(conn)
+          } finally {
+            release()
+          }
+        }
+        if (!conns.has(remote)) hold(remote, conn)
+        await serve(conn)
+      })().catch(() => {})
+    }
+  })()
+
+  for (const peer of peers) dial(peer.id)
+  void announce().catch((err) => opts.log(`p2p: ${(err as Error).message}`))
+  opts.log(`p2p: listening as ${endpoint.id().fmtShort()} (${opts.relay ? 'relays on' : 'same network only'})`)
+
+  return {
+    id,
+    port: Number(endpoint.boundSockets()[0]!.split(':').pop()),
+    announce,
+    async invite() {
+      if (!opts.group()) {
+        const group = createGroup(signer)
+        apply(merge(group, records({ infos: [await ownInfo()] }, group), signer))
+      }
+      pending = { token: randomBytes(16), expiresAt: Date.now() + INVITE_TTL_MS }
+      const expiresAt = Math.floor(pending.expiresAt / 1000)
+      const ticket = await ownTicket()
+      const group = opts.group()!.id
+      if (opts.relay) {
+        const founder = group === id ? [] : iroh.EndpointId.fromString(group).toBytes()
+        return { invite: SHORT_INVITE_PREFIX + Buffer.from([...endpoint.id().toBytes(), ...pending.token, ...founder]).toString('base64url'), expiresAt }
+      }
+      const body = JSON.stringify({ t: ticket, s: pending.token.toString('hex'), g: group })
+      return { invite: INVITE_PREFIX + Buffer.from(body).toString('base64url'), expiresAt }
+    },
+    async join(invite) {
+      if (opts.group()) throw new Error('this device is already in a group; leave it first')
+      let parsed: { s: string; g: string }
+      let addr
+      try {
+        if (invite.startsWith(SHORT_INVITE_PREFIX)) {
+          const raw = [...Buffer.from(invite.slice(SHORT_INVITE_PREFIX.length), 'base64url')]
+          if (raw.length !== 48 && raw.length !== 80) throw new Error('length')
+          const inviter = iroh.EndpointId.fromBytes(raw.slice(0, 32))
+          parsed = { s: Buffer.from(raw.slice(32, 48)).toString('hex'), g: raw.length === 80 ? iroh.EndpointId.fromBytes(raw.slice(48)).toString() : inviter.toString() }
+          addr = new iroh.EndpointAddr(inviter)
+        } else {
+          if (!invite.startsWith(INVITE_PREFIX)) throw new Error('prefix')
+          const long = JSON.parse(Buffer.from(invite.slice(INVITE_PREFIX.length), 'base64url').toString('utf8')) as { t: string; s: string; g: string }
+          if (typeof long.t !== 'string' || typeof long.s !== 'string' || typeof long.g !== 'string') throw new Error('fields')
+          parsed = long
+          addr = iroh.EndpointTicket.fromString(long.t).endpointAddr()
+        }
+      } catch {
+        throw new Error('that is not a trove invite')
+      }
+      if (invite.startsWith(SHORT_INVITE_PREFIX) && !opts.relay) throw new Error('that invite finds the other device through the relays, which are off on this one')
+      const conn = await timeout(endpoint.connect(addr, ALPN), DIAL_TIMEOUT_MS, 'connecting to the other device')
+      const remote = conn.remoteId().toString()
+      try {
+        if (remote === id) throw new Error('that invite is from this device')
+        void serve(conn)
+        const res = (await timeout(request(conn, 'join', { token: parsed.s, info: await ownInfo() }), GROUP_TIMEOUT_MS, 'joining')) as { group?: unknown } | null
+        // The invite names the group; what the other device sends must lead from its founder to both of us.
+        const group = merge({ id: parsed.g, adds: [], removals: [], infos: [] }, res?.group, signer)
+        const now = members(group)
+        if (!now.includes(id) || !now.includes(remote)) throw new Error('the other device did not add this one to its group')
+        const old = conns.get(remote)
+        hold(remote, conn)
+        if (old && old !== conn) old.close(0n, [])
+        apply(group)
+        return findPeer(remote)!
+      } catch (err) {
+        conn.close(0n, [])
+        // A device with no invite open hangs up on strangers.
+        if (/Closed/.test((err as Error).message)) throw new Error('invite is not valid or has expired')
+        throw err
+      }
+    },
+    async ask(method, params, timeoutMs, only) {
+      const answers = await Promise.all(
+        peers.filter((peer) => !only || only.includes(peer.id)).map(async (peer) => {
+          const conn = conns.get(peer.id)
+          if (!conn) {
+            dial(peer.id)
+            return null
+          }
+          try {
+            return { peer, result: await timeout(request(conn, method, typeof params === 'function' ? (params as (peer: Peer) => unknown)(peer) : params), timeoutMs, method) }
+          } catch (err) {
+            opts.log(`p2p: ${peer.name}: ${(err as Error).message}`)
+            return null
+          }
+        }),
+      )
+      return answers.filter((a) => a !== null)
+    },
+    async call(peerId, method, params, timeoutMs) {
+      const conn = conns.get(peerId)
+      if (!conn) {
+        dial(peerId)
+        throw new Error('that device is not connected')
+      }
+      return timeout(request(conn, method, params), timeoutMs, method)
+    },
+    async download(peerId, params, part, progress) {
+      const conn = conns.get(peerId)
+      if (!conn) {
+        dial(peerId)
+        throw new Error('that device is not connected')
+      }
+      const stream = await conn.openBi()
+      await stream.send.writeAll(bytes(JSON.stringify({ method: 'file', params: { ...params, ...resumePoint(part) } })))
+      await stream.send.finish()
+      return receiveFile(stream.recv, part, progress)
+    },
+    peers() {
+      return peers.map((peer) => {
+        const path = conns.get(peer.id)?.paths().find((p) => p.isSelected)
+        return { id: peer.id, name: peer.name, connected: conns.has(peer.id), path: path ? (path.isRelay ? 'relay' : 'direct') : null }
+      })
+    },
+    async remove(peerId, code) {
+      const group = opts.group()
+      if (!group) return
+      let by = signer
+      if (group.recovery && peerId !== id) {
+        if (!code) throw new Error('this group has a recovery code, which is needed to remove a device: trove peer remove <id>')
+        by = recoverySigner(code)
+        if (by.id !== group.recovery.key) throw new Error('that is not the recovery code of this group')
+      }
+      const next = merge(group, records({ removals: [signRemoval(by, group, peerId)] }, group), signer)
+      // Everyone connected hears it first, the removed device included: afterwards it is hung up on.
+      await Promise.all([...conns.values()].map((conn) => timeout(request(conn, 'group', { group: next }), TELL_TIMEOUT_MS, 'group').catch(() => {})))
+      apply(next)
+    },
+    async recovery() {
+      const group = opts.group()
+      if (!group) throw new Error('this device is not in a group')
+      if (group.recovery) throw new Error('this group already has a recovery code')
+      if (group.id !== id) throw new Error('only the device that created the group can turn the recovery code on')
+      // 125 bits, in letters and digits that are not mistaken for one another.
+      const code = [...randomBytes(25)].map((b, i) => (i && i % 5 === 0 ? '-' : '') + '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[b & 31]).join('')
+      if (apply(merge(group, records({ recovery: signRecovery(signer, group, recoverySigner(code).id) }, group), signer))) share()
+      return code
+    },
+    async close() {
+      closed = true
+      for (const conn of conns.values()) conn.close(0n, [])
+      conns.clear()
+      await endpoint.close()
+    },
+  }
+}

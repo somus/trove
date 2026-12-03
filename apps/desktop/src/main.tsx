@@ -1,0 +1,237 @@
+/**
+ * Trove desktop entry. This process owns the single GPUIX window (shown and
+ * hidden through macos-window.ts, never recreated), spawns the Swift hotkey
+ * helper, and talks to the engine through engine-client.ts.
+ *
+ *   bun src/main.tsx                   run against the real engine
+ *   TROVE_FAKE=1 bun src/main.tsx      run against the in-memory fake (`bun run dev`)
+ *   TROVE_THEME=light|dark             force an appearance
+ *   TROVE_BENCH=20                     toggle 20 times, print summon latency and memory, exit
+ *   kill -USR1 <pid>                   toggle through the same path as the hotkey
+ */
+import { useSyncExternalStore } from 'react'
+import { render } from '@gpuix/react'
+
+import { stopQuickLook, systemActions } from './actions'
+import { getEngine } from './engine-client'
+import { HotkeyHelper, type HelperEvent } from './helper'
+import { PanelWindow, type ScreenFrame } from './macos-window'
+import { HOTKEY_PRESETS, loadSettings, saveSettings } from './settings'
+import { MAC } from './platform'
+import type { Appearance } from './theme'
+import { App, PANEL_HEIGHT, PANEL_WIDTH, type HotkeyInfo, type View } from './ui/App'
+
+const wallMs = () => performance.timeOrigin + performance.now()
+const log = (...args: unknown[]) => console.error('[trove]', ...args)
+const forcedTheme = process.env.TROVE_THEME as Appearance | undefined
+
+// ---------- state shared with React ----------
+
+type State = { summon: number; appearance: Appearance; view: View; pauseToggle: number; hotkey: HotkeyInfo }
+const settings = loadSettings()
+let state: State = {
+  summon: 0,
+  appearance: forcedTheme ?? 'dark',
+  view: 'search',
+  pauseToggle: 0,
+  hotkey: { label: HOTKEY_PRESETS[settings.hotkey]!.label, registered: true },
+}
+const listeners = new Set<() => void>()
+function setState(patch: Partial<State>) {
+  state = { ...state, ...patch }
+  for (const l of listeners) l()
+}
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => {
+    listeners.delete(l)
+  }
+}
+
+// ---------- window ----------
+
+let panel: PanelWindow | null = null
+let visible = false
+let pendingSummonAt: number | null = null
+let launchedAt = 0
+const latencies: number[] = []
+
+function show(screen: ScreenFrame | undefined, t: number, view?: View) {
+  if (!panel) return
+  if (screen) panel.centerOn(screen, PANEL_WIDTH, PANEL_HEIGHT)
+  panel.show()
+  visible = true
+  pendingSummonAt = t
+  setState({ summon: state.summon + 1, ...(view ? { view } : {}) })
+}
+
+function hide() {
+  if (!panel || !visible) return
+  panel.hide()
+  visible = false
+}
+
+function onPainted(summon: number) {
+  if (summon !== state.summon || pendingSummonAt === null) return
+  const ms = wallMs() - pendingSummonAt
+  pendingSummonAt = null
+  latencies.push(ms)
+  if (benchRuns > 0) log(`summon #${summon} painted ${ms.toFixed(1)} ms after hotkey`)
+}
+
+// ---------- helper ----------
+
+let lastScreen: ScreenFrame | undefined
+const helper = new HotkeyHelper(HOTKEY_PRESETS[settings.hotkey]!, onHelperEvent)
+
+function onHelperEvent(e: HelperEvent) {
+  switch (e.type) {
+    case 'ready':
+      lastScreen = e.screen
+      if (!forcedTheme) setState({ appearance: e.dark ? 'dark' : 'light' })
+      setState({ hotkey: { ...state.hotkey, registered: e.hotkeyRegistered } })
+      if (!e.hotkeyRegistered) log(`hotkey ${state.hotkey.label} could not be registered`)
+      if (benchRuns > 0) runBench()
+      // Started at login (--hidden): stay out of the way until the shortcut or the menu asks.
+      else if (!process.argv.includes('--hidden')) {
+        show(e.screen, wallMs())
+        launchedAt = wallMs()
+      }
+      break
+    case 'hotkey':
+      lastScreen = e.screen
+      if (visible) hide()
+      else show(e.screen, e.t, 'search')
+      break
+    case 'showSearch':
+      show(e.screen, e.t, 'search')
+      break
+    case 'showSources':
+      show(e.screen, e.t, 'sources')
+      break
+    case 'togglePause':
+      setState({ pauseToggle: state.pauseToggle + 1 })
+      break
+    case 'hotkeyRegistered':
+      setState({ hotkey: { ...state.hotkey, registered: e.ok } })
+      break
+    case 'appActivated':
+      // Another app took focus: get out of the way. The helper activates itself
+      // for the folder picker, which must not count.
+      // The launching app is often reactivated just after launch; ignore that.
+      if (visible && e.pid !== process.pid && e.pid !== helper.pid && wallMs() - launchedAt > 1000) {
+        panel?.hide()
+        visible = false
+      }
+      break
+    case 'appearance':
+      if (!forcedTheme) setState({ appearance: e.dark ? 'dark' : 'light' })
+      break
+    case 'screen':
+      lastScreen = e.screen
+      break
+    case 'quit':
+      quit()
+      break
+    case 'folderChosen':
+      break
+  }
+}
+
+async function chooseFolder(): Promise<string | null> {
+  // runModal puts the open panel below the status window level, so step aside.
+  hide()
+  const path = await helper.chooseFolder()
+  show(lastScreen, wallMs())
+  return path
+}
+
+function changeHotkey() {
+  settings.hotkey = (settings.hotkey + 1) % HOTKEY_PRESETS.length
+  const preset = HOTKEY_PRESETS[settings.hotkey]!
+  saveSettings(settings)
+  setState({ hotkey: { label: preset.label, registered: true } })
+  helper.send({ cmd: 'setHotkey', key: preset.key, modifiers: preset.modifiers })
+}
+
+function quit() {
+  stopQuickLook()
+  helper.kill()
+  process.exit(0)
+}
+
+// ---------- benchmark ----------
+
+const benchRuns = Number(process.env.TROVE_BENCH ?? 0)
+
+async function runBench() {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const footprint = (pid: number) =>
+    Bun.spawnSync(['footprint', String(pid)]).stdout.toString().match(/Footprint:\s*([\d.]+\s*[KMG]B)/)?.[1] ?? 'n/a'
+  await sleep(1500)
+  const idle = { ui: footprint(process.pid), helper: footprint(helper.pid) }
+  for (let i = 0; i < benchRuns; i++) {
+    helper.send({ cmd: 'simulateHotkey' }) // show
+    await sleep(350)
+    helper.send({ cmd: 'simulateHotkey' }) // hide
+    await sleep(250)
+  }
+  helper.send({ cmd: 'simulateHotkey' })
+  await sleep(600)
+  const shown = { ui: footprint(process.pid), helper: footprint(helper.pid) }
+  const s = [...latencies].sort((a, b) => a - b)
+  const q = (p: number) => +s[Math.min(s.length - 1, Math.floor(p * s.length))]!.toFixed(1)
+  console.log(JSON.stringify({ summonLatencyMs: { n: s.length, min: q(0), p50: q(0.5), p90: q(0.9), max: q(1) }, footprint: { idle, shown } }, null, 2))
+  quit()
+}
+
+// ---------- mount ----------
+
+const setView = (view: View) => setState({ view })
+const onPausedChange = (paused: boolean) => helper.send({ cmd: 'setPaused', paused })
+
+function Root() {
+  const s = useSyncExternalStore(subscribe, () => state)
+  return (
+    <App
+      connect={getEngine}
+      actions={systemActions}
+      appearance={s.appearance}
+      glass={MAC}
+      summon={s.summon}
+      view={s.view}
+      onViewChange={setView}
+      onDismiss={hide}
+      chooseFolder={chooseFolder}
+      pauseToggle={s.pauseToggle}
+      onPausedChange={onPausedChange}
+      hotkey={s.hotkey}
+      onChangeHotkey={changeHotkey}
+      onPainted={onPainted}
+    />
+  )
+}
+
+render(<Root />, {
+  title: 'Trove',
+  appName: 'Trove',
+  width: PANEL_WIDTH,
+  height: PANEL_HEIGHT,
+  resizable: false,
+  titlebarTransparent: true,
+  windowBackground: 'blurred',
+  show: false, // hidden until summoned
+  focus: false,
+  keyboardFocusDim: false,
+  tabNavigation: false,
+})
+
+panel = PanelWindow.attach()
+if (!panel) throw new Error('GPUI window not found')
+PanelWindow.setAccessoryPolicy(true) // no Dock icon, no menu bar; can float over full-screen Spaces
+panel.configureAsPanel()
+// Dev affordance: `kill -USR1 <pid>` goes through the same path as the hotkey.
+process.on('SIGUSR1', () => helper.send({ cmd: 'simulateHotkey' }))
+process.on('SIGTERM', quit)
+process.on('SIGINT', quit)
+process.on('exit', () => helper.kill())

@@ -1,0 +1,28 @@
+MAHAVIDYUT DISTRIBUTION LTD
+Electricity bill, residential (LT I)
+
+Consumer number: 170032459871
+Bill number: EB-0726-55190
+Name: Rohan Deshpande (tenant), Flat 304, Sai Sharan CHS, Kharadi
+Billing month: July 2026
+Bill date: 6 August 2026
+Due date: 22 August 2026
+
+Meter reading
+Previous (5 July): 18,412
+Current (5 August): 18,640
+Units consumed: 228
+
+Charges
+Fixed charge: Rs 128.00
+Energy charge (first 100 units at Rs 4.71, next 128 at Rs 10.29): Rs 1,788.12
+Wheeling charge: Rs 291.84
+Electricity duty 16%: Rs 352.71
+Fuel adjustment: Rs 18.24
+Total: Rs 2,578.91
+Rounded: Rs 2,579
+
+Consumption history: Apr 241, May 263, Jun 247, Jul 228
+Pay before the due date to get a prompt payment discount of Rs 25.
+
+Note to self: paid on 9 August through UPI, Rs 2,554 after the discount. AC usage went down in July because of the rain.

@@ -1,0 +1,100 @@
+# Trove desktop
+
+The search panel: a floating window summoned by a global hotkey (Option+Space by default), built
+with GPUIX 0.11.0 (React on Zed's GPUI, no web view). The window is created once at launch and
+shown or hidden through Objective-C runtime calls (`src/macos-window.ts`); a small Swift helper
+(`native/hotkey-helper`) owns the hotkey, the menu bar item, the folder picker and workspace
+events. GPUIX workarounds are listed in
+`docs/ARCHITECTURE.md`.
+
+## Commands
+
+Run from `apps/desktop` (after `bun install` at the repo root):
+
+| Command | What it does |
+|---|---|
+| `bun run dev` | Builds the helper if missing, runs with the fake engine and shows the panel |
+| `bun run start` | Runs against the real engine (`src/engine-client.ts`) |
+| `bun run test` | The tests beside the sources (`src/**/*.test.ts*`), most on the offscreen test renderer: keyboard, actions, two-phase search, chips, sources, edge states |
+| `bun run typecheck` | `tsc --noEmit -p .` |
+| `bun run shot` | Writes `screenshots/*.png` from the offscreen test renderer |
+| `bun run live-check` | Drives the real app (helper and window) with GPUIX automation |
+| `bun run package` | Builds `dist/Trove.app` |
+
+Environment: `TROVE_FAKE=1` (fake engine) or `TROVE_FAKE=empty` (fake, first run),
+`TROVE_THEME=dark|light`, `TROVE_BENCH=20` (summon latency and memory,
+then exit), `TROVE_HOTKEY_HELPER` (helper path override). `kill -USR1 <pid>` toggles the panel
+through the same path as the hotkey.
+
+## Source map
+
+| File | Role |
+|---|---|
+| `src/main.tsx` | Process entry: window, helper events, show/hide, hide on focus loss |
+| `src/entry.ts` | `bun build --compile` entry that embeds the GPUIX addon |
+| `src/engine-client.ts` | **The seam**: `getEngine()`. Fake under `TROVE_FAKE`, otherwise `ensureDaemon()` over the core socket |
+| `src/ui/search-session.ts` | Query state, two-phase search, stale dropping, stable merge |
+| `src/ui/App.tsx`, `SearchView.tsx`, `SourcesView.tsx` | The single window's two views, footer and notices |
+| `src/ui/use-engine.ts` | Connect with backoff, follow `subscribe` events |
+| `src/actions.ts` | `open`, `open -R`, `pbcopy`, `qlmanage -p`; injected so tests never open files |
+| `src/dev/fake-engine.ts`, `fake-corpus.ts`, `fake-parser.ts` | In-memory Engine with 3,200 items, 5 sources, 3 volumes (one offline) |
+| `src/testing/harness.tsx` | Mounts the app on the test renderer for the tests and the screenshots |
+| `src/helper.ts` | Spawns the Swift helper, NDJSON over stdio |
+
+## Keys
+
+| Key | Action |
+|---|---|
+| Enter | Open with the default app (offline items: "Connect <volume> to open") |
+| Cmd+Enter | Reveal in Finder |
+| Cmd+Shift+C | Copy the path. Cmd+C stays with the text field: GPUIX's input consumes it |
+| Cmd+Y | Quick Look (`qlmanage -p`) |
+| Up, Down, Page Up, Page Down | Move the selection |
+| Cmd+1 to Cmd+9 | Open the nth visible result; with nothing found, run the nth way to widen the search |
+| Tab, Shift+Tab | Go through the kinds under the field: All, PDFs, Documents, Pictures, Recordings, Videos |
+| Cmd+K | The actions menu for the selected result; arrows move in it, Enter runs, Escape closes |
+| Cmd+. | Show or hide the weaker matches |
+| Backspace in an empty field | Remove the last chip |
+| Escape | Clear the query, then hide |
+| Cmd+, | Sources view (also from the menu bar); Cmd+1 to Cmd+3 switch its tabs |
+
+Layout: the results are a list on the left, and the selected one is shown at length on the right:
+what it is, where it is, and the passage that found it with more of the file after it
+(`getItemText`, asked for 120 ms after the selection settles). With nothing typed the list is the
+files opened most recently (`recentOpens`), or searches to try while there are none. The look is
+set in `src/theme.ts`: the colours of both appearances, five text sizes and four radii. On macOS
+the surface is slightly see-through over the blurred window.
+
+Query model: filters the parser recognises become chips once followed by a space and leave the
+text field; the engine receives `chip raws + text`. Clicking a chip (or Backspace in an empty
+field) turns it back into literal text with `removeChip` from `@trove/core/query`, which wraps the
+raw text in quotes (an exact phrase, never parsed as a filter). A kind of file is shown by its tab
+instead of a chip, and a tab puts the same filter in the query. If the committed raws stop parsing
+as the same filters once more text follows (`code` then `of conduct`), the chips return to the text.
+`src/ui/real-parser.test.ts` checks this against the real parser. Because GPUIX's `<input>` swallows
+Backspace, an empty field with chips holds an invisible U+200B; deleting it is the signal.
+
+## Bundle layout
+
+`scripts/package.sh` produces:
+
+```
+dist/Trove.app/Contents/
+  Info.plist                     LSUIElement, dev.trove.desktop, CFBundleExecutable trove-app
+  MacOS/
+    trove-app                    compiled UI binary (Bun + GPUIX addon embedded)
+    trove                        compiled CLI and daemon (packages/cli/src/compiled.ts); the UI
+                                 starts `trove daemon` from here through ensureDaemon
+    native/                      nativeDir() of @trove/core: `native/` next to both executables
+      libsqlite3-trove.dylib     SQLite with FTS5
+      libtrove-kernel.dylib      Hamming scan
+      ocr-helper, volume-helper, trove-hotkey-helper
+      watcher.node               @parcel/watcher addon
+      xberg-node.darwin-arm64.node and its dylibs (onnxruntime, heif, de265, aom)
+  Resources/licenses/            trove, Xberg and Xberg third-party licence texts
+```
+
+The two binaries cannot both be called `trove`: the default APFS volume is case-insensitive, so the
+UI is `trove-app`. The model and llama-server are not bundled; the daemon downloads them into the
+data directory on first run. Signing: sign inside out (`native/*`, then the binaries, then the
+bundle). What notarisation needs is in `docs/development.md`.

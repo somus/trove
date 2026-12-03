@@ -1,0 +1,24 @@
+#!/bin/bash
+# Indexes the sample library with this checkout's Trove, runs the commands $SCENARIO lists against it, then records
+# them in a terminal (README.md).
+set -euo pipefail
+
+trove stop >/dev/null 2>&1 || true
+rm -rf /tmp/trove-data /tmp/trove-clips
+mkdir -p /tmp/trove-data /tmp/trove-clips
+ln -s "$HOME/td/models" /tmp/trove-data/models
+cp packages/core/test-fixtures/sample-{picture.jpg,photo.jpg,speech.m4a,film.mp4,scan.pdf} /tmp/trove-clips/
+for kind in pictures audio video transcripts; do trove config set $kind on >/dev/null; done
+trove add packages/core/evals/corpus/ngo --name NGO >/dev/null
+trove add /tmp/trove-clips --name Clips >/dev/null
+# Read, embedded, and what is said written down: transcripts come after a file is read.
+for _ in $(seq 1 300); do
+  s=$(trove status 2>&1 || true)
+  if echo "$s" | grep -q "indexed 33 .*queued 0" && ! echo "$s" | grep -q Downloading &&
+    trove search "Netherfield in Clips" --keyword --limit 3 2>&1 | grep -q sample-speech.m4a; then break; fi
+  sleep 2
+done
+"$BOAT_KIT/cli-session.sh" "$SCENARIO"
+# How long a search took differs on every run, and would show as a difference in each.
+sed -i -E 's/^([0-9]+ results?) in [0-9]+ ms/\1/' "$EVIDENCE_DIR"/capture/command-*.txt
+trove stop >/dev/null 2>&1 || true

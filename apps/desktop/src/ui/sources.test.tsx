@@ -1,0 +1,442 @@
+import { afterEach, describe, expect, it } from 'bun:test'
+
+import { FakeEngine } from '../dev/fake-engine'
+import { FIXED_NOW, mount, sleep, until } from '../testing/harness'
+
+let close: (() => Promise<void>) | null = null
+afterEach(async () => {
+  await close?.()
+  close = null
+})
+
+async function setup(opts: Parameters<typeof mount>[0] = {}) {
+  const m = await mount(opts)
+  close = m.close
+  return m
+}
+
+/** Where the list of a tab shows: under the tab row, above what is pinned below it and the footer. */
+const LIST = { top: 58, bottom: 380 }
+/** What is outside that list, and clicked where it is. */
+const PINNED = /^(tab-|pause$|add-folder$|create-context$|delete-context-)/
+
+/**
+ * Clicks an element of the Sources view, scrolling its list until the whole element shows: a card can be taller
+ * than the list, so a row of it can be there and still be under the tab row or the footer, where a click lands on
+ * those. A row outside the list's window is not there at all: the list is stepped down, and from the top again.
+ */
+async function click(m: Awaited<ReturnType<typeof mount>>, testId: string) {
+  const target = m.app.getByTestId(testId)
+  const view = m.app.getByTestId('sources-view')
+  if (PINNED.test(testId)) return target.click()
+  let last: number | null = null
+  for (let attempt = 0; attempt < 90; attempt++) {
+    const b = await target.bounds().catch(() => null)
+    // In view, or as far as the list goes: its end can leave the element lower than where a bar would be.
+    if (b && ((b.y >= LIST.top && b.y + b.height <= LIST.bottom) || b.y === last)) return target.click()
+    last = b?.y ?? null
+    const by = !b ? (attempt % 30 === 29 ? 20000 : -150) : b.y < LIST.top ? Math.min(250, LIST.top - b.y + 30) : -Math.min(250, b.y + b.height - LIST.bottom + 30)
+    await view.wheel(0, by).catch(() => {})
+    await sleep(20)
+  }
+  throw new Error(`${testId} never came into view`)
+}
+
+const sourceIds = async (engine: FakeEngine) => (await engine.status()).sources.map((s) => s.source.id)
+
+/** Runs one of the actions behind the "…" of a source's row: opens its menu, then clicks the item. */
+async function act(m: Awaited<ReturnType<typeof mount>>, sourceId: number, item: 'rescan' | 'left-out' | 'failed' | 'remove') {
+  await click(m, `more-${sourceId}`)
+  await until(() => m.exists(`${item}-${sourceId}`), Boolean)
+  await m.app.getByTestId(`${item}-${sourceId}`).click()
+}
+
+describe('sources view', () => {
+  it('offers once to find pictures by what they show, and either answer settles it', async () => {
+    const m = await setup({ view: 'sources' })
+    await until(() => m.exists('pictures-offer'), Boolean)
+    expect(await m.text('pictures-offer')).toContain('555 MB')
+    await click(m, 'pictures-on')
+    await until(() => m.exists('pictures-offer'), (shown) => !shown)
+    expect(m.engine.indexing).toEqual({ pictures: true })
+  })
+
+  it('then offers the same once for recordings, once for videos and once to write down what is said', async () => {
+    const m = await setup({ view: 'sources' })
+    await until(() => m.exists('pictures-offer'), Boolean)
+    expect(await m.exists('audio-offer')).toBe(false)
+    await click(m, 'pictures-later')
+    await until(() => m.exists('audio-offer'), Boolean)
+    // Pictures were declined: the offer says what it downloads itself, not "the same download as for pictures".
+    const audio = await m.text('audio-offer')
+    expect(audio).toContain('for an hour of sound')
+    expect(audio).toContain('A 555 MB download')
+    expect(audio).not.toContain('same download')
+    await click(m, 'audio-on')
+    await until(() => m.exists('audio-offer'), (shown) => !shown)
+    expect(m.engine.indexing).toEqual({ pictures: false, audio: true })
+    await until(() => m.exists('video-offer'), Boolean)
+    expect(await m.text('video-offer')).toContain('The same download as for recordings')
+    await click(m, 'video-later')
+    await until(() => m.exists('video-offer'), (shown) => !shown)
+    expect(m.engine.indexing).toEqual({ pictures: false, audio: true, video: false })
+    await until(() => m.exists('transcripts-offer'), Boolean)
+    expect(await m.text('transcripts-offer')).toContain('1.0 GB')
+    await click(m, 'transcripts-on')
+    await until(() => m.exists('transcripts-offer'), (shown) => !shown)
+    expect(m.engine.indexing).toEqual({ pictures: false, audio: true, video: false, transcripts: true })
+  })
+
+  it('does not offer to write down what is said while recordings and videos are both off', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
+    engine.indexing = { pictures: true, audio: false, video: false }
+    const m = await setup({ view: 'sources', engine })
+    await until(() => m.exists('source-1'), Boolean)
+    await sleep(100)
+    expect(await m.exists('transcripts-offer')).toBe(false)
+    expect(await m.exists('video-offer')).toBe(false)
+  })
+
+  it('does not ask about pictures again after "Not Now"', async () => {
+    const m = await setup({ view: 'sources' })
+    await until(() => m.exists('pictures-offer'), Boolean)
+    await click(m, 'pictures-later')
+    await until(() => m.exists('pictures-offer'), (shown) => !shown)
+    expect(m.engine.indexing).toEqual({ pictures: false })
+  })
+
+  it('adds a folder chosen in the helper and shows it', async () => {
+    const m = await setup({ view: 'sources', folder: '/Users/sam/Research' })
+    await until(() => m.exists('source-1'), Boolean)
+    await m.app.getByTestId('add-folder').click()
+    await until(() => m.exists('source-6'), Boolean)
+    expect(m.calls.chooseFolder).toBe(1)
+    const added = (await m.engine.status()).sources.find((s) => s.source.id === 6)!
+    expect(added.source.name).toBe('Research')
+    expect(added.source.root).toBe('Users/sam/Research')
+    await until(() => m.text('status'), (t) => t === 'Added Research. Indexing starts now.')
+  })
+
+  it('does nothing when the folder picker is cancelled', async () => {
+    const m = await setup({ view: 'sources', folder: null })
+    await until(() => m.exists('source-1'), Boolean)
+    await m.app.getByTestId('add-folder').click()
+    await until(async () => m.calls.chooseFolder, (n) => n === 1)
+    expect(await sourceIds(m.engine)).toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('removes a source only after confirming', async () => {
+    const m = await setup({ view: 'sources' })
+    await until(() => m.exists('source-2'), Boolean)
+
+    await act(m, 2, 'remove')
+    await until(() => m.exists('confirm-remove-2'), Boolean)
+    await m.app.getByTestId('cancel-remove-2').click()
+    await until(async () => !(await m.exists('confirm-remove-2')), Boolean)
+    expect(await sourceIds(m.engine)).toEqual([1, 2, 3, 4, 5])
+
+    await act(m, 2, 'remove')
+    await m.app.getByTestId('confirm-remove-2').click()
+    await until(async () => !(await m.exists('source-2')), Boolean)
+    expect(await sourceIds(m.engine)).toEqual([1, 3, 4, 5])
+    await until(() => m.text('status'), (t) => t === 'Removed Desktop')
+  })
+
+  it('creates a context from ticked sources and deletes it', async () => {
+    const m = await setup({ view: 'sources' })
+    await until(() => m.exists('source-1'), Boolean)
+    await click(m, 'pick-1')
+    await click(m, 'pick-3')
+    const name = m.app.getByTestId('context-name')
+    await name.fill('Mixed')
+    await name.press('enter')
+    await until(() => m.exists('context-3'), Boolean)
+    expect(await m.engine.listContexts()).toContainEqual({ id: 3, name: 'Mixed', sourceIds: [1, 3] })
+
+    // The last row of the list: a row half under the bar below it has bounds, and a click on it lands on the bar.
+    await m.app.getByTestId('sources-view').wheel(0, -20000)
+    await click(m, 'delete-context-3')
+    await until(async () => !(await m.exists('context-3')), Boolean)
+    expect((await m.engine.listContexts()).map((c) => c.name)).toEqual(['NGO', 'Work'])
+  })
+
+  it('shows the history, turns it off and clears it', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-settings')
+    await until(() => m.exists('history-state'), Boolean)
+    await m.engine.recordOpen({ query: 'budget', itemId: 1, rank: 1 })
+    expect(await m.text('history-state')).toBe('On · 0 opened results recorded')
+    // The section is the last one, below the fold: scroll the list to its end, then click. Twice: the list learns
+    // the height of the rows the first scroll brings in, and its end is further down than it took it to be.
+    for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+    await click(m, 'history-toggle')
+    await until(() => m.text('history-state'), (s) => s.startsWith('Off · 1 opened result '))
+    await click(m, 'history-clear')
+    await until(() => m.text('history-state'), (s) => s === 'Off · 0 opened results recorded')
+    expect(await m.engine.history({})).toEqual({ enabled: false, opens: 0 })
+  })
+
+  it('starts a group, shares a source, and shows the other devices and their copies', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-state'), Boolean)
+    expect(await m.text('devices-state')).toBe('This Mac is not in a group')
+    await click(m, 'devices-invite')
+    await until(async () => m.calls.copy.length, (n) => n === 1)
+    expect(m.calls.copy).toEqual(['trove2.fake-invite'])
+    await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac · reachable'))
+
+    await click(m, 'share-1')
+    await until(async () => (await m.engine.p2pStatus()).sharedSourceIds, (ids) => ids.length === 1)
+    expect((await m.engine.p2pStatus()).sharedSourceIds).toEqual([1])
+
+    m.engine.p2p.peers = [{ id: 'dev-a', name: 'Studio Mac', connected: false, path: null, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] }]
+    m.engine.p2p.waiting = [{ device: 'dev-a', itemId: 7, name: 'kiln notes.pdf', dir: null, at: 0 }]
+    await until(() => m.exists('copy-7'), Boolean)
+    expect(await m.text('device-Studio Mac')).toContain('Shares Pottery · 1,204 files')
+    expect(await m.text('device-Studio Mac')).toContain('Away')
+    expect(await m.text('copy-7')).toBe('Waiting for Studio Mac to copy kiln notes.pdf')
+    await click(m, 'copy-cancel-7')
+    await until(async () => (await m.engine.p2pStatus()).waiting.length, (n) => n === 0)
+
+    // Removing a device takes a second press.
+    await click(m, 'device-remove-Studio Mac')
+    expect((await m.engine.p2pStatus()).peers).toHaveLength(1)
+    await click(m, 'device-confirm-Studio Mac')
+    await until(async () => (await m.engine.p2pStatus()).peers.length, (n) => n === 0)
+  })
+
+  it('removes a device with the recovery code on the clipboard, in a group that has one', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-state'), Boolean)
+    m.calls.clipboard = 'trove2.abc'
+    await click(m, 'devices-join')
+    await until(() => m.exists('device-Studio Mac'), Boolean)
+    await m.engine.peerRecovery()
+    await click(m, 'device-remove-Studio Mac')
+    // The view learns of the code at its next refresh.
+    await until(async () => ((await m.exists('device-confirm-Studio Mac')) ? m.text('device-confirm-Studio Mac') : ''), (s) => s === 'Remove with Copied Code')
+    m.calls.clipboard = 'something else'
+    await click(m, 'device-confirm-Studio Mac')
+    await until(() => m.text('status'), (s) => s.includes('not the recovery code'))
+    expect((await m.engine.p2pStatus()).peers).toHaveLength(1)
+    m.calls.clipboard = ' AAAAA-AAAAA-AAAAA-AAAAA-AAAAA\n'
+    await click(m, 'device-remove-Studio Mac')
+    await click(m, 'device-confirm-Studio Mac')
+    await until(async () => (await m.engine.p2pStatus()).peers.length, (n) => n === 0)
+  })
+
+  it('lists what a source leaves out, and why', async () => {
+    const m = await setup({ view: 'sources' })
+    await until(() => m.exists('more-1'), Boolean)
+    await act(m, 1, 'left-out')
+    await until(() => m.exists('left-node_modules'), Boolean)
+    expect(await m.text('left-node_modules')).toContain('dependency or system folder')
+    expect(await m.text('left-.env')).toContain('hidden')
+    await act(m, 1, 'left-out')
+    await until(() => m.exists('left-node_modules'), (there) => !there)
+  })
+
+  it('says which folder looks like a dataset, reads it anyway when asked, and undoes that', async () => {
+    const m = await setup({ view: 'sources' })
+    const readAnyway = async () => (await m.engine.status()).sources.find((s) => s.source.id === 1)!.source.config.readAnyway
+    await until(() => m.exists('source-1'), Boolean)
+    expect(await m.text('source-1')).toContain('2 excluded · 1 dataset folder')
+    await act(m, 1, 'left-out')
+    await until(() => m.exists('left-Downloads/coco/val2017'), Boolean)
+    expect(await m.text('left-Downloads/coco/val2017')).toContain('looks like a dataset: 5,000 files listed by name')
+    await click(m, 'read-anyway-Downloads/coco/val2017')
+    await until(() => m.exists('read-undo-Downloads/coco/val2017'), Boolean)
+    expect(await readAnyway()).toEqual(['Downloads/coco/val2017'])
+    await until(() => m.exists('left-Downloads/coco/val2017'), (there) => !there)
+    await until(() => m.text('source-1'), (text) => !text.includes('dataset'))
+    await click(m, 'read-undo-Downloads/coco/val2017')
+    await until(() => m.exists('left-Downloads/coco/val2017'), Boolean)
+    expect(await readAnyway()).toEqual([])
+  })
+
+  it('gives one source patterns of its own', async () => {
+    const m = await setup({ view: 'sources' })
+    const own = async () => (await m.engine.status()).sources.find((s) => s.source.id === 1)!.source.config.excludeGlobs
+    await until(() => m.exists('more-1'), Boolean)
+    await act(m, 1, 'left-out')
+    await until(() => m.exists('own-patterns-1'), Boolean)
+    expect(await m.text('own-patterns-1')).toStartWith('No exclusions for')
+    m.calls.clipboard = 'Codex/**, *.log'
+    await click(m, 'own-add-1')
+    await until(() => m.exists('own-remove-1-*.log'), Boolean)
+    expect(await own()).toEqual(['Codex/**', '*.log'])
+    await click(m, 'own-remove-1-*.log')
+    await until(() => m.exists('own-remove-1-*.log'), (there) => !there)
+    expect(await own()).toEqual(['Codex/**'])
+  })
+
+  it('changes when indexing runs and what is left out, list entries included', async () => {
+    const m = await setup({ view: 'sources' })
+    await until(() => m.exists('source-1'), Boolean)
+    await click(m, 'tab-settings')
+    expect(await m.exists('source-1')).toBe(false)
+    // The settings are fetched when the view opens: their rows can be a frame behind the tab.
+    await until(() => m.exists('indexing-battery'), Boolean)
+    await until(() => m.text('indexing-battery'), (s) => s === 'Only files changed in the last day')
+    await click(m, 'indexing-battery-all')
+    await until(() => m.text('indexing-battery'), (s) => s === 'Everything, as on power')
+    await click(m, 'indexing-hours-night')
+    await until(() => m.text('indexing-hours'), (s) => s === 'Only between 22:00 and 07:00')
+    await click(m, 'indexing-gentle')
+    await until(async () => m.engine.indexing.gentle, (on) => on === true)
+    expect(m.engine.indexing).toMatchObject({ onBattery: 'all', hours: { from: '22:00', to: '07:00' }, gentle: true })
+
+    // A pattern from the clipboard, then an entry taken out of a default list, then that list put back.
+    m.calls.clipboard = 'Archive/**, *.log\n'
+    // The lists start at the lower edge of the window, where a row is half under the bar: bring them up first.
+    await m.app.getByTestId('sources-view').wheel(0, -20000)
+    await click(m, 'list-add-exclude.patterns')
+    await until(() => m.text('list-value-exclude.patterns'), (s) => s === '2: Archive/**, *.log')
+    await click(m, 'list-edit-exclude.projectFolders')
+    await click(m, 'list-remove-exclude.projectFolders-build')
+    await until(async () => m.engine.indexing.exclude?.projectFolders?.includes('build'), (has) => has === false)
+    expect(m.engine.indexing.exclude!.projectFolders).toContain('dist')
+    await click(m, 'list-reset-exclude.projectFolders')
+    await until(async () => m.engine.indexing.exclude?.projectFolders, (list) => list === undefined)
+    expect(m.engine.indexing.exclude).toEqual({ patterns: ['Archive/**', '*.log'] })
+    // Nothing on the clipboard is said, not added.
+    m.calls.clipboard = '  '
+    await click(m, 'list-add-exclude.folders')
+    await until(() => m.text('status'), (s) => s.includes('Copy the names to add first'))
+  })
+
+  it('shows each media setting in full, writing down what is said under recordings and videos, and a download once', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
+    engine.indexing = { pictures: false, audio: false, video: false, transcripts: true }
+    const m = await setup({ view: 'sources', engine })
+    await until(() => m.exists('source-1'), Boolean)
+    await click(m, 'tab-settings')
+    await until(() => m.exists('indexing-transcripts-state'), Boolean)
+    // On with nothing to write down from: said, not silent.
+    expect(await m.text('indexing-transcripts-state')).toContain('Does nothing while recordings and videos are off')
+    expect(await m.text('indexing-audio-state')).toContain('A 555 MB download')
+    expect(await m.exists('media-download')).toBe(false)
+
+    await click(m, 'indexing-audio')
+    await until(async () => m.engine.indexing.audio, (on) => on === true)
+    await until(() => m.text('indexing-transcripts-state'), (s) => s.includes('1.0 GB'))
+    expect(await m.text('indexing-video-state')).toContain('The same download as for recordings')
+
+    // The shared download is said once, and the speech model is said to come after it.
+    engine.indexing = { pictures: true, audio: true, video: true, transcripts: true }
+    engine.setMediaDownload({ received: 200e6 })
+    await until(() => m.text('media-download').catch(() => ''), (s) => s === 'Downloading for pictures, recordings and videos: 36%. The model that writes down what is said comes after it.')
+    engine.setMediaDownload({ received: 0, error: 'offline' })
+    await until(() => m.text('media-download').catch(() => ''), (s) => s.startsWith('The download for pictures, recordings and videos failed and is tried again (offline).'))
+    engine.setMediaDownload({ received: 555e6 + 500e6 })
+    await until(() => m.text('media-download').catch(() => ''), (s) => s === 'Downloading the model that writes down what is said: 50%.')
+    engine.setMediaDownload(null)
+    await until(() => m.exists('media-download'), (shown) => !shown)
+  })
+
+  it('joins a group with the invite on the clipboard', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-state'), Boolean)
+    m.calls.clipboard = 'not an invite'
+    await click(m, 'devices-join')
+    await until(() => m.text('status'), (s) => s.includes('not a trove invite'))
+    m.calls.clipboard = ' trove2.abc\n'
+    await click(m, 'devices-join')
+    await until(() => m.exists('device-Studio Mac'), Boolean)
+  })
+
+  it('keeps each tab to its own rows, and takes keys on a tab with no field', async () => {
+    const m = await setup({ view: 'sources' })
+    await until(() => m.exists('source-1'), Boolean)
+    expect(await m.exists('devices-state')).toBe(false)
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-state'), Boolean)
+    expect(await m.exists('source-1')).toBe(false)
+    expect(await m.exists('add-folder')).toBe(false)
+    // Cmd-3 is the third tab, Cmd-1 the first again.
+    await m.app.getByTestId('tab-devices').press('cmd-3')
+    await until(() => m.exists('history-state'), Boolean)
+    await m.app.getByTestId('tab-settings').press('cmd-1')
+    await until(() => m.exists('source-1'), Boolean)
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-state'), Boolean)
+    await m.app.getByTestId('tab-devices').press('escape')
+    await until(() => m.exists('sources-view'), (there) => !there)
+  })
+
+  it('pauses and resumes indexing', async () => {
+    const m = await setup({ view: 'sources' })
+    await until(() => m.exists('source-1'), Boolean)
+    await m.app.getByTestId('pause').click()
+    await until(() => m.text('status'), (s) => s.startsWith('Indexing paused'))
+    expect((await m.engine.status()).indexing.paused).toBe(true)
+    expect(await m.text('pause')).toBe('Resume Indexing')
+    await m.app.getByTestId('pause').click()
+    await until(() => m.text('status'), (s) => /^Indexing \d/.test(s))
+    expect((await m.engine.status()).indexing.paused).toBe(false)
+  })
+
+  it('shows rescan progress from status events', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
+    const m = await setup({ view: 'sources', engine })
+    await until(() => m.exists('more-1'), Boolean)
+    await act(m, 1, 'rescan')
+    await until(() => m.text('status'), (s) => s.startsWith('Indexing') && s.endsWith('left'))
+    engine.tick()
+    const strip = await until(() => m.text('status'), (s) => /^Indexing [\d,]+ of [\d,]+ files · about 12 min left$/.test(s))
+    expect(strip).toMatch(/^Indexing [\d,]+ of [\d,]+ files · about 12 min left$/)
+  })
+
+  it('says how many recordings and videos come after the estimate', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
+    engine.setEtaLater(3)
+    const m = await setup({ view: 'sources', engine })
+    expect(await until(() => m.text('status'), (s) => s.includes('then'))).toMatch(/^Indexing [\d,]+ of [\d,]+ files · about 12 min left, then 3 recordings and videos$/)
+    engine.setEtaLater(1)
+    expect(await until(() => m.text('status'), (s) => s.includes('then 1'))).toMatch(/^Indexing [\d,]+ of [\d,]+ files · about 12 min left, then 1 recording or video$/)
+  })
+
+  it('shows how far into a recording the reading has got instead of an estimate', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
+    engine.setReading({ path: '/Users/sam/Lectures/week 3.m4a', media: { part: 'speech', second: 750 } })
+    const m = await setup({ view: 'sources', engine })
+    const strip = await until(() => m.text('status'), (s) => s.includes('into'))
+    expect(strip).toMatch(/^Indexing [\d,]+ of [\d,]+ files · 12:30 into week 3\.m4a$/)
+    // Once its decoder has said how long the file is, so does the strip.
+    engine.setReading({ path: '/Users/sam/Lectures/week 3.m4a', media: { part: 'speech', second: 750, duration: 2890.4 } })
+    expect(await until(() => m.text('status'), (s) => s.includes(' of 48:10'))).toMatch(/^Indexing [\d,]+ of [\d,]+ files · 12:30 of 48:10 in week 3\.m4a$/)
+  })
+
+  it('lists the files of a source that could not be read, with why', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
+    engine.failed.set(1, [{ path: 'Videos/tape.mpg', error: 'the file could not be read: no video stream' }])
+    const m = await setup({ view: 'sources', engine })
+    // Only a source with such files offers the list.
+    await until(() => m.exists('more-2'), Boolean)
+    await click(m, 'more-2')
+    await until(() => m.exists('rescan-2'), Boolean)
+    expect(await m.exists('failed-2')).toBe(false)
+    await m.app.getByTestId('rescan-2').click()
+    await act(m, 1, 'failed')
+    await until(() => m.exists('failed-Videos/tape.mpg'), Boolean)
+    await click(m, 'more-1')
+    await until(() => m.exists('failed-1'), Boolean)
+    expect(await m.text('failed-1')).toBe('Hide Not Read')
+  })
+})
+
+describe('first run', () => {
+  it('welcomes with an Add a folder button, then searches the new source', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, empty: true, latency: { keyword: 0, hybrid: 0 } })
+    const m = await setup({ engine, folder: '/Users/sam/Notes' })
+    await until(() => m.exists('welcome'), Boolean)
+    expect(await m.text('status')).toBe('No sources yet')
+    await m.app.getByTestId('empty-action').click()
+    await until(async () => !(await m.exists('welcome')), Boolean)
+    expect((await engine.status()).sources.map((s) => s.source.name)).toEqual(['Notes'])
+    expect(await m.exists('idle')).toBe(true)
+  })
+})

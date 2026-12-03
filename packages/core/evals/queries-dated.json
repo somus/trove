@@ -1,0 +1,294 @@
+[
+  {
+    "q": "volunteer meeting jan 2026",
+    "expect": [
+      "ngo/meetings/2026-01-volunteer-meeting.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "power bill oct 2026",
+    "expect": [
+      "home/bills/electricity-bill-2026-10.txt"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "travel diary sep 2025",
+    "expect": [
+      "travel/spiti-trip-journal-2025.md"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "scooter servicing ka bill aug 2026",
+    "expect": [
+      "home/vehicle/doc-91ae.txt"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "repair ka kharcha oct 2026",
+    "expect": [
+      "home/purchases/doc-4c19.txt",
+      "home/notes (4).txt"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "eye checkup nov 2026",
+    "expect": [
+      "home/health/scan_0188.txt"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "eye surgery july 2026",
+    "expect": [
+      "home/health/cataract-claim-papa.md"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "printer troubleshooting feb 2026",
+    "expect": [
+      "electronics/3d-printer/bed-leveling-troubleshooting.md"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "test equipment purchase aug 2026",
+    "expect": [
+      "electronics/oscilloscope-purchase-notes.md"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "society notice may 2026",
+    "expect": [
+      "home/society-water-tanker-notice.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "trip itinerary may 2026",
+    "expect": [
+      "travel/kerala-trip-plan.md"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "trip expenses nov 2025",
+    "expect": [
+      "travel/chat export.txt"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "grant proposal feb 2026",
+    "expect": [
+      "ngo/grants/sahyadri-community-trust-proposal.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "insurance premium mar 2026",
+    "expect": [
+      "home/health/health-insurance-policy-summary.md"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "lesson plan sep 2026",
+    "expect": [
+      "ngo/lessons/art-leaf-printing.md"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "field trip report march 2026",
+    "expect": [
+      "ngo/science-park-trip-report.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "volunteer meeting q1 2026",
+    "expect": [
+      "ngo/meetings/2026-01-volunteer-meeting.md",
+      "ngo/meetings/2026-03-volunteer-meeting.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "volunteer meeting q3 2026",
+    "expect": [
+      "ngo/meetings/2026-08-volunteer-meeting.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "donor update q3 2026",
+    "expect": [
+      "ngo/reports/quarterly-update-q2.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "electricity bill q3 2026",
+    "expect": [
+      "home/bills/electricity-bill-2026-07.txt"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "scooter service q1 2026",
+    "expect": [
+      "home/vehicle/scooter-service-2026-02.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "3d printer issue q2 2026",
+    "expect": [
+      "electronics/3d-printer/scan_0042.txt"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "ngo budget draft 2026-27",
+    "expect": [
+      "ngo/finance/notes (3).txt"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "charity budget 2024-25",
+    "expect": [
+      "ngo/finance/budget-2024-25.md"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "ngo report 2025-26",
+    "expect": [
+      "ngo/reports/annual-report-2025-26.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "tax return 2025-26",
+    "expect": [
+      "home/tax/itr-2025-26-notes.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "trip with friends 2025",
+    "expect": [
+      "travel/hampi-itinerary-2025.md",
+      "travel/spiti-trip-journal-2025.md",
+      "travel/chat export.txt"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "trip journal 2025",
+    "expect": [
+      "travel/spiti-trip-journal-2025.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "3d printer purchase 2025",
+    "expect": [
+      "electronics/3d-printer/printer-purchase-warranty.md"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "appliance warranty 2023",
+    "expect": [
+      "home/purchases/washing-machine-warranty.md"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "soldering station 2024",
+    "expect": [
+      "electronics/notes.md"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "trip plan 2027",
+    "expect": [
+      "travel/doc-7f3a.txt"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "volunteer meeting 2026-06-14",
+    "expect": [
+      "ngo/meetings/2026-06-volunteer-meeting.md"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "lab report 2026-06-06",
+    "expect": [
+      "home/health/scan_0107.txt"
+    ],
+    "tag": "dated",
+    "split": "test"
+  },
+  {
+    "q": "funding request 21 july 2026",
+    "expect": [
+      "ngo/grants/doc-3be1.txt"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  },
+  {
+    "q": "80g receipt 12 aug 2026",
+    "expect": [
+      "ngo/donations/receipt_0219.txt"
+    ],
+    "tag": "dated",
+    "split": "dev"
+  }
+]

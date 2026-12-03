@@ -1,0 +1,743 @@
+// Shared contracts for the trove core. Every module codes against these types.
+// Times are unix seconds unless a name ends in Ms. Ids are SQLite rowids.
+import type { CatalogItem } from './p2p/catalog.ts'
+import type { IgnoreSettings, IndexingSettings, UnreadSettings } from './settings.ts'
+
+// ---------- volumes, sources, contexts ----------
+
+export interface Volume {
+  uuid: string
+  name: string
+  /** Current mount point, null while the volume is not mounted. */
+  mountPoint: string | null
+  isExternal: boolean
+  isRemovable: boolean
+  fsType: string
+  online: boolean
+  lastSeenAt: number
+}
+
+/** Only 'folder' so far. Connectors ('gdrive', 'gmail', 'imap') come later. */
+export type SourceKind = 'folder'
+
+export interface SourceConfig {
+  /** Index source code files as text. Off by default. */
+  includeCode: boolean
+  /** Extra ignore globs, relative to the source root. */
+  excludeGlobs: string[]
+  /** Folders, relative to the source root, whose pictures, recordings and videos are read although they look like a dataset. */
+  readAnyway?: string[]
+}
+
+export interface Source {
+  id: number
+  kind: SourceKind
+  name: string
+  volumeUuid: string
+  /** Path relative to the volume mount point, without a leading slash. '' is the volume root. */
+  root: string
+  enabled: boolean
+  config: SourceConfig
+  createdAt: number
+}
+
+/** A named group of sources, e.g. "NGO" = two folders and (later) two accounts. */
+export interface Context {
+  id: number
+  name: string
+  sourceIds: number[]
+}
+
+// ---------- items and chunks ----------
+
+export type ItemKind =
+  | 'pdf'
+  | 'document' // docx, doc, odt, rtf, pages, epub
+  | 'spreadsheet'
+  | 'presentation'
+  | 'text' // txt, md, html
+  | 'code'
+  | 'image'
+  | 'audio'
+  | 'video'
+  | 'archive'
+  | 'other'
+
+/**
+ * pending: known, content not processed yet.
+ * indexed: text extracted, chunked and embedded.
+ * meta_only: catalogued by name and metadata only (media, unsupported or oversized files).
+ * error: extraction or embedding failed; see Item.error.
+ */
+export type ItemState = 'pending' | 'indexed' | 'meta_only' | 'error'
+
+export interface Item {
+  id: number
+  sourceId: number
+  kind: ItemKind
+  /** Path relative to the source root, '/' separated. */
+  path: string
+  /** The file name. A document's own title is not used: it is often missing, wrong or unrecognisable ("Microsoft Word - Document1"). */
+  title: string
+  /** Lowercase extension without the dot, '' if none. */
+  ext: string
+  size: number
+  mtime: number
+  birthtime: number | null
+  inode: number | null
+  contentHash: Uint8Array | null
+  state: ItemState
+  error: string | null
+  indexedAt: number | null
+}
+
+export interface ItemStat {
+  path: string
+  size: number
+  mtime: number
+  birthtime: number | null
+  inode: number | null
+}
+
+/** Where a chunk sits inside its item, for "jump to page". */
+export interface ChunkLoc {
+  page?: number
+  charStart: number
+  charEnd: number
+  headingPath?: string[]
+  /** For a window of sound or a frame of a video: the seconds into the file at which it starts. */
+  second?: number
+}
+
+export interface ChunkInput {
+  text: string
+  loc: ChunkLoc
+  /** L2-normalised float32 embedding, EMBEDDING_DIM long, which the store quantises; or one it already holds. */
+  vector: Float32Array | StoredVector
+  /** What the vector was made from, when not from `text`. Such a passage has no text. */
+  media?: 'picture' | 'audio'
+}
+
+/** What a stored vector was made from, as chunk_vec_bin.kind holds it. A query is compared with each kind apart. */
+export const VECTOR_KIND = { text: 0, picture: 1, audio: 2 } as const
+
+/** A passage's vector as the store keeps it, handed back for a passage with the same title and text. */
+export interface StoredVector {
+  i8: Uint8Array
+  bin: Uint8Array
+}
+
+export const EMBEDDING_DIM = 768
+
+// ---------- embedder ----------
+
+export interface EmbedDocumentInput {
+  text: string
+  /** Document title for the model's "title: … | text: …" prompt. */
+  title?: string
+}
+
+export interface Embedder {
+  /** Identifies model + revision + runtime; a change forces re-embedding. */
+  readonly modelId: string
+  embedDocuments(inputs: EmbedDocumentInput[]): Promise<Float32Array[]>
+  embedQuery(text: string): Promise<Float32Array>
+  /** Pictures as encoded files (JPEG, PNG, GIF or BMP), into the space the text vectors are in. Absent: this model has no picture encoder. */
+  embedPictures?(images: Uint8Array[]): Promise<Float32Array[]>
+  /** Sound as WAV files of a few seconds each, into the same space. Absent: this model has no sound encoder. */
+  embedSounds?(wavs: Uint8Array[]): Promise<Float32Array[]>
+  /** Start whatever embedQuery needs, without waiting for it. */
+  warm?(): void
+  /** Stop the model process. Safe to call twice; the next embed call restarts it. */
+  stop(): Promise<void>
+}
+
+/** The model that writes down what is said. */
+export interface Transcriber {
+  /** The words said in a stretch of sound, given as a WAV file; '' when nothing is said in it. */
+  transcribe(wav: Uint8Array): Promise<string>
+  /** Stop the model process. Safe to call twice; the next call restarts it. */
+  stop(): Promise<void>
+}
+
+// ---------- store (SQLite) ----------
+
+export type QueueOp = 'upsert' | 'delete'
+
+export interface QueueEntry {
+  id: number
+  sourceId: number
+  path: string
+  op: QueueOp
+  reason: string
+  attempts: number
+}
+
+export interface NewItem extends ItemStat {
+  sourceId: number
+  kind: ItemKind
+  title: string
+  ext: string
+}
+
+/** Per-source item counts by state, for SourceStatus. */
+export interface SourceStats {
+  items: number
+  indexed: number
+  metaOnly: number
+  pending: number
+  errors: number
+}
+
+/** A queue entry that failed this many times is dropped; its item stays 'error' until the file changes. */
+export const MAX_QUEUE_ATTEMPTS = 5
+
+export interface StoreStats {
+  items: number
+  indexed: number
+  metaOnly: number
+  pending: number
+  errors: number
+  chunks: number
+  queued: number
+  dbBytes: number
+}
+
+/**
+ * The single owner of the SQLite file. Synchronous, like bun:sqlite.
+ * One writer process (the core daemon); readers open their own Store read-only.
+ */
+export interface Store {
+  close(): void
+  getMeta(key: string): string | null
+  setMeta(key: string, value: string): void
+
+  upsertVolume(v: Omit<Volume, 'lastSeenAt'>): void
+  listVolumes(): Volume[]
+  getVolume(uuid: string): Volume | null
+  setVolumeMount(uuid: string, mountPoint: string | null): void
+
+  addSource(s: Omit<Source, 'id' | 'createdAt'>): Source
+  listSources(): Source[]
+  getSource(id: number): Source | null
+  updateSource(id: number, patch: Partial<Pick<Source, 'name' | 'enabled' | 'config'>>): void
+  /** Deletes the source with its items, chunks and vectors. */
+  removeSource(id: number): void
+
+  listContexts(): Context[]
+  saveContext(c: { id?: number; name: string; sourceIds: number[] }): Context
+  removeContext(id: number): void
+
+  getItem(id: number): Item | null
+  getItemByPath(sourceId: number, path: string): Item | null
+  /** Every item's stat for one source, for diffing against a fresh crawl. */
+  iterateItemStats(sourceId: number): IterableIterator<ItemStat & { id: number; state: ItemState }>
+  /** Insert or update the metadata row. Sets state 'pending' when the stat changed; returns the id. */
+  upsertItem(item: NewItem): number
+  /** Atomically replace an item's chunks and vectors and mark it 'indexed'. */
+  /** `days`: dates the file has that are not written in its text (when a picture was taken), each as noon UTC in unix seconds. */
+  /** `listened`: a recording or video was listened to in full for what is said in it (see untranscribed). */
+  setItemContent(itemId: number, content: { contentHash: Uint8Array; title?: string; chunks: ChunkInput[]; days?: number[]; listened?: boolean }): void
+  /**
+   * The same for a long document, written a slice at a time with the event loop free in between, so search is not
+   * held up for a second. The item counts as pending until the last slice is in.
+   */
+  setItemContentSliced(itemId: number, content: { contentHash: Uint8Array; title?: string; chunks: ChunkInput[]; days?: number[]; listened?: boolean }): Promise<void>
+  /** Keeps the text extracted from a long file between its two passes; `data` is opaque to the store. Dropped when the item's full content is stored. */
+  /**
+   * Vectors the index already holds for passages with this file name and exactly these texts, null where it has
+   * none. Copies of a file, an edited file's unchanged passages and a long file's second pass are not embedded again.
+   */
+  storedVectors(title: string, texts: string[]): Array<StoredVector | null>
+  /** Records that `itemId` was opened from the results of `query`, at position `rank`. Keeps the newest 20,000. */
+  recordOpen(open: { at: number; query: string; itemId: number; rank: number }): void
+  /** Earlier opens of these items, newest first. */
+  opensOf(itemIds: number[]): Array<{ itemId: number; at: number; query: string }>
+  /** The items opened most recently, each once, newest first. */
+  recentOpens(limit: number): Array<{ itemId: number; at: number }>
+  openCount(): number
+  clearOpens(): void
+  /** Catalog rows of the items in these sources, in id order: all of them, or one bucket's. */
+  catalogItems(sourceIds: number[], bucket?: number): IterableIterator<CatalogItem>
+  /** A value that changes when the catalog of these sources does, cheap enough to ask for often. */
+  catalogStamp(sourceIds: number[]): string
+  /** The copy held of another device's catalog, in id order. */
+  remoteCatalog(device: string): IterableIterator<CatalogItem>
+  /** Replaces one bucket of the copy of `device`'s catalog. */
+  setRemoteBucket(device: string, bucket: number, items: CatalogItem[]): void
+  /** Forgets the catalogs of, and the copies waited for from, every device not in `keep`. */
+  keepRemoteDevices(keep: string[]): void
+  /**
+   * Items in the catalogs of `devices` whose names or folders have every one of `terms`, best first. If none has
+   * them all, those with any.
+   */
+  searchRemote(devices: string[], terms: string[], filters: Pick<SearchFilters, 'kinds' | 'exts' | 'modified'>, limit: number): Array<CatalogItem & { device: string }>
+  getRemoteItem(device: string, itemId: number): CatalogItem | null
+  /** The sources `device` shares, as known here, with how many files of each. */
+  remoteSources(device: string): Array<{ id: number; name: string; files: number; kept: number }>
+  /** Items of `device` whose text is not held here, or is older than the device's. */
+  remoteTextDue(device: string, limit: number): Array<{ itemId: number; indexedAt: number }>
+  /** Keeps the text of another device's item, as of `indexedAt`. */
+  setRemoteText(device: string, itemId: number, indexedAt: number, text: string): void
+  remoteText(device: string, itemId: number): string | null
+  /** Items of `devices` whose kept text has every one of `terms`, best first, with the passage that matched. */
+  searchRemoteText(devices: string[], terms: string[], filters: Pick<SearchFilters, 'kinds' | 'exts' | 'modified'>, limit: number): Array<CatalogItem & { device: string; snippet: string }>
+  /** Forgets all text and vectors kept for other devices. */
+  dropRemoteText(): void
+  /**
+   * The passages of text of an item from `from` on, in order, with their vectors: what a device keeping text is
+   * sent. An item's vectors of other kinds come after those of its text, so `from` counts text passages.
+   */
+  /** `media`: also the vectors of what a picture shows and a recording says, each with its kind (VECTOR_KIND) and moment. */
+  itemVectors(itemId: number, from: number, limit: number, media?: boolean): Array<{ v: Uint8Array; text: string; kind: number; second?: number }>
+  /** Items of `device` whose vectors are not held here, or are older than the device's. */
+  remoteVectorsDue(device: string, limit: number): Array<{ itemId: number; indexedAt: number }>
+  /** Keeps the vectors of another device's item, as of `indexedAt`. */
+  setRemoteVectors(device: string, itemId: number, indexedAt: number, passages: Array<{ v: Uint8Array; snippet: string; kind?: number }>): void
+  /** Every vector kept for other devices, and a number that changes whenever they do. */
+  remoteVectors(): { stamp: number; rows: IterableIterator<{ id: number; remoteId: number; v: Uint8Array; kind?: number }> }
+  remoteVectorStamp(): number
+  /** The files of `devices` that the kept vectors `ids` belong to, with the passage each vector was made from. */
+  remotePassages(ids: number[], devices: string[]): Array<CatalogItem & { device: string; id: number; snippet: string }>
+  /** Forgets the vectors kept for other devices: they came from another model. */
+  dropRemoteVectors(): void
+  /** A file to copy from `device` when it is next connected. */
+  addWanted(want: Wanted): void
+  removeWanted(device: string, itemId: number): void
+  listWanted(device?: string): Wanted[]
+  saveExtract(itemId: number, contentHash: Uint8Array, data: string): void
+  loadExtract(itemId: number, contentHash: Uint8Array): string | null
+  /**
+   * A file that moved or was renamed inside a source: when the indexed item at `from` and the new item at `to` are
+   * the same file (inode, size, mtime), the old one takes the new path and keeps its content. Returns whether it did.
+   */
+  moveItem(sourceId: number, from: string, to: string): boolean
+  setItemState(itemId: number, state: ItemState, error?: string): void
+  /**
+   * For an embedding model change: deletes every stored vector and marks indexed items 'pending' without a
+   * content hash, so the next pass embeds them again. Chunk text stays keyword-searchable meanwhile.
+   */
+  invalidateEmbeddings(): void
+  /** Marks the indexed items whose note holds `text` 'pending' without a content hash, to be read again, and returns them. */
+/** The vectors an item has of what it shows and how it sounds, in the order they were stored. */
+  mediaVectors(itemId: number): Array<{ media: 'picture' | 'audio'; second: number; vector: StoredVector }>
+  /**
+   * Indexed recordings and videos not listened to for what is said in them since their bytes were read. One in which
+   * nothing is said was listened to, and is not among them although it has no passage of text.
+   */
+  untranscribed(): Array<{ sourceId: number; path: string }>
+  /** Items of a source in state 'error', with the error, in path order, up to `limit`. */
+  failedItems(sourceId: number, limit: number): Array<{ path: string; error: string }>
+  /** How many files of these kinds wait in the queue to be read. */
+  queuedKinds(kinds: ItemKind[]): number
+    reopenNoted(text: string): Array<{ sourceId: number; path: string }>
+  deleteItem(id: number): void
+  deleteItemByPath(sourceId: number, path: string): void
+
+  /** Coalesces by (sourceId, path): a later entry replaces an earlier one. */
+  enqueue(entries: Array<{ sourceId: number; path: string; op: QueueOp; reason: string }>): void
+  /** Returns up to `limit` ready entries, oldest first, without removing them. */
+  peekQueue(limit: number): QueueEntry[]
+  completeQueue(ids: number[]): void
+  /**
+   * Records a failure and applies exponential backoff. The MAX_QUEUE_ATTEMPTS-th failure removes the entry
+   * instead; the caller leaves the item in state 'error', and only a later change to the file enqueues it again.
+   */
+  /** Counts a failed attempt and schedules the next; with `final`, or after the last attempt, the entry is dropped. */
+  failQueue(id: number, error: string, final?: boolean): void
+
+  /** Run fn inside one write transaction. */
+  transaction<T>(fn: () => T): T
+  /** WAL TRUNCATE checkpoint; call when idle. */
+  checkpoint(): void
+  stats(): StoreStats
+  sourceStats(sourceId: number): SourceStats
+}
+
+// ---------- search ----------
+
+export interface DateRange {
+  /** Inclusive lower bound, unix seconds. */
+  from?: number
+  /** Exclusive upper bound, unix seconds. */
+  to?: number
+}
+
+export interface SearchFilters {
+  sourceIds?: number[]
+  contextIds?: number[]
+  kinds?: ItemKind[]
+  exts?: string[]
+  /** A file matches when any of its dates is in the range: modified, created, or the date in its name. */
+  modified?: DateRange
+  /** Substring that must appear in the item path (case-insensitive). */
+  pathContains?: string
+  /** false hides items whose volume is not mounted. Default true. */
+  includeOffline?: boolean
+}
+
+export interface SearchRequest {
+  /** Free text left after filters were parsed out. May be empty when filters are present. */
+  text: string
+  filters: SearchFilters
+  limit: number
+  /** 'hybrid' is the default; 'keyword' skips the embedder for instant results. */
+  mode?: 'hybrid' | 'keyword'
+  /** The user's own search: files they opened before rank higher, most of all from this same query. `now` is unix seconds. */
+  history?: { now: number; query: string }
+  /**
+   * A period the query mentions without asking for it outright ("taxes 2023"): files dated in it, by their own
+   * dates or by the dates written in their text, rank higher. Nothing is filtered out.
+   */
+  prefer?: DateRange
+  /**
+   * `text` without the words of that period: what pictures and recordings are compared with. A photo shows a bear and
+   * no year, and "bear 2025" is further from it than "bear".
+   */
+  shown?: string
+}
+
+export interface Provenance {
+  sourceId: number
+  sourceName: string
+  volumeUuid: string
+  volumeName: string
+  /** False when the item's volume is not mounted right now. */
+  online: boolean
+  /** Folder of the item relative to the source root, '' at the root. */
+  folder: string
+  /** Absolute path, valid only while online. Null when offline, and always null for a hit from another device. */
+  absolutePath: string | null
+  /** Set when the hit came from another device in the group. Absent for this machine's own items. */
+  device?: { id: string; name: string }
+}
+
+export interface SearchHit {
+  itemId: number
+  kind: ItemKind
+  title: string
+  ext: string
+  size: number
+  mtime: number
+  score: number
+  /** Best matching passage with matched terms wrapped in \u0001 … \u0002. Empty for name-only hits. */
+  snippet: string
+  loc: ChunkLoc | null
+  /** Which signals matched. */
+  matched: Array<'keyword' | 'semantic' | 'name'>
+  /**
+   * What of the file the snippet and `loc` come from, which is what decided its place: `text` for the words of its
+   * text, of the text in a picture or of what a recording says, `picture` for what a picture or a frame of a video
+   * shows, `sound` for how a stretch of a recording or a video's soundtrack sounds. Absent when only the name matched.
+   */
+  matchedIn?: 'text' | 'picture' | 'sound'
+  /** True for a result well below the best one: clients fold these under "weaker matches". */
+  weak?: boolean
+  /** Other files with the same content, which the results leave out. */
+  copies?: number
+  provenance: Provenance
+}
+
+export interface SearchResponse {
+  hits: SearchHit[]
+  tookMs: number
+  /** True when semantic results were skipped (mode 'keyword' or embedder unavailable). */
+  keywordOnly: boolean
+}
+
+export interface Searcher {
+  search(req: SearchRequest): Promise<SearchResponse>
+}
+
+// ---------- query parsing ----------
+
+export type ChipKind = 'date' | 'kind' | 'ext' | 'source' | 'context' | 'path' | 'sort'
+
+/**
+ * A parsed filter shown next to the query. removeChip() neutralises one by wrapping its `raw` text in double
+ * quotes: quoted text is an exact phrase and never parsed as a filter, so the words stay in the search text.
+ */
+export interface Chip {
+  kind: ChipKind
+  label: string
+  /** A preference: nothing is filtered out and the words stay in the search. */
+  soft?: boolean
+  raw: string
+  /** Character range of `raw` in the original input. */
+  start: number
+  end: number
+}
+
+export interface ParsedQuery {
+  text: string
+  filters: SearchFilters
+  chips: Chip[]
+  /** From a bare year, month or quarter: a preference, with the words left in `text`. */
+  prefer?: DateRange
+  /** `text` without the words of that period, when they are not all of it: what a picture or a recording is compared with. */
+  shown?: string
+  /** From "latest", "newest", "oldest" at the start of the query. */
+  sort?: 'newest' | 'oldest'
+  /**
+   * From the word picture, photo or image: videos found by what a frame shows count as well. With the filter strict,
+   * "picture of" before 30 descriptions of scenes found the video for 2; with frames counted, for 26 in the first
+   * five, and the right photo came first as often (38 of 47 captions that have such a word).
+   */
+  frames?: boolean
+  /** Filters that matched nothing and were searched as words instead; `chips` no longer has them. */
+  dropped?: Chip[]
+}
+
+export interface ParserVocabulary {
+  sources: Array<{ id: number; name: string }>
+  contexts: Array<{ id: number; name: string }>
+  /** Unix seconds; injected so tests are deterministic. */
+  now: number
+  /** IANA zone used for "last week" boundaries. */
+  timeZone: string
+}
+
+// ---------- engine (what the daemon exposes over RPC) ----------
+
+export interface SourceStatus {
+  source: Source
+  volume: Volume
+  items: number
+  indexed: number
+  /** Items catalogued by name only (SourceStats.metaOnly). Optional so older engines still type-check. */
+  metaOnly?: number
+  pending: number
+  errors: number
+  state: 'idle' | 'scanning' | 'indexing' | 'offline' | 'paused' | 'error'
+  lastError: string | null
+  /**
+   * What the last scan left out under the ignore rules, by reason; a folder counts once, whatever it holds. Under
+   * 'dataset', `files` counts the pictures, recordings and videos of those folders, which are listed by name.
+   */
+  leftOut?: Partial<Record<SkipReason, { folders: number; files: number }>>
+}
+
+/**
+ * Why the ignore rules leave a path out (fs/walk.ts). 'dataset': a folder that looks like training data or an
+ * export, whose pictures, recordings and videos are listed by name and not read (index/dataset.ts).
+ */
+export type SkipReason = 'hidden' | 'folder' | 'project' | 'package' | 'optout' | 'library' | 'pattern' | 'dataset'
+
+/**
+ * 'off' when not asked for, 'downloading' while what reads this kind of file is on its way (`received` of `total`
+ * bytes; `error` while that keeps failing), 'ready' once such files are read.
+ */
+export interface MediaStatus {
+  state: 'off' | 'downloading' | 'ready'
+  received?: number
+  total?: number
+  error?: string
+}
+
+/** How far the reading of a recording or video has got: see EngineStatus.indexing. */
+export interface MediaProgress {
+  part: 'speech' | 'picture' | 'audio'
+  second: number
+  /** How long the file is in seconds; absent until its decoder has said so, or when it does not. */
+  duration?: number
+}
+
+export interface EngineStatus {
+  sources: SourceStatus[]
+  stats: StoreStats
+  /**
+   * `why`: what indexing is waiting for while paused. `etaSeconds` is null while a recording or video is read, and
+   * leaves out those that wait to be read (`etaLater` of them): they take minutes each, and how long is not known
+   * before they are read. `media`: while
+   * `currentPath` is a recording or video, which part of it is read (what is said, what it shows, how it sounds;
+   * one after another) and how far into the file that part has got, in seconds.
+   */
+  indexing: { paused: boolean; why?: 'user' | 'battery' | 'heat' | 'hours' | 'embedder'; active: boolean; currentPath: string | null; chunksPerSecond: number; etaSeconds: number | null; etaLater?: number; media?: MediaProgress }
+  /** `error`: why the model could not be downloaded, while that keeps failing; search then goes by words only. */
+  embedder: { modelId: string; ready: boolean; error?: string }
+  /** Whether pictures are found by what they show. */
+  pictures?: MediaStatus
+  /** Whether recordings are found by how they sound, and by what is said in them while `transcripts` is ready. */
+  audio?: MediaStatus
+  /** Whether videos are found by what they show and how they sound, and by what is said in them while `transcripts` is ready. */
+  video?: MediaStatus
+  /** Whether what is said in recordings and videos is written down. 'off' while it is not asked for, and while neither audio nor video is on. */
+  transcripts?: MediaStatus
+  version: string
+}
+
+/** The record of files opened from search results. */
+export interface HistoryStatus {
+  /** False stops recording and stops ranking by it; what was recorded stays until cleared. */
+  enabled: boolean
+  opens: number
+}
+
+export type EngineEvent =
+  | { type: 'status'; status: EngineStatus }
+  | { type: 'volume'; volume: Volume }
+
+/** The whole public surface of the core. The RPC layer mirrors it method for method. */
+export interface Engine {
+  /**
+   * Parses `query`, then searches. `filters` are intersected with the parsed filters: a caller can narrow the
+   * search (e.g. an MCP allow-list) but a query can never widen it. The response echoes `query` so a client can
+   * match responses to requests.
+   */
+  search(input: {
+    query: string
+    limit?: number
+    mode?: 'hybrid' | 'keyword'
+    filters?: SearchFilters
+    /**
+     * When true, the parser only knows the sources and contexts that `filters` allows (scopedVocabulary in
+     * search/filters.ts), so other names stay plain text and never appear in `parsed`. For callers that must not
+     * learn names outside their scope, such as the MCP server.
+     */
+    scopeVocabulary?: boolean
+    /** True searches this machine only. Default false: the other devices in the group that are connected are asked too. */
+    local?: boolean
+    /**
+     * The devices of the group to search besides this one, each wholly or only in some of its sources. Default:
+     * all of them, or none when `filters` is set, since those name this machine's sources and another device
+     * cannot apply them.
+     */
+    devices?: Array<{ id: string; sourceIds?: number[] }>
+    /**
+     * True for the user's own searches (the panel, the CLI): files they opened before rank higher. Never set for a
+     * device in the group or the MCP server, whose results must not show what this user opens.
+     */
+    personal?: boolean
+  }): Promise<SearchResponse & { query: string; parsed: ParsedQuery }>
+  /** The user opened `itemId` from the results of `query`. Ignored when history is off. */
+  recordOpen(input: { query: string; itemId: number; rank: number }): Promise<void>
+  /**
+   * The files opened from results most recently, each once, newest first, as hits with no snippet. Empty while
+   * history is off. For the user's own panel: never offered to a device in the group or the MCP server.
+   */
+  recentOpens(input: { limit?: number }): Promise<SearchHit[]>
+  /** Reads the history setting; `enabled` changes it and `clear` forgets every recorded open. */
+  history(input: { enabled?: boolean; clear?: boolean }): Promise<HistoryStatus>
+  status(): Promise<EngineStatus>
+  /** Adds a folder (absolute path) as a source and starts scanning it. */
+  addFolder(input: { path: string; name?: string; includeCode?: boolean }): Promise<Source>
+  removeSource(input: { id: number }): Promise<void>
+  rescanSource(input: { id: number }): Promise<void>
+  listContexts(): Promise<Context[]>
+  saveContext(input: { id?: number; name: string; sourceIds: number[] }): Promise<Context>
+  removeContext(input: { id: number }): Promise<void>
+  setPaused(input: { paused: boolean }): Promise<void>
+  /** The indexing settings: what settings.json says (`set`) and what is in force once defaults fill the rest. */
+  getIndexing(): Promise<{ set: IndexingSettings; inForce: Required<Omit<IndexingSettings, 'hours' | 'exclude' | 'unread'>> & { hours?: { from: string; to: string }; exclude: Required<IgnoreSettings>; unread: Required<UnreadSettings> } }>
+  /** Replaces the indexing settings. A change to what is ignored scans every source again. */
+  setIndexing(input: IndexingSettings): Promise<void>
+  /** The files and folders of a source left out by the ignore rules, with the reason. */
+  /** Replaces the glob patterns one source leaves out, on top of the settings every source shares, and scans it again. */
+  setSourceIgnore(input: { id: number; patterns: string[] }): Promise<void>
+  /** Replaces the folders of one source read in full although they look like a dataset (SourceConfig.readAnyway), and scans it again. */
+  setSourceReadAnyway(input: { id: number; folders: string[] }): Promise<void>
+  /** `files`: for a folder that looks like a dataset, how many of its files are listed by name. */
+  listSkipped(input: { sourceId: number; limit?: number }): Promise<Array<{ path: string; folder: boolean; why: SkipReason; files?: number }>>
+  /** The files of a source that could not be read (SourceStatus.errors), with why, up to `limit`. */
+  listFailed(input: { sourceId: number; limit?: number }): Promise<Array<{ path: string; error: string }>>
+  /** Chunk texts of one item, for previews and the MCP fetch tool. */
+  getItemText(input: { itemId: number; maxChars?: number }): Promise<{ item: Item; provenance: Provenance; text: string; truncated: boolean }>
+  /**
+   * A small picture of a picture or of a video at `second`, as a file on this machine to show beside its result.
+   * Null when there is none to show: another kind of file, one on a drive that is away, a format this build cannot read.
+   */
+  thumbnail(input: { itemId: number; second?: number }): Promise<{ path: string } | null>
+  /** Subscribe to status and volume events. Returns an unsubscribe function. */
+  subscribe(listener: (e: EngineEvent) => void): () => void
+  p2pStatus(): Promise<P2pStatus>
+  /** Returns a one-time invite into this device's group, creating the group if there is none. */
+  peerInvite(): Promise<{ invite: string; expiresAt: number }>
+  /** Joins the group of the device that issued `invite`. A device is in one group at a time. */
+  peerJoin(input: { invite: string }): Promise<{ id: string; name: string }>
+  /** Takes a device out of the group, for every member. */
+  /** In a group with a recovery code, `code` is needed to remove another device. */
+  removePeer(input: { id: string; code?: string }): Promise<void>
+  /** Turns the group's recovery code on and returns it. Only on the device that created the group, and only once. */
+  peerRecovery(): Promise<{ code: string }>
+  /** Leaves the group and turns device sharing off. */
+  leaveGroup(): Promise<void>
+  /** Chooses the sources the other devices in the group may search and fetch from. */
+  setShared(input: { sourceIds: number[] }): Promise<void>
+  /** The extracted text of a file on another device, by the `itemId` and `provenance.device.id` of a search hit. */
+  getRemoteText(input: { device: string; itemId: number; maxChars?: number; sourceIds?: number[] }): Promise<{ title: string; text: string; truncated: boolean }>
+  /**
+   * Copies a file from another device into `dir` (default: the Downloads folder) and returns where it is. If the
+   * device is not connected or the copy is cut short, the request is kept (`queued`) and the copy is made, or
+   * continues where it stopped, when the device is next connected.
+   */
+  getRemoteFile(input: { device: string; itemId: number; dir?: string; sourceIds?: number[] }): Promise<{ queued: false; path: string; size: number } | { queued: true }>
+  /** Stops a copy that is running or waiting, and discards what arrived of it. */
+  cancelRemoteFile(input: { device: string; itemId: number }): Promise<void>
+  /**
+   * Whether this device keeps the text of what the others share, so that their files are found by content, here
+   * and by the rest of the group, while they are away. For a device that is always on. Turning it off discards the text.
+   */
+  setKeepText(input: { enabled: boolean }): Promise<void>
+  /** Sets or clears (null) a fixed address, `ip` or `ip:port`, that the group reaches this device on. */
+  setPeerAddress(input: { address: string | null }): Promise<void>
+  /** Starts the query model if it has stopped for being idle. The panel calls this when it opens, so the restart is over before the first search. */
+  warm(): Promise<void>
+  shutdown(): Promise<void>
+}
+
+// ---------- device group ----------
+
+/** A file this device is waiting to copy from another. */
+export interface Wanted {
+  device: string
+  itemId: number
+  name: string
+  /** Where to put it; null is the Downloads folder. */
+  dir: string | null
+  /** Unix seconds. */
+  at: number
+}
+
+/** Another device in this one's group. `id` is its iroh endpoint id (a public key). */
+export interface Peer {
+  id: string
+  name: string
+  /** The address ticket it last announced, used to dial when discovery by id is unavailable. Empty if none. */
+  ticket: string
+  /** Fixed `ip:port` addresses it says it can always be reached on. */
+  addrs: string[]
+}
+
+export interface P2pStatus {
+  enabled: boolean
+  /** This device's endpoint id; null while sharing is off. */
+  id: string | null
+  name: string
+  /** False keeps traffic off the public relays and discovery servers (same network only). */
+  relay: boolean
+  /** The fixed `ip:port` this device tells the group it can be reached on, or null. */
+  address: string | null
+  /** The sources (folders) the other devices may search and fetch from. Empty shares nothing. */
+  sharedSourceIds: number[]
+  /** Whether this device keeps the text of what the others share. */
+  keepText: boolean
+  /** Whether the group has a recovery code, which removing a device then needs. */
+  recovery: boolean
+  /** Files waiting to be copied from a device that is not connected. */
+  waiting: Wanted[]
+  /** Copies in progress. */
+  transfers: Array<{ device: string; itemId: number; name: string; received: number; size: number }>
+  /** The other devices in the group. */
+  peers: Array<{ id: string; name: string; connected: boolean; path: 'direct' | 'relay' | null; /** Files it shares, as known here by name. */ files: number; /** The sources those are in, and for how many of the files the text is kept here. */ sources: Array<{ id: number; name: string; files: number; kept: number }> }>
+}
+
+// ---------- paths ----------
+
+export interface TrovePaths {
+  /** ~/Library/Application Support/Trove on macOS. */
+  dataDir: string
+  dbFile: string
+  socketFile: string
+  modelsDir: string
+  logFile: string
+}

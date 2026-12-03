@@ -1,0 +1,15 @@
+Rent paid to Prakash Gokhale, flat 304, for HRA claim. Bank transfer every month.
+
+Jan 2026   18,500   paid 3 Jan   UTR ending 4471
+Feb 2026   18,500   paid 4 Feb   UTR ending 9012
+Mar 2026   18,500   paid 2 Mar   UTR ending 3318
+Apr 2026   18,500   paid 5 Apr   UTR ending 7765
+May 2026   19,425   paid 4 May   UTR ending 1209   (new rate after renewal)
+Jun 2026   19,425   paid 3 Jun   UTR ending 5530
+Jul 2026   19,425   paid 3 Jul   UTR ending 6081
+Aug 2026   19,425   paid 5 Aug   UTR ending 2297
+Sep 2026   19,425   paid 2 Sep   UTR ending 8846
+Oct 2026   19,425   paid 5 Oct   UTR ending 0154
+
+Total Jan to Oct 2026: 1,90,975
+Owner PAN collected because annual rent is above 1 lakh. Ask owner to sign the receipts for the office in March.

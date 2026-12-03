@@ -1,0 +1,39 @@
+/** Desktop-only preferences, stored next to the index in the Trove data dir. */
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { trovePaths } from '@trove/core/paths'
+import type { HotkeySpec } from './helper'
+
+export type HotkeyPreset = HotkeySpec & { label: string }
+
+/** The shortcuts offered by "Change". Option+Space first: the default. */
+export const HOTKEY_PRESETS: HotkeyPreset[] = [
+  { key: 'space', modifiers: ['option'], label: '\u2325 Space' },
+  { key: 'space', modifiers: ['cmd', 'shift'], label: '\u21E7\u2318 Space' },
+  { key: 'space', modifiers: ['control'], label: '\u2303 Space' },
+  { key: 'k', modifiers: ['cmd', 'option'], label: '\u2325\u2318 K' },
+]
+
+type Settings = { hotkey: number }
+
+const file = () => join(trovePaths().dataDir, 'desktop.json')
+
+export function loadSettings(): Settings {
+  try {
+    const parsed = JSON.parse(readFileSync(file(), 'utf8')) as Partial<Settings>
+    const hotkey = Number(parsed.hotkey)
+    return { hotkey: hotkey >= 0 && hotkey < HOTKEY_PRESETS.length ? hotkey : 0 }
+  } catch {
+    return { hotkey: 0 }
+  }
+}
+
+/** Writes atomically with mode 0600; the data dir (shared with the index) is kept at 0700. */
+export function saveSettings(settings: Settings) {
+  const dir = trovePaths().dataDir
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  chmodSync(dir, 0o700)
+  const tmp = `${file()}.${process.pid}.tmp`
+  writeFileSync(tmp, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 })
+  renameSync(tmp, file())
+}

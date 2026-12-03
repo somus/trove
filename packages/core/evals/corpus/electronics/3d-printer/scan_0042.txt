@@ -1,0 +1,17 @@
+Printer stopped extruding mid print on 14 April 2026, around 3 hours into a 5 hour print. The motor was clicking and the filament had a ground down notch where the gear was biting it.
+
+Cause: heat creep. Room temperature was 36 C that afternoon and the heatsink fan on the hot end had slowed down. The fan was full of dust and fluff. PLA softened in the cold zone and jammed.
+
+Fix done:
+1. Heated the nozzle to 230 C, pulled the filament out. The end had a mushroom shaped blob.
+2. Did three cold pulls with nylon: heat to 250, push, cool down to 90, pull hard. The last pull came out clean.
+3. Replaced the heatsink fan, 4010 size, 24 V. Rs 180.
+4. Checked the PTFE tube end. It was slightly brown and not cut square, so there was a gap above the nozzle. Cut 2 mm off with a proper tube cutter and pushed it fully down before tightening the coupler.
+5. Put in a new brass nozzle, 0.4 mm, because the old one was 8 months old.
+
+Lessons:
+- Clean fans every month in summer
+- Do not print PLA with the printer inside the cabinet with the door closed when the room is hot
+- Keep a spare PTFE tube and two nozzles in the drawer
+
+Test print after fix: 20 mm calibration cube, clean, no skipping.

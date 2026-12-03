@@ -1,0 +1,136 @@
+// The engine's search: the query read into text and filters, this device's index searched, the other devices of the
+// group asked, and their results put in their place among its own.
+import type { TroveStore } from './db/store.ts'
+import type { AwayHits } from './p2p/away-hits.ts'
+import { cleanPeerHits } from './p2p/hits.ts'
+import type { P2pNode } from './p2p/node.ts'
+import { parseQuery } from './query/index.ts'
+import { narrowFilters, scopedVocabulary } from './search/filters.ts'
+import { type createSearcher, WEAK_RATIO } from './search/searcher.ts'
+import type { Engine, Peer, SearchHit } from './types.ts'
+
+export const DEFAULT_LIMIT = 20
+const MAX_LIMIT = 1000
+/** How long a search waits for the other devices in the group before answering without them. */
+const PEER_TIMEOUT_MS = { keyword: 400, hybrid: 1500 }
+/** Most hits one device in the group may ask for. */
+export const PEER_MAX_LIMIT = 100
+
+export interface EngineSearchOptions {
+  store: TroveStore
+  searcher: ReturnType<typeof createSearcher>
+  /** Clock and zone for date phrases. */
+  now: () => number
+  timeZone: string
+  /** A device with no index of its own. */
+  client: boolean
+  /** Notes that the engine did work, for its idle collection. */
+  worked: () => void
+  /** Whether opened results are recorded, and so count in ranking. */
+  historyOn: () => boolean
+  /** The group's endpoint while it runs. */
+  node: () => P2pNode | null
+  awayHits: AwayHits
+}
+
+export function createEngineSearch({ store, searcher, now, timeZone, client, worked, historyOn, node: runningNode, awayHits }: EngineSearchOptions): Engine['search'] {
+  return async function search(input) {
+    const node = runningNode()
+    worked()
+    const sources = store.listSources().map((s) => ({ id: s.id, name: s.name }))
+    const contexts = store.listContexts()
+    // A scoped caller (the MCP server) may only resolve and see names inside its own filters.
+    const vocab = scopedVocabulary(input.scopeVocabulary ? input.filters : undefined, sources, contexts)
+    let parsed = parseQuery(input.query, { ...vocab, now: now(), timeZone })
+    const limit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(input.limit ?? DEFAULT_LIMIT)))
+    const started = performance.now()
+    // A caller that narrows the search (the MCP allow-list) stays on this machine unless it names devices: the
+    // others cannot apply its filters, only their own sharing.
+    const devices = input.local ? [] : (input.devices ?? (input.filters ? [] : undefined))
+    const within = (id: string) => devices?.find((d) => d.id === id)?.sourceIds
+    const asked =
+      devices?.length === 0 || !node
+        ? null
+        : node.ask(
+            'search',
+            (peer: Peer) => ({ query: input.query, limit: Math.min(PEER_MAX_LIMIT, limit), mode: input.mode, ...(within(peer.id) ? { sourceIds: within(peer.id) } : {}) }),
+            PEER_TIMEOUT_MS[input.mode ?? 'hybrid'],
+            devices?.map((d) => d.id),
+          )
+    // "picture of …": the videos a frame of which shows it are found too, and no other videos (ParsedQuery.frames).
+    const framed = parsed.frames ? { ...parsed.filters, kinds: [...new Set([...(parsed.filters.kinds ?? []), 'video' as const])] } : parsed.filters
+    const stills = (r: Awaited<ReturnType<typeof searcher.search>>) =>
+      parsed.frames && !parsed.filters.kinds?.includes('video') ? { ...r, hits: r.hits.filter((h) => h.kind !== 'video' || h.matchedIn === 'picture') } : r
+    let res = stills(await searcher.search({
+      text: parsed.text,
+      filters: narrowFilters(framed, input.filters, contexts),
+      limit,
+      ...(input.mode ? { mode: input.mode } : {}),
+      ...(parsed.prefer ? { prefer: parsed.prefer } : {}),
+      ...(parsed.shown ? { shown: parsed.shown } : {}),
+      ...(input.personal && historyOn() ? { history: { now: now(), query: input.query } } : {}),
+    }))
+    // A word read as a kind or date filter ("photos", "2025") that leaves nothing was probably meant as a word:
+    // search again with the whole query as text. Explicit scopes ("in Backup", "@NGO") are never dropped. The chips are dropped from the answer so the client shows what was searched.
+    // The decision rests on keyword matches in both modes, so the keyword and hybrid answers to one query always
+    // agree on its chips (a client that saw them disagree would search again, and again).
+    const filtering = parsed.chips.filter((c) => !c.soft && c.kind !== 'sort')
+    const guessed = filtering.length > 0 && filtering.every((c) => c.kind === 'kind' || c.kind === 'date')
+    // Pictures, recordings and videos have little text or none: for them, what they show or sound like counts as
+    // much as words do ("giraffe photos"), and is judged by a full search in both modes alike. Matches by the
+    // meaning of text alone do not count, as they do not in keyword mode.
+    const media = parsed.filters.kinds?.some((k) => k === 'image' || k === 'audio' || k === 'video')
+    const byMeaningAlone = (h: SearchHit) => h.matchedIn === 'text' && !h.matched.includes('keyword') && !h.matched.includes('name')
+    const noKeywordHits = async () =>
+      media
+        ? (input.mode !== 'keyword' ? res : stills(await searcher.search({ text: parsed.text, filters: narrowFilters(framed, input.filters, contexts), limit, mode: 'hybrid' }))).hits.every(byMeaningAlone)
+        : input.mode === 'keyword'
+          ? res.hits.length === 0
+          : (await searcher.search({ text: parsed.text, filters: narrowFilters(parsed.filters, input.filters, contexts), limit: 1, mode: 'keyword' })).hits.length === 0
+    if (guessed && (await noKeywordHits())) {
+      // `dropped` tells the client, so "nothing from last week" does not pass for "here is last week".
+      parsed = { text: input.query, filters: {}, chips: [], dropped: filtering }
+      res = await searcher.search({ text: parsed.text, filters: narrowFilters({}, input.filters, contexts), limit, ...(input.mode ? { mode: input.mode } : {}) })
+    }
+    // "latest minutes": the matches worth showing, in date order. Weaker ones stay below them.
+    const inOrder = (hits: SearchHit[]) =>
+      parsed.sort ? [...hits.filter((h) => !h.weak).sort((a, b) => (parsed.sort === 'newest' ? b.mtime - a.mtime : a.mtime - b.mtime)), ...hits.filter((h) => h.weak)] : hits
+    res = { ...res, hits: inOrder(res.hits) }
+    const answers = (await asked) ?? []
+    // Read again: the endpoint may have stopped while the search ran.
+    const nodeNow = runningNode()
+    const peers = asked && nodeNow ? nodeNow.peers().filter((p) => !devices || devices.some((d) => d.id === p.id)) : []
+    const members = peers.map((p) => ({ id: p.id, name: p.name, ticket: '', addrs: [] }))
+    // A device that keeps the others' text may answer for one of them. That is second-hand, and left out when
+    // the device answered for itself.
+    const answered = new Set(answers.map((a) => a.peer.id))
+    const remote = answers.flatMap(({ peer, result }) =>
+      cleanPeerHits(result, peer, PEER_MAX_LIMIT, members).filter((h) => h.provenance.device!.id === peer.id || !answered.has(h.provenance.device!.id)),
+    )
+    // A device that did not answer (asleep, away, slow) is searched in the copy of its catalog: by name, and by
+    // text if this device keeps it. Another device that keeps its text may have answered for it too.
+    const silent = peers.filter((p) => !answers.some((a) => a.peer.id === p.id))
+    const keptFound = await awayHits(silent, parsed, Math.min(PEER_MAX_LIMIT, limit), input.mode === 'keyword')
+    remote.push(...keptFound.hits)
+    // One result per file: the best of what was found for it. A caller limited to some of a device's sources gets
+    // no others, whatever the device sent.
+    const best = new Map<string, SearchHit>()
+    for (const h of remote) {
+      const from = h.provenance.device!.id
+      const key = `${from} ${h.itemId}`
+      if (within(from) && !within(from)!.includes(h.provenance.sourceId)) continue
+      if (!best.has(key) || best.get(key)!.score < h.score) best.set(key, h)
+    }
+    if (!best.size) return { ...res, query: input.query, parsed }
+    const found = [...best.values()]
+    // A peer's hits are judged against the best result overall. Local hits keep the verdict of the local search,
+    // so no peer can push this machine's own results under the fold by claiming a high score.
+    const top = Math.max(res.hits[0]?.score ?? 0, ...found.map((h) => h.score))
+    for (const h of found) if (h.score < WEAK_RATIO * top) h.weak = true
+    // The other devices' files take their place by score, and then by date if the query asked for that.
+    const hits = inOrder([...res.hits, ...found].sort((a, b) => b.score - a.score))
+    // A device with no index of its own reports how the others searched.
+    const keywordOnly = client && answers.length ? answers.every((a) => (a.result as { keywordOnly?: unknown } | null)?.keywordOnly === true) : res.keywordOnly && !keptFound.meaning
+    return { hits: hits.slice(0, limit), tookMs: Math.round(performance.now() - started), keywordOnly, query: input.query, parsed }
+  }
+}

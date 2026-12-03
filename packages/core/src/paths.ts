@@ -1,0 +1,64 @@
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import type { TrovePaths } from './types.ts'
+
+/** Data locations. TROVE_DATA_DIR overrides the default, which tests rely on. On Linux it is the XDG data folder, on Windows the user's local application data. */
+export function trovePaths(dataDir = process.env.TROVE_DATA_DIR): TrovePaths {
+  const dir =
+    dataDir ??
+    (process.platform === 'darwin'
+      ? join(homedir(), 'Library', 'Application Support', 'Trove')
+      : process.platform === 'win32'
+        ? join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Trove')
+        : join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'trove'))
+  return {
+    dataDir: dir,
+    dbFile: join(dir, 'index.db'),
+    socketFile: join(dir, 'core.sock'),
+    modelsDir: join(dir, 'models'),
+    logFile: join(dir, 'trove.log'),
+  }
+}
+
+/** Whether this is a binary made by `bun build --compile`: its entry is in Bun's own filesystem, `B:\\~BUN` on Windows. */
+export const COMPILED = Bun.main.startsWith('/$bunfs/') || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(Bun.main)
+
+const repoRoot = resolve(import.meta.dir, '..', '..', '..')
+
+/**
+ * Directory holding built native artifacts (dylibs and helper executables).
+ * Order: TROVE_NATIVE_DIR, `native/` next to the compiled executable, then `<repo>/native/bin`.
+ */
+export function nativeDir(): string {
+  if (process.env.TROVE_NATIVE_DIR) return process.env.TROVE_NATIVE_DIR
+  const beside = join(dirname(process.execPath), 'native')
+  if (existsSync(beside)) return beside
+  return join(repoRoot, 'native', 'bin')
+}
+
+/**
+ * For a child that loads Xberg's addon from a build. Its ONNX Runtime for musl needs a newer C++ library than Alpine
+ * has, and its package brings one, shipped in native/: the child finds it there.
+ */
+export function addonEnv(): Record<string, string> {
+  if (!COMPILED || process.platform !== 'linux') return {}
+  return { LD_LIBRARY_PATH: [nativeDir(), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') }
+}
+
+/** Absolute path of one native artifact, e.g. nativePath('libsqlite3-trove.dylib'). Throws if missing. */
+export function nativePath(name: string): string {
+  const p = join(nativeDir(), name)
+  if (!existsSync(p)) throw new Error(`native artifact missing: ${p} (run \`bun run build:native\`)`)
+  return p
+}
+
+/**
+ * Development-only vendored downloads (llama.cpp builds, model files). A compiled binary (the packaged app) uses
+ * them only when TROVE_VENDOR_DIR is set, and otherwise downloads into the data directory.
+ */
+export function vendorDir(): string | null {
+  if (process.env.TROVE_VENDOR_DIR) return process.env.TROVE_VENDOR_DIR
+  if (COMPILED) return null
+  return join(repoRoot, '.vendor')
+}

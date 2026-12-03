@@ -1,0 +1,47 @@
+name: Bench
+
+# How fast pictures, recordings, transcripts and videos are indexed on a computer without a graphics chip: GitHub's
+# runners of four x64 cores. The figures go to the job summary as a table and to the log as JSON. Run by hand, or by a
+# push to the branch named bench.
+on:
+  push:
+    branches: [bench]
+  workflow_dispatch:
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      # The models the other workflows keep, restored only: what the cache does not have is fetched and not kept.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/trove-data/models
+          key: trove-models-${{ runner.os }}-${{ hashFiles('packages/core/src/embed/model.ts') }}
+      - name: Fetch the models and ffmpeg
+        shell: bash
+        env:
+          TROVE_DATA_DIR: ${{ runner.temp }}/trove-data
+        run: bun packages/cli/scripts/fetch-media-models.ts "$RUNNER_TEMP/ffmpeg-bin"
+      # For the text in pictures, as a build reads it.
+      - shell: bash
+        run: bash packages/cli/scripts/fetch-ocr-models.sh "$RUNNER_TEMP/ocr-models"
+      - name: Bench
+        shell: bash
+        run: bun packages/cli/scripts/bench-media.ts
+        env:
+          TROVE_DATA_DIR: ${{ runner.temp }}/trove-data
+          TROVE_OCR_MODELS: ${{ runner.temp }}/ocr-models

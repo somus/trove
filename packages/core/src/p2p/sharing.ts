@@ -1,0 +1,480 @@
+// Device sharing: the group this device is in, what it answers the others, the copies it keeps of their catalogs
+// and text, and the files it fetches from them. The endpoint exists only while this device is in a group, so a
+// daemon that never invited or joined a device makes no network contact for it.
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
+import { homedir, hostname } from 'node:os'
+import { basename, join } from 'node:path'
+import type { TroveStore } from '../db/store.ts'
+import { DEFAULT_LIMIT, PEER_MAX_LIMIT } from '../engine-search.ts'
+import { provenanceOf } from '../search/provenance.ts'
+import { type P2pSettings, readSettings, updateSettings } from '../settings.ts'
+import type { Embedder, Engine, Item, SearchHit, Wanted } from '../types.ts'
+import { createAwayHits } from './away-hits.ts'
+import { cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
+import { type P2pNode, keyFile, startP2p } from './node.ts'
+import { TransferRefused, discardPart } from './transfer.ts'
+import { cleanPassages, PASSAGE_SNIPPET_CHARS } from './vectors.ts'
+
+/** Most text one device in the group may fetch at once: its reply must fit the transport's limit. */
+const PEER_MAX_TEXT_CHARS = 300_000
+const PEER_FETCH_TIMEOUT_MS = 15_000
+/** Passages of one file sent per reply, and the most kept for one file. */
+const VECTOR_PAGE = 400
+const MAX_ITEM_PASSAGES = 5000
+/** How often the copy of each connected device's catalog is brought up to date. */
+const CATALOG_INTERVAL_MS = 10 * 60 * 1000
+/** How often this device checks whether what it shares has changed, to tell the others. */
+const CATALOG_ANNOUNCE_MS = 30_000
+/** A part of a copy nobody is waiting for is deleted after this long. */
+const STALE_PART_MS = 7 * 24 * 3600 * 1000
+/** The port the endpoint binds when the user gives a fixed address without one. */
+const P2P_PORT = 47610
+const PEER_MAX_QUERY_CHARS = 1000
+
+export interface SharingOptions {
+  store: TroveStore
+  dataDir: string
+  log: (line: string) => void
+  notify: (text: string) => void
+  now: () => number
+  /** The model of this device's own vectors, which it names to a device that asks for them. */
+  embedder: Embedder
+  /** The model that embeds a query for what is kept of the other devices. */
+  queryModel: () => Embedder
+  /** The model the kept vectors must come from. */
+  keptModel: string
+  /** Whether the engine is shutting down. */
+  closing: () => boolean
+  /** The engine's own search and text, which answer the other devices. */
+  search: Engine['search']
+  getItemText: Engine['getItemText']
+}
+
+type SharingMethods = Pick<Engine, 'p2pStatus' | 'peerInvite' | 'peerJoin' | 'removePeer' | 'peerRecovery' | 'leaveGroup' | 'setShared' | 'getRemoteText' | 'getRemoteFile' | 'cancelRemoteFile' | 'setKeepText' | 'setPeerAddress'>
+
+export function createSharing(deps: SharingOptions) {
+  const { store, dataDir, log, notify, now, embedder, queryModel, keptModel } = deps
+  const readP2p = (): P2pSettings => {
+    try {
+      return readSettings(dataDir).p2p ?? { enabled: false }
+    } catch {
+      return { enabled: false }
+    }
+  }
+  let p2p = readP2p()
+  const changeP2p = (change: (p: P2pSettings) => void) => {
+    p2p = updateSettings((s) => {
+      s.p2p ??= { enabled: false }
+      change(s.p2p)
+    }, dataDir).p2p!
+  }
+  const portOf = (address: string) => Number(address.slice(address.lastIndexOf(':') + 1))
+  const deviceName = () => p2p.name ?? hostname().replace(/\.local$/, '')
+  let node: P2pNode | null = null
+  let starting: Promise<P2pNode> | null = null
+  // Closing an endpoint takes seconds, and the key of a device that left is deleted only after it. A start waits
+  // for that: a device joining again straight away would otherwise come back under the key that was removed.
+  let stopping: Promise<void> = Promise.resolve()
+  const startNode = () =>
+    (starting ??= (async () => {
+      await stopping
+      if (!p2p.enabled) changeP2p((p) => (p.enabled = true))
+      node = await startP2p({
+        dataDir: dataDir,
+        name: deviceName(),
+        relay: p2p.relay !== false,
+        address: () => p2p.address,
+        ...(p2p.address ? { port: portOf(p2p.address) } : {}),
+        group: () => p2p.group ?? null,
+        setGroup(group) {
+          if (group) return changeP2p((p) => (p.group = group))
+          // Out of the group: nothing is left to listen for, and the key that was a member is done with.
+          changeP2p((p) => {
+            p.enabled = false
+            delete p.group
+          })
+          store.keepRemoteDevices([])
+          void stopNode()
+        },
+        log,
+        connected(peer) {
+          void syncCatalog(peer.id).catch((err) => log(`p2p: catalog of ${peer.name}: ${(err as Error).message}`))
+          void fetchWanted(peer.id)
+        },
+        async file(params) {
+          const path = provenanceOf(store, sharedItem(params)).absolutePath
+          if (!path) throw new Error('that file is on a drive that is not connected')
+          return { path, name: sharedItem(params).title }
+        },
+        async handle(method, params, peer) {
+          // What the device shares has changed: bring the copy of its catalog up to date now, not at the next round.
+          if (method === 'catalogChanged') return void syncCatalog(peer.id).catch(() => {})
+          if (method === 'text') {
+            const { maxChars, of } = (params ?? {}) as { maxChars?: unknown; of?: unknown }
+            const max = Math.min(PEER_MAX_TEXT_CHARS, typeof maxChars === 'number' && maxChars > 0 ? maxChars : PEER_MAX_TEXT_CHARS)
+            if (typeof of === 'string') {
+              // The text of a device that is away, from the copy kept here. Its owner shared it with the group.
+              const id = (params as { itemId?: unknown }).itemId
+              const text = of !== peer.id && typeof id === 'number' ? store.remoteText(of, id) : null
+              if (text === null) throw new Error('no such file')
+              return { title: store.getRemoteItem(of, id as number)?.title ?? '', text: text.slice(0, max), truncated: text.length > max }
+            }
+            const item = sharedItem(params)
+            const doc = await deps.getItemText({ itemId: item.id, maxChars: max })
+            return { title: item.title, text: doc.text, truncated: doc.truncated }
+          }
+          if (method === 'vectors') {
+            const from = (params as { from?: unknown } | null)?.from
+            // A device from before pictures were shared takes every vector for one of text: it gets those only.
+            const media = (params as { media?: unknown } | null)?.media === true
+            const passages = store.itemVectors(sharedItem(params).id, typeof from === 'number' && from > 0 ? Math.floor(from) : 0, VECTOR_PAGE + 1, media)
+            return {
+              model: embedder.modelId,
+              more: passages.length > VECTOR_PAGE,
+              passages: passages.slice(0, VECTOR_PAGE).map((p) => ({ v: Buffer.from(p.v).toString('base64'), snippet: p.text.slice(0, PASSAGE_SNIPPET_CHARS), ...(media ? { kind: p.kind, second: p.second } : {}) })),
+            }
+          }
+          const shared = p2p.sharedSourceIds ?? []
+          if (method === 'catalog') return { buckets: [...fingerprints(store.catalogItems(shared))] }
+          if (method === 'catalogPage') {
+            const bucket = (params as { bucket?: unknown } | null)?.bucket
+            if (typeof bucket !== 'number' || !Number.isInteger(bucket) || bucket < 0) throw new Error('catalogPage: bucket must be a number')
+            return { items: [...store.catalogItems(shared, bucket)] }
+          }
+          if (method !== 'search') throw new Error(`unknown method: ${method.slice(0, 100)}`)
+          const q = params as { query?: unknown; limit?: unknown; mode?: unknown; sourceIds?: unknown }
+          if (typeof q?.query !== 'string') throw new Error('search: query must be a string')
+          if (q.query.length > PEER_MAX_QUERY_CHARS) throw new Error('search: query is too long')
+          const limit = Math.min(PEER_MAX_LIMIT, typeof q.limit === 'number' ? q.limit : DEFAULT_LIMIT)
+          // The asker may narrow the search to some of the shared sources, never widen it.
+          const within = Array.isArray(q.sourceIds) ? shared.filter((id) => (q.sourceIds as unknown[]).includes(id)) : shared
+          const res = await deps.search({
+            query: q.query,
+            limit,
+            ...(q.mode === 'keyword' ? { mode: 'keyword' as const } : {}),
+            // Only the shared folders, and a query cannot name the others.
+            filters: { sourceIds: within },
+            scopeVocabulary: true,
+            local: true,
+          })
+          // Paths on this machine mean nothing to the asking device.
+          const hits: Array<SearchHit & { onBehalf?: string }> = res.hits.map((h) => ({ ...h, provenance: { ...h.provenance, absolutePath: null } }))
+          // A device that keeps the others' text answers for the ones that are away. The asker drops what it got
+          // from those devices themselves.
+          if (p2p.keepText && node && !Array.isArray(q.sourceIds)) {
+            const away = node.peers().filter((d) => d.id !== peer.id && !d.connected)
+            for (const hit of (await awayHits(away, res.parsed, limit, q.mode === 'keyword', false)).hits) hits.push({ ...hit, onBehalf: hit.provenance.device!.id })
+          }
+          return { hits, keywordOnly: res.keywordOnly }
+        },
+      })
+      return node
+    })().catch((err) => {
+      starting = null
+      throw err
+    }))
+  /** The item another device asks for, if it is in a folder this device shares. Otherwise it does not exist. */
+  function sharedItem(params: unknown): Item {
+    const id = (params as { itemId?: unknown } | null)?.itemId
+    const item = typeof id === 'number' && Number.isInteger(id) ? store.getItem(id) : null
+    if (!item || !(p2p.sharedSourceIds ?? []).includes(item.sourceId)) throw new Error('no such file')
+    return item
+  }
+  /** The running endpoint, for a request to another device. */
+  async function connected(): Promise<P2pNode> {
+    const running = await starting?.catch(() => null)
+    if (!running) throw new Error('device sharing is off')
+    return running
+  }
+
+  // Each device keeps a copy of what the others share, by name (p2p/catalog.ts), to search while they are away.
+  // Per device being synced: whether it was asked for again meanwhile. What it shares may have changed after the
+  // round read it, so that round is followed by another.
+  const syncing = new Map<string, boolean>()
+  async function syncCatalog(device: string): Promise<void> {
+    if (syncing.has(device)) return void syncing.set(device, true)
+    syncing.set(device, false)
+    try {
+      const n = await connected()
+      const theirs = cleanFingerprints(await n.call(device, 'catalog', {}, PEER_FETCH_TIMEOUT_MS))
+      const mine = fingerprints(store.remoteCatalog(device))
+      for (const [bucket, hash] of theirs) {
+        if (mine.get(bucket) === hash) continue
+        store.setRemoteBucket(device, bucket, cleanItems(await n.call(device, 'catalogPage', { bucket }, PEER_FETCH_TIMEOUT_MS), bucket))
+      }
+      for (const bucket of mine.keys()) if (!theirs.has(bucket)) store.setRemoteBucket(device, bucket, [])
+      // A device asked to keep the others' text fetches what is new or changed, one file at a time: the vectors of
+      // its passages, to find it by meaning (a device on another model keeps its own), and then the text.
+      while (p2p.keepText && !deps.closing()) {
+        const due = store.remoteVectorsDue(device, 20)
+        if (!due.length) break
+        for (const item of due) {
+          const passages: ReturnType<typeof cleanPassages> = []
+          try {
+            for (let more = true; more && passages.length < MAX_ITEM_PASSAGES; ) {
+              const page = (await n.call(device, 'vectors', { itemId: item.itemId, from: passages.length, media: true }, PEER_FETCH_TIMEOUT_MS)) as { model?: unknown; more?: unknown } | null
+              if (page?.model !== keptModel) break
+              const got = cleanPassages(page, VECTOR_PAGE)
+              passages.push(...got)
+              more = page.more === true && got.length > 0
+            }
+          } catch (err) {
+            if (!/no such file/.test((err as Error).message)) return
+          }
+          store.setRemoteVectors(device, item.itemId, item.indexedAt, passages)
+        }
+      }
+      while (p2p.keepText && !deps.closing()) {
+        const due = store.remoteTextDue(device, 20)
+        if (!due.length) break
+        for (const item of due) {
+          let text = ''
+          try {
+            text = String(((await n.call(device, 'text', { itemId: item.itemId }, PEER_FETCH_TIMEOUT_MS)) as { text?: unknown } | null)?.text ?? '').slice(0, PEER_MAX_TEXT_CHARS)
+          } catch (err) {
+            // Gone or no longer shared: nothing to keep. Anything else is the connection, and the round ends.
+            if (!/no such file/.test((err as Error).message)) return
+          }
+          store.setRemoteText(device, item.itemId, item.indexedAt, text)
+        }
+      }
+    } finally {
+      const again = syncing.get(device)
+      syncing.delete(device)
+      if (again && !deps.closing()) void syncCatalog(device).catch((err) => log(`p2p: catalog of ${device.slice(0, 10)}: ${(err as Error).message}`))
+    }
+  }
+  /** Removes what belongs to devices no longer in the group, and transfers nobody is waiting for. */
+  function tidy(peerIds: string[]): void {
+    store.keepRemoteDevices(peerIds)
+    try {
+      const allowed = readSettings(dataDir).mcp.allowedDevices
+      if (allowed?.some((d) => !peerIds.includes(d.id))) updateSettings((s) => (s.mcp.allowedDevices = s.mcp.allowedDevices?.filter((d) => peerIds.includes(d.id))), dataDir)
+    } catch {}
+    const wanted = new Set(store.listWanted().map((w) => partOf(w)))
+    try {
+      for (const name of readdirSync(transfersDir)) {
+        const file = join(transfersDir, name)
+        if (!wanted.has(file.replace(/\.json$/, '')) && Date.now() - statSync(file).mtimeMs > STALE_PART_MS) rmSync(file, { force: true })
+      }
+    } catch {}
+  }
+  const catalogTimer = setInterval(() => {
+    if (!node) return
+    const peers = node.peers()
+    tidy(peers.map((p) => p.id))
+    for (const p of peers) if (p.connected) void syncCatalog(p.id).catch((err) => log(`p2p: catalog of ${p.name}: ${(err as Error).message}`))
+  }, CATALOG_INTERVAL_MS)
+  catalogTimer.unref?.()
+  // The others are told when what this device shares has changed, so their copies follow within the minute.
+  let announced = ''
+  const announceTimer = setInterval(() => {
+    if (!node || !p2p.sharedSourceIds?.length) return
+    const stamp = store.catalogStamp(p2p.sharedSourceIds)
+    if (stamp === announced) return
+    announced = stamp
+    void node.ask('catalogChanged', {}, PEER_FETCH_TIMEOUT_MS)
+  }, CATALOG_ANNOUNCE_MS)
+  announceTimer.unref?.()
+
+  const awayHits = createAwayHits({ store, keepText: () => p2p.keepText === true, queryModel })
+
+  // Files asked for from another device stay wanted until they are here: a device that is away, or a copy cut
+  // short, is taken up again when the device next connects.
+  const transfersDir = join(dataDir, 'transfers')
+  const partOf = (want: { device: string; itemId: number }) => join(transfersDir, `${want.device.replace(/[^a-z0-9]/gi, '').slice(0, 32)}-${want.itemId}.part`)
+  const fetching = new Map<string, { run: Promise<{ path: string; size: number } | null>; want: Wanted; received: number; size: number; cancelled: boolean }>()
+  /** Copies one wanted file. Null if the device cannot be reached now; throws if it will not give the file. */
+  function fetchOne(want: Wanted): Promise<{ path: string; size: number } | null> {
+    const key = `${want.device} ${want.itemId}`
+    let active = fetching.get(key)
+    if (!active) {
+      const state = { want, received: 0, size: 0, cancelled: false, run: undefined as unknown as Promise<{ path: string; size: number } | null> }
+      state.run = (async () => {
+        const n = await connected()
+        mkdirSync(transfersDir, { recursive: true })
+        const part = partOf(want)
+        let header
+        try {
+          header = await n.download(want.device, { itemId: want.itemId }, part, (received, size) => {
+            if (state.cancelled) throw new TransferRefused('cancelled')
+            Object.assign(state, { received, size })
+          })
+        } catch (err) {
+          if (state.cancelled) discardPart(part)
+          if (!(err instanceof TransferRefused)) return null
+          store.removeWanted(want.device, want.itemId)
+          throw err
+        }
+        // The name is the other device's word: only its last part is used, and never over a file that is there.
+        const name = basename(header.name.replace(/[\0-\x1f]/g, '')).slice(0, 200) || 'file'
+        const dir = want.dir ?? join(homedir(), 'Downloads')
+        mkdirSync(dir, { recursive: true })
+        const dot = name.lastIndexOf('.') > 0 ? name.lastIndexOf('.') : name.length
+        let path = join(dir, name)
+        for (let i = 1; existsSync(path); i++) path = join(dir, `${name.slice(0, dot)} (${i})${name.slice(dot)}`)
+        try {
+          renameSync(part, path)
+        } catch {
+          // Another volume.
+          copyFileSync(part, path)
+          rmSync(part, { force: true })
+        }
+        utimesSync(path, new Date(), new Date(header.mtime))
+        store.removeWanted(want.device, want.itemId)
+        return { path, size: header.size }
+      })().finally(() => fetching.delete(key))
+      active = state
+      fetching.set(key, active)
+    }
+    return active.run
+  }
+  async function fetchWanted(device: string): Promise<void> {
+    for (const want of store.listWanted(device)) {
+      const got = await fetchOne(want).catch((err) => log(`p2p: could not copy ${want.name}: ${(err as Error).message}`))
+      if (!got) continue
+      log(`p2p: copied ${want.name} to ${got.path}`)
+      // The user asked for this a while ago and is not looking: say that it is here.
+      notify(`${basename(got.path)} was copied from ${node?.peers().find((p) => p.id === device)?.name ?? 'another device'} to ${want.dir ?? 'Downloads'}`)
+    }
+  }
+  function stopNode(): Promise<void> {
+    stopping = (async () => {
+      const running = await starting?.catch(() => null)
+      node = null
+      starting = null
+      await running?.close()
+      if (!p2p.group) rmSync(keyFile(dataDir), { force: true })
+    })()
+    return stopping
+  }
+  if (p2p.keepText) queryModel().warm?.()
+  if (p2p.enabled) startNode().catch((err) => log(`p2p: could not start: ${(err as Error).message}`))
+
+  const methods: SharingMethods = {
+    async p2pStatus() {
+      // Just after the daemon starts, the endpoint is still coming up.
+      const running = (await starting?.catch(() => null)) ?? null
+      return {
+        enabled: p2p.enabled,
+        id: running?.id ?? null,
+        name: deviceName(),
+        relay: p2p.relay !== false,
+        address: p2p.address ?? null,
+        sharedSourceIds: p2p.sharedSourceIds ?? [],
+        keepText: p2p.keepText === true,
+        recovery: p2p.group?.recovery !== undefined,
+        waiting: store.listWanted().filter((w) => !fetching.has(`${w.device} ${w.itemId}`)),
+        transfers: [...fetching.values()].map((t) => ({ device: t.want.device, itemId: t.want.itemId, name: t.want.name, received: t.received, size: t.size })),
+        peers: (running?.peers() ?? []).map((p) => {
+          const sources = store.remoteSources(p.id)
+          return { ...p, sources, files: sources.reduce((n, s) => n + s.files, 0) }
+        }),
+      }
+    },
+    async peerInvite() {
+      return (await startNode()).invite()
+    },
+    async peerJoin(input) {
+      if (p2p.group) throw new Error('this device is already in a group; leave it first')
+      try {
+        const peer = await (await startNode()).join(input.invite)
+        return { id: peer.id, name: peer.name }
+      } catch (err) {
+        changeP2p((p) => (p.enabled = false))
+        await stopNode()
+        throw err
+      }
+    },
+    async removePeer(input) {
+      await node?.remove(input.id, input.code)
+    },
+    async peerRecovery() {
+      return { code: await (await connected()).recovery() }
+    },
+    async leaveGroup() {
+      if (node) await node.remove(node.id)
+      await stopNode()
+    },
+    async setShared(input) {
+      const known = new Set(store.listSources().map((s) => s.id))
+      const unknown = input.sourceIds.filter((id) => !known.has(id))
+      if (unknown.length) throw new Error(`no source with id ${unknown.join(', ')}`)
+      changeP2p((p) => (p.sharedSourceIds = [...new Set(input.sourceIds)]))
+      void node?.ask('catalogChanged', {}, PEER_FETCH_TIMEOUT_MS)
+    },
+    async getRemoteText(input) {
+      const allowed = (itemId: number) => !input.sourceIds || input.sourceIds.includes(store.getRemoteItem(input.device, itemId)?.sourceId ?? -1)
+      if (!allowed(input.itemId)) throw new Error('no such file')
+      const n = await connected()
+      const ask = { itemId: input.itemId, maxChars: input.maxChars }
+      let res: unknown
+      try {
+        res = await n.call(input.device, 'text', ask, PEER_FETCH_TIMEOUT_MS)
+      } catch (err) {
+        // The device is away: this device may keep its text, or another one may.
+        if (!/not connected|timed out/.test((err as Error).message)) throw err
+        const own = store.remoteText(input.device, input.itemId)
+        res =
+          own !== null
+            ? { title: store.getRemoteItem(input.device, input.itemId)?.title, text: own, truncated: own.length > (input.maxChars ?? own.length) }
+            : (await n.ask('text', { ...ask, of: input.device }, PEER_FETCH_TIMEOUT_MS)).find((a) => a.peer.id !== input.device)?.result
+        if (!res) throw err
+      }
+      // Another machine's answer: nothing in it is trusted for shape or size.
+      const max = Math.min(PEER_MAX_TEXT_CHARS, input.maxChars ?? PEER_MAX_TEXT_CHARS)
+      const doc = res as Record<string, unknown> | null
+      return { title: String(doc?.title ?? '').slice(0, 500), text: String(doc?.text ?? '').slice(0, max), truncated: doc?.truncated === true }
+    },
+    async getRemoteFile(input) {
+      if (!(await connected()).peers().some((p) => p.id === input.device)) throw new Error('no device in the group with that id')
+      const known = store.getRemoteItem(input.device, input.itemId)
+      if (input.sourceIds && !input.sourceIds.includes(known?.sourceId ?? -1)) throw new Error('no such file')
+      const want = { device: input.device, itemId: input.itemId, name: known?.title ?? `item ${input.itemId}`, dir: input.dir ?? null, at: now() }
+      store.addWanted(want)
+      const got = await fetchOne(want)
+      return got ? { queued: false, ...got } : { queued: true }
+    },
+    async cancelRemoteFile(input) {
+      const active = fetching.get(`${input.device} ${input.itemId}`)
+      if (active) active.cancelled = true
+      store.removeWanted(input.device, input.itemId)
+      discardPart(partOf(input))
+    },
+    async setKeepText(input) {
+      changeP2p((p) => {
+        if (input.enabled) p.keepText = true
+        else delete p.keepText
+      })
+      if (!input.enabled) return store.dropRemoteText()
+      queryModel().warm?.()
+      for (const p of node?.peers() ?? []) if (p.connected) void syncCatalog(p.id).catch(() => {})
+    },
+    async setPeerAddress(input) {
+      const address = input.address === null ? null : /:\d+$/.test(input.address) ? input.address : `${input.address}:${P2P_PORT}`
+      if (address !== null && !/^(\d{1,3}\.){3}\d{1,3}:\d{1,5}$/.test(address)) throw new Error('the address must be an IPv4 address, with or without a port')
+      changeP2p((p) => {
+        if (address) p.address = address
+        else delete p.address
+      })
+      if (!node) return
+      // The endpoint listens on the port of the address. On another port, it starts again.
+      if (address && portOf(address) !== node.port) {
+        await stopNode()
+        await startNode()
+      } else await node.announce()
+    },
+  }
+  return {
+    methods,
+    /** The running endpoint, or null while this device is in no group or the endpoint is coming up. */
+    node: () => node,
+    awayHits,
+    keepText: () => p2p.keepText === true,
+    async close() {
+      clearInterval(catalogTimer)
+      clearInterval(announceTimer)
+      await node?.close()
+    },
+  }
+}

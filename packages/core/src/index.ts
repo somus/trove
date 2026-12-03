@@ -1,0 +1,10 @@
+// Public API of @trove/core.
+export type * from './types.ts'
+export { EMBEDDING_DIM, MAX_QUEUE_ATTEMPTS } from './types.ts'
+export { createEngine, VERSION, type EngineOptions } from './engine.ts'
+export { trovePaths, nativeDir, nativePath } from './paths.ts'
+export { readSettings, writeSettings, updateSettings, defaultSettings, type Settings, type McpSettings } from './settings.ts'
+export { parseQuery, removeChip, formatChipDate } from './query/index.ts'
+export { serveEngine, connectEngine, ensureDaemon, DaemonRunningError, RpcError, ErrorCode } from './rpc/index.ts'
+export type { ServeOptions, ConnectOptions, EngineClient, EnsureDaemonOptions } from './rpc/index.ts'
+export { ensureModel, MODEL_ID } from './embed/model.ts'

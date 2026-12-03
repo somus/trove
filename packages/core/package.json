@@ -1,0 +1,17 @@
+{
+  "name": "@trove/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./query": "./src/query/index.ts",
+    "./rpc": "./src/rpc/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@number0/iroh": "1.2.0",
+    "@parcel/watcher": "2.6.0",
+    "@xberg-io/xberg": "1.5.1"
+  }
+}

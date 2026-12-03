@@ -1,0 +1,340 @@
+{
+ "sounds": {
+  "synth-chords.m4a": "aevalsrc=0.2*sin(2*PI*261.6*t)+0.2*sin(2*PI*329.6*t)+0.2*sin(2*PI*392*t)*(1+sin(2*PI*0.5*t))/2:s=44100:d=60",
+  "pink-noise.m4a": "anoisesrc=c=pink:a=0.3:d=60",
+  "brown-rain.m4a": "anoisesrc=c=brown:a=0.5:d=60",
+  "sweep.m4a": "aevalsrc=0.3*sin(2*PI*(200+30*t)*t):s=44100:d=45"
+ },
+ "memos": [
+  {
+   "file": "memo-scooter.m4a",
+   "said": "Voice note about the scooter. The service centre replaced the brake shoes and changed the engine oil. They also said the rear tyre is worn and should be replaced before the monsoon. The bill came to about eighteen hundred rupees.",
+   "q": "scooter service brake shoes engine oil",
+   "about": "doc"
+  },
+  {
+   "file": "memo-petg.m4a",
+   "said": "Note for the three D printer. The PETG prints keep coming out with fine strings between the towers. I want to try lowering the nozzle temperature by ten degrees and increasing retraction distance next time.",
+   "q": "PETG stringing retraction nozzle temperature",
+   "about": "doc"
+  },
+  {
+   "file": "memo-kerala.m4a",
+   "said": "Thinking about the Kerala trip. We could take the train to Kochi, spend two nights in Munnar for the tea gardens, and then a houseboat in Alleppey before flying back.",
+   "q": "kerala trip munnar houseboat alleppey",
+   "about": "doc"
+  },
+  {
+   "file": "memo-rent.m4a",
+   "said": "Reminder about the flat. The rental agreement renews in the summer and the landlord wants to raise the rent by five percent. The security deposit is still with him.",
+   "q": "rental agreement rent increase deposit landlord",
+   "about": "doc"
+  },
+  {
+   "file": "memo-plumber.m4a",
+   "said": "Call the plumber about the leaking tap under the bathroom sink. It drips all night and the cabinet floor is getting soaked. Ask if he can come on Saturday morning.",
+   "q": "leaking tap bathroom sink plumber",
+   "about": "memo"
+  },
+  {
+   "file": "memo-birthday.m4a",
+   "said": "Planning Ananya's seventh birthday. She wants a dinosaur theme, a chocolate cake, and a treasure hunt in the garden. Invite about fifteen children from her class.",
+   "q": "dinosaur birthday party treasure hunt chocolate cake",
+   "about": "memo"
+  },
+  {
+   "file": "memo-yoga.m4a",
+   "said": "The yoga class has moved to Tuesday and Thursday evenings at seven. Bring your own mat and a water bottle. The first month costs two thousand rupees.",
+   "q": "yoga class tuesday thursday evening mat",
+   "about": "memo"
+  },
+  {
+   "file": "memo-tyre.m4a",
+   "said": "On the highway near Lonavala the car got a flat tyre. Changed it to the spare in the rain. Need to get the puncture repaired and check the wheel alignment.",
+   "q": "flat tyre puncture on the highway spare wheel",
+   "about": "memo"
+  }
+ ],
+ "shots": [
+  {
+   "name": "error-dialog",
+   "text": "Disk Full\n\nThe document \"Quarterly Forecast.xlsx\" could not\nbe saved because the disk is full.\nFree up space and try again.\n\n[ Cancel ]   [ Manage Storage ]",
+   "words": "Quarterly Forecast disk full",
+   "describes": "screenshot of an error saying the disk is full",
+   "photo": "IMG_4100.jpg"
+  },
+  {
+   "name": "boarding-pass",
+   "text": "IndiGo  BOARDING PASS\nPassenger: MEHTA/ROHAN\nFlight 6E 2134   PNQ -> BLR\nPune to Bengaluru\nGate 14   Seat 17C   Boarding 06:40",
+   "words": "boarding pass 6E 2134 Bengaluru",
+   "describes": "boarding pass for a flight from Pune"
+  },
+  {
+   "name": "wifi-note",
+   "text": "Guest WiFi\nNetwork: Sharma_Home_5G\nPassword: monsoon-mango-2026\nRouter admin: 192.168.1.1",
+   "words": "Sharma_Home_5G password",
+   "describes": "wifi network name and password",
+   "photo": "IMG_4102.jpg"
+  },
+  {
+   "name": "coffee-receipt",
+   "text": "BLUE TOKAI COFFEE ROASTERS\nKoregaon Park, Pune\nCappuccino          240.00\nAlmond croissant    210.00\nCGST 2.5%            11.25\nSGST 2.5%            11.25\nTOTAL               472.50\nThank you! Visit again",
+   "words": "Blue Tokai cappuccino croissant",
+   "describes": "cafe receipt for coffee and a croissant"
+  },
+  {
+   "name": "roadmap-slide",
+   "text": "Q3 Roadmap\n- Offline sync for field staff\n- Dark mode\n- Export attendance to Excel\n- SMS reminders for parents",
+   "words": "roadmap offline sync dark mode",
+   "describes": "presentation slide with the product roadmap",
+   "photo": "IMG_4104.jpg"
+  },
+  {
+   "name": "terminal-error",
+   "text": "$ npm run build\n> vite build\nerror TS2345: Argument of type string\nis not assignable to parameter of type number.\nsrc/attendance/report.ts:42:17\nFound 1 error.",
+   "words": "TS2345 report.ts",
+   "describes": "terminal showing a TypeScript build error"
+  },
+  {
+   "name": "whatsapp-chat",
+   "text": "Priya: Is the parents meeting still on Saturday?\nMe: Yes, 10 am in the school hall\nPriya: Should I bring the attendance register?\nMe: Please, and the chart paper too",
+   "words": "parents meeting Saturday attendance register",
+   "describes": "chat about the parents meeting",
+   "photo": "IMG_4106.jpg"
+  },
+  {
+   "name": "prescription",
+   "text": "Dr. Kulkarni Eye Clinic\nRx: Moxifloxacin eye drops 0.5%\n1 drop, 4 times a day, 7 days\nReview after one week\nAvoid screen time",
+   "words": "Moxifloxacin eye drops",
+   "describes": "doctor prescription for eye drops"
+  },
+  {
+   "name": "parking-ticket",
+   "text": "PUNE MUNICIPAL CORPORATION\nPARKING VIOLATION NOTICE\nVehicle MH12 AB 4521\nNo parking zone, FC Road\nFine: Rs 500, pay within 15 days",
+   "words": "MH12 AB 4521 parking fine",
+   "describes": "parking fine notice for a vehicle",
+   "photo": "IMG_4108.jpg"
+  },
+  {
+   "name": "recipe-card",
+   "text": "Grandma's Coconut Ladoo\n2 cups desiccated coconut\n1 tin condensed milk\n4 cardamom pods, crushed\nCook on low flame 10 minutes, roll into balls",
+   "words": "coconut ladoo condensed milk cardamom",
+   "describes": "handwritten recipe card for a sweet"
+  },
+  {
+   "name": "timetable",
+   "text": "Class 5 Timetable\nMon  Maths   English  EVS\nTue  Hindi   Maths    Art\nWed  Science  PT     Library\nThu  English  Maths   Music",
+   "words": "class 5 timetable library music",
+   "describes": "school timetable for a class",
+   "photo": "IMG_4110.jpg"
+  },
+  {
+   "name": "invoice-hosting",
+   "text": "INVOICE #INV-88412\nDigitalOcean, LLC\nDroplet s-2vcpu-4gb   USD 24.00\nSpaces storage        USD 5.00\nTotal due             USD 29.00\nDue date: 2026-11-30",
+   "words": "INV-88412 droplet invoice",
+   "describes": "cloud hosting invoice"
+  },
+  {
+   "name": "train-ticket",
+   "text": "IRCTC e-Ticket\nPNR 482-7719035\nTrain 12951 Mumbai Rajdhani\nMumbai Central -> New Delhi\nCoach B4   Berth 37 Lower\nPassenger: IYER/KAVITA",
+   "words": "PNR Rajdhani coach B4 berth",
+   "describes": "train ticket from Mumbai to Delhi"
+  },
+  {
+   "name": "git-conflict",
+   "text": "$ git pull origin main\nAuto-merging src/billing/invoice.ts\nCONFLICT (content): Merge conflict in\nsrc/billing/invoice.ts\nAutomatic merge failed; fix conflicts\nand then commit the result.",
+   "words": "merge conflict invoice.ts",
+   "describes": "terminal showing a git merge that failed",
+   "style": "dark"
+  },
+  {
+   "name": "lab-report",
+   "text": "Sunrise Diagnostics\nPatient: Anil Deshpande   Age 52\nHaemoglobin         13.8 g/dL\nFasting glucose     118 mg/dL\nTotal cholesterol   204 mg/dL\nVitamin D           19 ng/mL (low)",
+   "words": "haemoglobin fasting glucose cholesterol",
+   "describes": "blood test results from a diagnostics lab",
+   "photo": "IMG_4201.jpg",
+   "alone": true,
+   "style": "paper"
+  },
+  {
+   "name": "calendar-invite",
+   "text": "Invitation: Design review - onboarding flow\nThursday 14 May, 3:30 - 4:15 pm\nRoom Kaveri, 4th floor\nOrganiser: Neha Kulkarni\nAgenda: empty states, signup drop-off\n[ Yes ]   [ Maybe ]   [ No ]",
+   "words": "design review onboarding Kaveri",
+   "describes": "meeting invitation for a design review"
+  },
+  {
+   "name": "bank-sms",
+   "text": "AD-HDFCBK\nRs 12,450.00 debited from a/c XX4471 on 03-Mar\nto VPA greenleaf.nursery@okaxis\nUPI Ref 506213998417\nNot you? Call 1800 258 6161\nAvl bal Rs 38,902.15",
+   "words": "debited greenleaf nursery UPI",
+   "describes": "text message from the bank about a payment",
+   "photo": "IMG_4203.jpg",
+   "alone": true,
+   "style": "small"
+  },
+  {
+   "name": "sprint-goals",
+   "text": "Sprint 22 goals\n1. Ship offline sync for the field app\n2. Cut cold start under 2 seconds\n3. Fix duplicate SMS reminders\nOwner: Tanvi    Demo: Friday",
+   "words": "offline sync cold start duplicate SMS",
+   "describes": "list of goals for a sprint",
+   "photo": "IMG_4205.jpg",
+   "alone": true,
+   "style": "paper"
+  },
+  {
+   "name": "electricity-bill",
+   "text": "Maharashtra State Power Co.\nConsumer No. 170043882915\nBilling month: April 2026\nUnits consumed: 286 kWh\nAmount due: Rs 2,317\nDue date: 18 May 2026",
+   "words": "units consumed 286 kWh amount due",
+   "describes": "electricity bill for April",
+   "photo": "IMG_4207.jpg",
+   "alone": true,
+   "style": "paper",
+   "split": "test"
+  },
+  {
+   "name": "stack-trace",
+   "text": "TypeError: Cannot read properties of undefined\n(reading 'customerId')\n  at buildReceipt (receipt.ts:48:22)\n  at processOrder (orders.ts:131:9)\n  at async handleCheckout (api.ts:77:5)",
+   "words": "TypeError customerId buildReceipt",
+   "describes": "javascript error with a stack trace",
+   "style": "dark",
+   "split": "test"
+  },
+  {
+   "name": "cafe-menu",
+   "text": "Cafe Tamarind - Breakfast\nMasala dosa .......... 140\nFilter coffee ........ 60\nUpma with chutney .... 110\nAkki roti ............ 130\nServed till 11:30 am",
+   "words": "masala dosa filter coffee akki roti",
+   "describes": "breakfast menu of a cafe with prices",
+   "photo": "IMG_4209.jpg",
+   "alone": true,
+   "split": "test"
+  },
+  {
+   "name": "email-offer",
+   "text": "From: Rhea Fernandes <rhea@lanternworks.example>\nSubject: Offer letter - Senior Analyst\n\nHi Kabir, we are delighted to offer you the\nrole of Senior Analyst starting 1 July.\nPlease sign and return by Friday.",
+   "words": "offer letter Senior Analyst",
+   "describes": "email offering someone a job",
+   "split": "test"
+  },
+  {
+   "name": "medicine-label",
+   "text": "Amoxil-CV 625\nAmoxicillin 500 mg + Clavulanic acid 125 mg\nTake one tablet twice daily after food\nBatch K7Q219   Exp 09/2027\nStore below 25 C. Keep away from children.",
+   "words": "amoxicillin clavulanic tablet twice daily",
+   "describes": "label of an antibiotic with dosage instructions",
+   "photo": "IMG_4211.jpg",
+   "alone": true,
+   "style": "small",
+   "split": "test"
+  },
+  {
+   "name": "sales-table",
+   "text": "Region     Q1       Q2       Q3\nNorth      4.2 Cr   4.9 Cr   5.3 Cr\nSouth      6.1 Cr   5.8 Cr   6.6 Cr\nWest       3.7 Cr   4.0 Cr   4.4 Cr\nEast       2.2 Cr   2.5 Cr   2.3 Cr",
+   "words": "region North South West East Q3",
+   "describes": "table of sales by region and quarter",
+   "split": "test"
+  },
+  {
+   "name": "courier-label",
+   "text": "BlueArrow Express\nAWB 7741 9920 3386\nTo: Farhan Qureshi, 14 Lake View Road,\nBhopal 462001\nWeight 2.4 kg   COD Rs 0\nHandle with care - glassware",
+   "words": "AWB BlueArrow Bhopal glassware",
+   "describes": "shipping label on a parcel",
+   "photo": "IMG_4213.jpg",
+   "alone": true,
+   "split": "test"
+  },
+  {
+   "name": "deploy-chat",
+   "text": "#deploys\nprakash  10:42  rolling back api to v3.18.2\nmeera    10:43  p95 latency is back under 300 ms\nprakash  10:47  root cause: missing index on\n                orders.created_at",
+   "words": "rolling back latency missing index",
+   "describes": "chat messages about a deployment being rolled back",
+   "style": "dark",
+   "split": "test"
+  },
+  {
+   "name": "exam-timetable",
+   "text": "Class 10 Board Exam Timetable\n02 Mar   English\n05 Mar   Mathematics\n09 Mar   Science\n13 Mar   Social Studies\n17 Mar   Marathi",
+   "words": "board exam timetable Mathematics Social Studies",
+   "describes": "dates of school exams by subject",
+   "photo": "IMG_4215.jpg",
+   "alone": true,
+   "split": "test"
+  },
+  {
+   "name": "backup-codes",
+   "text": "Backup codes for kabir@lanternworks.example\n4821-9937    7715-0264\n3308-5512    9046-1783\n6672-4409    1250-8896\nEach code can be used once.",
+   "words": "backup codes used once",
+   "describes": "list of recovery codes for an account",
+   "style": "small",
+   "split": "test"
+  },
+  {
+   "name": "rent-receipt",
+   "text": "RENT RECEIPT\nReceived from Ms. Shalini Rao the sum of\nRs 28,000 towards rent for June 2026\nFlat 302, Gulmohar Residency, Kothrud\nLandlord: V. P. Joglekar   PAN ABCPJ4410K",
+   "words": "rent receipt Gulmohar Residency June",
+   "describes": "receipt for a month's rent of a flat",
+   "photo": "IMG_4217.jpg",
+   "alone": true,
+   "style": "paper",
+   "split": "test"
+  },
+  {
+   "name": "fort-directions",
+   "text": "Directions to Sinhagad Fort\n1. Head south on Sinhagad Road   12 km\n2. Turn right at Donje Phata      3 km\n3. Continue up the ghat road      9 km\nTotal 24 km, about 55 minutes",
+   "words": "Sinhagad Fort Donje Phata ghat",
+   "describes": "driving directions to a hill fort",
+   "split": "test"
+  },
+  {
+   "name": "gym-plan",
+   "text": "Week 3 - Strength\nMon  Squat 5x5 @ 70 kg\nWed  Bench press 5x5 @ 50 kg\nFri  Deadlift 3x5 @ 90 kg\nSat  20 min easy run\nSleep 7+ hours",
+   "words": "squat bench press deadlift",
+   "describes": "weekly workout plan",
+   "photo": "IMG_4219.jpg",
+   "alone": true,
+   "split": "test"
+  },
+  {
+   "name": "visa-appointment",
+   "text": "Appointment Confirmation\nApplicant: MEHTA ROHAN\nSchengen visa - France\nVFS centre, Baner, Pune\nDate: 22 June 2026   Time: 09:15\nReference FRA/PNQ/553920",
+   "words": "Schengen visa appointment VFS",
+   "describes": "confirmation of a visa appointment",
+   "style": "paper",
+   "split": "test"
+  },
+  {
+   "name": "sql-query",
+   "text": "SELECT donor_id, SUM(amount) AS total\nFROM donations\nWHERE received_on >= '2026-01-01'\nGROUP BY donor_id\nHAVING SUM(amount) > 50000\nORDER BY total DESC;",
+   "words": "donor_id donations SUM amount",
+   "describes": "database query adding up donations per donor",
+   "photo": "IMG_4221.jpg",
+   "alone": true,
+   "style": "dark",
+   "split": "test"
+  },
+  {
+   "name": "fuel-receipt",
+   "text": "Shree Petroleum, NH 48\nPetrol 31.42 L @ Rs 104.77\nAmount Rs 3,291.87\nVehicle MH12 QK 4471\n14-Feb-2026 18:22   Pump 3\nThank you, drive safe",
+   "words": "petrol 31.42 L MH12 QK 4471",
+   "describes": "receipt from a fuel station",
+   "photo": "IMG_4223.jpg",
+   "alone": true,
+   "style": "small",
+   "split": "test"
+  },
+  {
+   "name": "conference-badge",
+   "text": "PyData Pune 2026\nANANYA BHATT\nData Engineer, Lanternworks\nSpeaker\nTrack B - Hall 2\n12-13 September",
+   "words": "PyData Ananya Bhatt speaker",
+   "describes": "name badge from a tech conference",
+   "split": "test"
+  },
+  {
+   "name": "book-page",
+   "text": "The river does not hurry, and yet\nit arrives. What the mountain keeps\nfor a thousand years the water\ncarries off in one monsoon.\n\n- from The Long Monsoon, chapter 9",
+   "words": "river does not hurry mountain thousand years",
+   "describes": "page of a book with a passage about a river",
+   "photo": "IMG_4225.jpg",
+   "alone": true,
+   "style": "paper",
+   "split": "test"
+  }
+ ]
+}

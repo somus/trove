@@ -1,0 +1,69 @@
+# Searching across your devices
+
+Each machine runs trove and indexes its own files. Your devices form one group, and every device in
+it answers the others' searches from the folders it shares, so a query on one shows results from all
+that are switched on.
+
+Each device also keeps the names, folders, sizes and dates of the files the others share, so a device
+that is asleep or away still shows up in results, by file and folder name and marked offline. A file
+you ask for from a device that is away is copied when it is back, and you get a notification.
+
+A device that is always on, such as a server, can also keep the text of what the others share
+(`trove peer keep-text on`, off by default). Their files are then found by content while they are
+away, on that device and, through it, on every other device of the group. With the text it keeps
+the vectors each device made for its own passages, so those files are found by meaning as well as by
+their words; the keeping device runs the embedding model only for the query. The text and vectors are
+kept in that device's database; the files stay where they were.
+
+```bash
+trove peer invite            # prints a one-time invite (about 75 characters), valid for 10 minutes; the first one creates the group
+trove peer join <invite>     # on the device being added
+trove peer list              # the other devices and whether each is connected directly or by relay
+trove peer remove <id>       # takes a device out of the group, on every device
+trove peer recovery on       # make a recovery code; removing a device then needs it
+trove peer leave             # this device leaves the group
+trove peer share 1 3         # the sources (by id, from `trove sources`) the group may search and fetch from
+trove peer share none        # the default: nothing
+trove search <query> --local # this machine only
+trove get <ref>              # copy a file from another device into Downloads (--to <folder> for elsewhere)
+trove get <ref> --text       # print its extracted text
+trove get <ref> --cancel     # stop a copy that is running or waiting
+trove peer keep-text on      # on an always-on device: keep the others' text, to search it while they are away
+```
+
+A result from another device shows its name and ends in a reference such as `6ba972551c:42`, which is
+what `trove get` takes. Every copy is checked against a SHA-256 of the file before it is put in place.
+If the device is not connected, or the copy is cut short, it is made, or continues from where it
+stopped, when the device is next connected; `trove peer list` shows what is waiting.
+
+Any device in the group can invite another or remove one; the others learn of it the next time they
+connect. A removed device stays out: to come back it joins again, as a new device. A device is in one
+group at a time.
+
+In the search panel, results from another device show its name. Opening one copies it to Downloads
+first; if its device is away, the copy is made when it is back. The panel opened with Cmd+comma has a Devices tab
+with the same controls as `trove peer`: copy an invite, join with one, choose what to share, remove a
+device, and see or cancel copies. MCP searches stay on the local machine unless you allow devices (see
+[MCP](mcp.md)).
+
+Device sharing uses [iroh](https://www.iroh.computer/): devices are identified by a public key and
+connect over QUIC, directly when a path exists. It is off until you run `peer invite` or `peer join`.
+Once on, the daemon contacts hosts run by n0, iroh's maintainers:
+
+- relay servers under `relay.n0.iroh.link`, used to find a direct path and to carry traffic when
+  there is none. Traffic is end-to-end encrypted; a relay sees device keys, IP addresses and volume.
+- the discovery server `dns.iroh.link`, where each device publishes its current address under its key.
+
+Set `"relay": false` under `p2p` in `settings.json` to use neither. Devices then reach each other only
+at the addresses they last told the group, which in practice means the same network, or a private
+network such as Tailscale. For that, give each device its fixed address:
+
+```bash
+trove peer address 100.64.0.2    # this device's Tailscale IP; port 47610 unless you add :port
+trove peer address off
+```
+
+A device in the group can search and copy what is in the sources this device shares, and nothing
+else. The device key is stored in
+`p2p.key` in the data directory (mode 0600), and the group is kept in `settings.json`.
+

@@ -1,0 +1,57 @@
+# Using trove
+
+Install trove from a release (see the [README](../README.md#install)) or build it ([development](development.md)).
+In a source checkout, `trove` below is `bun packages/cli/src/main.ts`; in the Mac app it is
+`Trove.app/Contents/MacOS/trove`.
+
+## The daemon and the CLI
+
+The daemon owns the index and serves clients over a Unix socket. CLI commands start it when it is
+not running.
+
+```sh
+trove daemon            # run in the foreground (Ctrl+C stops it)
+trove add ~/Documents   # index a folder (--name N, --code)
+trove status            # progress, counts, embedder state (--watch)
+trove search "grant budget pdf last month"   # --json, --keyword, --limit N
+trove sources | remove <id> | rescan <id>
+trove context save NGO 1 2   # name a group of sources; search "... in NGO"
+trove pause | resume | stop
+```
+
+The first start downloads the embedding model and llama-server (see [Privacy](privacy.md)). Keyword and name
+search work during the download; semantic results join once the model is ready.
+
+## Data locations
+
+| What | Where |
+|---|---|
+| Index database | `~/Library/Application Support/Trove/index.db` (SQLite, WAL) |
+| Daemon socket | `~/Library/Application Support/Trove/core.sock` (mode 0600) |
+| Settings | `~/Library/Application Support/Trove/settings.json`, `desktop.json` |
+| Daemon log | `~/Library/Application Support/Trove/trove.log` |
+| Model and llama-server | `~/Library/Application Support/Trove/models/` (about 330 MB) |
+
+The directory is created with mode 0700. `TROVE_DATA_DIR` moves all of it; keep that path short,
+because macOS limits a socket path to 103 bytes. Deleting the directory removes every trace of the
+index.
+
+
+## Filters in a query
+
+Filters are typed in plain words and can be mixed with the rest of the query. Quoted text is never
+treated as a filter.
+
+| Filter | Examples |
+|---|---|
+| Dates | `yesterday`, `last week`, `in March 2024`, `since monday`, `after:2026-01-01` |
+| Kinds | `pdf`, `spreadsheet`, `slides`, `image`, `type:docx`, `ext:md` |
+| Places | `in <source or context name>`, `in:"Work Docs"` |
+| Path | `path:<text>` |
+
+## More
+
+- [Settings](settings.md): when indexing runs, what is left out, pictures, recordings, videos and transcripts.
+- [Searching across your devices](devices.md)
+- [MCP](mcp.md): letting an agent search the index.
+- The search panel's keys are in [`apps/desktop/README.md`](../apps/desktop/README.md).

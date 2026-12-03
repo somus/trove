@@ -1,0 +1,52 @@
+import { resolve } from 'node:path'
+import { clean, formatSearch, safeJson } from '../format.ts'
+import { args, id, UsageError, withEngine } from './shared.ts'
+
+export async function search(rest: string[]): Promise<void> {
+  const { values, positionals } = args(rest, { limit: { type: 'string' }, keyword: { type: 'boolean' }, json: { type: 'boolean' }, local: { type: 'boolean' }, all: { type: 'boolean' } })
+  const query = positionals.join(' ').trim()
+  if (!query) throw new UsageError('usage: trove search <query...> [--limit N] [--keyword] [--json]')
+  const limit = values.limit === undefined ? 10 : id(values.limit, 'limit')
+  return withEngine(async (e) => {
+    const res = await e.search({ query, limit, mode: values.keyword ? 'keyword' : 'hybrid', personal: true, ...(values.local ? { local: true } : {}) })
+    console.log(values.json ? safeJson(res) : formatSearch(res, process.stdout.isTTY === true, values.all === true))
+  })
+}
+
+export async function get(rest: string[]): Promise<void> {
+  const { values, positionals } = args(rest, { to: { type: 'string' }, text: { type: 'boolean' }, cancel: { type: 'boolean' } })
+  const [prefix, item] = (positionals[0] ?? '').split(':')
+  if (positionals.length !== 1 || !prefix || !item) throw new UsageError('usage: trove get <ref> [--to <folder>] [--text] [--cancel]')
+  const itemId = id(item, 'ref')
+  return withEngine(async (e) => {
+    const matches = (await e.p2pStatus()).peers.filter((p) => p.id.startsWith(prefix))
+    if (matches.length !== 1) throw new Error(matches.length ? `${prefix} matches more than one device` : `no device in the group with id ${prefix}`)
+    const device = matches[0]!.id
+    if (values.text) return console.log(clean((await e.getRemoteText({ device, itemId })).text, '\n\t'))
+    if (values.cancel) {
+      await e.cancelRemoteFile({ device, itemId })
+      return console.log('Cancelled')
+    }
+    // On a terminal, show how far the copy is. Ctrl-C leaves it running in the daemon; --cancel stops it.
+    const progress = !process.stderr.isTTY
+      ? null
+      : setInterval(async () => {
+          const t = (await e.p2pStatus().catch(() => null))?.transfers.find((x) => x.device === device && x.itemId === itemId)
+          if (t?.size) process.stderr.write(`\r${Math.floor((100 * t.received) / t.size)}% of ${(t.size / 1e6).toFixed(1)} MB`)
+        }, 500)
+    const got = await e.getRemoteFile({ device, itemId, ...(values.to ? { dir: resolve(values.to) } : {}) }).finally(() => {
+      if (progress) clearInterval(progress)
+      if (progress) process.stderr.write('\r\x1b[K')
+    })
+    console.log(got.queued ? `${clean(matches[0]!.name)} is not connected, or the copy was cut short. It will be made when the device is next connected.` : got.path)
+  })
+}
+
+export async function history(rest: string[]): Promise<void> {
+  const [action] = rest
+  if (action !== undefined && !['on', 'off', 'clear'].includes(action)) throw new Error('usage: trove history [on | off | clear]')
+  return withEngine(async (e) => {
+    const h = await e.history(action === 'clear' ? { clear: true } : action ? { enabled: action === 'on' } : {})
+    console.log(`History is ${h.enabled ? 'on' : 'off'}: ${h.opens} opened result${h.opens === 1 ? '' : 's'} recorded, kept on this Mac only`)
+  })
+}

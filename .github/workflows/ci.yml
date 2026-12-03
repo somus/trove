@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # The index, the helpers and the app are macOS only, so the suite runs there.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run build:native
+      - run: bun run typecheck
+      - run: bun run test
+
+  linux:
+    # The parts that also run on Linux: the engine and the CLI. The app's tests need the toolkit's test renderer,
+    # which is not built for Linux.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      # What the media paths fetch on a user's machine, fetched the same way into a data folder kept between runs.
+      # About 2.1 GB; the key changes when a pin in model.ts does.
+      - id: models
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/trove-data/models
+          key: trove-models-${{ runner.os }}-${{ hashFiles('packages/core/src/embed/model.ts') }}
+      - name: Fetch the models and ffmpeg
+        env:
+          TROVE_DATA_DIR: ${{ runner.temp }}/trove-data
+        run: |
+          bun packages/cli/scripts/fetch-media-models.ts "$RUNNER_TEMP/ffmpeg-bin"
+          echo "$RUNNER_TEMP/ffmpeg-bin" >> "$GITHUB_PATH"
+      # Kept at once rather than at the end of the job, which a failing test would stop it from keeping.
+      - if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/trove-data/models
+          key: ${{ steps.models.outputs.cache-primary-key }}
+      # With the models there, scanned pages are read by PaddleOCR in the tests as in a build. With ffmpeg on the PATH,
+      # pictures, sound and film are read through it too.
+      - run: bash packages/cli/scripts/fetch-ocr-models.sh "$RUNNER_TEMP/ocr-models"
+      - run: TROVE_OCR_MODELS="$RUNNER_TEMP/ocr-models" bun test packages
+      # The real model server and the models, from the fetched data folder.
+      - if: always()
+        run: bun test packages/core/src/embed/embedder.real.test.ts packages/core/src/embed/server.real.test.ts
+        env:
+          TROVE_REAL_EMBEDDER: 1
+          TROVE_DATA_DIR: ${{ runner.temp }}/trove-data

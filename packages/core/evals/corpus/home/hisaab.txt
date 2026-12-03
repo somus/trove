@@ -1,0 +1,22 @@
+Shanta tai (khana banane wali) ka hisaab 2026
+
+salary: 6,500 per month, 2 time khana, Sunday off
+start kiya: March 2025 se
+
+month   chhutti   cut     diya     date
+Jan     2 din     0       6,500    1 Feb
+Feb     0         0       6,500    1 Mar
+Mar     5 din     430     6,070    1 Apr   (gaon gayi thi, 4 din free leave, 1 din cut)
+Apr     1 din     0       6,500    2 May
+May     0         0       6,500    1 Jun   (hum Kerala gaye the, poori salary di)
+Jun     3 din     0       6,500    1 Jul
+Jul     2 din     0       6,500    1 Aug
+Aug     6 din     860     5,640    1 Sep   (bimar thi, Aai ne bola cut mat karo, phir bhi 2 din cut kiya, baad mein wapas de diya)
+Sep     1 din     0       7,360    1 Oct   (Aug ka 860 wapas diya)
+Oct     0         0       6,500    2 Nov
+
+rules jo Aai ne decide kiye:
+- mahine mein 4 chhutti free
+- us ke upar per day approx 215 cut
+- Diwali bonus: ek mahine ki salary, 6,500, Oct mein diya alag se (upar ki table mein nahi)
+- April 2027 se salary 7,000 karni hai, unko bata diya hai

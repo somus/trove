@@ -1,0 +1,25 @@
+CITYCARE DIAGNOSTICS, Kharadi branch
+Lab report
+
+Patient: Rohan Deshpande   Age/Sex: 32/M
+Sample ID: LAB-PN-660913
+Collected: 6 June 2026, 8:10 am (fasting)
+Reported: 6 June 2026, 6:45 pm
+Referred by: Self (annual check)
+
+Test                         Result      Reference range
+Haemoglobin                  14.6 g/dL   13.0 - 17.0
+Fasting blood glucose        96 mg/dL    70 - 100
+HbA1c                        5.4 %       below 5.7
+Total cholesterol            212 mg/dL   below 200   HIGH
+LDL cholesterol              138 mg/dL   below 130   HIGH
+HDL cholesterol              44 mg/dL    above 40
+Triglycerides                151 mg/dL   below 150   HIGH
+TSH                          2.1 uIU/mL  0.4 - 4.5
+Vitamin D (25-OH)            14.8 ng/mL  30 - 100    LOW
+Vitamin B12                  241 pg/mL   200 - 900
+Creatinine                   0.9 mg/dL   0.7 - 1.3
+
+Remarks: Vitamin D deficiency. Borderline lipid profile. Clinical correlation advised.
+
+Handwritten note at the bottom: Dr. Kale said vitamin D 60,000 IU sachet once a week for 8 weeks, then once a month. Walk 30 minutes daily, less fried food. Repeat lipid test in December.

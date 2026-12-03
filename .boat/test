@@ -1,0 +1,52 @@
+#!/bin/bash
+# Runs the unit tests with ffmpeg and OCR and the tests against the real models, as CI does on Linux, and reports
+# every result. Arguments name the test files to run instead. `archive` alone also builds the x64 archives for
+# glibc and musl and runs test-linux.sh on each, reporting each of its checks.
+set -euo pipefail
+. "$BOAT_DIR/env"
+export TROVE_DATA_DIR="$HOME/td"
+
+# Runs a test runner that writes the JUnit report $1. A failed test is in the report; a runner that fails without
+# one (a test file that didn't load) ran fewer tests than the report shows, which fails the run.
+broken=0
+run() {
+  local report=$1
+  shift
+  "$@" && return
+  if ! grep -qE '<(failure|error)[ >/]' "$report" 2>/dev/null; then
+    echo "$* failed outside the tests it reported." >&2
+    broken=1
+  fi
+}
+
+archive=
+if [ "${1:-}" = archive ]; then archive=1; shift; fi
+rm -f /tmp/unit.xml /tmp/real.xml /tmp/archive.xml
+if [ $# -gt 0 ]; then
+  run /tmp/unit.xml env TROVE_REAL_EMBEDDER=1 bun test "$@" --reporter=junit --reporter-outfile=/tmp/unit.xml
+else
+  run /tmp/unit.xml bun test packages --reporter=junit --reporter-outfile=/tmp/unit.xml
+  run /tmp/real.xml env TROVE_REAL_EMBEDDER=1 bun test packages/core/src/embed/embedder.real.test.ts packages/core/src/embed/server.real.test.ts \
+    --reporter=junit --reporter-outfile=/tmp/real.xml
+fi
+if [ -n "$archive" ]; then
+  # Each line test-linux.sh prints for a check becomes a test; a build or a run that fails is one too.
+  cases=
+  add() { cases="$cases<testcase classname=\"installed archive, x64 $libc\" name=\"$(echo "$1" | sed 's/&/\&amp;/g; s/"/\&quot;/g; s/</\&lt;/g')\">$2</testcase>"; }
+  for libc in gnu musl; do
+    if out=$(bash packages/cli/scripts/build-linux.sh x64 $libc 2>&1); then add "builds" ""; else echo "$out" | tail -20 >&2; add "builds" "<failure/>"; continue; fi
+    status=0
+    out=$(bash packages/cli/scripts/test-linux.sh x64 $libc 2>&1) || status=$?
+    echo "$out" | grep -E '^(ok|FAIL) ' || true
+    while IFS= read -r line; do
+      case "$line" in
+        "ok    "*) add "${line#ok    }" "" ;;
+        "FAIL  "*) add "${line#FAIL  }" "<failure/>" ;;
+      esac
+    done <<<"$out"
+    if [ "$status" = 0 ]; then add "runs to its end" ""; else echo "$out" | tail -40 >&2; add "runs to its end" "<failure/>"; fi
+  done
+  echo "<testsuites>$cases</testsuites>" >/tmp/archive.xml
+fi
+bun "$BOAT_KIT/junit-tests.ts" /tmp/unit.xml /tmp/real.xml /tmp/archive.xml
+exit "$broken"

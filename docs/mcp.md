@@ -1,0 +1,24 @@
+# MCP
+
+The CLI can serve the index to an MCP client (for example a coding agent) over stdio, with four
+tools: `search`, `fetch`, `list_sources` and `get_file`. It is off by default, and it stays on this
+machine unless you name devices of your group for it to reach.
+
+```sh
+trove mcp enable                  # allow it
+trove mcp allow-context 3         # optional: limit it to these contexts
+trove mcp allow-source 1 4        # optional: and these sources (--clear lifts a limit)
+trove mcp allow-device 6ba972551c # optional: also search and fetch from these devices (ids from `trove peer list`)
+trove mcp allow-device 6ba972551c:1,3  # or only from sources 1 and 3 of that device
+trove mcp status
+```
+
+The first three tools only read. `get_file` copies a file from an allowed device into the Downloads
+folder of the machine the MCP server runs on. With no device allowed it does nothing. A device answers
+MCP as it answers you: from the sources it shares with the group.
+
+Here `trove` is the installed command, `Trove.app/Contents/MacOS/trove` in the Mac app, or
+`bun packages/cli/src/main.ts` in a checkout. Then configure your client to run `trove mcp` (or `bun /path/to/packages/cli/src/main.ts mcp`).
+Settings are re-read on every call, so `trove mcp disable` takes effect immediately. The allow-list is
+applied inside the engine as a filter; a query cannot widen it.
+

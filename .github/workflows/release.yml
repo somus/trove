@@ -1,0 +1,179 @@
+name: Release
+
+# Builds and tests the Linux and Windows archives and the Mac app. For a tag v<version> they are published as a GitHub
+# release with their SHA-256 sums and that version's section of CHANGELOG.md; run by hand, they are kept with the run
+# for a day.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAGGED: ${{ startsWith(github.ref, 'refs/tags/v') }}
+
+jobs:
+  draft:
+    # The release starts as a draft that the builds add their files to, and is published once all of them passed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the version in the code
+        if: env.TAGGED == 'true'
+        run: |
+          version=$(sed -n "s/^export const VERSION = '\(.*\)'$/\1/p" packages/core/src/engine.ts)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, VERSION $version"; exit 1; }
+          for f in packages/core packages/cli apps/desktop; do
+            grep -q "\"version\": \"$version\"" "$f/package.json" || { echo "$f/package.json is not $version"; exit 1; }
+          done
+          awk -v v="## $version" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "CHANGELOG.md has no section for $version"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "trove $version" --notes-file notes.md
+
+  macos:
+    needs: draft
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      # Signed ad hoc: no Developer ID, so the app is not notarised and a downloaded copy has to be let through.
+      - run: bun run package
+        working-directory: apps/desktop
+        env:
+          TROVE_SIGN_IDENTITY: '-'
+      # The packaged daemon and CLI, away from the checkout: a folder added and a file found by its name. The model is
+      # not fetched here; the Linux and Windows jobs test search with it.
+      - name: Add a folder and search with the packaged trove
+        run: |
+          export TROVE_DATA_DIR="$(mktemp -d /tmp/trove.XXXXXX)" TROVE_VENDOR_DIR=
+          trove="$PWD/apps/desktop/dist/Trove.app/Contents/MacOS/trove"
+          cp -R packages/core/evals/corpus/ngo "$RUNNER_TEMP/ngo"
+          cd "$RUNNER_TEMP"
+          "$trove" add "$RUNNER_TEMP/ngo"
+          for i in $(seq 60); do "$trove" search "budget" --keyword | grep -q budget-2025-26 && break; sleep 2; done
+          "$trove" status
+          "$trove" search "budget" --keyword | grep budget-2025-26
+          "$trove" stop
+      - run: mkdir -p dist && ditto -c -k --keepParent apps/desktop/dist/Trove.app dist/Trove-macos-arm64.zip
+      - if: env.TAGGED == 'true'
+        run: gh release upload "$GITHUB_REF_NAME" dist/Trove-macos-arm64.zip
+      - if: env.TAGGED != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: trove-macos-arm64
+          path: dist/Trove-macos-arm64.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  linux:
+    needs: draft
+    # The musl builds compile llama.cpp in a container of their own architecture.
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, libc: gnu }
+          - { arch: arm64, libc: gnu }
+          - { arch: x64, libc: musl }
+          - { arch: arm64, libc: musl }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bash packages/cli/scripts/build-linux.sh ${{ matrix.arch }} ${{ matrix.libc }}
+      # What the installed Trove fetches in the test, about 1.9 GB, kept between runs. On x64 it is the folder CI keeps
+      # on the default branch, the only branch whose caches a tag can read; llama.cpp and ffmpeg differ on ARM.
+      - id: models
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/trove-data/models
+          key: trove-models-${{ runner.os }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}-${{ hashFiles('packages/core/src/embed/model.ts') }}
+      - run: mkdir -p "$RUNNER_TEMP/trove-data/models" && ln -s "$RUNNER_TEMP/trove-data/models" dist/.models
+      # Installs the archive in a clean container, indexes the test corpus and searches it.
+      - run: bash packages/cli/scripts/test-linux.sh ${{ matrix.arch }} ${{ matrix.libc }}
+      # The container wrote them as root.
+      - if: steps.models.outputs.cache-hit != 'true'
+        run: sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/trove-data"
+      - if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/trove-data/models
+          key: ${{ steps.models.outputs.cache-primary-key }}
+      - if: env.TAGGED == 'true'
+        run: gh release upload "$GITHUB_REF_NAME" dist/trove-linux-*.tar.gz
+      - if: env.TAGGED != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: trove-linux-${{ matrix.arch }}${{ matrix.libc == 'musl' && '-musl' || '' }}
+          path: dist/trove-linux-*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  windows:
+    needs: draft
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - shell: bash
+        run: bash packages/cli/scripts/build-windows.sh
+      # The models, llama.cpp and ffmpeg, fetched as on a user's machine into a folder kept between runs, as in the
+      # Windows workflow.
+      - id: models
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/trove-data/models
+          key: trove-models-${{ runner.os }}-${{ hashFiles('packages/core/src/embed/model.ts') }}
+      - shell: bash
+        env:
+          TROVE_DATA_DIR: ${{ runner.temp }}/trove-data
+        run: bun packages/cli/scripts/fetch-media-models.ts "$RUNNER_TEMP/ffmpeg-bin"
+      - if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/trove-data/models
+          key: ${{ steps.models.outputs.cache-primary-key }}
+      # Installs the archive with its installer, indexes the test corpus and searches it.
+      - shell: bash
+        run: bash packages/cli/scripts/test-windows.sh
+        env:
+          TROVE_CI_MODELS: ${{ runner.temp }}/trove-data/models
+      - if: env.TAGGED == 'true'
+        shell: bash
+        run: gh release upload "$GITHUB_REF_NAME" dist/trove-windows-x64.zip
+      - if: env.TAGGED != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: trove-windows-x64
+          path: dist/trove-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add the SHA-256 sums and publish
+        env:
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir files && cd files
+          gh release download "$GITHUB_REF_NAME"
+          ls | grep -c . | grep -qx 6
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" SHA256SUMS
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

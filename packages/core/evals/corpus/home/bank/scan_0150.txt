@@ -1,0 +1,20 @@
+PPF account: yearly summary
+Account held at: State Cooperative Bank, Kharadi branch
+Account opened: 3 May 2018
+Maturity: 31 March 2034 (15 years, extended in blocks of 5 later if needed)
+
+FY        Deposited   Interest rate   Interest   Closing balance
+2018-19   50,000      7.6%            2,950      52,950
+2019-20   50,000      7.9%            6,330      1,09,280
+2020-21   60,000      7.1%            9,840      1,79,120
+2021-22   60,000      7.1%           14,830      2,53,950
+2022-23   60,000      7.1%           20,120      3,34,070
+2023-24   63,600      7.1%           25,960      4,23,630
+2024-25   63,600      7.1%           32,280      5,19,510
+2025-26   63,600      7.1%           39,090      6,22,200
+
+Deposit on or before the 5th of April each year to get interest for the full year.
+Partial withdrawal allowed from the 7th year. Loan facility till 6th year.
+Nominee: Sunita Deshpande (mother).
+
+Note for this year: the passbook was last updated at the branch on 9 April 2026. The online view shows the same balance. Interest is credited once a year on 31 March, so the balance seen in the middle of the year does not include the current year's interest. Deposit for FY 2026-27 of Rs 63,600 made on 4 April 2026.

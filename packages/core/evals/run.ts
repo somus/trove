@@ -1,0 +1,83 @@
+// Search-quality eval: indexes evals/corpus with the real model and scores evals/queries.json.
+//   bun packages/core/evals/run.ts [--fresh] [--verbose] [--keyword] [--split dev|test|all] [--out results.json]
+// Compare two --out files with evals/compare.ts.
+// The index is kept in .vendor/eval-data between runs, so only the first run (or --fresh) embeds the corpus.
+//
+// The same runner scores a private set built from your own files, which stays out of the repository:
+//   bun packages/core/evals/run.ts --data <dir> --queries <file.json> --folder <path> [--folder <path> ...]
+// There `expect` holds absolute paths, since a title can come from the document rather than the file name.
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { createEngine } from '../src/engine.ts'
+import type { SearchHit } from '../src/types.ts'
+
+type Query = { q: string; expect: string[]; tag: string; split?: 'dev' | 'test' }
+const here = import.meta.dir
+const args = (flag: string) => process.argv.flatMap((a, i) => (a === flag && process.argv[i + 1] ? [process.argv[i + 1]!] : []))
+const dataDir = args('--data')[0] ?? join(here, '..', '..', '..', '.vendor', 'eval-data')
+const folders = args('--folder').length ? args('--folder') : [join(here, 'corpus')]
+const files = args('--queries').length ? args('--queries') : [join(here, 'queries.json'), join(here, 'queries-gen.json'), join(here, 'queries-dated.json')]
+// Queries without a split are the hand-written ones the ranking was tuned on. The generated ones are halved by a
+// hash of their text: 'dev' to tune on, 'test' to look at rarely, so a gain there is not one that was fitted.
+const split = args('--split')[0] ?? 'dev'
+const queries = (await Promise.all(files.map((f) => Bun.file(f).json() as Promise<Query[]>))).flat().filter((q) => split === 'all' || (q.split ?? 'dev') === split)
+const out = args('--out')[0]
+const verbose = process.argv.includes('--verbose')
+const mode = process.argv.includes('--keyword') ? 'keyword' : 'hybrid'
+if (process.argv.includes('--fresh')) rmSync(dataDir, { recursive: true, force: true })
+
+const engine = await createEngine({ dataDir, power: null, log: () => {} })
+try {
+  if (!(await engine.status()).sources.length) for (const path of folders) await engine.addFolder({ path })
+  for (;;) {
+    const s = await engine.status()
+    if (!s.indexing.active && s.stats.queued === 0 && s.stats.pending === 0 && s.embedder.ready) break
+    await Bun.sleep(500)
+  }
+  // The query model starts by itself and is not part of that status: wait until it answers.
+  while (mode === 'hybrid' && (await engine.search({ query: 'warm up', limit: 1, local: true })).keywordOnly) await Bun.sleep(200)
+  const { stats } = await engine.status()
+  console.log(`corpus: ${stats.items} files, ${stats.chunks} passages, ${stats.errors} errors`)
+
+  const pathOf = (h: SearchHit) => (h.provenance.folder ? `${h.provenance.folder}/${h.title}` : h.title)
+  type Row = { n: number; r1: number; r5: number; r10: number; mrr: number; shown: number; folded: number; ms: number }
+  const tags = new Map<string, Row>()
+  const perQuery: Array<{ q: string; tag: string; rank: number; shown: number; ms: number }> = []
+  const row = (tag: string) => tags.get(tag) ?? tags.set(tag, { n: 0, r1: 0, r5: 0, r10: 0, mrr: 0, shown: 0, folded: 0, ms: 0 }).get(tag)!
+  for (const query of queries) {
+    const res = await engine.search({ query: query.q, limit: 20, local: true, mode })
+    // A run where the model did not answer measures keyword search and looks like a collapse in quality.
+    if (mode === 'hybrid' && res.keywordOnly) throw new Error(`the embedder did not answer for "${query.q}": run again`)
+    const paths = res.hits.map(pathOf)
+    const rank = res.hits.findIndex((h, i) => query.expect.includes(paths[i]!) || query.expect.includes(h.provenance.absolutePath ?? '')) + 1
+    const strong = res.hits.filter((h) => !h.weak)
+    perQuery.push({ q: query.q, tag: query.tag, rank, shown: strong.length, ms: res.tookMs })
+    const noAnswer = query.expect.length === 0
+    for (const t of [query.tag, 'all']) {
+      if (t === 'all' && noAnswer) continue
+      const r = row(t)
+      r.n++
+      r.ms += res.tookMs
+      r.shown += strong.length
+      if (rank === 1) r.r1++
+      if (rank >= 1 && rank <= 5) r.r5++
+      if (rank >= 1 && rank <= 10) r.r10++
+      if (rank) r.mrr += 1 / rank
+      // An expected answer that was found but pushed under "weaker matches".
+      if (rank && res.hits[rank - 1]!.weak) r.folded++
+    }
+    if (verbose && !noAnswer && rank !== 1) console.log(`  [${query.tag}] "${query.q}" -> rank ${rank || 'miss'}; top: ${paths[0] ?? 'nothing'}; want: ${query.expect[0]}`)
+    if (verbose && noAnswer && strong.length) console.log(`  [${query.tag}] "${query.q}" -> ${strong.length} shown; top: ${paths[0]}`)
+  }
+  const pct = (a: number, n: number) => `${((100 * a) / n).toFixed(0)}%`.padStart(5)
+  console.log('tag          n   R@1   R@5  R@10   MRR  shown  folded    ms')
+  for (const [tag, r] of [...tags].sort((a, b) => (a[0] === 'all' ? 1 : b[0] === 'all' ? -1 : a[0].localeCompare(b[0])))) {
+    console.log(
+      `${tag.padEnd(10)} ${String(r.n).padStart(3)} ${pct(r.r1, r.n)} ${pct(r.r5, r.n)} ${pct(r.r10, r.n)} ${(r.mrr / r.n).toFixed(2).padStart(5)} ${(r.shown / r.n).toFixed(1).padStart(6)} ${String(r.folded).padStart(7)} ${(r.ms / r.n).toFixed(0).padStart(5)}`,
+    )
+  }
+  console.log('shown = results per query above the "weaker matches" fold; folded = right answers below it; for "none" and "nearmiss", shown should be 0')
+  if (out) await Bun.write(out, JSON.stringify(perQuery))
+} finally {
+  await engine.shutdown()
+}

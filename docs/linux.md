@@ -1,0 +1,47 @@
+# Linux
+
+On Linux (x64 or arm64, glibc) the daemon and the CLI do what they do on a Mac: index folders, share
+them with the group, search the other devices and copy files from them. Scanned PDF pages are read by PaddleOCR, whose models (54 MB) come in the
+archive, so nothing is fetched for it. The x64 build also has the search panel, `trove-app`. Download the archive for your machine from the
+[releases page](https://github.com/somus/trove/releases) (`trove-linux-x64.tar.gz`, `-arm64`, and `-musl` variants
+for Alpine), or build it yourself, and unpack it:
+
+```bash
+tar -xzf trove-linux-x64.tar.gz
+./linux-x64/install.sh                          # ~/.local/bin/trove and a systemd user service for the daemon
+trove add ~/documents                           # optional: index a folder of its own
+trove peer join <invite>
+trove peer keep-text on                         # optional, for a server: search the others' text while they are away
+trove search <query>
+trove get <ref> --to <folder>
+```
+
+On a desktop, the panel is in the launcher as Trove. Nothing of it runs between uses: it is a window that
+closes when dismissed, and the daemon holds the index. To summon it with a key, add a custom shortcut in
+the desktop's keyboard settings that runs `trove-app --toggle`: it closes the open panel or opens one, on
+X11 and Wayland alike. Its shortcuts use Ctrl where the Mac app uses Command. Copying a path needs
+`xclip` (X11) or `wl-clipboard` (Wayland), and Add Folder uses the desktop's dialog (`zenity` or `kdialog`).
+
+`install.sh --remove` takes it out again. Its data (the index, the group, the other devices' file
+names and any kept text, copies in progress) is in `~/.local/share/trove`. The daemon downloads the
+embedding model (about 320 MB) on first start; its llama-server needs the system's OpenMP library
+(`sudo apt install libgomp1`), and without it files are still found by their names and words. Add a
+folder with `trove add <folder>` and share it with `trove peer share <sourceId>`.
+
+The musl build (Alpine) does the same. llama.cpp publishes no server for musl, so the build compiles one
+(`packages/cli/scripts/build-llama-musl.sh`, in an Alpine container) and ships it in the archive. A bare
+Alpine needs `apk add libstdc++ libgcc findmnt`.
+
+A filesystem with no UUID, such as a folder mounted into a container or a network share, is known by where
+it is mounted. Mounted at another path, it is a different volume, and its sources are offline until added
+again.
+
+
+## Building the archive
+
+```bash
+bash packages/cli/scripts/build-linux.sh [x64|arm64] [gnu|musl]   # writes dist/trove-linux-<arch>[-musl].tar.gz; musl needs Docker
+bash packages/cli/scripts/test-linux.sh [x64|arm64] [gnu|musl]    # installs it in a clean container, indexes the test corpus and searches it
+```
+
+The build runs on a Mac or on Linux. The release workflow builds and tests all four.

@@ -1,0 +1,17 @@
+plant watering wala ESP32, debug notes, 2 may 2026
+
+problem: GPIO 26 pe pump ka relay laga hai, serial monitor mein "PUMP ON" print ho raha hai par pump chal hi nahi raha. Relay ka LED bhi nahi jal raha.
+
+check kiya:
+- relay module 5V ka hai, ESP32 ka GPIO 3.3V deta hai. Kuch modules 3.3 pe trigger ho jaate hain, ye wala nahi hota. Isliye relay on nahi ho raha tha.
+- jab relay ko direct 5V se chalaya, pump chal gaya. Matlab pump theek hai.
+
+jugaad: beech mein ek BC547 transistor aur 1k resistor laga diya. Ab GPIO HIGH karne pe relay on ho jaata hai.
+
+doosra problem: pump on hote hi ESP32 reset ho jaata tha. Brownout detector trigger ho raha tha. Pump motor current kheench leta hai aur 5V line gir jaati hai. Fix: pump ke liye alag supply, aur ESP32 ke 5V pin pe 470uF capacitor. Ab reset nahi ho raha.
+
+teesra: ADC2 pins WiFi on hone pe kaam nahi karte. Soil sensor GPIO 25 se hata ke GPIO 34 pe lagaya (ADC1). Readings ab sahi aa rahi hain.
+
+final pin map:
+sensor1 -> 34, sensor2 -> 35, sensor3 -> 32
+pump1 -> 26 (transistor ke through), pump2 -> 27

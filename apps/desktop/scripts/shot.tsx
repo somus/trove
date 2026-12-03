@@ -1,0 +1,180 @@
+// Renders the panel in GPUIX's offscreen GPU test renderer and writes PNGs to
+// apps/desktop/screenshots/.   bun scripts/shot.tsx
+import { mkdirSync } from 'node:fs'
+import path from 'node:path'
+import { FakeEngine } from '../src/dev/fake-engine'
+import type { Appearance } from '../src/theme'
+import { FIXED_NOW, mount, sleep, until } from '../src/testing/harness'
+
+const out = path.resolve(import.meta.dir, '../screenshots')
+mkdirSync(out, { recursive: true })
+
+type Shot = { name: string; run: (m: Awaited<ReturnType<typeof mount>>) => Promise<void> }
+
+async function typeAndSettle(m: Awaited<ReturnType<typeof mount>>, query: string) {
+  await m.input.fill(query)
+  await until(() => m.text('meta'), (s) => /keyword \+ semantic|keyword only|warming/.test(s) && !/pending/.test(s))
+  await sleep(150)
+}
+
+const scenes: Array<Shot & { appearance: Appearance; engine?: () => FakeEngine; view?: 'sources' }> = []
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `search-${appearance}`,
+    appearance,
+    run: async (m) => {
+      await typeAndSettle(m, 'budget pdf ')
+      await m.input.press('down')
+      await m.input.press('down')
+    },
+  })
+  scenes.push({
+    name: `sources-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('pick-4').click()
+      await m.app.getByTestId('more-2').click()
+      await until(() => m.exists('rescan-2'), Boolean)
+      await sleep(100)
+    },
+  })
+}
+scenes.push({
+  name: 'offline-dark',
+  appearance: 'dark',
+  run: async (m) => {
+    await typeAndSettle(m, 'tax in Old Laptop ')
+    await m.input.press('down')
+    await m.input.press('enter')
+    await sleep(100)
+  },
+})
+scenes.push({
+  name: 'empty-dark',
+  appearance: 'dark',
+  engine: () => new FakeEngine({ now: FIXED_NOW, empty: true, latency: { keyword: 0, hybrid: 0 } }),
+  run: async (m) => {
+    await until(() => m.exists('welcome'), Boolean)
+  },
+})
+scenes.push({
+  name: 'empty-light',
+  appearance: 'light',
+  engine: () => new FakeEngine({ now: FIXED_NOW, empty: true, latency: { keyword: 0, hybrid: 0 } }),
+  run: async (m) => {
+    await until(() => m.exists('welcome'), Boolean)
+  },
+})
+scenes.push({
+  name: 'warming-up-dark',
+  appearance: 'dark',
+  engine: () => new FakeEngine({ now: FIXED_NOW, embedderReadyAfterMs: Infinity, latency: { keyword: 0, hybrid: 0 } }),
+  run: async (m) => typeAndSettle(m, 'invoice'),
+})
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `recent-${appearance}`,
+    appearance,
+    run: async (m) => {
+      for (const query of ['harbour', 'lease', 'budget pdf', 'image']) {
+        const { hits } = await m.engine.search({ query, limit: 3 })
+        for (const [i, hit] of hits.entries()) await m.engine.recordOpen({ query, itemId: hit.itemId, rank: i + 1 })
+      }
+      await m.setView('sources')
+      await m.setView('search')
+      await until(() => m.exists('recent'), Boolean)
+      await m.input.press('down')
+    },
+  })
+}
+scenes.push({
+  name: 'idle-dark',
+  appearance: 'dark',
+  run: async (m) => {
+    await until(() => m.exists('idle'), Boolean)
+  },
+})
+scenes.push({
+  name: 'actions-dark',
+  appearance: 'dark',
+  run: async (m) => {
+    await typeAndSettle(m, 'harbour')
+    await m.input.press('down')
+    await m.input.press('cmd-k')
+    await until(() => m.exists('action-copy'), Boolean)
+  },
+})
+scenes.push({
+  name: 'no-results-dark',
+  appearance: 'dark',
+  run: async (m) => {
+    await m.input.fill('zebra pdf last week ')
+    await until(() => m.exists('no-results'), Boolean)
+  },
+})
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `settings-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-settings').click()
+      await until(() => m.exists('list-edit-exclude.projectFolders'), Boolean)
+    },
+  })
+  scenes.push({
+    name: `devices-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-devices').click()
+      await until(() => m.exists('devices-state'), Boolean)
+      await m.app.getByTestId('devices-invite').click()
+      await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac'))
+    },
+  })
+  scenes.push({
+    name: `left-out-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('more-1'), Boolean)
+      await m.app.getByTestId('more-1').click()
+      await m.app.getByTestId('left-out-1').click()
+      await until(() => m.exists('left-node_modules'), Boolean)
+      m.calls.clipboard = 'Scratch/**'
+      await m.app.getByTestId('own-add-1').click()
+      await until(() => m.exists('own-remove-1-Scratch/**'), Boolean)
+    },
+  })
+}
+
+scenes.push({
+  name: 'unreachable-dark',
+  appearance: 'dark',
+  run: async (m) => {
+    await until(() => m.text('status'), (s) => s.includes('Retrying'))
+  },
+})
+
+const only = process.argv[2]
+for (const scene of scenes) {
+  if (only && !scene.name.includes(only)) continue
+  const m = await mount({
+    appearance: scene.appearance,
+    view: scene.view,
+    engine: scene.engine?.() ?? new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } }),
+    connect: scene.name.startsWith('unreachable') ? () => Promise.reject(new Error('not wired')) : undefined,
+  })
+  await scene.run(m)
+  await sleep(120)
+  const file = path.join(out, `${scene.name}.png`)
+  await m.app.screenshot({ path: file })
+  console.log('wrote', file)
+  await m.close()
+}
+process.exit(0)

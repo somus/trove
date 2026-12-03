@@ -1,0 +1,29 @@
+# Changelog
+
+Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
+the index format and settings can change in any release.
+
+## Unreleased
+
+## 0.1.0
+
+The first public release.
+
+- Folders as sources, watched for changes, with external drives tracked by volume and kept searchable
+  while unplugged.
+- Text extraction from plain text, Markdown, HTML, PDF, DOCX, DOC, RTF, ODT, EPUB, XLSX, XLS, PPTX and
+  PPT, with OCR of scanned PDF pages (Apple Vision on macOS, PaddleOCR on Linux and Windows).
+- Search by name, by keyword (SQLite FTS5) and by meaning (EmbeddingGemma through llama.cpp), ranked
+  together, with dates, kinds, sources and paths as filters typed in the query.
+- Pictures, recordings and videos found by what they show and how they sound, and by what is said in
+  them with transcripts. Each is off until turned on.
+- Keyword search in Indic, Arabic, Hebrew, Chinese, Japanese, Korean and Thai text.
+- A group of your devices that search each other and copy files between them, with a catalogue of
+  devices that are away and optional kept text on an always-on device.
+- An MCP server with `search`, `fetch`, `list_sources` and `get_file`, off by default and limited by an
+  allow-list.
+- The search panel on macOS (Apple silicon), Linux x64 and Windows x64; the daemon and CLI also on
+  Linux arm64 and Alpine.
+- In the panel: the selected result shown at length beside the list, tabs for the kinds of file, the
+  files opened most recently before anything is typed, and ways to widen a search that found nothing.
+- Indexing that gives way to battery, heat and set hours, with exclusions for all sources or one.

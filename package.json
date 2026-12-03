@@ -1,0 +1,22 @@
+{
+  "name": "trove",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "bun test packages apps",
+    "test:unit": "bun test packages",
+    "test:real": "TROVE_REAL_EMBEDDER=1 bun test packages/core/src/embed/embedder.real.test.ts packages/core/src/embed/server.real.test.ts",
+    "typecheck": "tsc --noEmit -p packages/core && tsc --noEmit -p packages/cli && tsc --noEmit -p apps/desktop",
+    "build:native": "bash native/build.sh",
+    "eval": "bun packages/core/evals/run.ts",
+    "eval:media": "bun packages/core/evals/media/run.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}

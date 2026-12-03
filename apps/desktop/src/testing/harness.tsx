@@ -1,0 +1,98 @@
+/**
+ * Mounts <App> in GPUIX's offscreen GPU test renderer with a FakeEngine and
+ * recording actions. Shared by the tests and scripts/shot.tsx.
+ */
+import { useState } from 'react'
+import { connectTest } from '@gpuix/react/automation'
+import { createTestRoot } from '@gpuix/react/testing'
+import type { Engine } from '@trove/core/types'
+
+import type { Actions } from '../actions'
+import { FakeEngine, type FakeEngineOptions } from '../dev/fake-engine'
+import type { Appearance } from '../theme'
+import { App, PANEL_HEIGHT, PANEL_WIDTH, type View } from '../ui/App'
+
+/** 24 Nov 2026 12:00 UTC: fixed so dates in screenshots and tests are stable. */
+export const FIXED_NOW = 1795521600
+
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+export type Calls = { open: string[]; openedAt: Array<number | undefined>; reveal: string[]; copy: string[]; quickLook: string[]; dismiss: number; chooseFolder: number; clipboard: string }
+
+export async function until<T>(read: () => Promise<T>, ok: (v: T) => boolean, timeoutMs = 4000): Promise<T> {
+  const end = Date.now() + timeoutMs
+  let last = await read()
+  while (!ok(last)) {
+    if (Date.now() > end) throw new Error(`timed out, last value: ${JSON.stringify(last)}`)
+    await sleep(15)
+    last = await read()
+  }
+  return last
+}
+
+export async function mount(opts: {
+  engine?: FakeEngine
+  engineOptions?: FakeEngineOptions
+  connect?: () => Promise<Engine>
+  appearance?: Appearance
+  view?: View
+  folder?: string | null
+  hotkeyRegistered?: boolean
+} = {}) {
+  const engine = opts.engine ?? new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, ...opts.engineOptions })
+  const calls: Calls = { open: [], openedAt: [], reveal: [], copy: [], quickLook: [], dismiss: 0, chooseFolder: 0, clipboard: '' }
+  const actions: Actions = {
+    open: async (p, second) => {
+      calls.open.push(p)
+      calls.openedAt.push(second)
+    },
+    opensAt: async (p) => p.endsWith('.m4a'),
+    reveal: async (p) => void calls.reveal.push(p),
+    copy: async (p) => void calls.copy.push(p),
+    paste: async () => calls.clipboard,
+    quickLook: async (p) => void calls.quickLook.push(p),
+  }
+  const connect = opts.connect ?? (() => Promise.resolve(engine))
+  const chooseFolder = async () => {
+    calls.chooseFolder++
+    return opts.folder ?? null
+  }
+  let setViewOutside: (v: View) => void = () => {}
+  function Harness() {
+    const [view, setView] = useState<View>(opts.view ?? 'search')
+    setViewOutside = setView
+    return (
+      <App
+        connect={connect}
+        actions={actions}
+        appearance={opts.appearance ?? 'dark'}
+        summon={0}
+        view={view}
+        onViewChange={setView}
+        onDismiss={() => calls.dismiss++}
+        chooseFolder={chooseFolder}
+        hotkey={{ label: '⌥ Space', registered: opts.hotkeyRegistered ?? true }}
+        onChangeHotkey={() => {}}
+        retry={{ initialMs: 50, maxMs: 200 }}
+      />
+    )
+  }
+  const { render, renderer } = createTestRoot({ width: PANEL_WIDTH, height: PANEL_HEIGHT })
+  render(<Harness />)
+  const app = await connectTest(renderer)
+  const text = (id: string) => app.getByTestId(id).textContent()
+  const exists = async (id: string) => (await app.getByTestId(id).count()) > 0
+  return {
+    app,
+    engine,
+    calls,
+    text,
+    exists,
+    input: app.getByTestId('query'),
+    setView: (v: View) => setViewOutside(v),
+    close: async () => {
+      await app.close()
+      await engine.shutdown()
+    },
+  }
+}

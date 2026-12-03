@@ -1,0 +1,457 @@
+/**
+ * Drives the panel through GPUIX's GPU-backed test renderer with the fake
+ * engine. Keys go through GPUI's real keystroke dispatch; file actions are
+ * recorded instead of run.
+ */
+import { afterEach, describe, expect, it } from 'bun:test'
+import { join } from 'node:path'
+import type { SearchHit } from '@trove/core/types'
+
+import { FakeEngine } from '../dev/fake-engine'
+import { HYBRID_DELAY_MS } from './search-session'
+import { FIXED_NOW, mount, sleep, until } from '../testing/harness'
+
+let close: (() => Promise<void>) | null = null
+afterEach(async () => {
+  await close?.()
+  close = null
+})
+
+async function setup(opts: Parameters<typeof mount>[0] = {}) {
+  const m = await mount(opts)
+  close = m.close
+  return m
+}
+
+const settled = (s: string) => /keyword \+ semantic|keyword only|warming up/.test(s)
+const countLabel = (hits: SearchHit[]) => `${hits.length}${hits.length >= 200 ? '+' : ''} results`
+
+async function expected(engine: FakeEngine, query: string, mode: 'keyword' | 'hybrid' = 'hybrid') {
+  const res = await engine.search({ query, mode, limit: 200 })
+  engine.calls.length = 0
+  return res.hits
+}
+
+describe('small pictures', () => {
+  it('a picture on this machine shows itself in place of its icon, and other files keep theirs', async () => {
+    const m = await setup()
+    const asked: number[] = []
+    m.engine.thumbnail = async (input) => {
+      asked.push(input.itemId)
+      return { path: join(import.meta.dir, '..', '..', '..', '..', 'packages', 'core', 'test-fixtures', 'sample-picture.jpg') }
+    }
+    const hits = (await expected(m.engine, 'image')).slice(0, 8)
+    const pictures = hits.flatMap((h, i) => (h.kind === 'image' && h.provenance.online ? [i] : []))
+    expect(pictures.length).toBeGreaterThan(0)
+    await m.input.fill('image')
+    await until(() => m.exists(`thumb-${pictures[0]}`), Boolean)
+    expect(asked).toContain(hits[pictures[0]!]!.itemId)
+
+    await m.input.fill('budget')
+    await until(() => m.text('meta'), settled)
+    expect(await m.exists('thumb-0')).toBe(false)
+  })
+})
+
+describe('pictures, recordings and videos', () => {
+  it('shows the moment as a badge and the words as the snippet, and says how a file with no words was found', async () => {
+    const m = await setup()
+    const hits = await expected(m.engine, 'harbour')
+    const row = (title: string) => hits.findIndex((h) => h.title === title)
+    await m.input.fill('harbour')
+    await until(() => m.text('meta'), settled)
+    // Written down: "at 12:34: so the harbour office…" becomes a 12:34 badge and the words.
+    const call = row('Call with the landlord')
+    expect(await m.text(`moment-${call}`)).toBe('12:34')
+    expect(await m.text(`row-${call}`)).toContain('so the harbour office')
+    expect(await m.text(`row-${call}`)).not.toContain('at 12:34')
+    expect(await m.text(`moment-${row('Offsite walkthrough')}`)).toBe('1:02:10')
+    // By how it sounds or a frame: "at 41:05" alone is the badge, and the line below says how it was found.
+    const memo = row('Voice memo 117')
+    expect(await m.text(`moment-${memo}`)).toBe('41:05')
+    expect(await m.text(`how-${memo}`)).toBe('Found by how it sounds')
+    expect(await m.text(`how-${row('IMG_5120')}`)).toBe('Found by what it shows')
+    // A video says which of the two found it.
+    expect(await m.text(`how-${row('Drone flight')}`)).toBe('Found by what it shows')
+    // A picture found by its words has them as the snippet and no moment.
+    const scan = row('Scan 2026-02-01')
+    expect(await m.exists(`moment-${scan}`)).toBe(false)
+    expect(await m.text(`row-${scan}`)).toContain('Harbour Cafe')
+  })
+})
+
+describe('keyboard navigation and actions', () => {
+  it('opens a recording at the moment that was found', async () => {
+    const m = await setup()
+    const search = m.engine.search.bind(m.engine)
+    m.engine.search = async (input) => {
+      const res = await search(input)
+      for (const h of res.hits.slice(0, 2)) h.loc = { charStart: 0, charEnd: 0, second: 75 }
+      if (res.hits[1]) res.hits[1].provenance = { ...res.hits[1].provenance, absolutePath: '/Users/me/talk.m4a' }
+      return res
+    }
+    await m.input.fill('budget')
+    await until(() => m.text('meta'), settled)
+    // Enter says so only for a file whose app can be told the moment: here, recordings.
+    expect(await m.text('hints')).toContain('Open')
+    expect(await m.text('hints')).not.toContain('Open at')
+    await m.input.press('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    expect(m.calls.openedAt).toEqual([75])
+
+    await m.setView('search')
+    await m.input.press('down')
+    await until(() => m.text('hints'), (s) => s.includes('Open at 1:15'))
+  })
+
+  it('moves the selection and runs open, reveal, copy and Quick Look on the selected row', async () => {
+    const m = await setup()
+    const all = await expected(m.engine, 'budget in Documents')
+    expect(all.length).toBeGreaterThan(5)
+    await m.input.fill('budget in Documents')
+    await until(() => m.text('meta'), settled)
+    for (let i = 0; i < 3; i++) await m.input.press('down')
+    await m.input.press('up')
+
+    await m.input.press('cmd-enter')
+    await m.input.press('cmd-shift-c')
+    await m.input.press('cmd-y')
+    await m.input.press('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    const want = all[2]!.provenance.absolutePath!
+    expect(m.calls.reveal).toEqual([want])
+    expect(m.calls.copy).toEqual([want])
+    expect(m.calls.quickLook).toEqual([want])
+    expect(m.calls.open).toEqual([want])
+    expect(m.calls.dismiss).toBe(2) // open and reveal hide the panel; copy and Quick Look do not
+  })
+
+  it('copies a result from another device to this Mac before opening it', async () => {
+    const m = await setup()
+    const search = m.engine.search.bind(m.engine)
+    m.engine.search = async (input) => {
+      const res = await search(input)
+      for (const h of res.hits) h.provenance = { ...h.provenance, absolutePath: null, device: { id: 'dev-a', name: 'Studio Mac' } }
+      return res
+    }
+    const asked: Array<{ device: string; itemId: number }> = []
+    let connected = true
+    m.engine.getRemoteFile = async (input) => {
+      asked.push(input)
+      return connected ? { queued: false as const, path: '/Users/me/Downloads/budget.pdf', size: 10 } : { queued: true as const }
+    }
+    const all = await expected(m.engine, 'budget in Documents')
+    await m.input.fill('budget in Documents')
+    await until(() => m.text('meta'), settled)
+    await m.input.press('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    expect(m.calls.open).toEqual(['/Users/me/Downloads/budget.pdf'])
+    expect(asked).toEqual([{ device: 'dev-a', itemId: all[0]!.itemId }])
+    // The path of a file that is not here cannot be copied, and a device that is away opens nothing.
+    await m.input.press('cmd-shift-c')
+    connected = false
+    await m.input.press('cmd-enter')
+    await until(async () => asked.length, (n) => n === 2)
+    await sleep(50)
+    expect(m.calls.copy).toEqual([])
+    expect(m.calls.reveal).toEqual([])
+  })
+
+  it('clamps the selection at the top and bottom of the list', async () => {
+    const m = await setup()
+    const all = await expected(m.engine, 'lease in Documents')
+    await m.input.fill('lease in Documents')
+    await until(() => m.text('meta'), settled)
+    for (let i = 0; i < 3; i++) await m.input.press('up')
+    await m.input.press('cmd-y')
+    for (let i = 0; i < all.length + 5; i++) await m.input.press('down')
+    await m.input.press('cmd-y')
+    await until(async () => m.calls.quickLook.length, (n) => n === 2)
+    expect(m.calls.quickLook).toEqual([all[0]!.provenance.absolutePath!, all.at(-1)!.provenance.absolutePath!])
+  })
+
+  it('opens the nth visible result with Cmd+digit', async () => {
+    const m = await setup()
+    const all = await expected(m.engine, 'contract')
+    await m.input.fill('contract')
+    await until(() => m.text('meta'), settled)
+    const n = all.findIndex((h, i) => i < 9 && h.provenance.online)
+    await m.input.press(`cmd-${n + 1}`)
+    await until(async () => m.calls.open.length, (c) => c === 1)
+    expect(m.calls.open).toEqual([all[n]!.provenance.absolutePath!])
+  })
+
+  it('Escape clears the query first, then hides the panel', async () => {
+    const m = await setup()
+    await m.input.fill('budget')
+    await until(() => m.text('meta'), settled)
+    await m.input.press('escape')
+    await until(() => m.exists('idle'), Boolean)
+    expect(m.calls.dismiss).toBe(0)
+    await m.input.press('escape')
+    await sleep(30)
+    expect(m.calls.dismiss).toBe(1)
+  })
+
+  it('shows "Connect <volume> to open" for an offline item instead of opening it', async () => {
+    const m = await setup()
+    await m.input.fill('tax in Old Laptop ')
+    await until(() => m.text('meta'), settled)
+    await m.input.press('enter')
+    expect(await until(() => m.text('status'), (s) => s.startsWith('Connect'))).toBe('Connect Archive 2019 to open')
+    await m.input.press('cmd-enter')
+    expect(await until(() => m.text('status'), (s) => s.includes('Finder'))).toBe('Connect Archive 2019 to show it in Finder')
+    expect(m.calls.open).toEqual([])
+    expect(m.calls.reveal).toEqual([])
+    expect(m.calls.dismiss).toBe(0)
+  })
+
+  it('Cmd+, opens Sources and Escape returns to search', async () => {
+    const m = await setup()
+    await m.input.press('cmd-,')
+    await until(() => m.exists('sources-view'), Boolean)
+    await m.app.getByTestId('context-name').press('escape')
+    await until(() => m.exists('query'), Boolean)
+    expect(m.calls.dismiss).toBe(0)
+  })
+})
+
+describe('two-phase search', () => {
+  it('drops a slow response for an older query', async () => {
+    const slow = (q: string) => (q === 'bu in Documents' ? 400 : 0)
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: slow, hybrid: slow } })
+    const m = await setup({ engine })
+    const want = await expected(engine, 'budget in Documents')
+    await m.input.fill('bu in Documents')
+    await sleep(80) // the keyword request for the old query is now in flight (slow)
+    await m.input.fill('budget in Documents')
+    await until(() => m.text('meta'), (s) => s.startsWith(countLabel(want)) && settled(s))
+    await sleep(500) // let the stale responses land
+    expect(await m.text('meta')).toStartWith(countLabel(want))
+    expect(engine.calls.some((c) => c.query === 'bu in Documents' && c.mode === 'keyword')).toBe(true)
+    await m.input.press('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    expect(m.calls.open).toEqual([want[0]!.provenance.absolutePath!])
+  })
+
+  it('ignores a keyword response that arrives after the hybrid one', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: HYBRID_DELAY_MS + 250, hybrid: 0 } })
+    const m = await setup({ engine })
+    const hybrid = await expected(engine, 'invoice in Documents', 'hybrid')
+    const keyword = await expected(engine, 'invoice in Documents', 'keyword')
+    expect(hybrid[0]!.itemId).not.toBe(keyword[0]!.itemId) // otherwise the test proves nothing
+    await m.input.fill('invoice in Documents')
+    await until(() => m.text('meta'), (s) => s.includes('keyword + semantic'))
+    await sleep(450) // the slow keyword response lands now
+    expect(await m.text('meta')).toContain('keyword + semantic')
+    expect(await m.text('meta')).toStartWith(countLabel(hybrid))
+    await m.input.press('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    expect(m.calls.open).toEqual([hybrid[0]!.provenance.absolutePath!])
+  })
+
+  it('keeps the selected item, and the rows above it, when hybrid results arrive', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 350 } })
+    const m = await setup({ engine })
+    const keyword = (await expected(engine, 'invoice', 'keyword'))
+    const hybrid = (await expected(engine, 'invoice', 'hybrid'))
+    const sel = keyword.findIndex((h, i) => i >= 2 && h.provenance.online && hybrid.some((x) => x.itemId === h.itemId))
+    const hybridIndex = hybrid.findIndex((h) => h.itemId === keyword[sel]!.itemId)
+    expect(hybridIndex).not.toBe(sel) // hybrid really does reorder this item
+    await m.input.fill('invoice')
+    await until(() => m.text('meta'), (s) => s.includes('semantic pending'))
+    for (let i = 0; i < sel; i++) await m.input.press('down')
+    await until(() => m.text('meta'), (s) => s.includes('keyword + semantic'))
+    await m.input.press('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    expect(m.calls.open).toEqual([keyword[sel]!.provenance.absolutePath!])
+    // The row above the selection is still the one the user passed over.
+    expect(await m.app.getByTestId(`row-${sel - 1}`).count()).toBe(1)
+    const above = (await m.app.getByTestId(`row-${sel - 1}`).element()).customProps?.['aria-label']
+    if (above !== undefined) expect(above).toBe(keyword[sel - 1]!.title)
+  })
+})
+
+describe('chips', () => {
+  it('lifts a finished filter into a chip and removes it on click without re-extracting', async () => {
+    const m = await setup()
+    await m.input.fill('budget last week ')
+    await until(() => m.exists('chip-0'), Boolean)
+    expect(await m.text('chip-0')).toBe('Last week')
+    await until(() => m.text('meta'), settled)
+    expect(m.engine.calls.at(-1)!.query).toBe('last week budget ')
+
+    await m.app.getByTestId('chip-0').click()
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === '"last week" budget ')
+    await until(() => m.text('meta'), settled)
+    expect(await m.exists('chip-0')).toBe(false)
+  })
+
+  it('Backspace in an empty field removes the last chip', async () => {
+    const m = await setup()
+    await m.input.fill('in Documents last week ')
+    await until(async () => (await m.app.getByTestId('chips').element()).children?.length ?? 0, (n) => n === 2)
+    expect(await m.text('chip-1')).toBe('Last week')
+    await until(() => m.text('meta'), settled)
+    await m.input.press('backspace')
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'in Documents "last week"')
+    // The removed chip's text is back in the field as literal text.
+    await until(() => m.text('meta'), settled)
+    expect(await m.text('chip-0')).toBe('In Documents')
+    expect(await m.exists('chip-1')).toBe(false)
+  })
+})
+
+describe('kinds', () => {
+  const lastQuery = (m: Awaited<ReturnType<typeof setup>>) => async () => m.engine.calls.at(-1)?.query ?? ''
+
+  it('a tab narrows the search to one kind, another tab replaces it, and All lifts it', async () => {
+    const m = await setup()
+    await m.input.fill('budget')
+    await until(() => m.text('meta'), settled)
+    await m.app.getByTestId('kind-pdf').click()
+    await until(lastQuery(m), (q) => q === 'pdf budget')
+    await m.app.getByTestId('kind-image').click()
+    await until(lastQuery(m), (q) => q === 'image budget')
+    // The tab says the kind, so no chip repeats it.
+    expect(await m.exists('chip-0')).toBe(false)
+    await m.app.getByTestId('kind-all').click()
+    await until(lastQuery(m), (q) => q === 'budget')
+  })
+
+  it('a kind typed as a filter is the same as its tab, and Tab goes through the kinds', async () => {
+    const m = await setup()
+    await m.input.fill('budget pdfs ')
+    await until(lastQuery(m), (q) => q === 'pdfs budget ')
+    expect(await m.exists('chip-0')).toBe(false)
+    await m.input.press('tab')
+    await until(lastQuery(m), (q) => q === 'document budget ')
+    await m.input.press('shift-tab')
+    await m.input.press('shift-tab')
+    await until(lastQuery(m), (q) => q === 'budget ')
+  })
+})
+
+describe('the selected result at length', () => {
+  it('shows what the selected result is, where it is and more of the file than its row', async () => {
+    const m = await setup()
+    const hits = await expected(m.engine, 'budget in Documents')
+    await m.input.fill('budget in Documents')
+    await until(() => m.text('meta'), settled)
+    expect(await m.text('preview-title')).toBe(hits[0]!.title)
+    await m.input.press('down')
+    await until(() => m.text('preview-title'), (s) => s === hits[1]!.title)
+    expect(await m.text('preview-where')).toContain('Macintosh HD › Documents')
+    const { text } = await m.engine.getItemText({ itemId: hits[1]!.itemId })
+    await until(() => m.text('preview-text'), (s) => s.includes(text.slice(0, 40).trim()))
+  })
+})
+
+describe('with nothing typed', () => {
+  it('lists the files opened most recently, and opens one without recording it again', async () => {
+    const m = await setup()
+    const hits = await expected(m.engine, 'budget in Documents')
+    await m.engine.recordOpen({ query: 'budget', itemId: hits[2]!.itemId, rank: 3 })
+    await m.engine.recordOpen({ query: 'budget', itemId: hits[0]!.itemId, rank: 1 })
+    await m.setView('sources')
+    await m.setView('search')
+    await m.input.fill('b')
+    await m.input.fill('')
+    await until(() => m.exists('recent'), Boolean)
+    expect(await m.text('row-0')).toContain(hits[0]!.title)
+    expect(await m.text('row-1')).toContain(hits[2]!.title)
+    await m.input.press('down')
+    await m.input.press('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    expect(m.calls.open).toEqual([hits[2]!.provenance.absolutePath!])
+    expect((await m.engine.history({})).opens).toBe(2)
+  })
+
+  it('offers searches to try while nothing was opened yet', async () => {
+    const m = await setup()
+    await until(() => m.exists('idle'), Boolean)
+    expect(await m.text('example-0')).toBe('invoice pdf')
+    await m.app.getByTestId('example-0').click()
+    await until(() => m.text('meta'), settled)
+    expect(m.engine.calls.at(-1)!.query).toBe('invoice pdf')
+  })
+})
+
+describe('nothing found', () => {
+  it('offers to search without each filter, by click or by Cmd and its number', async () => {
+    const m = await setup()
+    await m.input.fill('zebra pdf last week ')
+    await until(() => m.exists('no-results'), Boolean)
+    expect(await m.text('relax-0')).toContain('Search without PDFs')
+    expect(await m.text('relax-1')).toContain('Search without Last week')
+    await m.input.press('cmd-2')
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'pdf "last week" zebra ')
+    await until(() => m.exists('relax-0'), Boolean)
+    await m.app.getByTestId('relax-0').click()
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === '"last week" zebra ')
+  })
+})
+
+describe('the actions menu', () => {
+  it('opens with Cmd+K, moves with the arrows and runs the chosen action on the selected row', async () => {
+    const m = await setup()
+    const hits = await expected(m.engine, 'budget in Documents')
+    await m.input.fill('budget in Documents')
+    await until(() => m.text('meta'), settled)
+    expect(await m.exists('action-copy')).toBe(false)
+    await m.input.press('cmd-k')
+    await until(() => m.exists('action-copy'), Boolean)
+    await m.input.press('down')
+    await m.input.press('down')
+    await m.input.press('enter')
+    await until(async () => m.calls.copy.length, (n) => n === 1)
+    expect(m.calls.copy).toEqual([hits[0]!.provenance.absolutePath!])
+    expect(m.calls.open).toEqual([])
+    expect(await m.exists('action-copy')).toBe(false)
+
+    // By click too, and Escape closes it before it clears the query.
+    await m.app.getByTestId('actions').click()
+    await until(() => m.exists('action-reveal'), Boolean)
+    await m.input.press('escape')
+    await until(() => m.exists('action-reveal'), (shown) => !shown)
+    expect(await m.text('meta')).toContain('results')
+    await m.app.getByTestId('actions').click()
+    await m.app.getByTestId('action-sources').click()
+    await until(() => m.exists('sources-view'), Boolean)
+  })
+})
+
+describe('connection', () => {
+  it('shows a notice while the engine is unreachable and recovers', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
+    let attempts = 0
+    const m = await setup({
+      engine,
+      connect: async () => {
+        if (++attempts < 3) throw new Error('connect ECONNREFUSED')
+        return engine
+      },
+    })
+    await until(() => m.text('status'), (s) => s.startsWith("Can't reach the Trove indexer"))
+    expect(await m.exists('unreachable')).toBe(true)
+    await until(() => m.text('status'), (s) => s.startsWith('Indexing'))
+    expect(attempts).toBe(3)
+    await m.input.fill('budget')
+    await until(() => m.text('meta'), settled)
+  })
+
+  it('notes that semantic results are warming up while the embedder loads', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, embedderReadyAfterMs: Infinity, latency: { keyword: 0, hybrid: 0 } })
+    const m = await setup({ engine })
+    await m.input.fill('invoice')
+    expect(await until(() => m.text('meta'), settled)).toContain('semantic results warming up')
+    await sleep(HYBRID_DELAY_MS + 50)
+    expect(await m.text('meta')).toContain('semantic results warming up')
+  })
+
+  it('says when the global shortcut could not be registered', async () => {
+    const m = await setup({ hotkeyRegistered: false })
+    await until(() => m.text('status'), (s) => s.includes('taken'))
+    expect(await m.text('status')).toBe('\u2325 Space is taken by another app. Choose another shortcut in Settings.')
+  })
+})

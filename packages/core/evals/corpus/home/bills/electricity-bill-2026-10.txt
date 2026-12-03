@@ -1,0 +1,27 @@
+MAHAVIDYUT DISTRIBUTION LTD
+Electricity bill, residential (LT I)
+
+Consumer number: 170032459871
+Bill number: EB-1026-60433
+Name: Rohan Deshpande (tenant), Flat 304, Sai Sharan CHS, Kharadi
+Billing month: October 2026
+Bill date: 6 November 2026
+Due date: 23 November 2026
+
+Meter reading
+Previous (5 October): 18,995
+Current (5 November): 19,148
+Units consumed: 153
+
+Charges
+Fixed charge: Rs 128.00
+Energy charge (first 100 units at Rs 4.71, next 53 at Rs 10.29): Rs 1,016.37
+Wheeling charge: Rs 195.84
+Electricity duty 16%: Rs 214.43
+Fuel adjustment: Rs 12.24
+Total: Rs 1,566.88
+Rounded: Rs 1,567
+
+Consumption history: Jul 228, Aug 201, Sep 202, Oct 153
+
+Note: lowest bill this year. The air purifier was mostly off and the geyser was not used much. Paid on 10 November, Rs 1,542 after the prompt payment discount.

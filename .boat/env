@@ -1,0 +1,2 @@
+# What the scripts share: where provision put the models, ffmpeg and the OCR models.
+export TROVE_OCR_MODELS="$HOME/ocr-models" PATH="$HOME/ffbin:$PATH"

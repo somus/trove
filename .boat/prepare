@@ -1,0 +1,6 @@
+#!/bin/bash
+# After a checkout: dependencies, and whatever model the commit pins that the snapshot lacks.
+set -euo pipefail
+. "$BOAT_DIR/env"
+bun install --frozen-lockfile
+TROVE_DATA_DIR="$HOME/td" bun packages/cli/scripts/fetch-media-models.ts "$HOME/ffbin" | tail -1
