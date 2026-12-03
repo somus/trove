@@ -75,6 +75,36 @@ archive again.
 A way to search the group from a phone or a browser, answered by the devices that hold the files. A
 phone would join the group as a device that shares nothing.
 
+### A first-run setup
+
+A new install opens on an empty panel and leaves the rest to you. The first start will walk through
+what trove needs, one step at a time, and each step can be skipped and done later in Settings.
+
+- Choose the folders to search, with the usual ones (Documents, Desktop, Downloads) offered, and say
+  what to leave out.
+- The model download, about 330 MB, is shown with its size and progress before it starts. Search by
+  name and keyword works while it runs.
+- Choose the shortcut that shows the panel, and try it. A shortcut another app holds is said there,
+  not in an error later.
+- On macOS, the folders that need permission are asked for here, with the reason, in place of a
+  system prompt in the middle of indexing.
+- It says what leaves the device (the model download and nothing else) and that indexing is local.
+- It ends on a search that works: a few queries to try over what has been indexed so far.
+- A device joining a group can paste its invite here.
+
+### Tailscale
+
+Devices in a group can already reach each other over a tailnet, with the relays off and each device's
+Tailscale IP typed in by hand (`trove peer address`). trove will find that address itself.
+
+- A device on a tailnet announces its Tailscale address to the group, and follows it when it changes.
+- An address can be a MagicDNS name, not only an IP.
+- With relays off, an invite made on a tailnet carries the Tailscale address, so joining needs no
+  second step.
+- Identity stays with the group: a device is let in by its invite and its key, not because it is on
+  the tailnet. Tailscale is the path, and a tailnet's other machines see nothing.
+- trove asks the local Tailscale client and no service of Tailscale's, and does not bundle one.
+
 ### A grid for pictures and videos
 
 Pictures and videos are judged by eye, and a list shows seven of them at a time. On the Pictures and

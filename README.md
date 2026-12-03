@@ -85,6 +85,8 @@ In progress:
 Planned:
 
 - **A phone and a browser client** that search the group's devices.
+- **A first-run setup** that picks folders, a shortcut and permissions step by step.
+- **Tailscale**: devices on a tailnet find each other without an address typed in by hand.
 - **A grid for pictures and videos**: results as tiles where they are judged by eye.
 
 [docs/ROADMAP.md](docs/ROADMAP.md) has the detail.
