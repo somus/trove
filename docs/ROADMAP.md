@@ -25,10 +25,28 @@ whether trove ships its own OAuth client or asks you to bring one.
 
 ### Signed installers
 
-- A notarised Mac app in a disk image, started at login, that updates itself.
+- A notarised Mac app in a disk image, started at login.
 - Packages for Linux (`.deb`, and a repository) and an installer for Windows in place of the archives
   and their scripts.
 - A Mac build for Intel is not planned.
+
+### Updates
+
+The app and the `trove` command learn of a new release and install it, in place of downloading an
+archive again.
+
+- The check asks GitHub for the latest release and sends nothing about you or your files. It is the
+  only request trove makes besides model downloads, it is said in [privacy.md](privacy.md), and it can
+  be turned off.
+- The app says a new version is there and installs it when you say so, or by itself if you choose
+  that. The daemon is restarted with it; indexing carries on where it stopped.
+- `trove update` does the same from a terminal, and `trove update --check` only says what is new. On a
+  server it is the whole mechanism.
+- A download is verified before it replaces anything: against the release's signature once builds are
+  signed, and against its checksums until then.
+- An install from a package manager (Homebrew, `apt`) is left to that manager: trove says a version is
+  there and how to get it.
+- In a group, a device says which of the others runs a version too old to search with it.
 
 ### Multi-device hardening
 
@@ -56,6 +74,21 @@ whether trove ships its own OAuth client or asks you to bring one.
 
 A way to search the group from a phone or a browser, answered by the devices that hold the files. A
 phone would join the group as a device that shares nothing.
+
+### A grid for pictures and videos
+
+Pictures and videos are judged by eye, and a list shows seven of them at a time. On the Pictures and
+Videos tabs, and when most of what a search found is one of those, the results are tiles in place of
+rows.
+
+- A video's tile is the frame at the moment that was found, not its first frame, with the moment on
+  it.
+- The arrow keys move in two directions, and the selected tile is shown at length beside the grid as a
+  row is today: larger, with where it is and the words found in it.
+- The same filters, kinds and keys apply; the grid is another way to lay out results, not another
+  search.
+- A file on a drive that is away or on another device still has its tile, from a small picture kept
+  when it was indexed, and the tile says where the file is.
 
 ### Private sources
 

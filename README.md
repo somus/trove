@@ -77,13 +77,15 @@ The pictures come from the panel's test renderer with made-up files (`bun run sh
 In progress:
 
 - **Connectors**: mail and cloud accounts (IMAP, Google Drive) as sources beside folders.
-- **Signed installers**: a notarised Mac app that updates itself, and proper packages for Linux and Windows.
+- **Signed installers**: a notarised Mac app, and proper packages for Linux and Windows.
+- **Updates**: the app and the `trove` command learn of a new release and install it.
 - **Multi-device hardening**: recovery codes, better search of devices that are away, a parser sandbox
   off macOS.
 
 Planned:
 
 - **A phone and a browser client** that search the group's devices.
+- **A grid for pictures and videos**: results as tiles where they are judged by eye.
 
 [docs/ROADMAP.md](docs/ROADMAP.md) has the detail.
 
