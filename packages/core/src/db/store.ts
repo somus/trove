@@ -409,7 +409,8 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
           db.query(
             `insert into index_queue(source_id, path, op, reason, enqueued_at, prio)
              select ?1, ?2, ?3, ?4, ?5, case when ?3 = 'delete' then 0 else
-               (case when ?4 = 'rest' then 3 when coalesce(i.size, 0) > 1048576 then 2 else 1 end) * 10000000000000
+               (case when ?4 = 'rest' then 5 when i.kind in ('audio', 'video') then 4 when i.kind = 'image' then 3
+                     when coalesce(i.size, 0) > 1048576 then 2 else 1 end) * 10000000000000
                + 9999999999999 - coalesce(i.mtime, 0) end
              from (select 1) left join items i on i.source_id = ?1 and i.path = ?2 where true ${conflict}`,
           )
@@ -430,8 +431,9 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     peekQueue(limit) {
       const rows = db
         .query(
-          // Removals first (cheap, and they shrink the work). Then files under 1 MB newest first, so search is
-          // useful early; large files wait, and the second pass over a long file ('rest') comes after everything else.
+          // Removals first (cheap, and they shrink the work). Then what is quickest to read, each group newest first,
+          // so search is useful early: files of text under 1 MB, larger ones, pictures, recordings and videos. The
+          // second pass over a long file ('rest') comes after everything else.
           // That order is the prio column, set when an entry is queued and read here through its index.
           `select q.id, q.source_id, q.path, q.op, q.reason, q.attempts from index_queue q
            where q.not_before <= ? order by q.prio, q.id limit ?`,

@@ -772,7 +772,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       }
       try {
         // On battery, by default, only what was changed in the last day is indexed: the file just saved, not the
-        // backlog of a folder just added. The queue is newest first, so those are at its head.
+        // backlog of a folder just added. Each group of the queue is newest first, so those are at its head.
         const round = recentOnly ? prioritize(entries).filter((e) => e.op === 'delete' || recent(e)) : prioritize(entries)
         if (backlogWaits !== (round.length === 0)) {
           backlogWaits = round.length === 0
@@ -817,14 +817,20 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     }
   }
 
-  /** Deletes first, then upserts by mtime, newest first. */
+  /** Deletes first, then upserts in the queue's order (peekQueue): what is quickest to read, the newest of each first. */
   function prioritize(entries: QueueEntry[]): QueueEntry[] {
-    const mtime = new Map<number, number>()
-    for (const e of entries) if (e.op === 'upsert') mtime.set(e.id, store.getItemByPath(e.sourceId, e.path)?.mtime ?? 0)
+    const order = new Map<number, [group: number, mtime: number]>()
+    for (const e of entries) {
+      if (e.op !== 'upsert') continue
+      const item = store.getItemByPath(e.sourceId, e.path)
+      const group = e.reason === REST ? 5 : item?.kind === 'audio' || item?.kind === 'video' ? 4 : item?.kind === 'image' ? 3 : (item?.size ?? 0) > 1048576 ? 2 : 1
+      order.set(e.id, [group, item?.mtime ?? 0])
+    }
     return [...entries].sort((a, b) => {
       if (a.op !== b.op) return a.op === 'delete' ? -1 : 1
-      if ((a.reason === REST) !== (b.reason === REST)) return a.reason === REST ? 1 : -1
-      return (mtime.get(b.id) ?? 0) - (mtime.get(a.id) ?? 0)
+      const [ga, ma] = order.get(a.id) ?? [0, 0]
+      const [gb, mb] = order.get(b.id) ?? [0, 0]
+      return ga - gb || mb - ma
     })
   }
 

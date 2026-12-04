@@ -877,24 +877,42 @@ describe('cloud placeholders and large files', () => {
     expect(store.chunks.get(talk.id)!.map((c) => c.loc.second)).toEqual([0, 5, 10, 15, 20, 25])
   })
 
-  test('a long recording has its first five minutes indexed while other files wait, and the rest after them', async () => {
+  test('a long recording has its first five minutes indexed while other recordings wait, and the rest after them', async () => {
     const asked: number[] = []
-    const { dir, store, source, indexer, embedder, write } = setup({ extractor: recording(100, asked), policy: () => ({ ...indexingInForce(), audio: true }) })
+    // Text is read before any recording, so what waits behind the long one is older recordings, of one window each.
+    const long = recording(100, asked)
+    const extractor: Extractor = {
+      ...long,
+      extract: async (abs, c) =>
+        abs.endsWith('talk.m4a')
+          ? long.extract(abs, c)
+          : {
+              text: '',
+              ocrPages: 0,
+              truncated: false,
+              sound: async function* () {
+                yield { start: 0, data: new Uint8Array([255]) }
+              },
+            },
+    }
+    const { dir, store, source, indexer, embedder, write } = setup({ extractor, policy: () => ({ ...indexingInForce(), audio: true }) })
     let calls = 0
     const order: string[] = []
-    embedder.embedSounds = async (wavs) => wavs.map(() => (calls++ === 0 && order.push('talk starts'), heard()))
-    const embedDocuments = embedder.embedDocuments.bind(embedder)
-    embedder.embedDocuments = (inputs) => (order.push(`small after ${calls}`), embedDocuments(inputs))
+    embedder.embedSounds = async (wavs) =>
+      wavs.map((w) => {
+        if (w[0] === 255) order.push(`short after ${calls}`)
+        else if (calls++ === 0) order.push('talk starts')
+        return heard()
+      })
     for (let i = 0; i < 3; i++) {
-      write(`small${i}.txt`, `small ${i}`)
-      utimesSync(join(dir, `small${i}.txt`), 1_600_000_000, 1_600_000_000)
+      write(`short${i}.m4a`, new Uint8Array(100))
+      utimesSync(join(dir, `short${i}.m4a`), 1_600_000_000, 1_600_000_000)
     }
     write('talk.m4a', new Uint8Array(20_000))
     await indexer.scanSource(source.id)
     await run(indexer)
     expect(asked).toEqual([0, 300])
-    expect(order[0]).toBe('talk starts')
-    expect(order.slice(1).every((o) => o === 'small after 60')).toBe(true)
+    expect(order).toEqual(['talk starts', 'short after 60', 'short after 60', 'short after 60'])
     expect(calls).toBe(100)
     const talk = store.item(source.id, 'talk.m4a')
     expect(talk).toMatchObject({ state: 'indexed', error: null })
@@ -927,20 +945,21 @@ describe('cloud placeholders and large files', () => {
   test('the note on a long recording whose words came first says that only its words are indexed so far', async () => {
     const extractor: Extractor = {
       audioExts: new Set(['m4a']),
-      extract: async (_abs, c) =>
-        c.mode !== 'audio'
-          ? { text: 'short', ocrPages: 0, truncated: false }
-          : {
-              text: '',
-              ocrPages: 0,
-              truncated: false,
-              sound: async function* (from) {
-                for (let i = from / 5; i < 120; i++) yield { start: i * 5, data: new Uint8Array([i]) }
-              },
-              speech: async function* (from) {
-                for (let i = from / 30; i < 20; i++) yield { start: i * 30, data: new Uint8Array([i]) }
-              },
-            },
+      // The older recording that waits behind the long one is a single window.
+      extract: async (abs) => {
+        const [sounds, said] = abs.endsWith('talk.m4a') ? [120, 20] : [1, 1]
+        return {
+          text: '',
+          ocrPages: 0,
+          truncated: false,
+          sound: async function* (from) {
+            for (let i = from / 5; i < sounds; i++) yield { start: i * 5, data: new Uint8Array([i]) }
+          },
+          speech: async function* (from) {
+            for (let i = from / 30; i < said; i++) yield { start: i * 30, data: new Uint8Array([i]) }
+          },
+        }
+      },
       close: async () => {},
     }
     const transcriber = { transcribe: async (wav: Uint8Array) => `words ${wav[0]}`, stop: async () => {} }
@@ -949,8 +968,8 @@ describe('cloud placeholders and large files', () => {
     const notes: string[] = []
     const setItemState = store.setItemState.bind(store)
     store.setItemState = (id, state, error) => (error && notes.push(error), setItemState(id, state, error))
-    write('small.txt', 'small')
-    utimesSync(join(dir, 'small.txt'), 1_600_000_000, 1_600_000_000)
+    write('short.m4a', new Uint8Array(100))
+    utimesSync(join(dir, 'short.m4a'), 1_600_000_000, 1_600_000_000)
     write('talk.m4a', new Uint8Array(20_000))
     await indexer.scanSource(source.id)
     await run(indexer)
