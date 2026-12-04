@@ -99,15 +99,38 @@ const SYSTEM = [...PLAIN, 'heic', 'heif', 'webp', 'tif', 'tiff', 'avif', 'psd', 
 const MODEL_SIDE = 640
 const TEXT_SIDE = 3000
 
+/** A read longer than this is logged. One takes a fraction of a second. */
+const SLOW_READ_MS = 5_000
+
+class TimedOut extends Unreadable {}
+
 export class VisionPictures implements PictureReader {
   readonly exts = new Set(SYSTEM)
-  constructor(private helperPath: string, private timeoutMs = 60_000) {}
+  constructor(private helperPath: string, private log: (line: string) => void = () => {}, private timeoutMs = 60_000) {}
 
   async thumbnail(path: string, side: number): Promise<Uint8Array> {
     return (await this.read(path, { text: false, side })).image
   }
 
+  /**
+   * The helper now and then waits on the system for most of a minute over a picture it reads in a fraction of a second
+   * when asked again (seen 14 times in the first twenty minutes of one index, and not once in the 1,100 reads after),
+   * so one that runs out of time is asked once more. What took long is logged: nothing else says that it happened.
+   */
   async read(path: string, opts: { text: boolean; side?: number; signal?: AbortSignal }): Promise<Picture> {
+    const began = Date.now()
+    try {
+      return await this.once(path, opts).catch((err) => {
+        if (!(err instanceof TimedOut)) throw err
+        this.log(`picture not read after ${this.timeoutMs} ms, asked again: ${path}`)
+        return this.once(path, opts)
+      })
+    } finally {
+      if (Date.now() - began > SLOW_READ_MS) this.log(`picture took ${Math.round((Date.now() - began) / 1000)} s to read: ${path}`)
+    }
+  }
+
+  private async once(path: string, opts: { text: boolean; side?: number; signal?: AbortSignal }): Promise<Picture> {
     opts.signal?.throwIfAborted()
     const proc = Bun.spawn([this.helperPath, '--image', path, ...(opts.text ? [] : ['--no-text']), '--size', String(opts.side ?? MODEL_SIDE)], { stdout: 'pipe', stderr: 'pipe' })
     let killedFor: Error | null = null
@@ -117,7 +140,7 @@ export class VisionPictures implements PictureReader {
     }
     const onAbort = () => kill(new Error('picture reading aborted'))
     opts.signal?.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => kill(new Unreadable(`picture not read after ${this.timeoutMs} ms`)), this.timeoutMs)
+    const timer = setTimeout(() => kill(new TimedOut(`picture not read after ${this.timeoutMs} ms`)), this.timeoutMs)
     try {
       const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
       if (killedFor) throw killedFor
@@ -184,9 +207,9 @@ export class FfmpegPictures implements PictureReader {
 }
 
 /** `modelsDir`: where the fetched ffmpeg is kept. It may arrive after this is called; nothing is read before it has. */
-export function defaultPictures(modelsDir?: string): PictureReader {
+export function defaultPictures(modelsDir?: string, log?: (line: string) => void): PictureReader {
   const helper = join(nativeDir(), 'ocr-helper')
-  if (existsSync(helper)) return new VisionPictures(helper)
+  if (existsSync(helper)) return new VisionPictures(helper, log)
   const models = ocrModelDir()
   return new FfmpegPictures(ffmpegPath(modelsDir), models ? new XbergOcr(models) : null)
 }

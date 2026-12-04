@@ -72,7 +72,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   const policy = opts.policy ?? (() => indexingInForce())
   const ocr = defaultOcr()
   // With OCR turned off in the settings no page is read: a scan keeps what text it has, and a note of it.
-  const extractor = opts.extractor ?? createExtractor({ ocr, pictures: defaultPictures(opts.modelsDir), audio: defaultAudio(opts.modelsDir), video: defaultVideo(opts.modelsDir), ocrOn: () => policy().ocr })
+  const extractor = opts.extractor ?? createExtractor({ ocr, pictures: defaultPictures(opts.modelsDir, (line) => log(line)), audio: defaultAudio(opts.modelsDir), video: defaultVideo(opts.modelsDir), ocrOn: () => policy().ocr })
   /** The picture and sound formats to read: none of a kind unless it is turned on and the model has the encoder for it. */
   const media = (): MediaFormats => ({
     pictures: policy().pictures && embedder.embedPictures ? extractor.pictureExts : undefined,

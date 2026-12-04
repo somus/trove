@@ -40,6 +40,25 @@ describe('the text kept from a picture', () => {
     })
   })
 
+  test.skipIf(process.platform === 'win32')('a picture the helper does not answer for in time is asked for once more, and it is logged', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'trove-picture-'))
+    try {
+      // A stand-in that hangs the first time it is run and answers the second; with `always` it hangs every time.
+      const helper = join(dir, 'ocr-helper')
+      const out = JSON.stringify({ jpeg: '', lines: [{ text: 'read at last', confidence: 1 }], width: 640, height: 480 })
+      writeFileSync(helper, `#!/bin/sh\nif [ -e "${dir}/always" ] || [ ! -e "${dir}/ran" ]; then touch "${dir}/ran"; exec sleep 30; fi\ncat <<'EOF'\n${out}\nEOF\n`)
+      chmodSync(helper, 0o755)
+      const logged: string[] = []
+      const pictures = new VisionPictures(helper, (line) => logged.push(line), 300)
+      expect((await pictures.read('slow.jpg', { text: true })).text).toBe('read at last')
+      expect(logged).toEqual(['picture not read after 300 ms, asked again: slow.jpg'])
+      writeFileSync(join(dir, 'always'), '')
+      await expect(pictures.read('stuck.jpg', { text: true })).rejects.toThrow('picture not read after 300 ms')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test.skipIf(process.platform === 'win32')("the helper's lines are what Apple Vision's text is kept from", async () => {
     const dir = mkdtempSync(join(tmpdir(), 'trove-picture-'))
     try {
