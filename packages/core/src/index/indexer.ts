@@ -13,7 +13,7 @@ import { createExtractor, type Extracted, Unreadable } from '../extract/extracto
 import { defaultOcr } from '../extract/ocr.ts'
 import { defaultAudio, HOP_SECONDS, SPEECH_SECONDS } from '../extract/audio.ts'
 import { defaultVideo, FRAME_SECONDS } from '../extract/video.ts'
-import { defaultPictures } from '../extract/picture.ts'
+import { defaultPictures, PICTURE_TIMEOUTS_IN_A_ROW, PictureTimeout } from '../extract/picture.ts'
 import { fileFlags, SF_DATALESS } from '../fs/flags.ts'
 import { hashFile, sameHash, statChanged } from '../fs/hash.ts'
 import { helperVolumes, type VolumeEvent } from '../fs/volumes.ts'
@@ -65,6 +65,8 @@ const PART_NAMES = { speech: 'what is said', picture: 'what it shows', audio: 'h
 class Stopped extends Error {}
 /** The embedder is unavailable: the current entry stays queued, untouched, until it comes back. */
 class EmbedderWait extends Error {}
+/** Pictures are not being read in time, one after another: the current entry stays queued, untouched, until one is. */
+class PicturesWait extends Error {}
 
 export function createIndexer(opts: IndexerOptions): Indexer {
   const { store, embedder } = opts
@@ -87,6 +89,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   const queueWindow = opts.queueWindow ?? 64
   const datalessFlag = opts.datalessFlag ?? SF_DATALESS
   const embedderRetryMs = opts.embedderRetryMs ?? 5_000
+  const picturesRetryMs = opts.picturesRetryMs ?? 60_000
 
   let running = false
   let userPaused = false
@@ -146,6 +149,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   /** Aborted by stop(): kills the extractor child or OCR helper working on the current file. */
   let abort = new AbortController()
   let embedderDown: { error: string; waitMs: number; retryAt: number } | null = null
+  let picturesDown: { waitMs: number; retryAt: number } | null = null
   const watchers = new Map<number, TreeWatcher>()
   const scanning = new Set<number>()
   /** Sources to scan again once the running scan ends; the value is retryErrors. */
@@ -218,7 +222,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   }
 
   function status(): IndexerStatus {
-    const pauseReason = userPaused ? 'user' : (held ?? (backlogWaits && recentOnly ? 'battery' : embedderDown ? 'embedder' : null))
+    const pauseReason = userPaused ? 'user' : (held ?? (backlogWaits && recentOnly ? 'battery' : embedderDown ? 'embedder' : picturesDown ? 'pictures' : null))
     const sources: IndexerStatus['sources'] = {}
     const current = currentPath
     for (const s of store.listSources()) {
@@ -730,6 +734,20 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     changed()
   }
 
+  function notePicturesDown(): void {
+    const waitMs = picturesDown ? Math.min(picturesDown.waitMs * 2, EMBEDDER_RETRY_MAX_MS) : picturesRetryMs
+    picturesDown = { waitMs, retryAt: Date.now() + waitMs }
+    log(`pictures are not being read in time, indexing waits and retries in ${Math.round(waitMs / 1000)} s`)
+    changed()
+  }
+
+  function notePicturesUp(): void {
+    if (!picturesDown) return
+    picturesDown = null
+    log('pictures are read again, indexing resumes')
+    changed()
+  }
+
   async function drainLoop(): Promise<void> {
     while (running) {
       if (paused()) {
@@ -738,6 +756,10 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       }
       if (embedderDown && Date.now() < embedderDown.retryAt) {
         await sleep(embedderDown.retryAt - Date.now())
+        continue
+      }
+      if (picturesDown && Date.now() < picturesDown.retryAt) {
+        await sleep(picturesDown.retryAt - Date.now())
         continue
       }
       const entries = store.peekQueue(queueWindow)
@@ -801,7 +823,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         flush()
         loopError = null
       } catch (e) {
-        if (e instanceof Stopped || e instanceof EmbedderWait) flush()
+        if (e instanceof Stopped || e instanceof EmbedderWait || e instanceof PicturesWait) flush()
         else {
           // A store failure: report it and retry the round later rather than killing the loop.
           loopError = message(e)
@@ -939,6 +961,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       const kept = !timed && (e.reason === REST || staged) ? store.loadExtract(it.id, hash) : null
       const extractStarted = Date.now()
       const extracted = kept ? (JSON.parse(kept) as Extracted) : await extractor.extract(abs, c, { signal: abort.signal, beforePage: waitWhilePaused })
+      if (!kept && extracted?.picture) notePicturesUp()
       const keepExtract = !kept && !timed && Date.now() - extractStarted >= EXTRACT_KEEP_MS
       if (!extracted) {
         writes.push(() => {
@@ -1133,6 +1156,11 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         noteEmbedderDown(err)
         throw new EmbedderWait()
       }
+      // One after another is the system's doing, not the pictures': none uses an attempt, and nothing is read for a while.
+      if (err instanceof PictureTimeout && err.inARow >= PICTURE_TIMEOUTS_IN_A_ROW) {
+        notePicturesDown()
+        throw new PicturesWait()
+      }
       const msg = message(err)
       // A root that went away mid-file is not the file's fault: leave the item for the rescan.
       const rootOk = rootPresent(source) === root
@@ -1195,6 +1223,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
 
   function wake(): void {
     if (embedderDown) embedderDown.retryAt = 0
+    if (picturesDown) picturesDown.retryAt = 0
     kick()
   }
 

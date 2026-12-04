@@ -137,7 +137,7 @@ export function formatSources(status: EngineStatus): string {
 
 export function formatStatus(status: EngineStatus): string {
   const ix = status.indexing
-  const waits = { user: 'paused', battery: 'waiting for mains power', heat: 'waiting for the machine to cool', hours: 'waiting for the hours set', embedder: 'waiting for the model' }
+  const waits = { user: 'paused', battery: 'waiting for mains power', heat: 'waiting for the machine to cool', hours: 'waiting for the hours set', embedder: 'waiting for the model', pictures: 'waiting for the system to read pictures' }
   const state = ix.paused ? (ix.why ? waits[ix.why] : 'paused') : ix.active ? 'indexing' : 'idle'
   const st = status.stats
   const lines = [

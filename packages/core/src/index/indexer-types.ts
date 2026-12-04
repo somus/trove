@@ -11,8 +11,9 @@ export type SourceState = SourceStatus['state']
 export interface IndexerStatus {
   paused: boolean
   /** 'embedder': the embedding server is unavailable; the queue waits and retries with backoff. */
+  /** 'pictures': several pictures in a row were not read in time; the queue waits and retries with backoff. */
   /** 'battery', 'heat' and 'hours' follow the indexing settings (settings.ts). */
-  pauseReason: 'user' | 'battery' | 'heat' | 'hours' | 'embedder' | null
+  pauseReason: 'user' | 'battery' | 'heat' | 'hours' | 'embedder' | 'pictures' | null
   /** Why the embedder cannot be used, while it is unavailable. */
   embedderError: string | null
   /** Work is being done (scanning or draining the queue). */
@@ -67,6 +68,8 @@ export interface IndexerOptions {
   rootCheckMs?: number
   /** First wait after the embedder became unavailable; doubles up to 5 minutes. Default 5 s. */
   embedderRetryMs?: number
+  /** First wait after several pictures in a row were not read in time; doubles up to 5 minutes. Default 60 s. */
+  picturesRetryMs?: number
   /** st_flags bit of a dataless (cloud placeholder) file. Test seam; default SF_DATALESS. */
   datalessFlag?: number
   /** Where a fetched ffmpeg is kept. Default: the models folder of the data directory. */
