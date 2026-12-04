@@ -14,6 +14,8 @@ the index format and settings can change in any release.
   starts: an install with nothing to read fetches nothing.
 - A folder the system does not allow to be read says so on its source, where it looked like an empty one.
 - `trove status` says how far the model download has got.
+- While a model is on its way the app's footer says so and how far it has got, where it said only that
+  indexing was paused.
 
 ## 0.1.1
 

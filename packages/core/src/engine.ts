@@ -153,6 +153,8 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
         },
         // Fetched once there is a use for it: see `modelWanted`.
         true,
+        // How far a download has got is part of the status.
+        () => statusChanged(),
       )
   // With nothing indexed there is nothing for a model to search: queries fall back to keywords, which find nothing.
   const noModel: Embedder = { modelId: 'none', embedDocuments: noIndex, embedQuery: () => Promise.reject(new EmbedderUnavailableError('no model on this device')), stop: async () => {} }

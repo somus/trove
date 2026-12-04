@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { usualFolders } from './folders'
-import { excerptOf, formatSize, parseSnippet, splitMoment, whereLine } from './format'
+import { excerptOf, formatSize, parseSnippet, splitMoment, statusLine, whereLine } from './format'
 import { mergeStable, SearchSession } from './ui/search-session'
 import { FakeEngine } from './dev/fake-engine'
 import { FIXED_NOW, sleep } from './testing/harness'
@@ -103,5 +103,27 @@ describe('the folders setup offers', () => {
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
+  })
+})
+
+describe('the footer while a model is on its way', () => {
+  it('says the model is downloading and how far, where indexing waits for it', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW })
+    const status = await engine.status()
+    await engine.shutdown()
+    const waiting = { ...status, indexing: { ...status.indexing, paused: true, why: 'embedder' as const }, stats: { ...status.stats, items: 500, metaOnly: 100, indexed: 150 } }
+    expect(statusLine({ ...waiting, embedder: { modelId: 'm', ready: false, download: { received: 124_000_000, total: 327_000_000 } } })).toBe('Downloading the model · 124 MB of 327 MB · 250 files wait to be read')
+    expect(statusLine({ ...waiting, embedder: { modelId: 'm', ready: false } })).toBe('Starting the model · 250 files wait to be read')
+    expect(statusLine({ ...waiting, embedder: { modelId: 'm', ready: false, error: 'offline' } })).toStartWith('The model cannot be downloaded')
+    // Paused by the user is still said as that.
+    expect(statusLine({ ...waiting, indexing: { ...waiting.indexing, why: 'user' } })).toStartWith('Indexing paused')
+  })
+
+  it('says so when what reads pictures is downloading and nothing else is going on', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW })
+    const status = await engine.status()
+    await engine.shutdown()
+    const idle = { ...status, sources: status.sources.map((x) => ({ ...x, state: 'idle' as const })) }
+    expect(statusLine({ ...idle, pictures: { state: 'downloading', received: 100_000_000, total: 555_000_000 } })).toBe('Downloading what reads pictures, recordings and videos · 100 MB of 555 MB')
   })
 })

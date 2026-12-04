@@ -26,8 +26,9 @@ export type MediaKind = (typeof MEDIA_KINDS)[number]
  * the background; until then and while the server first warms up, queries fail fast so search falls back to
  * keyword results, and document batches wait. With `hold`, nothing is fetched or started until `begin` is called:
  * a device with nothing to read and no group to search has no use for a model, and is not made to download one.
+ * `onProgress` says when a download has got a percent further.
  */
-export function backgroundEmbedder(dataDir: string, log: (line: string) => void, onReady: () => void, documents = true, onMedia: () => void = () => {}, hold = false) {
+export function backgroundEmbedder(dataDir: string, log: (line: string) => void, onReady: () => void, documents = true, onMedia: () => void = () => {}, hold = false, onProgress: () => void = () => {}) {
   const abort = new AbortController()
   const modelsDir = join(dataDir, 'models')
   /** The encoders the document server runs with; null while pictures and recordings are off or the file is not here yet. */
@@ -79,6 +80,7 @@ export function backgroundEmbedder(dataDir: string, log: (line: string) => void,
             if (shown.get(p.file) === percent) return
             shown.set(p.file, percent)
             log(`downloading ${p.file}: ${percent}%`)
+            onProgress()
           },
         })
       } catch (err) {
@@ -168,13 +170,13 @@ export function backgroundEmbedder(dataDir: string, log: (line: string) => void,
         try {
           if (speechWanted() && !(anyWanted() && !encoders)) {
             // After the encoders, which the files it is made from are read with.
-            speechFetch ??= downloadProgress(missing(SPEECH_FILES), (n) => log(`downloading the model that writes down what is said: ${n}%`))
+            speechFetch ??= downloadProgress(missing(SPEECH_FILES), (n) => (log(`downloading the model that writes down what is said: ${n}%`), onProgress()))
             const files = await ensureSpeech({ modelsDir, signal: abort.signal, onProgress: speechFetch.onProgress })
             speechFetch = null
             if (!transcribed()) continue
             speech = files
           } else {
-            sharedFetch ??= downloadProgress(missing([...(encoders ? [] : [ENCODERS_FILE]), ...(ffmpegWanted() ? [ffmpegFile()] : [])]), (n) => log(`downloading what reads pictures, recordings and videos: ${n}%`))
+            sharedFetch ??= downloadProgress(missing([...(encoders ? [] : [ENCODERS_FILE]), ...(ffmpegWanted() ? [ffmpegFile()] : [])]), (n) => (log(`downloading what reads pictures, recordings and videos: ${n}%`), onProgress()))
             if (!encoders) {
               const path = await ensureEncoders({ modelsDir, signal: abort.signal, onProgress: sharedFetch.onProgress })
               if (sharedFetch.received() >= sharedFetch.total) sharedFetch = null
