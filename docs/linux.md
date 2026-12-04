@@ -24,7 +24,7 @@ X11 and Wayland alike. Its shortcuts use Ctrl where the Mac app uses Command. Co
 
 `install.sh --remove` takes it out again. Its data (the index, the group, the other devices' file
 names and any kept text, copies in progress) is in `~/.local/share/trove`. The daemon downloads the
-embedding model (about 320 MB) on first start; its llama-server needs the system's OpenMP library
+embedding model (about 320 MB) when the first folder is added; its llama-server needs the system's OpenMP library
 (`sudo apt install libgomp1`), and without it files are still found by their names and words. Add a
 folder with `trove add <folder>` and share it with `trove peer share <sourceId>`.
 

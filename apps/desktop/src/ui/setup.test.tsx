@@ -104,6 +104,48 @@ describe('first-run setup', () => {
     await until(() => m.text('setup-download'), (s) => s === 'Downloading 100 MB of 1.6 GB')
   })
 
+  it('a folder inside one of them is left out from its first scan, and one outside it is not taken', async () => {
+    const m = await setup({ folder: '/Users/sam/Documents/Archive' })
+    await m.app.getByTestId('setup-leave-1').click()
+    await until(() => m.exists('setup-error'), Boolean)
+    expect(await m.text('setup-error')).toBe('Choose a folder inside Desktop to leave it out.')
+
+    await m.app.getByTestId('setup-leave-0').click()
+    await until(() => m.text('setup-folder-detail-0'), (d) => d.endsWith('leaves out Archive'))
+    await m.app.getByTestId('setup-next').click()
+    await step(m, 2)
+    const documents = (await m.engine.status()).sources.find((x) => x.source.name === 'Documents')!
+    expect(documents.source.config.excludeGlobs).toEqual(['Archive/**'])
+  })
+
+  it('joins the group of another device with the invite that was copied', async () => {
+    const m = await setup()
+    m.calls.clipboard = ' trove2.fake-invite\n'
+    await m.app.getByTestId('setup-join').click()
+    await until(() => m.text('setup-join-state'), (d) => d.includes('the group of Studio Mac'))
+    expect(await m.exists('setup-join')).toBe(false)
+  })
+
+  it('says which folder the system would not let it read, on every step, until it can', async () => {
+    const m = await setup()
+    await m.app.getByTestId('setup-next').click()
+    await step(m, 2)
+    const desktop = (await m.engine.status()).sources.find((x) => x.source.name === 'Desktop')!.source.id
+    m.engine.setRefused(desktop, 'not allowed to read /Users/sam/Desktop')
+    await until(() => m.exists('setup-refused'), Boolean)
+    expect(await m.text('setup-refused')).toMatch(/not let Trove read Desktop$/)
+    if (process.platform === 'darwin') {
+      await m.app.getByTestId('setup-privacy').click()
+      await until(async () => m.calls.browse.length, Boolean)
+      expect(m.calls.browse[0]).toStartWith('x-apple.systempreferences:')
+    }
+    await m.app.getByTestId('setup-next').click()
+    await step(m, 3)
+    expect(await m.exists('setup-refused')).toBe(true)
+    m.engine.setRefused(desktop, null)
+    await until(async () => !(await m.exists('setup-refused')), Boolean)
+  })
+
   it('says so when another app holds the shortcut', async () => {
     const m = await setup({ hotkeyRegistered: false })
     await m.app.getByTestId('setup-next').click()

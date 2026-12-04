@@ -18,7 +18,7 @@ async function typeAndSettle(m: Awaited<ReturnType<typeof mount>>, query: string
   await sleep(150)
 }
 
-const scenes: Array<Shot & { appearance: Appearance; engine?: () => FakeEngine; view?: 'sources'; setup?: true }> = []
+const scenes: Array<Shot & { appearance: Appearance; engine?: () => FakeEngine; view?: 'sources'; setup?: true; folder?: string }> = []
 /** What first-run setup offers, under the home folder so the paths read the same on every machine. */
 const USUAL = ['Documents', 'Desktop', 'Downloads'].map((name) => ({ name, path: path.join(homedir(), name) }))
 const newInstall = (more: ConstructorParameters<typeof FakeEngine>[0] = {}) => () => new FakeEngine({ now: FIXED_NOW, empty: true, latency: { keyword: 0, hybrid: 0 }, ...more })
@@ -98,6 +98,31 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
 }
+scenes.push({
+  name: 'setup-left-out-dark',
+  appearance: 'dark',
+  setup: true,
+  folder: path.join(homedir(), 'Documents', 'Archive'),
+  engine: newInstall({ embedderReadyAfterMs: Infinity }),
+  run: async (m) => {
+    await until(() => m.exists('setup'), Boolean)
+    await m.app.getByTestId('setup-leave-0').click()
+    await until(() => m.text('setup-folder-detail-0'), (d) => d.endsWith('Archive'))
+  },
+})
+scenes.push({
+  name: 'setup-refused-dark',
+  appearance: 'dark',
+  setup: true,
+  engine: newInstall(),
+  run: async (m) => {
+    await until(() => m.exists('setup'), Boolean)
+    await m.app.getByTestId('setup-next').click()
+    await until(() => m.exists('setup-model'), Boolean)
+    m.engine.setRefused((await m.engine.status()).sources[1]!.source.id, `not allowed to read ${path.join(homedir(), 'Desktop')}`)
+    await until(() => m.exists('setup-refused'), Boolean)
+  },
+})
 scenes.push({
   name: 'setup-shortcut-dark',
   appearance: 'dark',
@@ -234,6 +259,7 @@ for (const scene of scenes) {
     appearance: scene.appearance,
     view: scene.view,
     setup: scene.setup && USUAL,
+    folder: scene.folder,
     engine: scene.engine?.() ?? new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } }),
     connect: scene.name.startsWith('unreachable') ? () => Promise.reject(new Error('not wired')) : undefined,
   })

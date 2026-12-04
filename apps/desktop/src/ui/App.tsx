@@ -215,6 +215,7 @@ export function App(props: AppProps) {
         <SetupView
           t={t}
           conn={conn}
+          actions={actions}
           folders={props.setup?.folders ?? []}
           chooseFolder={chooseFolder}
           hotkey={props.hotkey ?? null}

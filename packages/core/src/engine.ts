@@ -151,6 +151,8 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
           rescanAll()
           transcribeRead()
         },
+        // Fetched once there is a use for it: see `modelWanted`.
+        true,
       )
   // With nothing indexed there is nothing for a model to search: queries fall back to keywords, which find nothing.
   const noModel: Embedder = { modelId: 'none', embedDocuments: noIndex, embedQuery: () => Promise.reject(new EmbedderUnavailableError('no model on this device')), stop: async () => {} }
@@ -342,6 +344,15 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     getItemText: (input) => engine.getItemText(input),
   })
 
+  /**
+   * The model is fetched once there is something for it to do: a folder to read, or a group whose devices are
+   * searched. A new install downloads nothing before one of the two.
+   */
+  const modelWanted = () => {
+    if (store.listSources().length || sharing.inGroup()) managed?.begin()
+  }
+  modelWanted()
+
   const engine: Engine = {
     search: createEngineSearch({ store, searcher, now, timeZone, client, worked, historyOn: () => historyOn, node: sharing.node, awayHits: sharing.awayHits }),
 
@@ -351,18 +362,32 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     },
 
     ...sharing.methods,
+    async peerInvite() {
+      const invite = await sharing.methods.peerInvite()
+      modelWanted()
+      return invite
+    },
+    async peerJoin(input) {
+      const peer = await sharing.methods.peerJoin(input)
+      modelWanted()
+      return peer
+    },
 
     async status() {
       return status()
     },
 
     async addFolder(input) {
+      const exclude = input.exclude ?? []
+      if (!Array.isArray(exclude) || exclude.length > 200 || exclude.some((p) => typeof p !== 'string' || !p.trim())) throw new Error('exclude must be a list of up to 200 glob patterns')
       const source = await addFolderSource(store, input.path, {
         volumes,
         ...(input.name ? { name: input.name } : {}),
         includeCode: input.includeCode ?? false,
+        excludeGlobs: [...new Set(exclude.map((p) => p.trim()))],
       })
       // Scanning a large folder takes a while; callers follow progress through status.
+      modelWanted()
       void indexer.rescan(source.id).catch((err) => log(`scan of ${source.name} failed: ${(err as Error).message}`))
       statusChanged()
       return source

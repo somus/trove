@@ -500,6 +500,12 @@ export interface ParserVocabulary {
 
 // ---------- engine (what the daemon exposes over RPC) ----------
 
+/**
+ * How `SourceStatus.lastError` starts when the folder is there and the system does not let it be listed: on a Mac,
+ * its privacy settings have not allowed it. The folder's path follows.
+ */
+export const NOT_ALLOWED = 'not allowed to read'
+
 export interface SourceStatus {
   source: Source
   volume: Volume
@@ -628,7 +634,8 @@ export interface Engine {
   updates(input: { check?: boolean; now?: boolean }): Promise<UpdateStatus>
   status(): Promise<EngineStatus>
   /** Adds a folder (absolute path) as a source and starts scanning it. */
-  addFolder(input: { path: string; name?: string; includeCode?: boolean }): Promise<Source>
+  /** `exclude`: patterns the folder leaves out from its first scan on, as `setSourceIgnore` sets them later. */
+  addFolder(input: { path: string; name?: string; includeCode?: boolean; exclude?: string[] }): Promise<Source>
   removeSource(input: { id: number }): Promise<void>
   rescanSource(input: { id: number }): Promise<void>
   listContexts(): Promise<Context[]>

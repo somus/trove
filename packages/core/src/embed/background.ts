@@ -24,9 +24,10 @@ export type MediaKind = (typeof MEDIA_KINDS)[number]
 /**
  * The embedding model as the indexer and searcher see it. Model files are resolved (downloaded on first run) in
  * the background; until then and while the server first warms up, queries fail fast so search falls back to
- * keyword results, and document batches wait.
+ * keyword results, and document batches wait. With `hold`, nothing is fetched or started until `begin` is called:
+ * a device with nothing to read and no group to search has no use for a model, and is not made to download one.
  */
-export function backgroundEmbedder(dataDir: string, log: (line: string) => void, onReady: () => void, documents = true, onMedia: () => void = () => {}) {
+export function backgroundEmbedder(dataDir: string, log: (line: string) => void, onReady: () => void, documents = true, onMedia: () => void = () => {}, hold = false) {
   const abort = new AbortController()
   const modelsDir = join(dataDir, 'models')
   /** The encoders the document server runs with; null while pictures and recordings are off or the file is not here yet. */
@@ -58,12 +59,15 @@ export function backgroundEmbedder(dataDir: string, log: (line: string) => void,
 
   const closed = new Promise<never>((_, reject) => abort.signal.addEventListener('abort', () => reject(new Closed())))
   closed.catch(() => {})
+  const begun = Promise.withResolvers<void>()
+  if (!hold) begun.resolve()
 
   /** The whole percent last logged of each file of the model. */
   const shown = new Map<string, number>()
   /** The files of the model that are on their way: the bytes here and the size of each. */
   const arriving = new Map<string, { received: number; total: number }>()
   const files = (async () => {
+    await Promise.race([begun.promise, closed])
     for (;;) {
       try {
         return await ensureModel({
@@ -155,6 +159,11 @@ export function backgroundEmbedder(dataDir: string, log: (line: string) => void,
       }
     }
     fetching ??= (async () => {
+      try {
+        await Promise.race([begun.promise, closed])
+      } catch {
+        return
+      }
       while ((anyWanted() && (!encoders || ffmpegWanted())) || speechWanted()) {
         try {
           if (speechWanted() && !(anyWanted() && !encoders)) {
@@ -264,5 +273,5 @@ export function backgroundEmbedder(dataDir: string, log: (line: string) => void,
     }
     return { received, total }
   }
-  return { embedder, transcriber, ready: () => ready, error: () => downloadError, download, close, setMedia, media }
+  return { embedder, transcriber, ready: () => ready, error: () => downloadError, download, begin: () => begun.resolve(), close, setMedia, media }
 }

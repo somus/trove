@@ -71,18 +71,6 @@ archive again. The daily check, `trove update` and the app's Install button are 
 A way to search the group from a phone or a browser, answered by the devices that hold the files. A
 phone would join the group as a device that shares nothing.
 
-### A first-run setup
-
-A new install opens on a setup of three steps: the folders to search, what is read and its downloads
-with how far they have got, and the shortcut with a try of it (see [usage.md](usage.md#first-run)). What is left:
-
-- Say what to leave out of a folder as it is chosen. Today the step names what every folder leaves out.
-- The model download waits for a yes. Today it starts with the daemon, and setup shows it.
-- On macOS, the folders that need permission are asked for here, with the reason, in place of a
-  system prompt in the middle of indexing.
-- A few queries to try over what has been indexed so far, as setup ends.
-- A device joining a group can paste its invite here.
-
 ### Tailscale
 
 Devices in a group can already reach each other over a tailnet, with the relays off and each device's

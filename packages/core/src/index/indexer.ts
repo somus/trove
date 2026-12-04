@@ -22,6 +22,7 @@ import { indexingInForce } from '../settings.ts'
 import { type TreeWatcher, watchTree } from '../fs/watcher.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
 import type { ChunkInput, ItemKind, ItemStat, ItemState, MediaProgress, QueueEntry, QueueOp, Source, StoredVector } from '../types.ts'
+import { NOT_ALLOWED } from '../types.ts'
 import { datasetFiles, mediaKindOf } from './dataset.ts'
 import { pmsetPower, shouldPauseForPower, thermalPressure, withinHours } from './power.ts'
 import { addDirs, entryOf, folderOf, message, probe, statOf, under } from './fs-probe.ts'
@@ -569,6 +570,8 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     if (failedDirs.length) {
       const sample = failedDirs.slice(0, 3).map((d) => `${d.rel || '.'} (${d.code})`).join(', ')
       log(`scan of ${source.name}: could not read ${failedDirs.length} folder(s), their items are kept: ${sample}`)
+      // The folder itself is there and may not be listed: said on the source, where an empty folder would look the same.
+      if (!folders && failedDirs.some((d) => d.rel === '' && (d.code === 'EPERM' || d.code === 'EACCES'))) lastError.set(source.id, `${NOT_ALLOWED} ${root}`)
     }
     result.deleted = deletes.length
     await enqueue(source.id, deletes, upserts)

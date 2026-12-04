@@ -69,8 +69,8 @@ Under `packages/core/src`:
 
 On start the engine compares the stored embedding model id with the current one. On a mismatch it
 drops every vector, marks indexed items pending and queues them again, so vectors from two models
-are never mixed. Keyword search works the whole time; the first start downloads the model in the
-background and `status().embedder.ready` turns true once the server has warmed up.
+are never mixed. Keyword search works the whole time; the model is downloaded in the
+background once there is a folder to read or a group to search, and `status().embedder.ready` turns true once the server has warmed up.
 
 ## Schema (SQLite 3.54 with FTS5, WAL)
 

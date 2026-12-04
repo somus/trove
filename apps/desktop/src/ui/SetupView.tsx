@@ -1,34 +1,38 @@
 /**
- * What a new install opens on: the folders to search, the model that is on its way, and the shortcut, one step at a
- * time. Every step can be passed over and the whole of it skipped: each is also in Settings.
+ * What a new install opens on: the folders to search, what is read in them and the downloads that takes, and the
+ * shortcut, one step at a time. Every step can be passed over and the whole of it skipped: each is also in Settings.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { homedir } from 'node:os'
-import { basename } from 'node:path'
+import { basename, relative, sep } from 'node:path'
 import type { KeyEvent } from '@gpuix/react'
+import { NOT_ALLOWED, type MediaStatus } from '@trove/core/types'
 
+import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
 import { formatSize } from '../format'
-import { MACHINE } from '../platform'
+import { MAC, MACHINE } from '../platform'
 import { TYPE, type Theme } from '../theme'
 import type { HotkeyInfo } from './App'
 import { Badge, Button, Card, Checkbox, ProgressBar, SettingRow, StatusDot, Switch } from './components'
 import { MEDIA_DOWNLOAD, useIndexing } from './IndexingSection'
 import type { Connection } from './use-engine'
-import type { MediaStatus } from '@trove/core/types'
 
 const STEPS = ['Choose the folders to search', 'Choose what Trove reads', 'Show Trove from anywhere'] as const
-/** How often the second step asks how far the downloads have got: the engine says nothing of them by itself. */
-const DOWNLOAD_POLL_MS = 1000
-
+/** How often setup asks how far the downloads and the first scans have got: the engine says nothing of them by itself. */
+const POLL_MS = 1000
+/** Where a Mac lists the folders each app may read. */
+const PRIVACY_SETTINGS = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
 /** A card keeps this much to its sides; the sentences around it line up with it. */
 const INSET = { paddingLeft: 16, paddingRight: 16 }
 
-type Row = UsualFolder & { on: boolean }
+/** `leftOut`: the folders inside it that are not searched, as paths from it. */
+type Row = UsualFolder & { on: boolean; leftOut: string[] }
 
 type Props = {
   t: Theme
   conn: Connection
+  actions: Actions
   /** The folders offered, all ticked. */
   folders: UsualFolder[]
   chooseFolder: () => Promise<string | null>
@@ -41,34 +45,42 @@ type Props = {
   onDone: () => void
 }
 
-const tilde = (path: string) => (path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path)
+const tilde = (path: string) => (path.startsWith(`${homedir()}${sep}`) ? `~${path.slice(homedir().length)}` : path)
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-export function SetupView({ t, conn, folders, chooseFolder, hotkey, onChangeHotkey, summon, onDone }: Props) {
+export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onChangeHotkey, summon, onDone }: Props) {
   const [step, setStep] = useState(0)
-  const [rows, setRows] = useState<Row[]>(() => folders.map((f) => ({ ...f, on: true })))
-  /** The folders that are sources already: going back and on again does not add them twice. */
-  const [added, setAdded] = useState<string[]>([])
+  const [rows, setRows] = useState<Row[]>(() => folders.map((f) => ({ ...f, on: true, leftOut: [] })))
+  /** The folders that are sources already, and the source of each: going back and on again does not add them twice. */
+  const [added, setAdded] = useState<Record<string, number>>({})
+  /** The device whose group this one joined here. */
+  const [joined, setJoined] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** How often the panel had been shown when the shortcut step opened. */
   const shownBefore = useRef(summon)
 
+  const engine = conn.engine
   const status = conn.status
   const embedder = status?.embedder
   const refreshStatus = conn.refreshStatus
-  const indexing = useIndexing(conn.engine)
+  const indexing = useIndexing(engine)
   /** What is on its way: the model, what reads pictures, recordings and videos (one download for the three), and what writes down what is said. */
   const arriving = [
     embedder?.download,
     [status?.pictures, status?.audio, status?.video].find((m) => m?.state === 'downloading'),
     status?.transcripts?.state === 'downloading' ? status.transcripts : undefined,
   ].filter((d): d is MediaStatus | { received: number; total: number } => d !== undefined)
-  const waiting = arriving.length > 0 || !embedder?.ready
+  /** A folder added here that cannot be read: on a Mac, one the system was told not to let Trove into. */
+  const refused = status?.sources.find((s) => Object.values(added).includes(s.source.id) && s.state === 'error' && s.lastError)
+  const hasSources = (status?.sources.length ?? 0) > 0
+  // The model is fetched once there is a folder or a group; before that there is nothing to wait for.
+  const waiting = Object.keys(added).length > 0 && (arriving.length > 0 || !embedder?.ready || status?.sources.some((s) => s.state === 'scanning') === true)
   useEffect(() => {
-    if (step !== 1 || !waiting) return
-    const timer = setInterval(() => void refreshStatus(), DOWNLOAD_POLL_MS)
+    if (!waiting) return
+    const timer = setInterval(() => void refreshStatus(), POLL_MS)
     return () => clearInterval(timer)
-  }, [step, waiting, refreshStatus])
+  }, [waiting, refreshStatus])
 
   /**
    * Takes effect at once, as the same switch in Settings does: the download starts, and the folders are scanned again.
@@ -76,7 +88,6 @@ export function SetupView({ t, conn, folders, chooseFolder, hotkey, onChangeHotk
    */
   const changes = useRef(Promise.resolve())
   const read = (kind: 'pictures' | 'audio' | 'video' | 'transcripts') => {
-    const engine = conn.engine
     if (!engine) return
     setError(null)
     changes.current = changes.current
@@ -86,32 +97,53 @@ export function SetupView({ t, conn, folders, chooseFolder, hotkey, onChangeHotk
         indexing.refresh()
         await refreshStatus()
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => setError(message(e)))
   }
 
   const addAnother = async () => {
     const path = await chooseFolder()
     if (!path) return
-    setRows((now) => (now.some((r) => r.path === path) ? now : [...now, { name: basename(path), path, on: true }]))
+    setRows((now) => (now.some((r) => r.path === path) ? now : [...now, { name: basename(path), path, on: true, leftOut: [] }]))
+  }
+
+  /** A folder inside `row`, chosen as any folder is, that its scan leaves out. */
+  const leaveOut = async (row: Row) => {
+    setError(null)
+    const path = await chooseFolder()
+    if (!path) return
+    const inside = relative(row.path, path).split(sep).join('/')
+    if (!inside || inside.startsWith('..')) return setError(`Choose a folder inside ${row.name} to leave it out.`)
+    setRows((now) => now.map((r) => (r.path === row.path && !r.leftOut.includes(inside) ? { ...r, leftOut: [...r.leftOut, inside] } : r)))
+  }
+
+  /** The invite is long: it comes from the clipboard, as in Settings. */
+  const join = async () => {
+    if (!engine) return
+    setError(null)
+    try {
+      setJoined((await engine.peerJoin({ invite: (await actions.paste()).trim() })).name)
+      await refreshStatus()
+    } catch (e) {
+      setError(message(e))
+    }
   }
 
   const addFolders = async () => {
-    if (!conn.engine) return
+    if (!engine) return
     setBusy(true)
     setError(null)
-    const done = [...added]
+    const done = { ...added }
     const failed: string[] = []
     for (const row of rows) {
-      if (!row.on || done.includes(row.path)) continue
+      if (!row.on || row.path in done) continue
       try {
-        await conn.engine.addFolder({ path: row.path })
-        done.push(row.path)
+        done[row.path] = (await engine.addFolder({ path: row.path, ...(row.leftOut.length ? { exclude: row.leftOut.map((f) => `${f}/**`) } : {}) })).id
       } catch (e) {
-        failed.push(`${row.name}: ${e instanceof Error ? e.message : String(e)}`)
+        failed.push(`${row.name}: ${message(e)}`)
       }
     }
     setAdded(done)
-    await conn.refreshStatus().catch(() => {})
+    await refreshStatus().catch(() => {})
     setBusy(false)
     if (failed.length) setError(failed.join(' · '))
     else setStep(1)
@@ -132,32 +164,42 @@ export function SetupView({ t, conn, folders, chooseFolder, hotkey, onChangeHotk
     event.preventDefault()
   }
 
-  const chosen = rows.filter((r) => r.on && !added.includes(r.path)).length
-  let body
-  /** Beside the buttons: how far the downloads have got. */
+  const sentence = (text: string, opts: { color?: string; testId?: string } = {}) => (
+    <text testId={opts.testId} style={{ color: opts.color ?? t.secondary, fontSize: TYPE.small, lineHeight: 18, ...INSET }}>{text}</text>
+  )
+  const chosen = rows.filter((r) => r.on && !(r.path in added)).length
+  /** What the step shows, one under another; the list scrolls when a step has more than fits. */
+  let body: ReactNode[]
+  /** Beside the buttons: what the next click does, or how far the downloads have got. */
   let foot: ReactNode = null
   if (step === 0) {
-    body = (
-      <>
-        <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 18, ...INSET }}>{`Trove reads the files in these folders so you can find them by name, by the words inside and by what they are about. They are read on this ${MACHINE} and nothing in them leaves it.`}</text>
-        <Card t={t}>
-          {rows.map((row, i) => (
-            <SettingRow key={row.path} t={t} testId={`setup-folder-${i}`} title={row.name} detail={tilde(row.path)}>
-              {added.includes(row.path) ? (
-                <StatusDot t={t} tone="ok" label="Added" testId={`setup-added-${i}`} />
-              ) : (
+    body = [
+      sentence(`Trove reads the files in these folders on this ${MACHINE}, and nothing in them leaves it.${MAC ? ' macOS asks before Trove may read some of them: allow each one, or nothing in it is found.' : ''}`),
+      <Card t={t}>
+        {rows.map((row, i) => (
+          <SettingRow key={row.path} t={t} testId={`setup-folder-${i}`} title={row.name} detail={`${tilde(row.path)}${row.leftOut.length ? ` · leaves out ${row.leftOut.join(', ')}` : ''}`} detailTestId={`setup-folder-detail-${i}`}>
+            {row.path in added ? (
+              <StatusDot t={t} tone="ok" label="Added" testId={`setup-added-${i}`} />
+            ) : (
+              <>
+                {row.leftOut.length > 0 && <Button t={t} testId={`setup-leave-clear-${i}`} label="Clear" onClick={() => setRows((now) => now.map((r) => (r.path === row.path ? { ...r, leftOut: [] } : r)))} />}
+                <Button t={t} testId={`setup-leave-${i}`} label="Leave Out…" onClick={() => void leaveOut(row)} />
                 <Checkbox t={t} testId={`setup-pick-${i}`} label={`Search ${row.name}`} checked={row.on} onToggle={() => setRows((now) => now.map((r) => (r.path === row.path ? { ...r, on: !r.on } : r)))} />
-              )}
-            </SettingRow>
-          ))}
-          <SettingRow t={t} title="Another folder" detail="Any folder, or a drive.">
-            <Button t={t} testId="setup-add" label="Choose…" onClick={() => void addAnother()} />
+              </>
+            )}
           </SettingRow>
-        </Card>
-        {error && <text testId="setup-error" style={{ color: t.danger, fontSize: TYPE.small, lineHeight: 17, ...INSET }}>{error}</text>}
-        <text testId="setup-left-out" style={{ color: t.tertiary, fontSize: TYPE.small, lineHeight: 18, ...INSET }}>Left out of every folder: hidden files, dependency and cache folders, and what code projects build. The rules are in Settings, and each folder lists what it left out.</text>
-      </>
-    )
+        ))}
+        <SettingRow t={t} title="Another folder" detail="Any folder, or a drive.">
+          <Button t={t} testId="setup-add" label="Choose…" onClick={() => void addAnother()} />
+        </SettingRow>
+        <SettingRow t={t} title="Your other devices" detail={joined ? `This ${MACHINE} searches the group of ${joined}, with folders of its own or without.` : 'To search the files on them from here, copy an invite on one of them and join its group.'} detailTestId="setup-join-state">
+          {joined ? <StatusDot t={t} tone="ok" label="Joined" /> : <Button t={t} testId="setup-join" label="Join with Copied Invite" onClick={() => void join()} />}
+        </SettingRow>
+      </Card>,
+      ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
+      sentence('Left out of every folder: hidden files, dependency and cache folders, and what code projects build. The rules are in Settings, and each folder lists what it left out.', { color: t.tertiary, testId: 'setup-left-out' }),
+    ]
+    if (chosen && !embedder?.ready && !hasSources) foot = <text testId="setup-starts" style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>Starts a download of about 330 MB</text>
   } else if (step === 1) {
     const on = indexing.settings?.inForce
     const more = (first: boolean) => (first ? `${MEDIA_DOWNLOAD} more to download.` : 'No further download.')
@@ -169,6 +211,15 @@ export function SetupView({ t, conn, folders, chooseFolder, hotkey, onChangeHotk
         <Switch t={t} testId={`setup-read-${key}`} label={title} checked={on?.[key] ?? false} onToggle={() => read(key)} />
       </SettingRow>
     )
+    const model = embedder?.ready
+      ? (['ok', 'Ready'] as const)
+      : embedder?.error
+        ? (['warn', 'Waiting'] as const)
+        : embedder?.download
+          ? (['busy', 'Downloading'] as const)
+          : hasSources || joined
+            ? (['busy', 'Getting ready'] as const)
+            : (['idle', 'Starts with a folder'] as const)
     foot = failed ? (
       <text testId="setup-download" style={{ color: t.warn, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{`A download failed and is tried again: ${failed}`}</text>
     ) : arriving.length ? (
@@ -177,50 +228,62 @@ export function SetupView({ t, conn, folders, chooseFolder, hotkey, onChangeHotk
         <text testId="setup-download" style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{`Downloading ${formatSize(received)} of ${formatSize(total)}`}</text>
       </>
     ) : null
-    body = (
-      <>
-        <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 18, ...INSET }}>{`Every file is found by its name. To find one by what is in it, Trove runs models on this ${MACHINE}, each downloaded once. Search by name and by words works meanwhile.`}</text>
-        <Card t={t}>
-          <SettingRow t={t} title="Documents, PDFs and text" detail="By their words and by what they are about. About 330 MB.">
-            {embedder?.ready ? <StatusDot t={t} tone="ok" label="Ready" testId="setup-model" /> : embedder?.error ? <StatusDot t={t} tone="warn" label="Waiting" testId="setup-model" /> : <StatusDot t={t} tone="busy" label={embedder?.download ? 'Downloading' : 'Getting ready'} testId="setup-model" />}
-          </SettingRow>
-          {kind('pictures', 'Pictures', `By what they show and the text in them. ${more(true)}`)}
-          {kind('audio', 'Recordings', `By how they sound. ${more(!on?.pictures)}`)}
-          {kind('video', 'Videos', `By what they show and how they sound. ${more(!on?.pictures && !on?.audio)}`)}
-          {kind('transcripts', 'Write down what is said', on?.audio || on?.video ? 'In recordings and videos, so they are found by their words. 1.0 GB more to download.' : 'Does nothing while recordings and videos are off.', { indent: true, dim: !on?.audio && !on?.video })}
-        </Card>
-        {error && <text testId="setup-error" style={{ color: t.danger, fontSize: TYPE.small, lineHeight: 17, ...INSET }}>{error}</text>}
-        <text style={{ color: t.tertiary, fontSize: TYPE.small, lineHeight: 18, ...INSET }}>All of this can be changed in Settings. Besides these downloads, Trove only asks GitHub once a day for a new release.</text>
-      </>
-    )
+    body = [
+      sentence(`Every file is found by its name. To find one by what is in it, Trove runs models on this ${MACHINE}, each downloaded once. Search by name and by words works meanwhile.`),
+      <Card t={t}>
+        <SettingRow t={t} title="Documents, PDFs and text" detail="By their words and by what they are about. About 330 MB.">
+          <StatusDot t={t} tone={model[0]} label={model[1]} testId="setup-model" />
+        </SettingRow>
+        {kind('pictures', 'Pictures', `By what they show and the text in them. ${more(true)}`)}
+        {kind('audio', 'Recordings', `By how they sound. ${more(!on?.pictures)}`)}
+        {kind('video', 'Videos', `By what they show and how they sound. ${more(!on?.pictures && !on?.audio)}`)}
+        {kind('transcripts', 'Write down what is said', on?.audio || on?.video ? 'In recordings and videos, so they are found by their words. 1.0 GB more to download.' : 'Does nothing while recordings and videos are off.', { indent: true, dim: !on?.audio && !on?.video })}
+      </Card>,
+      ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
+      sentence('All of this can be changed in Settings. Besides these downloads, Trove only asks GitHub once a day for a new release.', { color: t.tertiary }),
+    ]
   } else {
     const tried = summon > shownBefore.current
-    body = (
+    body = [
+      sentence('A shortcut shows this panel over whatever you are working in, and hides it again.'),
+      <Card t={t}>
+        <SettingRow t={t} titleTestId="setup-hotkey" title={hotkey?.label ?? 'Not set'} detail={onChangeHotkey ? 'Works in any app.' : undefined}>
+          {hotkey && !hotkey.registered && <Badge t={t} tone="warn" label="Taken by another app" testId="setup-hotkey-taken" />}
+          {onChangeHotkey && <Button t={t} testId="setup-change-hotkey" label="Change" onClick={onChangeHotkey} />}
+        </SettingRow>
+      </Card>,
+      ...(onChangeHotkey && hotkey
+        ? [sentence(tried ? 'The shortcut works.' : hotkey.registered ? `Try it: press ${hotkey.label} to hide Trove, and again to bring it back.` : `Another app holds ${hotkey.label}. Choose a different one.`, { color: tried ? t.ok : t.secondary, testId: 'setup-try' })]
+        : []),
+      sentence(`Next is the search itself, with a few searches to try over what Trove has read so far${hasSources ? '' : ', once there is a folder'}.`, { color: t.tertiary }),
+    ]
+  }
+  // A folder that cannot be read is said on every step, in place of what the step has there: it is the one thing to act on.
+  if (refused) {
+    const notAllowed = refused.lastError!.startsWith(NOT_ALLOWED)
+    foot = (
       <>
-        <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 18, ...INSET }}>A shortcut shows this panel over whatever you are working in, and hides it again.</text>
-        <Card t={t}>
-          <SettingRow t={t} titleTestId="setup-hotkey" title={hotkey?.label ?? 'Not set'} detail={onChangeHotkey ? 'Works in any app.' : undefined}>
-            {hotkey && !hotkey.registered && <Badge t={t} tone="warn" label="Taken by another app" testId="setup-hotkey-taken" />}
-            {onChangeHotkey && <Button t={t} testId="setup-change-hotkey" label="Change" onClick={onChangeHotkey} />}
-          </SettingRow>
-        </Card>
-        {onChangeHotkey && hotkey && (
-          <text testId="setup-try" style={{ color: tried ? t.ok : t.secondary, fontSize: TYPE.small, lineHeight: 18, ...INSET }}>
-            {tried ? 'The shortcut works.' : hotkey.registered ? `Try it: press ${hotkey.label} to hide Trove, and again to bring it back.` : `Another app holds ${hotkey.label}. Choose a different one.`}
-          </text>
-        )}
+        <text testId="setup-refused" style={{ color: t.warn, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+          {notAllowed ? `${MAC ? 'macOS has' : 'The system has'} not let Trove read ${refused.source.name}` : `${refused.source.name}: ${refused.lastError}`}
+        </text>
+        {MAC && notAllowed && <Button t={t} testId="setup-privacy" label="Privacy Settings" onClick={() => void actions.browse(PRIVACY_SETTINGS).catch((e) => setError(message(e)))} />}
+        <Button t={t} testId="setup-retry" label="Try Again" onClick={() => void engine?.rescanSource({ id: refused.source.id }).then(refreshStatus, (e) => setError(message(e)))} />
       </>
     )
   }
 
   return (
     <div testId="setup" tabIndex={0} autoFocus onKeyDown={onKeyDown} style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 26, paddingLeft: 30, paddingRight: 30, flexShrink: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 26, paddingBottom: 14, paddingLeft: 30, paddingRight: 30, flexShrink: 0 }}>
         <text testId="setup-title" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, flexGrow: 1 }}>{STEPS[step]}</text>
         <text testId="setup-step" style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{`Step ${step + 1} of ${STEPS.length}`}</text>
         <ProgressBar t={t} value={(step + 1) / STEPS.length} />
       </div>
-      <div style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', gap: 14, paddingTop: 14, paddingLeft: 14, paddingRight: 14, minHeight: 0, overflow: 'hidden' }}>{body}</div>
+      <virtual-list key={step} style={{ flexGrow: 1, minHeight: 0, paddingLeft: 14, paddingRight: 14, scrollbarColor: t.scrollbar, scrollbarWidth: 5 }}>
+        {body.map((part, i) => (
+          <div key={i} style={{ width: '100%', display: 'flex', flexDirection: 'column', paddingBottom: 14 }}>{part}</div>
+        ))}
+      </virtual-list>
       <div style={{ borderTopWidth: 1, borderColor: t.separator, display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, height: 48, paddingLeft: 30, paddingRight: 30, flexShrink: 0 }}>
         <Button t={t} testId="setup-skip" label="Skip Setup" onClick={onDone} />
         <div style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10, paddingLeft: 8, paddingRight: 8 }}>{foot}</div>
