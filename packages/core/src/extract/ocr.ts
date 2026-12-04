@@ -61,9 +61,14 @@ function toRanges(pages: number[]): [number, number][] {
   return out
 }
 
+/** What a page is given while the system may be making its models ready: see VisionPictures.read (picture.ts). */
+const PAGE_MS_COLD = 300_000
+
 export class VisionOcr implements OcrEngine {
   readonly name = 'apple-vision'
-  constructor(private helperPath: string, private timeoutMsPerPage = 60_000) {}
+  /** A page has been read since this began, or since one ran out of time, so the system has its models ready. */
+  private warm = false
+  constructor(private helperPath: string, private timeoutMsPerPage = 60_000, private coldTimeoutMsPerPage = PAGE_MS_COLD) {}
 
   async ocrPdf(path: string, pages: number[], opts: OcrOptions = {}): Promise<OcrPage[]> {
     opts.signal?.throwIfAborted()
@@ -89,11 +94,18 @@ export class VisionOcr implements OcrEngine {
         if (killedFor) throw killedFor
         proc.stdin.write('\n')
         await proc.stdin.flush()
-        // The first request for a language can take 30 to 60 s while Vision loads its model.
-        const timer = setTimeout(() => kill(new Error(`ocr-helper timed out after ${this.timeoutMsPerPage} ms on one page`)), this.timeoutMsPerPage)
+        // The system makes its models ready on the first request, which takes a minute or two, and starts again when
+        // the helper is stopped before it is done. So the first page is given longer, and so is the first after a page
+        // ran out of time, which is what the models having gone from where they are kept looks like.
+        const allowed = this.warm ? this.timeoutMsPerPage : this.coldTimeoutMsPerPage
+        const timer = setTimeout(() => {
+          this.warm = false
+          kill(new Error(`ocr-helper timed out after ${allowed} ms on one page`))
+        }, allowed)
         const line = await lines.next()
         clearTimeout(timer)
         if (killedFor) throw killedFor
+        if (!line.done) this.warm = true
         if (line.done) {
           // Pages past the end of the document are skipped by the helper, which then exits normally.
           const code = await proc.exited

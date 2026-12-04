@@ -18,7 +18,8 @@ the index format and settings can change in any release.
   so the system never finished and every picture waited again. The first picture is now given five
   minutes. After that one not read within five seconds is put back in the queue and tried again later,
   and when five in a row are not read indexing waits a minute, then longer, and gives the next one
-  five minutes again. Each is named in the log.
+  five minutes again. Each is named in the log. A scanned PDF is given the same five minutes for its
+  first page, and for the first page after one was not read within a minute.
 - The model is downloaded when the first folder is added or a group is joined, not when the daemon first
   starts: an install with nothing to read fetches nothing.
 - A folder the system does not allow to be read says so on its source, where it looked like an empty one.
