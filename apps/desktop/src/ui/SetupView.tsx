@@ -2,7 +2,7 @@
  * What a new install opens on: the folders to search, what is read in them and the downloads that takes, and the
  * shortcut, one step at a time. Every step can be passed over and the whole of it skipped: each is also in Settings.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { homedir } from 'node:os'
 import { basename, relative, sep } from 'node:path'
 import type { KeyEvent } from '@gpuix/react'
@@ -19,8 +19,6 @@ import { MEDIA_DOWNLOAD, useIndexing } from './IndexingSection'
 import type { Connection } from './use-engine'
 
 const STEPS = ['Choose the folders to search', 'Choose what Trove reads', 'Show Trove from anywhere'] as const
-/** How often setup asks how far the downloads and the first scans have got: the engine says nothing of them by itself. */
-const POLL_MS = 1000
 /** Where a Mac lists the folders each app may read. */
 const PRIVACY_SETTINGS = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
 /** A card keeps this much to its sides; the sentences around it line up with it. */
@@ -74,14 +72,6 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
   /** A folder added here that cannot be read: on a Mac, one the system was told not to let Trove into. */
   const refused = status?.sources.find((s) => Object.values(added).includes(s.source.id) && s.state === 'error' && s.lastError)
   const hasSources = (status?.sources.length ?? 0) > 0
-  // The model is fetched once there is a folder or a group; before that there is nothing to wait for.
-  const waiting = Object.keys(added).length > 0 && (arriving.length > 0 || !embedder?.ready || status?.sources.some((s) => s.state === 'scanning') === true)
-  useEffect(() => {
-    if (!waiting) return
-    const timer = setInterval(() => void refreshStatus(), POLL_MS)
-    return () => clearInterval(timer)
-  }, [waiting, refreshStatus])
-
   /**
    * Takes effect at once, as the same switch in Settings does: the download starts, and the folders are scanned again.
    * One change after another, each made to the settings as they then are: two switches clicked in a row both hold.

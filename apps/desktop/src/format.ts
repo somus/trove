@@ -100,6 +100,13 @@ export function excerptOf(text: string, snippet: string, charStart: number): str
 export function statusLine(status: EngineStatus): string {
   const s = status.stats
   if (!status.sources.length) return 'No sources yet'
+  // Nothing is read before the model is here: how far it has got says more than "paused".
+  if (status.indexing.paused && status.indexing.why === 'embedder') {
+    const { download, error } = status.embedder
+    const waits = `${formatCount(s.items - s.metaOnly - s.indexed)} files wait to be read`
+    if (error) return `The model cannot be downloaded and is tried again · ${waits}`
+    return download ? `Downloading the model · ${formatSize(download.received)} of ${formatSize(download.total)} · ${waits}` : `Starting the model · ${waits}`
+  }
   if (status.indexing.paused) return `Indexing paused · ${formatCount(s.indexed)} of ${formatCount(s.items - s.metaOnly)} files indexed`
   const busy = status.sources.find((x) => x.state === 'scanning' || x.state === 'indexing')
   if (busy?.state === 'scanning') return `Scanning ${busy.source.name} · ${formatCount(busy.items)} found`
@@ -110,6 +117,9 @@ export function statusLine(status: EngineStatus): string {
     const now = media && currentPath ? `${clock(media.second)}${media.duration ? ` of ${clock(media.duration)} in` : ' into'} ${basename(currentPath)}` : eta === null ? busy.source.name : formatEtaLater(eta, etaLater)
     return `Indexing ${formatCount(s.indexed)} of ${formatCount(s.items - s.metaOnly)} files · ${now}`
   }
+  // What reads pictures, recordings and videos, or writes down what is said, is on its way: such files wait for it.
+  const fetching = [status.pictures, status.audio, status.video, status.transcripts].find((m) => m?.state === 'downloading')
+  if (fetching) return fetching.error ? `A download failed and is tried again · ${formatCount(s.items)} items` : `Downloading what reads pictures, recordings and videos · ${formatSize(fetching.received ?? 0)} of ${formatSize(fetching.total ?? 0)}`
   return `Up to date · ${formatCount(s.items)} items`
 }
 
