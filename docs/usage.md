@@ -28,9 +28,11 @@ The app opens a new install on a setup of three steps. Each can be passed over, 
 all of it for later: folders are added from the panel, and the rest is in Settings.
 
 1. **Folders.** Documents, Desktop and Downloads are offered and ticked, those of them that exist, and
-   any other folder or a drive can be chosen.
-2. **The model.** Search by meaning needs a model of about 330 MB, downloaded once. The step shows how
-   far it has got; search by name and by words works meanwhile.
+   any other folder or a drive can be chosen. It says what every folder leaves out.
+2. **What is read.** Documents are read with a model of about 330 MB, downloaded once. Pictures,
+   recordings, videos and writing down what is said are off and can be switched on here, each with the
+   size of its download ([settings.md](settings.md) has what each costs). The step shows how far the
+   downloads have got; search by name and by words works meanwhile.
 3. **The shortcut.** On macOS the shortcut that shows the panel can be changed and tried, and the step
    says when another app holds it. On Linux and Windows it says where the key is set.
 

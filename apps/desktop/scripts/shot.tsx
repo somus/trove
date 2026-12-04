@@ -82,17 +82,22 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
 }
-scenes.push({
-  name: 'setup-model-dark',
-  appearance: 'dark',
-  setup: true,
-  engine: newInstall({ embedderReadyAfterMs: Infinity, modelDownload: { received: 124_000_000, total: 327_000_000 } }),
-  run: async (m) => {
-    await until(() => m.exists('setup'), Boolean)
-    await m.app.getByTestId('setup-next').click()
-    await until(() => m.exists('setup-model'), Boolean)
-  },
-})
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `setup-read-${appearance}`,
+    appearance,
+    setup: true,
+    engine: newInstall({ embedderReadyAfterMs: Infinity, modelDownload: { received: 124_000_000, total: 327_000_000 } }),
+    run: async (m) => {
+      await until(() => m.exists('setup'), Boolean)
+      await m.app.getByTestId('setup-next').click()
+      await until(() => m.exists('setup-model'), Boolean)
+      m.engine.setMediaDownload({ received: 60_000_000 })
+      await m.app.getByTestId('setup-read-pictures').click()
+      await until(() => m.text('setup-download'), (s) => s.includes('882 MB'))
+    },
+  })
+}
 scenes.push({
   name: 'setup-shortcut-dark',
   appearance: 'dark',

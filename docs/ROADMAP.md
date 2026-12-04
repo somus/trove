@@ -73,10 +73,10 @@ phone would join the group as a device that shares nothing.
 
 ### A first-run setup
 
-A new install opens on a setup of three steps: the folders to search, the model download with how far
-it has got, and the shortcut with a try of it (see [usage.md](usage.md#first-run)). What is left:
+A new install opens on a setup of three steps: the folders to search, what is read and its downloads
+with how far they have got, and the shortcut with a try of it (see [usage.md](usage.md#first-run)). What is left:
 
-- Say what to leave out of a folder as it is chosen.
+- Say what to leave out of a folder as it is chosen. Today the step names what every folder leaves out.
 - The model download waits for a yes. Today it starts with the daemon, and setup shows it.
 - On macOS, the folders that need permission are asked for here, with the reason, in place of a
   system prompt in the middle of indexing.

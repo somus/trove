@@ -79,7 +79,29 @@ describe('first-run setup', () => {
     const m = await setup({ engine: new FakeEngine({ now: FIXED_NOW, empty: true, embedderReadyAfterMs: Infinity, modelDownload: { received: 124_000_000, total: 327_000_000 } }) })
     await m.app.getByTestId('setup-next').click()
     await step(m, 2)
-    expect(await m.text('setup-model-detail')).toBe('124 MB of 327 MB')
+    expect(await m.text('setup-model')).toBe('Downloading')
+    expect(await m.text('setup-download')).toBe('Downloading 124 MB of 327 MB')
+  })
+
+  it('a kind of file switched on is read from then on, and its download is counted', async () => {
+    const m = await setup()
+    await m.app.getByTestId('setup-next').click()
+    await step(m, 2)
+    expect(await m.exists('setup-download')).toBe(false)
+    expect((await m.engine.getIndexing()).inForce.pictures).toBe(false)
+
+    m.engine.setMediaDownload({ received: 100_000_000 })
+    await m.app.getByTestId('setup-read-pictures').click()
+    await until(() => m.exists('setup-download'), Boolean)
+    expect(await m.text('setup-download')).toBe('Downloading 100 MB of 555 MB')
+    expect((await m.engine.getIndexing()).inForce.pictures).toBe(true)
+
+    // Recordings come with the same download; what is said has one of its own.
+    await m.app.getByTestId('setup-read-audio').click()
+    await until(async () => (await m.engine.getIndexing()).inForce.audio, Boolean)
+    expect(await m.text('setup-download')).toBe('Downloading 100 MB of 555 MB')
+    await m.app.getByTestId('setup-read-transcripts').click()
+    await until(() => m.text('setup-download'), (s) => s === 'Downloading 100 MB of 1.6 GB')
   })
 
   it('says so when another app holds the shortcut', async () => {

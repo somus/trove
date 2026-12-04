@@ -48,6 +48,8 @@ type Lists = Record<string, Record<string, string[] | undefined> | undefined>
 /** Off the Mac, which decodes them itself, ffmpeg is fetched too: once, for pictures, recordings and videos. */
 const DECODER = process.platform === 'darwin' ? '' : ` and ffmpeg to decode them (${process.platform === 'win32' ? 178 : 59} MB)`
 const DOWNLOAD = `A 555 MB download${DECODER}, once`
+/** That download as one figure, for where there is room for no more: first-run setup. */
+export const MEDIA_DOWNLOAD = `${555 + (process.platform === 'darwin' ? 0 : process.platform === 'win32' ? 178 : 59)} MB`
 
 /** What turning pictures on costs, said wherever it is offered. */
 export const PICTURES_COST = `${DOWNLOAD}, and about 1.2 GB of memory while pictures are being read.`

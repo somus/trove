@@ -6,8 +6,9 @@ the index format and settings can change in any release.
 ## Unreleased
 
 - The app opens a new install on a setup of three steps: the folders to search, with Documents, Desktop
-  and Downloads offered; the model download and how far it has got; and the shortcut, which can be
-  changed and tried there. It can be skipped.
+  and Downloads offered; what is read, with pictures, recordings, videos and transcripts to switch on
+  and how far the downloads have got; and the shortcut, which can be changed and tried there. It can be
+  skipped.
 - `trove status` says how far the model download has got.
 
 ## 0.1.1
