@@ -1,10 +1,13 @@
 name: Release
 
-# Builds and tests the Linux and Windows archives and the Mac app. For a tag v<version> they are published as a GitHub
-# release with their SHA-256 sums and that version's section of CHANGELOG.md; run by hand, they are kept with the run
-# for a day.
+# Builds and tests the Linux and Windows archives and the Mac app, and publishes them as a GitHub release with their
+# SHA-256 sums and that version's section of CHANGELOG.md. A release is a push to the default branch that changes the
+# version to one with no tag yet, which this tags v<version>, or a pushed tag v<version>. Run by hand, the archives are
+# kept with the run for a day and nothing is published.
 on:
   push:
+    branches: [master]
+    paths: [packages/core/src/version.ts]
     tags: ['v*']
   workflow_dispatch:
 
@@ -13,28 +16,50 @@ permissions:
 
 env:
   GH_TOKEN: ${{ github.token }}
-  TAGGED: ${{ startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
   draft:
     # The release starts as a draft that the builds add their files to, and is published once all of them passed.
     runs-on: ubuntu-latest
+    outputs:
+      # The release's tag, empty when this run publishes nothing.
+      tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: The tag is the version in the code
-        if: env.TAGGED == 'true'
+      - name: Tag the version in the code and draft its release
+        id: release
+        if: github.event_name == 'push'
         run: |
           version=$(sed -n "s/^export const VERSION = '\(.*\)'$/\1/p" packages/core/src/version.ts)
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, VERSION $version"; exit 1; }
+          tag="v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$tag" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, VERSION $version"; exit 1; }
+          elif [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)" = false ]; then
+            echo "$tag is already released"
+            exit 0
+          fi
           for f in packages/core packages/cli apps/desktop; do
             grep -q "\"version\": \"$version\"" "$f/package.json" || { echo "$f/package.json is not $version"; exit 1; }
           done
           awk -v v="## $version" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
           test -s notes.md || { echo "CHANGELOG.md has no section for $version"; exit 1; }
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "trove $version" --notes-file notes.md
+          # A run started again finds the tag and the draft of its first try.
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            # A tag pushed with this token starts no second run of this workflow.
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git tag -a "$tag" -m "Trove $version"
+            git push origin "$tag"
+          fi
+          gh release view "$tag" > /dev/null 2>&1 ||
+            gh release create "$tag" --draft --verify-tag --title "trove $version" --notes-file notes.md
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   macos:
     needs: draft
+    if: needs.draft.outputs.tag != '' || github.event_name == 'workflow_dispatch'
+    env:
+      TAG: ${{ needs.draft.outputs.tag }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,9 +86,9 @@ jobs:
           "$trove" search "budget" --keyword | grep budget-2025-26
           "$trove" stop
       - run: mkdir -p dist && ditto -c -k --keepParent apps/desktop/dist/Trove.app dist/Trove-macos-arm64.zip
-      - if: env.TAGGED == 'true'
-        run: gh release upload "$GITHUB_REF_NAME" dist/Trove-macos-arm64.zip
-      - if: env.TAGGED != 'true'
+      - if: env.TAG != ''
+        run: gh release upload "$TAG" dist/Trove-macos-arm64.zip
+      - if: env.TAG == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trove-macos-arm64
@@ -73,6 +98,9 @@ jobs:
 
   linux:
     needs: draft
+    if: needs.draft.outputs.tag != '' || github.event_name == 'workflow_dispatch'
+    env:
+      TAG: ${{ needs.draft.outputs.tag }}
     # The musl builds compile llama.cpp in a container of their own architecture.
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
@@ -108,9 +136,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/trove-data/models
           key: ${{ steps.models.outputs.cache-primary-key }}
-      - if: env.TAGGED == 'true'
-        run: gh release upload "$GITHUB_REF_NAME" dist/trove-linux-*.tar.gz
-      - if: env.TAGGED != 'true'
+      - if: env.TAG != ''
+        run: gh release upload "$TAG" dist/trove-linux-*.tar.gz
+      - if: env.TAG == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trove-linux-${{ matrix.arch }}${{ matrix.libc == 'musl' && '-musl' || '' }}
@@ -120,6 +148,9 @@ jobs:
 
   windows:
     needs: draft
+    if: needs.draft.outputs.tag != '' || github.event_name == 'workflow_dispatch'
+    env:
+      TAG: ${{ needs.draft.outputs.tag }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,10 +181,10 @@ jobs:
         run: bash packages/cli/scripts/test-windows.sh
         env:
           TROVE_CI_MODELS: ${{ runner.temp }}/trove-data/models
-      - if: env.TAGGED == 'true'
+      - if: env.TAG != ''
         shell: bash
-        run: gh release upload "$GITHUB_REF_NAME" dist/trove-windows-x64.zip
-      - if: env.TAGGED != 'true'
+        run: gh release upload "$TAG" dist/trove-windows-x64.zip
+      - if: env.TAG == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trove-windows-x64
@@ -162,18 +193,19 @@ jobs:
           retention-days: 1
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [macos, linux, windows]
+    if: needs.draft.outputs.tag != ''
+    needs: [draft, macos, linux, windows]
     runs-on: ubuntu-latest
     steps:
       - name: Add the SHA-256 sums and publish
         env:
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.draft.outputs.tag }}
         run: |
           mkdir files && cd files
-          gh release download "$GITHUB_REF_NAME"
+          gh release download "$TAG"
           ls | grep -c . | grep -qx 6
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" SHA256SUMS
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          gh release upload "$TAG" SHA256SUMS
+          gh release edit "$TAG" --draft=false --latest
