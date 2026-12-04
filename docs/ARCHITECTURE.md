@@ -46,7 +46,8 @@ Under `packages/core/src`:
    volume-relative root, so a drive mounted elsewhere later still matches.
 2. A scan walks the tree (skipping dotfiles, `node_modules`, VCS folders, bundles, user globs),
    upserts one metadata row per file and queues changed files. Names are searchable right away.
-3. The queue loop drains newest files first: hash (skip unchanged bytes), extract (direct read for
+3. The queue loop drains what is quickest to read first (text under 1 MB, larger files, pictures, then
+   recordings and videos), the newest of each first: hash (skip unchanged bytes), extract (direct read for
    text, Xberg for documents, Vision OCR for PDF pages without text, with side-by-side columns of prose read one after the
    other and not line by line across the page), chunk (about 480 tokens with
    15% overlap, headings and pages kept), embed in batches of 32 (a passage whose file name and
@@ -99,8 +100,8 @@ lists rescans every source, which also drops what the rules now leave out.
 
 The indexer waits for one of four reasons, shown in the status: the user paused it, the battery (under 20%, or
 `onBattery`), heat (`notifyutil -g com.apple.system.thermalpressurelevel` at 2 or more), or the hours set. With
-`onBattery: recent`, the default, a round takes only removals and files changed in the last day; the queue is
-newest first, so those are at its head.
+`onBattery: recent`, the default, a round takes only removals and files changed in the last day; each
+group of the queue is newest first, so those are at its head.
 
 `makeIgnore` returns the reason a path is left out, and a scan of a whole source counts them (`leftOut` in the
 status). `listSkipped` walks the source again to name the paths: nothing about them is stored.

@@ -228,6 +228,30 @@ describe('migrations', () => {
     }
   })
 
+  test('v18 to v19 puts what is already queued in the order of what is quickest to read', () => {
+    const file = join(dir, 'v18.db')
+    const raw = new Database(file, { create: true })
+    migrate(raw, 18)
+    raw.run(`insert into volumes values ('V', 'HD', '/', 0, 0, 'apfs', 1, 1)`)
+    raw.run(`insert into sources(id, kind, name, volume_uuid, root, config, created_at) values (1, 'folder', 'S', 'V', 'r', '{"includeCode":false,"excludeGlobs":[]}', 1)`)
+    raw.run(`insert into items(id, source_id, kind, path, title, ext, size, mtime, state) values
+      (1, 1, 'image', 'new.jpg', 'new.jpg', 'jpg', 1, 300, 'pending'), (2, 1, 'video', 'clip.mp4', 'clip.mp4', 'mp4', 1, 400, 'pending'),
+      (3, 1, 'text', 'old.txt', 'old.txt', 'txt', 1, 100, 'pending'), (4, 1, 'text', 'long.txt', 'long.txt', 'txt', 1, 500, 'pending')`)
+    // As v18 ordered them: by date alone, the video and the picture ahead of the text file.
+    raw.run(`insert into index_queue(source_id, path, op, reason, enqueued_at, prio) values
+      (1, 'clip.mp4', 'upsert', 'new', 1, 19999999999599), (1, 'new.jpg', 'upsert', 'new', 1, 19999999999699),
+      (1, 'old.txt', 'upsert', 'new', 1, 19999999999899), (1, 'long.txt', 'upsert', 'rest', unixepoch(), 39999999999499),
+      (1, 'gone.txt', 'delete', 'vanished', 1, 0)`)
+    raw.close()
+
+    const store = openStore(file)
+    try {
+      expect(store.peekQueue(10).map((e) => e.path)).toEqual(['gone.txt', 'old.txt', 'new.jpg', 'clip.mp4', 'long.txt'])
+    } finally {
+      store.close()
+    }
+  })
+
   test('v1 to v2 keeps data and foreign keys, stops id reuse and seeds the counters', () => {
     // A populated schema-1 file, written with plain SQL as the v1 store would have.
     const v1File = join(dir, 'v1.db')
@@ -587,20 +611,28 @@ describe('index queue', () => {
     expect(store.peekQueue(10).map((e) => e.path)).toEqual(['b'])
   })
 
-  test('order: removals, then small files newest first, then large files, then second passes', () => {
+  test('order: removals, then text, large files, pictures, recordings and videos, each newest first, then second passes', () => {
     const s = addSource()
     store.upsertItem(newItem(s.id, 'old.txt', { mtime: 1_600_000_000 }))
     store.upsertItem(newItem(s.id, 'new.txt', { mtime: 1_700_000_000 }))
     store.upsertItem(newItem(s.id, 'big.pdf', { mtime: 1_750_000_000, size: 5_000_000 }))
     store.upsertItem(newItem(s.id, 'long.txt', { mtime: 1_760_000_000 }))
+    store.upsertItem(newItem(s.id, 'old.jpg', { kind: 'image', mtime: 1_770_000_000 }))
+    store.upsertItem(newItem(s.id, 'new.jpg', { kind: 'image', mtime: 1_780_000_000, size: 5_000_000 }))
+    store.upsertItem(newItem(s.id, 'talk.m4a', { kind: 'audio', mtime: 1_790_000_000 }))
+    store.upsertItem(newItem(s.id, 'clip.mp4', { kind: 'video', mtime: 1_795_000_000 }))
     store.enqueue([
+      { sourceId: s.id, path: 'talk.m4a', op: 'upsert', reason: 'new' },
+      { sourceId: s.id, path: 'clip.mp4', op: 'upsert', reason: 'new' },
+      { sourceId: s.id, path: 'old.jpg', op: 'upsert', reason: 'new' },
+      { sourceId: s.id, path: 'new.jpg', op: 'upsert', reason: 'new' },
       { sourceId: s.id, path: 'long.txt', op: 'upsert', reason: 'rest' },
       { sourceId: s.id, path: 'big.pdf', op: 'upsert', reason: 'new' },
       { sourceId: s.id, path: 'old.txt', op: 'upsert', reason: 'new' },
       { sourceId: s.id, path: 'new.txt', op: 'upsert', reason: 'new' },
       { sourceId: s.id, path: 'gone.txt', op: 'delete', reason: 'vanished' },
     ])
-    expect(store.peekQueue(10).map((e) => e.path)).toEqual(['gone.txt', 'new.txt', 'old.txt', 'big.pdf', 'long.txt'])
+    expect(store.peekQueue(10).map((e) => e.path)).toEqual(['gone.txt', 'new.txt', 'old.txt', 'big.pdf', 'new.jpg', 'old.jpg', 'clip.mp4', 'talk.m4a', 'long.txt'])
   })
 
   test('a second pass that has waited ten minutes goes ahead of everything else', () => {

@@ -567,6 +567,16 @@ const MIGRATIONS: Array<string | ((db: Database) => void)> = [
   update items set state = 'pending', content_hash = null
     where state = 'indexed' and kind in ('image', 'audio', 'video') and not exists (select 1 from chunks c where c.item_id = items.id);
   `,
+  // The queue order by what a file is as well as its size (see peekQueue): a picture takes seconds and a recording
+  // minutes where a text file takes a fraction of one, and they were in one group by date.
+  `
+  update index_queue set prio = (
+    select (case when index_queue.reason = 'rest' then 5 when i.kind in ('audio', 'video') then 4 when i.kind = 'image' then 3
+                 when coalesce(i.size, 0) > 1048576 then 2 else 1 end) * 10000000000000
+           + 9999999999999 - coalesce(i.mtime, 0)
+    from (select 1) left join items i on i.source_id = index_queue.source_id and i.path = index_queue.path)
+  where op != 'delete';
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

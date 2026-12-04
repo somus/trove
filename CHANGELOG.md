@@ -10,6 +10,9 @@ the index format and settings can change in any release.
   and how far the downloads have got; and the shortcut, which can be changed and tried there. A folder
   inside one of them can be excluded, a group joined with a copied invite, and a folder macOS would not
   let Trove read is named with a way to its privacy settings. It can be skipped.
+- Indexing reads what is quickest first: text and documents, then pictures, then recordings and videos,
+  the newest of each first. Pictures were read among the text files by date, so a folder of recent
+  pictures held up everything older for hours.
 - The model is downloaded when the first folder is added or a group is joined, not when the daemon first
   starts: an install with nothing to read fetches nothing.
 - A folder the system does not allow to be read says so on its source, where it looked like an empty one.
