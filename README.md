@@ -87,7 +87,6 @@ In progress:
 Planned:
 
 - **A phone and a browser client** that search the group's devices.
-- **A first-run setup** that picks folders, a shortcut and permissions step by step.
 - **Tailscale**: devices on a tailnet find each other without an address typed in by hand.
 - **A grid for pictures and videos**: results as tiles where they are judged by eye.
 
@@ -126,8 +125,8 @@ powershell -ExecutionPolicy Bypass -File .\windows-x64\install.ps1
 
 See [docs/windows.md](docs/windows.md).
 
-The first start downloads the embedding model and llama-server, about 330 MB. Name and keyword search
-work meanwhile.
+Adding the first folder starts the download of the embedding model and llama-server, about 330 MB.
+Name and keyword search work meanwhile.
 
 ## Quick start
 

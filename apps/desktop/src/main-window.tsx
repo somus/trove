@@ -17,6 +17,8 @@ import { trovePaths } from '@trove/core/paths'
 
 import { type Actions, systemActions } from './actions'
 import { getEngine } from './engine-client'
+import { usualFolders } from './folders'
+import { loadSettings, saveSettings } from './settings'
 import type { Appearance } from './theme'
 import { App, PANEL_HEIGHT, PANEL_WIDTH, type View } from './ui/App'
 
@@ -104,6 +106,10 @@ async function chooseFolder(): Promise<string | null> {
   return (await renderer?.promptForPaths?.({ directories: true, prompt: 'Add Folder' }))?.[0] ?? null
 }
 
+const settings = loadSettings()
+/** Absent once setup was finished or skipped. */
+const setup = settings.setupDone ? undefined : { folders: usualFolders(), onDone: () => saveSettings({ ...settings, setupDone: true }) }
+
 let view: View = 'search'
 const listeners = new Set<() => void>()
 const setView = (next: View) => {
@@ -126,6 +132,7 @@ function Root() {
       onViewChange={setView}
       onDismiss={quit}
       chooseFolder={chooseFolder}
+      setup={setup}
       hotkey={{ label: WINDOWS ? 'Ctrl+Shift+Space, set in the properties of the Trove shortcut in the Start menu' : 'Bind a key to "trove-app --toggle" in your keyboard settings', registered: true }}
     />
   )

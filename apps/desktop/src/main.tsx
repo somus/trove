@@ -14,6 +14,7 @@ import { render } from '@gpuix/react'
 
 import { stopQuickLook, systemActions } from './actions'
 import { getEngine } from './engine-client'
+import { usualFolders } from './folders'
 import { HotkeyHelper, type HelperEvent } from './helper'
 import { PanelWindow, type ScreenFrame } from './macos-window'
 import { HOTKEY_PRESETS, loadSettings, saveSettings } from './settings'
@@ -154,6 +155,17 @@ function changeHotkey() {
   helper.send({ cmd: 'setHotkey', key: preset.key, modifiers: preset.modifiers })
 }
 
+/** Absent once setup was finished or skipped. */
+const setup = settings.setupDone
+  ? undefined
+  : {
+      folders: usualFolders(),
+      onDone: () => {
+        settings.setupDone = true
+        saveSettings(settings)
+      },
+    }
+
 function quit() {
   stopQuickLook()
   helper.kill()
@@ -207,6 +219,7 @@ function Root() {
       onPausedChange={onPausedChange}
       hotkey={s.hotkey}
       onChangeHotkey={changeHotkey}
+      setup={setup}
       onPainted={onPainted}
     />
   )

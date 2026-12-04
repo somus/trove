@@ -18,7 +18,7 @@ and queries never leave the Mac.
   readable only by your user.
 
 With device sharing off (the default), the only outbound connections are the daily check for a new
-release, described below, and the one-time downloads on first run, both pinned to an exact version and
+release, described below, and the one-time downloads that start with the first folder, both pinned to an exact version and
 verified by size and SHA-256:
 
 - the model `embeddinggemma-2-Q8_0.gguf` (about 310 MB) from `huggingface.co`, which redirects to

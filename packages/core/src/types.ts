@@ -500,6 +500,12 @@ export interface ParserVocabulary {
 
 // ---------- engine (what the daemon exposes over RPC) ----------
 
+/**
+ * How `SourceStatus.lastError` starts when the folder is there and the system does not let it be listed: on a Mac,
+ * its privacy settings have not allowed it. The folder's path follows.
+ */
+export const NOT_ALLOWED = 'not allowed to read'
+
 export interface SourceStatus {
   source: Source
   volume: Volume
@@ -554,8 +560,11 @@ export interface EngineStatus {
    * one after another) and how far into the file that part has got, in seconds.
    */
   indexing: { paused: boolean; why?: 'user' | 'battery' | 'heat' | 'hours' | 'embedder'; active: boolean; currentPath: string | null; chunksPerSecond: number; etaSeconds: number | null; etaLater?: number; media?: MediaProgress }
-  /** `error`: why the model could not be downloaded, while that keeps failing; search then goes by words only. */
-  embedder: { modelId: string; ready: boolean; error?: string }
+  /**
+   * `error`: why the model could not be downloaded, while that keeps failing; search then goes by words only.
+   * `download`: the bytes here of those of the model's files that are on their way, on a first run.
+   */
+  embedder: { modelId: string; ready: boolean; error?: string; download?: { received: number; total: number } }
   /** Whether pictures are found by what they show. */
   pictures?: MediaStatus
   /** Whether recordings are found by how they sound, and by what is said in them while `transcripts` is ready. */
@@ -625,7 +634,8 @@ export interface Engine {
   updates(input: { check?: boolean; now?: boolean }): Promise<UpdateStatus>
   status(): Promise<EngineStatus>
   /** Adds a folder (absolute path) as a source and starts scanning it. */
-  addFolder(input: { path: string; name?: string; includeCode?: boolean }): Promise<Source>
+  /** `exclude`: patterns the folder leaves out from its first scan on, as `setSourceIgnore` sets them later. */
+  addFolder(input: { path: string; name?: string; includeCode?: boolean; exclude?: string[] }): Promise<Source>
   removeSource(input: { id: number }): Promise<void>
   rescanSource(input: { id: number }): Promise<void>
   listContexts(): Promise<Context[]>

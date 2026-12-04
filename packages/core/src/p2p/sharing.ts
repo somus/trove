@@ -467,6 +467,8 @@ export function createSharing(deps: SharingOptions) {
   }
   return {
     methods,
+    /** Whether this device is in a group. */
+    inGroup: () => p2p.group !== undefined,
     /** The running endpoint, or null while this device is in no group or the endpoint is coming up. */
     node: () => node,
     awayHits,

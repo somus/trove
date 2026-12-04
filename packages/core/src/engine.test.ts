@@ -75,6 +75,18 @@ async function eventually(engine: Engine, query: string, ok: (t: string[]) => bo
 }
 
 describe('engine', () => {
+  test('a folder added with exclusions leaves them out from its first scan', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'notes/garden.md'), 'Tomatoes need full sun.')
+    w.write(join(w.corpus, 'Archive/old-garden.md'), 'Tomatoes of an earlier year.')
+    const engine = await start(w.dataDir, w.volumes)
+    const source = await engine.addFolder({ path: w.corpus, exclude: ['Archive/**', ' Archive/** '] })
+    expect(source.config.excludeGlobs).toEqual(['Archive/**'])
+    await settled(engine)
+    expect(await titles(engine, 'tomatoes')).toEqual(['garden.md'])
+    expect(engine.addFolder({ path: w.backup, exclude: [''] })).rejects.toThrow('exclude must be a list')
+  })
+
   test('indexes a folder and searches by content, name, date, kind and context', async () => {
     const w = workspace()
     w.write(join(w.corpus, 'notes/garden.md'), '# Garden\n\nTomatoes need full sun and regular watering.', new Date('2026-06-02T10:00:00Z'))

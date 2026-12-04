@@ -19,8 +19,32 @@ trove context save NGO 1 2   # name a group of sources; search "... in NGO"
 trove pause | resume | stop
 ```
 
-The first start downloads the embedding model and llama-server (see [Privacy](privacy.md)). Keyword and name
-search work during the download; semantic results join once the model is ready.
+Adding the first folder, or joining a group, starts the download of the embedding model and llama-server
+(see [Privacy](privacy.md)); before that nothing is fetched. Keyword and name search work during the download; semantic results join once the model is ready.
+
+## First run
+
+The app opens a new install on a setup of three steps. Each can be passed over, and Skip Setup leaves
+all of it for later: folders are added from the panel, and the rest is in Settings.
+
+1. **Folders.** Documents, Desktop and Downloads are offered and ticked, those of them that exist, and
+   any other folder or a drive can be chosen. A folder inside one of them can be excluded, and the step
+   names the exclusions every folder has. Adding them starts the model download, and the button says so. A
+   device that is to search your other devices joins their group here, with the invite copied on one
+   of them.
+2. **What is read.** Documents are read with a model of about 330 MB, downloaded once. Pictures,
+   recordings, videos and writing down what is said are off and can be switched on here, each with the
+   size of its download ([settings.md](settings.md) has what each costs). The step shows how far the
+   downloads have got; search by name and by words works meanwhile.
+3. **The shortcut.** On macOS the shortcut that shows the panel can be changed and tried, and the step
+   says when another app holds it. On Linux and Windows it says where the key is set.
+
+On macOS the system asks before Trove may read Documents, Desktop and Downloads. A folder it was told
+not to let Trove into is named on every step, with a button to the Files and Folders pane of System
+Settings and one to try again.
+
+Setup is shown only while there are no folders, and not again once it was finished or skipped. It ends
+on the search panel, which offers a few searches to try.
 
 ## Updates
 

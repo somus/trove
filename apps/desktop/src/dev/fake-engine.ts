@@ -51,6 +51,8 @@ export type FakeEngineOptions = {
   simulate?: boolean
   /** Items indexed per simulation tick (250 ms). */
   indexRate?: number
+  /** The model is on its way, this far, while the embedder is not ready. */
+  modelDownload?: { received: number; total: number }
   /** The version of a release newer than this one, found by the first check. */
   update?: string
 }
@@ -356,7 +358,7 @@ export class FakeEngine implements Engine {
         active = true
         currentPath = `${volume.mountPoint === '/' ? '' : volume.mountPoint}/${rt.source.root}/${list[rt.indexedCount]?.path ?? ''}`
       }
-      sources.push({ source: rt.source, volume, items: total, indexed: rt.indexedCount, pending, errors: this.failed.get(rt.source.id)?.length ?? rt.errors, state, lastError: null, ...(rt.source.id === 1 ? { leftOut: { hidden: { folders: 0, files: 1 }, folder: { folders: 1, files: 0 }, ...(this.datasetRead() ? {} : { dataset: { folders: 1, files: FAKE_DATASET.files } }) } } : {}) })
+      sources.push({ source: rt.source, volume, items: total, indexed: rt.indexedCount, pending, errors: this.failed.get(rt.source.id)?.length ?? rt.errors, state: this.refused.has(rt.source.id) ? 'error' : state, lastError: this.refused.get(rt.source.id) ?? null, ...(rt.source.id === 1 ? { leftOut: { hidden: { folders: 0, files: 1 }, folder: { folders: 1, files: 0 }, ...(this.datasetRead() ? {} : { dataset: { folders: 1, files: FAKE_DATASET.files } }) } } : {}) })
       stats.items += total
       stats.indexed += rt.indexedCount
       stats.pending += pending
@@ -370,7 +372,7 @@ export class FakeEngine implements Engine {
       indexing: active && this.reading
         ? { paused: this.paused, active, currentPath: this.reading.path, chunksPerSecond: 0.2, etaSeconds: null, media: this.reading.media }
         : { paused: this.paused, active, currentPath, chunksPerSecond: active ? 180 : 0, etaSeconds: active ? 720 : null, etaLater: active ? this.etaLater : 0 },
-      embedder: { modelId: 'fake-embedder-768', ready: this.embedderReady },
+      embedder: { modelId: 'fake-embedder-768', ready: this.embedderReady, ...(this.opts.modelDownload && !this.embedderReady ? { download: this.opts.modelDownload } : {}) },
       ...this.mediaStatus(),
       version: VERSION,
       ...(this.latest ? { update: this.latest } : {}),
@@ -383,6 +385,15 @@ export class FakeEngine implements Engine {
    * fetches them; `error` stands for a download that keeps failing.
    */
   mediaDownload: { received: number; error?: string } | null = null
+
+  /** The sources the system does not let be read, and what the engine says of each. */
+  private readonly refused = new Map<number, string>()
+
+  setRefused(id: number, error: string | null) {
+    if (error) this.refused.set(id, error)
+    else this.refused.delete(id)
+    this.emitStatus()
+  }
 
   setMediaDownload(download: { received: number; error?: string } | null) {
     this.mediaDownload = download
@@ -448,7 +459,7 @@ export class FakeEngine implements Engine {
 
   // ---------- management ----------
 
-  async addFolder(input: { path: string; name?: string; includeCode?: boolean }): Promise<Source> {
+  async addFolder(input: { path: string; name?: string; includeCode?: boolean; exclude?: string[] }): Promise<Source> {
     await sleep(this.opts.simulate ? 80 : 0)
     const path = input.path.replace(/\/+$/, '')
     const work = this.volumes.get('vol-work')!
@@ -461,6 +472,7 @@ export class FakeEngine implements Engine {
     }
     const rt = this.createSource(name, volumeUuid, root)
     rt.source.config.includeCode = input.includeCode ?? false
+    rt.source.config.excludeGlobs = input.exclude ?? []
     rt.source.createdAt = this.now
     this.generateItems(rt.source, 240, ['', 'Notes', 'Archive'])
     rt.scanning = 240

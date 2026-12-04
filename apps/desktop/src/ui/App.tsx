@@ -3,10 +3,12 @@ import { FILE_MANAGER, MACHINE } from '../platform'
 import type { Engine, SearchHit } from '@trove/core/types'
 
 import type { Actions } from '../actions'
+import type { UsualFolder } from '../folders'
 import { statusLine } from '../format'
 import { FONT, themeOf, type Appearance } from '../theme'
 import { SearchSession } from './search-session'
 import { SearchView } from './SearchView'
+import { SetupView } from './SetupView'
 import { SourcesView, type Tab } from './SourcesView'
 import { DEFAULT_RETRY, useEngineConnection, type RetryPolicy } from './use-engine'
 
@@ -39,6 +41,11 @@ export type AppProps = {
   onPausedChange?: (paused: boolean) => void
   hotkey?: HotkeyInfo | null
   onChangeHotkey?: () => void
+  /**
+   * First-run setup, shown when the engine has no sources: the folders it offers, and what to do once it is finished
+   * or skipped. Absent once that happened.
+   */
+  setup?: { folders: UsualFolder[]; onDone: () => void }
   retry?: RetryPolicy
   /** Fires after the first frame that painted summon `n` (latency probe). */
   onPainted?: (summon: number) => void
@@ -84,6 +91,15 @@ export function App(props: AppProps) {
       live = false
     }
   }, [actions, moment?.path, moment?.second])
+
+  // Decided by the first status: an install with sources is past setup, whatever its settings say.
+  const [setupOpen, setSetupOpen] = useState(false)
+  const setupDecided = useRef(false)
+  useEffect(() => {
+    if (setupDecided.current || !conn.status) return
+    setupDecided.current = true
+    if (props.setup && conn.status.sources.length === 0) setSetupOpen(true)
+  }, [conn.status, props.setup])
 
   const paused = conn.status?.indexing.paused ?? false
   const onPausedChange = props.onPausedChange
@@ -195,7 +211,23 @@ export function App(props: AppProps) {
         fontFamily: FONT,
       }}
     >
-      {view === 'search' ? (
+      {view === 'search' && setupOpen ? (
+        <SetupView
+          t={t}
+          conn={conn}
+          actions={actions}
+          folders={props.setup?.folders ?? []}
+          chooseFolder={chooseFolder}
+          hotkey={props.hotkey ?? null}
+          onChangeHotkey={props.onChangeHotkey}
+          summon={summon}
+          onDone={() => {
+            setSetupOpen(false)
+            props.setup?.onDone()
+            session.refresh()
+          }}
+        />
+      ) : view === 'search' ? (
         <SearchView
           t={t}
           session={session}
