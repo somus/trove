@@ -26,8 +26,8 @@ const PRIVACY_SETTINGS = 'x-apple.systempreferences:com.apple.preference.securit
 /** A card keeps this much to its sides; the sentences around it line up with it. */
 const INSET = { paddingLeft: 16, paddingRight: 16 }
 
-/** `leftOut`: the folders inside it that are not searched, as paths from it. */
-type Row = UsualFolder & { on: boolean; leftOut: string[] }
+/** `excluded`: the folders inside it that are not searched, as paths from it. */
+type Row = UsualFolder & { on: boolean; excluded: string[] }
 
 type Props = {
   t: Theme
@@ -50,7 +50,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onChangeHotkey, summon, onDone }: Props) {
   const [step, setStep] = useState(0)
-  const [rows, setRows] = useState<Row[]>(() => folders.map((f) => ({ ...f, on: true, leftOut: [] })))
+  const [rows, setRows] = useState<Row[]>(() => folders.map((f) => ({ ...f, on: true, excluded: [] })))
   /** The folders that are sources already, and the source of each: going back and on again does not add them twice. */
   const [added, setAdded] = useState<Record<string, number>>({})
   /** The device whose group this one joined here. */
@@ -103,17 +103,17 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
   const addAnother = async () => {
     const path = await chooseFolder()
     if (!path) return
-    setRows((now) => (now.some((r) => r.path === path) ? now : [...now, { name: basename(path), path, on: true, leftOut: [] }]))
+    setRows((now) => (now.some((r) => r.path === path) ? now : [...now, { name: basename(path), path, on: true, excluded: [] }]))
   }
 
-  /** A folder inside `row`, chosen as any folder is, that its scan leaves out. */
-  const leaveOut = async (row: Row) => {
+  /** A folder inside `row`, chosen as any folder is, that becomes one of its exclusions. */
+  const exclude = async (row: Row) => {
     setError(null)
     const path = await chooseFolder()
     if (!path) return
     const inside = relative(row.path, path).split(sep).join('/')
-    if (!inside || inside.startsWith('..')) return setError(`Choose a folder inside ${row.name} to leave it out.`)
-    setRows((now) => now.map((r) => (r.path === row.path && !r.leftOut.includes(inside) ? { ...r, leftOut: [...r.leftOut, inside] } : r)))
+    if (!inside || inside.startsWith('..')) return setError(`Choose a folder inside ${row.name} to exclude it.`)
+    setRows((now) => now.map((r) => (r.path === row.path && !r.excluded.includes(inside) ? { ...r, excluded: [...r.excluded, inside] } : r)))
   }
 
   /** The invite is long: it comes from the clipboard, as in Settings. */
@@ -137,7 +137,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
     for (const row of rows) {
       if (!row.on || row.path in done) continue
       try {
-        done[row.path] = (await engine.addFolder({ path: row.path, ...(row.leftOut.length ? { exclude: row.leftOut.map((f) => `${f}/**`) } : {}) })).id
+        done[row.path] = (await engine.addFolder({ path: row.path, ...(row.excluded.length ? { exclude: row.excluded.map((f) => `${f}/**`) } : {}) })).id
       } catch (e) {
         failed.push(`${row.name}: ${message(e)}`)
       }
@@ -177,13 +177,13 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
       sentence(`Trove reads the files in these folders on this ${MACHINE}, and nothing in them leaves it.${MAC ? ' macOS asks before Trove may read some of them: allow each one, or nothing in it is found.' : ''}`),
       <Card t={t}>
         {rows.map((row, i) => (
-          <SettingRow key={row.path} t={t} testId={`setup-folder-${i}`} title={row.name} detail={`${tilde(row.path)}${row.leftOut.length ? ` · leaves out ${row.leftOut.join(', ')}` : ''}`} detailTestId={`setup-folder-detail-${i}`}>
+          <SettingRow key={row.path} t={t} testId={`setup-folder-${i}`} title={row.name} detail={`${tilde(row.path)}${row.excluded.length ? ` · excludes ${row.excluded.join(', ')}` : ''}`} detailTestId={`setup-folder-detail-${i}`}>
             {row.path in added ? (
               <StatusDot t={t} tone="ok" label="Added" testId={`setup-added-${i}`} />
             ) : (
               <>
-                {row.leftOut.length > 0 && <Button t={t} testId={`setup-leave-clear-${i}`} label="Clear" onClick={() => setRows((now) => now.map((r) => (r.path === row.path ? { ...r, leftOut: [] } : r)))} />}
-                <Button t={t} testId={`setup-leave-${i}`} label="Leave Out…" onClick={() => void leaveOut(row)} />
+                {row.excluded.length > 0 && <Button t={t} testId={`setup-exclude-clear-${i}`} label="Clear" onClick={() => setRows((now) => now.map((r) => (r.path === row.path ? { ...r, excluded: [] } : r)))} />}
+                <Button t={t} testId={`setup-exclude-${i}`} label="Exclude…" onClick={() => void exclude(row)} />
                 <Checkbox t={t} testId={`setup-pick-${i}`} label={`Search ${row.name}`} checked={row.on} onToggle={() => setRows((now) => now.map((r) => (r.path === row.path ? { ...r, on: !r.on } : r)))} />
               </>
             )}
@@ -197,7 +197,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
         </SettingRow>
       </Card>,
       ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
-      sentence('Left out of every folder: hidden files, dependency and cache folders, and what code projects build. The rules are in Settings, and each folder lists what it left out.', { color: t.tertiary, testId: 'setup-left-out' }),
+      sentence('Excluded from every folder: hidden files, dependency and cache folders, and what code projects build. The rules are in Settings, and each folder lists its exclusions.', { color: t.tertiary, testId: 'setup-exclusions' }),
     ]
     if (chosen && !embedder?.ready && !hasSources) foot = <text testId="setup-starts" style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>Starts a download of about 330 MB</text>
   } else if (step === 1) {

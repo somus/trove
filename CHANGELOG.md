@@ -8,7 +8,7 @@ the index format and settings can change in any release.
 - The app opens a new install on a setup of three steps: the folders to search, with Documents, Desktop
   and Downloads offered; what is read, with pictures, recordings, videos and transcripts to switch on
   and how far the downloads have got; and the shortcut, which can be changed and tried there. A folder
-  inside one of them can be left out, a group joined with a copied invite, and a folder macOS would not
+  inside one of them can be excluded, a group joined with a copied invite, and a folder macOS would not
   let Trove read is named with a way to its privacy settings. It can be skipped.
 - The model is downloaded when the first folder is added or a group is joined, not when the daemon first
   starts: an install with nothing to read fetches nothing.

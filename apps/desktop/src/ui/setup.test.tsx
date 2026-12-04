@@ -104,14 +104,14 @@ describe('first-run setup', () => {
     await until(() => m.text('setup-download'), (s) => s === 'Downloading 100 MB of 1.6 GB')
   })
 
-  it('a folder inside one of them is left out from its first scan, and one outside it is not taken', async () => {
+  it('a folder inside one of them is excluded from its first scan, and one outside it is not taken', async () => {
     const m = await setup({ folder: '/Users/sam/Documents/Archive' })
-    await m.app.getByTestId('setup-leave-1').click()
+    await m.app.getByTestId('setup-exclude-1').click()
     await until(() => m.exists('setup-error'), Boolean)
-    expect(await m.text('setup-error')).toBe('Choose a folder inside Desktop to leave it out.')
+    expect(await m.text('setup-error')).toBe('Choose a folder inside Desktop to exclude it.')
 
-    await m.app.getByTestId('setup-leave-0').click()
-    await until(() => m.text('setup-folder-detail-0'), (d) => d.endsWith('leaves out Archive'))
+    await m.app.getByTestId('setup-exclude-0').click()
+    await until(() => m.text('setup-folder-detail-0'), (d) => d.endsWith('excludes Archive'))
     await m.app.getByTestId('setup-next').click()
     await step(m, 2)
     const documents = (await m.engine.status()).sources.find((x) => x.source.name === 'Documents')!

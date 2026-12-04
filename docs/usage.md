@@ -28,8 +28,8 @@ The app opens a new install on a setup of three steps. Each can be passed over, 
 all of it for later: folders are added from the panel, and the rest is in Settings.
 
 1. **Folders.** Documents, Desktop and Downloads are offered and ticked, those of them that exist, and
-   any other folder or a drive can be chosen. A folder inside one of them can be left out, and the step
-   says what every folder leaves out. Adding them starts the model download, and the button says so. A
+   any other folder or a drive can be chosen. A folder inside one of them can be excluded, and the step
+   names the exclusions every folder has. Adding them starts the model download, and the button says so. A
    device that is to search your other devices joins their group here, with the invite copied on one
    of them.
 2. **What is read.** Documents are read with a model of about 330 MB, downloaded once. Pictures,

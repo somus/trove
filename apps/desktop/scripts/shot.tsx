@@ -99,14 +99,14 @@ for (const appearance of ['dark', 'light'] as const) {
   })
 }
 scenes.push({
-  name: 'setup-left-out-dark',
+  name: 'setup-exclusions-dark',
   appearance: 'dark',
   setup: true,
   folder: path.join(homedir(), 'Documents', 'Archive'),
   engine: newInstall({ embedderReadyAfterMs: Infinity }),
   run: async (m) => {
     await until(() => m.exists('setup'), Boolean)
-    await m.app.getByTestId('setup-leave-0').click()
+    await m.app.getByTestId('setup-exclude-0').click()
     await until(() => m.text('setup-folder-detail-0'), (d) => d.endsWith('Archive'))
   },
 })
