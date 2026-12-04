@@ -24,7 +24,7 @@ jobs:
       - name: The tag is the version in the code
         if: env.TAGGED == 'true'
         run: |
-          version=$(sed -n "s/^export const VERSION = '\(.*\)'$/\1/p" packages/core/src/engine.ts)
+          version=$(sed -n "s/^export const VERSION = '\(.*\)'$/\1/p" packages/core/src/version.ts)
           test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, VERSION $version"; exit 1; }
           for f in packages/core packages/cli apps/desktop; do
             grep -q "\"version\": \"$version\"" "$f/package.json" || { echo "$f/package.json is not $version"; exit 1; }
