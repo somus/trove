@@ -115,7 +115,7 @@ and videos. `packages/core/bench/search-bench.ts` and the Bench workflow measure
 |---|---|---|
 | `ci.yml` | every push to `master` and every pull request | typecheck and all tests on macOS; engine and CLI tests on Linux with the real models |
 | `windows.yml` | by hand | the engine and CLI tests on Windows, then the archive built, installed and searched |
-| `release.yml` | a `v*` tag, or by hand | builds and tests every archive and the Mac app, and publishes the GitHub release |
+| `release.yml` | a new version on `master`, a `v*` tag, or by hand | builds and tests every archive and the Mac app, and publishes the GitHub release |
 | `bench.yml` | by hand | indexing speed for pictures, recordings and videos on runners without a graphics chip |
 
 The maintainer's pull requests also carry evidence from Boat sandboxes (`.boat/`), a private tool; outside
@@ -125,6 +125,9 @@ contributions do not need it.
 
 1. Set the version in `packages/core/src/version.ts` (`VERSION`) and the three `package.json` files, and add a
    section for it to `CHANGELOG.md`.
-2. Merge, then tag the commit `v<version>` and push the tag.
-3. The Release workflow checks that the tag matches `VERSION`, builds and tests the archives, and publishes
-   a GitHub release with them, their SHA-256 sums and the changelog section as notes.
+2. Merge. The Release workflow sees the new version on `master`, tags the commit `v<version>`, builds and
+   tests the archives, and publishes a GitHub release with them, their SHA-256 sums and the changelog section
+   as notes. A `v<version>` tag pushed by hand releases the same way.
+
+If a build fails after the tag is made, run the failed jobs again. A fix that needs a new commit needs the tag
+and the draft release deleted first, or a new version.
