@@ -11,7 +11,7 @@ case "$(uname -s)" in
 MINGW*) ;;
 Linux)
   win() { ssh -i ~/.ssh/winvm -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=5 Docker@127.0.0.1 "$@"; }
-  docker start windows >/dev/null
+  bash "$repo/packages/cli/scripts/make-boat-windows.sh" start || exit
   t=$SECONDS
   until win true 2>/dev/null; do [ $((SECONDS - t)) -lt 600 ] || { echo "Windows did not answer in ten minutes" >&2; docker logs windows 2>&1 | tail -5; exit 1; }; sleep 3; done
   echo "Windows answered after $((SECONDS - t)) s"

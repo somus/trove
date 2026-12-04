@@ -10,6 +10,18 @@
 # have and the scripts use: Git Bash, Node for npm, the Visual C++ runtime, Bun and an unzip.
 set -euo pipefail
 win() { ssh -i ~/.ssh/winvm -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=5 Docker@127.0.0.1 "$@"; }
+# A snapshot keeps the disk in ~/winvm and not Docker's containers: a machine made from it gets the container anew,
+# and Windows starts from the disk as it was.
+vm() {
+  docker start windows >/dev/null 2>&1 && return
+  docker run -d --name windows -e VERSION=2025 -e RAM_SIZE=12G -e CPU_CORES=8 -e DISK_SIZE=64G \
+    --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN --stop-timeout 120 \
+    -p 127.0.0.1:2222:22 -v ~/winvm/storage:/storage -v ~/winvm/oem:/oem dockurr/windows >/dev/null
+}
+if [ "${1:-}" = start ]; then
+  vm
+  exit
+fi
 if [ "${1:-}" = clean ]; then
   win 'powershell -NoProfile -Command "Remove-ItemProperty -Path HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name trove -ErrorAction SilentlyContinue; Get-Process trove,trove-app,llama-server -ErrorAction SilentlyContinue | Stop-Process -Force"
     rm -rf "$LOCALAPPDATA/Programs/trove" "$APPDATA/Microsoft/Windows/Start Menu/Programs/Trove.lnk" "$LOCALAPPDATA"/Temp/* 2>/dev/null; true'
@@ -23,9 +35,7 @@ mkdir -p ~/winvm/storage ~/winvm/oem
 cat > ~/winvm/oem/install.bat <<EOF
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; Set-Content -Path C:\ProgramData\ssh\administrators_authorized_keys -Value '$(cat ~/.ssh/winvm.pub)' -Encoding ascii; icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant Administrators:F /grant SYSTEM:F; Set-Service sshd -StartupType Automatic; Start-Service sshd; New-NetFirewallRule -Name sshd-any -DisplayName sshd-any -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Any; Set-MpPreference -DisableRealtimeMonitoring \$true"
 EOF
-docker run -d --name windows -e VERSION=2025 -e RAM_SIZE=12G -e CPU_CORES=8 -e DISK_SIZE=64G \
-  --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN --stop-timeout 120 \
-  -p 127.0.0.1:2222:22 -v ~/winvm/storage:/storage -v ~/winvm/oem:/oem dockurr/windows >/dev/null
+vm
 t=$SECONDS
 until win ver >/dev/null 2>&1; do [ $((SECONDS - t)) -lt 3600 ] || { docker logs windows 2>&1 | tail -5; exit 1; }; sleep 10; done
 echo "Windows installed in $((SECONDS - t)) s"
