@@ -22,6 +22,20 @@ trove pause | resume | stop
 The first start downloads the embedding model and llama-server (see [Privacy](privacy.md)). Keyword and name
 search work during the download; semantic results join once the model is ready.
 
+## First run
+
+The app opens a new install on a setup of three steps. Each can be passed over, and Skip Setup leaves
+all of it for later: folders are added from the panel, and the rest is in Settings.
+
+1. **Folders.** Documents, Desktop and Downloads are offered and ticked, those of them that exist, and
+   any other folder or a drive can be chosen.
+2. **The model.** Search by meaning needs a model of about 330 MB, downloaded once. The step shows how
+   far it has got; search by name and by words works meanwhile.
+3. **The shortcut.** On macOS the shortcut that shows the panel can be changed and tried, and the step
+   says when another app holds it. On Linux and Windows it says where the key is set.
+
+Setup is shown only while there are no folders, and not again once it was finished or skipped.
+
 ## Updates
 
 Once a day the daemon asks GitHub whether there is a newer release. When there is, `trove status` says so,

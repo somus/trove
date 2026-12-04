@@ -51,6 +51,8 @@ export type FakeEngineOptions = {
   simulate?: boolean
   /** Items indexed per simulation tick (250 ms). */
   indexRate?: number
+  /** The model is on its way, this far, while the embedder is not ready. */
+  modelDownload?: { received: number; total: number }
   /** The version of a release newer than this one, found by the first check. */
   update?: string
 }
@@ -370,7 +372,7 @@ export class FakeEngine implements Engine {
       indexing: active && this.reading
         ? { paused: this.paused, active, currentPath: this.reading.path, chunksPerSecond: 0.2, etaSeconds: null, media: this.reading.media }
         : { paused: this.paused, active, currentPath, chunksPerSecond: active ? 180 : 0, etaSeconds: active ? 720 : null, etaLater: active ? this.etaLater : 0 },
-      embedder: { modelId: 'fake-embedder-768', ready: this.embedderReady },
+      embedder: { modelId: 'fake-embedder-768', ready: this.embedderReady, ...(this.opts.modelDownload && !this.embedderReady ? { download: this.opts.modelDownload } : {}) },
       ...this.mediaStatus(),
       version: VERSION,
       ...(this.latest ? { update: this.latest } : {}),

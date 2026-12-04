@@ -61,6 +61,8 @@ export function backgroundEmbedder(dataDir: string, log: (line: string) => void,
 
   /** The whole percent last logged of each file of the model. */
   const shown = new Map<string, number>()
+  /** The files of the model that are on their way: the bytes here and the size of each. */
+  const arriving = new Map<string, { received: number; total: number }>()
   const files = (async () => {
     for (;;) {
       try {
@@ -68,6 +70,7 @@ export function backgroundEmbedder(dataDir: string, log: (line: string) => void,
           modelsDir,
           signal: abort.signal,
           onProgress: (p) => {
+            arriving.set(p.file, p)
             const percent = Math.floor((100 * p.received) / p.total)
             if (shown.get(p.file) === percent) return
             shown.set(p.file, percent)
@@ -251,5 +254,15 @@ export function backgroundEmbedder(dataDir: string, log: (line: string) => void,
   }
   /** Ends waits for the download or warm-up; call before stopping the indexer. */
   const close = () => abort.abort()
-  return { embedder, transcriber, ready: () => ready, error: () => downloadError, close, setMedia, media }
+  const download = () => {
+    if (downloaded || !arriving.size) return null
+    let received = 0
+    let total = 0
+    for (const f of arriving.values()) {
+      received += f.received
+      total += f.total
+    }
+    return { received, total }
+  }
+  return { embedder, transcriber, ready: () => ready, error: () => downloadError, download, close, setMedia, media }
 }

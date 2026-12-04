@@ -141,7 +141,7 @@ export function formatStatus(status: EngineStatus): string {
   const state = ix.paused ? (ix.why ? waits[ix.why] : 'paused') : ix.active ? 'indexing' : 'idle'
   const st = status.stats
   const lines = [
-    `trove ${clean(status.version)}  indexing: ${state}  embedder: ${clean(status.embedder.modelId)} (${status.embedder.ready ? 'ready' : 'not ready'})`,
+    `trove ${clean(status.version)}  indexing: ${state}  embedder: ${clean(status.embedder.modelId)} (${status.embedder.ready ? 'ready' : status.embedder.download ? `downloading, ${Math.floor((100 * status.embedder.download.received) / (status.embedder.download.total || 1))}%` : 'not ready'})`,
     `items ${st.items}  indexed ${st.indexed}  name-only ${st.metaOnly}  pending ${st.pending}  errors ${st.errors}  chunks ${st.chunks}  queued ${st.queued}  database ${bytes(st.dbBytes)}`,
   ]
   if (status.update) lines.push(`trove ${clean(status.update.version)} is out. To install it: trove update`)

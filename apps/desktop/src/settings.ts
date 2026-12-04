@@ -14,7 +14,8 @@ export const HOTKEY_PRESETS: HotkeyPreset[] = [
   { key: 'k', modifiers: ['cmd', 'option'], label: '\u2325\u2318 K' },
 ]
 
-type Settings = { hotkey: number }
+/** `setupDone`: first-run setup was finished or skipped, and is not shown again. */
+type Settings = { hotkey: number; setupDone: boolean }
 
 const file = () => join(trovePaths().dataDir, 'desktop.json')
 
@@ -22,9 +23,9 @@ export function loadSettings(): Settings {
   try {
     const parsed = JSON.parse(readFileSync(file(), 'utf8')) as Partial<Settings>
     const hotkey = Number(parsed.hotkey)
-    return { hotkey: hotkey >= 0 && hotkey < HOTKEY_PRESETS.length ? hotkey : 0 }
+    return { hotkey: hotkey >= 0 && hotkey < HOTKEY_PRESETS.length ? hotkey : 0, setupDone: parsed.setupDone === true }
   } catch {
-    return { hotkey: 0 }
+    return { hotkey: 0, setupDone: false }
   }
 }
 

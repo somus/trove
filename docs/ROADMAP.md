@@ -73,19 +73,14 @@ phone would join the group as a device that shares nothing.
 
 ### A first-run setup
 
-A new install opens on an empty panel and leaves the rest to you. The first start will walk through
-what trove needs, one step at a time, and each step can be skipped and done later in Settings.
+A new install opens on a setup of three steps: the folders to search, the model download with how far
+it has got, and the shortcut with a try of it (see [usage.md](usage.md#first-run)). What is left:
 
-- Choose the folders to search, with the usual ones (Documents, Desktop, Downloads) offered, and say
-  what to leave out.
-- The model download, about 330 MB, is shown with its size and progress before it starts. Search by
-  name and keyword works while it runs.
-- Choose the shortcut that shows the panel, and try it. A shortcut another app holds is said there,
-  not in an error later.
+- Say what to leave out of a folder as it is chosen.
+- The model download waits for a yes. Today it starts with the daemon, and setup shows it.
 - On macOS, the folders that need permission are asked for here, with the reason, in place of a
   system prompt in the middle of indexing.
-- It says what leaves the device (the model download and nothing else) and that indexing is local.
-- It ends on a search that works: a few queries to try over what has been indexed so far.
+- A few queries to try over what has been indexed so far, as setup ends.
 - A device joining a group can paste its invite here.
 
 ### Tailscale

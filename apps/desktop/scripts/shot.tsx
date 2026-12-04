@@ -1,6 +1,7 @@
 // Renders the panel in GPUIX's offscreen GPU test renderer and writes PNGs to
 // apps/desktop/screenshots/.   bun scripts/shot.tsx
 import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import { FakeEngine } from '../src/dev/fake-engine'
 import type { Appearance } from '../src/theme'
@@ -17,7 +18,10 @@ async function typeAndSettle(m: Awaited<ReturnType<typeof mount>>, query: string
   await sleep(150)
 }
 
-const scenes: Array<Shot & { appearance: Appearance; engine?: () => FakeEngine; view?: 'sources' }> = []
+const scenes: Array<Shot & { appearance: Appearance; engine?: () => FakeEngine; view?: 'sources'; setup?: true }> = []
+/** What first-run setup offers, under the home folder so the paths read the same on every machine. */
+const USUAL = ['Documents', 'Desktop', 'Downloads'].map((name) => ({ name, path: path.join(homedir(), name) }))
+const newInstall = (more: ConstructorParameters<typeof FakeEngine>[0] = {}) => () => new FakeEngine({ now: FIXED_NOW, empty: true, latency: { keyword: 0, hybrid: 0 }, ...more })
 for (const appearance of ['dark', 'light'] as const) {
   scenes.push({
     name: `search-${appearance}`,
@@ -65,6 +69,41 @@ scenes.push({
   engine: () => new FakeEngine({ now: FIXED_NOW, empty: true, latency: { keyword: 0, hybrid: 0 } }),
   run: async (m) => {
     await until(() => m.exists('welcome'), Boolean)
+  },
+})
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `setup-folders-${appearance}`,
+    appearance,
+    setup: true,
+    engine: newInstall(),
+    run: async (m) => {
+      await until(() => m.exists('setup'), Boolean)
+    },
+  })
+}
+scenes.push({
+  name: 'setup-model-dark',
+  appearance: 'dark',
+  setup: true,
+  engine: newInstall({ embedderReadyAfterMs: Infinity, modelDownload: { received: 124_000_000, total: 327_000_000 } }),
+  run: async (m) => {
+    await until(() => m.exists('setup'), Boolean)
+    await m.app.getByTestId('setup-next').click()
+    await until(() => m.exists('setup-model'), Boolean)
+  },
+})
+scenes.push({
+  name: 'setup-shortcut-dark',
+  appearance: 'dark',
+  setup: true,
+  engine: newInstall(),
+  run: async (m) => {
+    await until(() => m.exists('setup'), Boolean)
+    await m.app.getByTestId('setup-next').click()
+    await until(() => m.exists('setup-model'), Boolean)
+    await m.app.getByTestId('setup-next').click()
+    await until(() => m.exists('setup-hotkey'), Boolean)
   },
 })
 scenes.push({
@@ -189,6 +228,7 @@ for (const scene of scenes) {
   const m = await mount({
     appearance: scene.appearance,
     view: scene.view,
+    setup: scene.setup && USUAL,
     engine: scene.engine?.() ?? new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } }),
     connect: scene.name.startsWith('unreachable') ? () => Promise.reject(new Error('not wired')) : undefined,
   })

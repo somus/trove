@@ -16,16 +16,16 @@ describe('desktop settings', () => {
   it('writes desktop.json 0600 in a 0700 data dir, also when the dir already existed with a looser mode', () => {
     const fresh = join(base, 'fresh')
     process.env.TROVE_DATA_DIR = fresh
-    saveSettings({ hotkey: 2 })
+    saveSettings({ hotkey: 2, setupDone: true })
     expect(statSync(fresh).mode & 0o777).toBe(0o700)
     expect(statSync(join(fresh, 'desktop.json')).mode & 0o777).toBe(0o600)
-    expect(loadSettings()).toEqual({ hotkey: 2 })
+    expect(loadSettings()).toEqual({ hotkey: 2, setupDone: true })
 
     const loose = join(base, 'loose')
     mkdirSync(loose)
     chmodSync(loose, 0o755)
     process.env.TROVE_DATA_DIR = loose
-    saveSettings({ hotkey: 1 })
+    saveSettings({ hotkey: 1, setupDone: false })
     expect(statSync(loose).mode & 0o777).toBe(0o700)
     expect(statSync(join(loose, 'desktop.json')).mode & 0o777).toBe(0o600)
   })

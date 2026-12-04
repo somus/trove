@@ -554,8 +554,11 @@ export interface EngineStatus {
    * one after another) and how far into the file that part has got, in seconds.
    */
   indexing: { paused: boolean; why?: 'user' | 'battery' | 'heat' | 'hours' | 'embedder'; active: boolean; currentPath: string | null; chunksPerSecond: number; etaSeconds: number | null; etaLater?: number; media?: MediaProgress }
-  /** `error`: why the model could not be downloaded, while that keeps failing; search then goes by words only. */
-  embedder: { modelId: string; ready: boolean; error?: string }
+  /**
+   * `error`: why the model could not be downloaded, while that keeps failing; search then goes by words only.
+   * `download`: the bytes here of those of the model's files that are on their way, on a first run.
+   */
+  embedder: { modelId: string; ready: boolean; error?: string; download?: { received: number; total: number } }
   /** Whether pictures are found by what they show. */
   pictures?: MediaStatus
   /** Whether recordings are found by how they sound, and by what is said in them while `transcripts` is ready. */

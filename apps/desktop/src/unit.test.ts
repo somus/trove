@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'bun:test'
 import type { SearchHit } from '@trove/core/types'
 
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { usualFolders } from './folders'
 import { excerptOf, formatSize, parseSnippet, splitMoment, whereLine } from './format'
 import { mergeStable, SearchSession } from './ui/search-session'
 import { FakeEngine } from './dev/fake-engine'
@@ -84,5 +88,20 @@ describe('splitMoment', () => {
     expect(splitMoment({ kind: 'audio', loc: { charStart: 0, charEnd: 0, second: 75 } }, 'words without a moment')).toEqual({ moment: '1:15', words: 'words without a moment' })
     expect(splitMoment({ kind: 'text', loc: null }, 'at 12:30: lunch with the team')).toEqual({ moment: null, words: 'at 12:30: lunch with the team' })
     expect(splitMoment(audio, 'at the harbour')).toEqual({ moment: null, words: 'at the harbour' })
+  })
+})
+
+describe('the folders setup offers', () => {
+  it('are the usual ones that are here', () => {
+    const home = mkdtempSync(join(tmpdir(), 'trove-home-'))
+    try {
+      for (const name of ['Documents', 'Downloads', 'Music']) mkdirSync(join(home, name))
+      expect(usualFolders(home)).toEqual([
+        { name: 'Documents', path: join(home, 'Documents') },
+        { name: 'Downloads', path: join(home, 'Downloads') },
+      ])
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
   })
 })
