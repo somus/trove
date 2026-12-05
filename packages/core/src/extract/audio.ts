@@ -117,12 +117,16 @@ export function decoderSaid(stderr: string): { duration?: number; error?: string
   return said
 }
 
+/** A decoder that writes nothing for this long while it is waited on has hung: one gives sound or a frame many times a second. */
+const STALL_MS = 120_000
+
 /**
  * What a decoder writes to its stdout, as it comes: the decoder waits while the caller works. One that leaves with
- * an error makes the file unreadable. Leaving the loop early ends it. `said.duration` is set once the decoder has
- * said how long the file is.
+ * an error makes the file unreadable. One that gives nothing for `stallMs` while it is waited on is stopped, which
+ * is not the file's doing for sure, so it is not said to be unreadable and is tried again. Leaving the loop early
+ * ends it. `said.duration` is set once the decoder has said how long the file is.
  */
-export async function* decoded(command: string[], signal?: AbortSignal, said: { duration?: number } = {}): AsyncGenerator<Uint8Array> {
+export async function* decoded(command: string[], signal?: AbortSignal, said: { duration?: number } = {}, stallMs = STALL_MS): AsyncGenerator<Uint8Array> {
   signal?.throwIfAborted()
   const proc = Bun.spawn(command, { stdout: 'pipe', stderr: 'pipe', windowsHide: true })
   const onAbort = () => proc.kill('SIGKILL')
@@ -135,10 +139,22 @@ export async function* decoded(command: string[], signal?: AbortSignal, said: { 
       said.duration ??= decoderSaid(err).duration
     }
   })()
+  let stalled = false
   try {
-    yield* proc.stdout as unknown as AsyncIterable<Uint8Array>
+    const out = (proc.stdout as unknown as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]()
+    for (;;) {
+      // Only while it is waited on: it writes nothing while the caller works on what it gave, and that can be long.
+      const timer = setTimeout(() => {
+        stalled = true
+        proc.kill('SIGKILL')
+      }, stallMs)
+      const next = await out.next().finally(() => clearTimeout(timer))
+      if (next.done) break
+      yield next.value
+    }
     const code = await proc.exited
     signal?.throwIfAborted()
+    if (stalled) throw new Error(`the decoder gave nothing for ${stallMs} ms and was stopped`)
     await stderr
     if (code !== 0) throw new Unreadable(decoderSaid(err).error || `the file could not be decoded (exit ${code ?? proc.signalCode})`)
   } finally {
