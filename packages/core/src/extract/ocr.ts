@@ -61,14 +61,40 @@ function toRanges(pages: number[]): [number, number][] {
   return out
 }
 
-/** What a page is given while the system may be making its models ready: see VisionPictures.read (picture.ts). */
-const PAGE_MS_COLD = 300_000
+/** After this many in a row ran out of time it is not the files: see VisionPictures.read (picture.ts). */
+export const TIMEOUTS_IN_A_ROW = 5
+/** What a read is given while the system may be making its models ready: see VisionPictures.read (picture.ts). */
+export const COLD_MS = 300_000
+
+/** Text was not read in the time allowed. It says nothing of the file: it is read at once when asked again. */
+export class TextTimeout extends Error {
+  /** How many reads in a row have ended this way, this one among them. */
+  constructor(message: string, readonly inARow: number) {
+    super(message)
+  }
+}
+
+/** How the system's reading of text has gone of late. Pictures and scanned pages are read by the same models, so they share one. */
+export class TextReading {
+  /** Reads in a row that ran out of time. */
+  timeouts = 0
+  /** Text has been read since this began, so the system has had its models ready. */
+  warm = false
+  read(text: boolean): void {
+    this.timeouts = 0
+    if (text) this.warm = true
+  }
+  timedOut(message: string): TextTimeout {
+    return new TextTimeout(message, ++this.timeouts)
+  }
+}
+
+/** What the readers of one process share. */
+export const textReading = new TextReading()
 
 export class VisionOcr implements OcrEngine {
   readonly name = 'apple-vision'
-  /** A page has been read since this began, or since one ran out of time, so the system has its models ready. */
-  private warm = false
-  constructor(private helperPath: string, private timeoutMsPerPage = 60_000, private coldTimeoutMsPerPage = PAGE_MS_COLD) {}
+  constructor(private helperPath: string, private timeoutMsPerPage = 60_000, private coldTimeoutMsPerPage = COLD_MS, private reading = textReading) {}
 
   async ocrPdf(path: string, pages: number[], opts: OcrOptions = {}): Promise<OcrPage[]> {
     opts.signal?.throwIfAborted()
@@ -95,17 +121,14 @@ export class VisionOcr implements OcrEngine {
         proc.stdin.write('\n')
         await proc.stdin.flush()
         // The system makes its models ready on the first request, which takes a minute or two, and starts again when
-        // the helper is stopped before it is done. So the first page is given longer, and so is the first after a page
+        // the helper is stopped before it is done. So the first page is given longer, and so is the first after a read
         // ran out of time, which is what the models having gone from where they are kept looks like.
-        const allowed = this.warm ? this.timeoutMsPerPage : this.coldTimeoutMsPerPage
-        const timer = setTimeout(() => {
-          this.warm = false
-          kill(new Error(`ocr-helper timed out after ${allowed} ms on one page`))
-        }, allowed)
+        const allowed = this.reading.warm && this.reading.timeouts === 0 ? this.timeoutMsPerPage : this.coldTimeoutMsPerPage
+        const timer = setTimeout(() => kill(this.reading.timedOut(`ocr-helper timed out after ${allowed} ms on one page`)), allowed)
         const line = await lines.next()
         clearTimeout(timer)
         if (killedFor) throw killedFor
-        if (!line.done) this.warm = true
+        if (!line.done) this.reading.read(true)
         if (line.done) {
           // Pages past the end of the document are skipped by the helper, which then exits normally.
           const code = await proc.exited

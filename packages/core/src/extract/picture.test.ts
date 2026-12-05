@@ -3,8 +3,8 @@ import { describe, expect, test } from 'bun:test'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { OcrEngine, OcrOptions } from './ocr.ts'
-import { FfmpegPictures, PICTURE_TIMEOUTS_IN_A_ROW, PictureTimeout, pictureText, VisionPictures } from './picture.ts'
+import { type OcrEngine, type OcrOptions, TextReading, TextTimeout, TIMEOUTS_IN_A_ROW } from './ocr.ts'
+import { FfmpegPictures, pictureText, VisionPictures } from './picture.ts'
 
 const fixtures = join(import.meta.dir, '..', '..', 'test-fixtures')
 const ffmpeg = Bun.which('ffmpeg')
@@ -50,19 +50,19 @@ describe('the text kept from a picture', () => {
       writeFileSync(helper, `#!/bin/sh\nif [ -e "${dir}/slow" ]; then sleep 0.4; fi\ncat <<'EOF'\n${out}\nEOF\n`)
       chmodSync(helper, 0o755)
       const logged: string[] = []
-      const pictures = new VisionPictures(helper, (line) => logged.push(line), 100, 5000)
+      const pictures = new VisionPictures(helper, (line) => logged.push(line), 100, 5000, new TextReading())
       const read = (path: string) => pictures.read(path, { text: true }).then((p) => p.text, (err: unknown) => err)
       writeFileSync(join(dir, 'slow'), '')
       // The first is given the longer time, which the slow answer fits in.
       expect(await read('first.jpg')).toBe('read at last')
       expect(await read('one.jpg')).toMatchObject({ message: 'picture not read after 100 ms', inARow: 1 })
-      expect(await read('one.jpg')).toBeInstanceOf(PictureTimeout)
+      expect(await read('one.jpg')).toBeInstanceOf(TextTimeout)
       expect(logged).toEqual(['picture not read after 100 ms (1 in a row): one.jpg', 'picture not read after 100 ms (2 in a row): one.jpg'])
       // One that is read starts the count again.
       rmSync(join(dir, 'slow'))
       expect(await read('two.jpg')).toBe('read at last')
       writeFileSync(join(dir, 'slow'), '')
-      for (let n = 1; n <= PICTURE_TIMEOUTS_IN_A_ROW; n++) expect(await read('three.jpg')).toMatchObject({ inARow: n })
+      for (let n = 1; n <= TIMEOUTS_IN_A_ROW; n++) expect(await read('three.jpg')).toMatchObject({ inARow: n })
       // So is the next.
       expect(await read('four.jpg')).toBe('read at last')
       expect(await read('five.jpg')).toMatchObject({ inARow: 1 })

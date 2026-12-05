@@ -9,7 +9,7 @@ import { nativeDir } from '../paths.ts'
 import { decoded } from './audio.ts'
 import { Unreadable } from './extractor.ts'
 import { ocrModelDir, XbergOcr } from './ocr-xberg.ts'
-import type { OcrEngine } from './ocr.ts'
+import { COLD_MS, type OcrEngine, TextTimeout, textReading, TIMEOUTS_IN_A_ROW } from './ocr.ts'
 
 export interface Picture {
   /** A JPEG file. */
@@ -101,25 +101,9 @@ const TEXT_SIDE = 3000
 
 /** A picture is read in a fraction of a second: 0.8 s was the longest of 150 with eight read at once. */
 const READ_MS = 5_000
-/** After this many in a row ran out of time it is not the pictures: see VisionPictures.read. */
-export const PICTURE_TIMEOUTS_IN_A_ROW = 5
-/** What a read is given while the system may be making its models ready: see VisionPictures.read. */
-const READ_MS_COLD = 300_000
-
-/** The picture was not read in the time allowed. It says nothing of the picture: it is read at once when asked again. */
-export class PictureTimeout extends Error {
-  /** How many reads in a row have ended this way, this one among them. */
-  constructor(message: string, readonly inARow: number) {
-    super(message)
-  }
-}
-
 export class VisionPictures implements PictureReader {
   readonly exts = new Set(SYSTEM)
-  private timeouts = 0
-  /** Text has been read in a picture since this began, so the system has its models ready. */
-  private warm = false
-  constructor(private helperPath: string, private log: (line: string) => void = () => {}, private timeoutMs = READ_MS, private coldTimeoutMs = READ_MS_COLD) {}
+  constructor(private helperPath: string, private log: (line: string) => void = () => {}, private timeoutMs = READ_MS, private coldTimeoutMs = COLD_MS, private reading = textReading) {}
 
   async thumbnail(path: string, side: number): Promise<Uint8Array> {
     return (await this.read(path, { text: false, side })).image
@@ -135,17 +119,14 @@ export class VisionPictures implements PictureReader {
    * time is stopped early, as nothing else is read meanwhile, and the caller, told how many it has been, asks later.
    */
   async read(path: string, opts: { text: boolean; side?: number; signal?: AbortSignal }): Promise<Picture> {
-    const allowed = opts.text && (!this.warm || this.timeouts >= PICTURE_TIMEOUTS_IN_A_ROW) ? this.coldTimeoutMs : this.timeoutMs
+    const allowed = opts.text && (!this.reading.warm || this.reading.timeouts >= TIMEOUTS_IN_A_ROW) ? this.coldTimeoutMs : this.timeoutMs
     try {
       const picture = await this.once(path, opts, allowed)
-      this.timeouts = 0
-      if (opts.text) this.warm = true
+      this.reading.read(opts.text)
       return picture
     } catch (err) {
-      if (!(err instanceof PictureTimeout)) throw err
-      this.timeouts++
-      this.log(`picture not read after ${allowed} ms (${this.timeouts} in a row): ${path}`)
-      throw new PictureTimeout(err.message, this.timeouts)
+      if (err instanceof TextTimeout) this.log(`${err.message} (${err.inARow} in a row): ${path}`)
+      throw err
     }
   }
 
@@ -159,7 +140,7 @@ export class VisionPictures implements PictureReader {
     }
     const onAbort = () => kill(new Error('picture reading aborted'))
     opts.signal?.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => kill(new PictureTimeout(`picture not read after ${allowedMs} ms`, 0)), allowedMs)
+    const timer = setTimeout(() => kill(this.reading.timedOut(`picture not read after ${allowedMs} ms`)), allowedMs)
     try {
       const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
       if (killedFor) throw killedFor

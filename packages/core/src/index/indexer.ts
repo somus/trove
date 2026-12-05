@@ -10,10 +10,10 @@ import { isEmbedderUnavailable } from '../embed/embedder.ts'
 import { chunkText } from '../extract/chunk.ts'
 import { type Classification, classify, type MediaFormats } from '../extract/classify.ts'
 import { createExtractor, type Extracted, Unreadable } from '../extract/extractor.ts'
-import { defaultOcr } from '../extract/ocr.ts'
+import { defaultOcr, TextTimeout, TIMEOUTS_IN_A_ROW } from '../extract/ocr.ts'
 import { defaultAudio, HOP_SECONDS, SPEECH_SECONDS } from '../extract/audio.ts'
 import { defaultVideo, FRAME_SECONDS } from '../extract/video.ts'
-import { defaultPictures, PICTURE_TIMEOUTS_IN_A_ROW, PictureTimeout } from '../extract/picture.ts'
+import { defaultPictures } from '../extract/picture.ts'
 import { fileFlags, SF_DATALESS } from '../fs/flags.ts'
 import { hashFile, sameHash, statChanged } from '../fs/hash.ts'
 import { helperVolumes, type VolumeEvent } from '../fs/volumes.ts'
@@ -65,7 +65,7 @@ const PART_NAMES = { speech: 'what is said', picture: 'what it shows', audio: 'h
 class Stopped extends Error {}
 /** The embedder is unavailable: the current entry stays queued, untouched, until it comes back. */
 class EmbedderWait extends Error {}
-/** Pictures are not being read in time, one after another: the current entry stays queued, untouched, until one is. */
+/** Pictures and scanned pages are not being read in time, one after another: the current entry stays queued, untouched, until one is. */
 class PicturesWait extends Error {}
 
 export function createIndexer(opts: IndexerOptions): Indexer {
@@ -737,14 +737,14 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   function notePicturesDown(): void {
     const waitMs = picturesDown ? Math.min(picturesDown.waitMs * 2, EMBEDDER_RETRY_MAX_MS) : picturesRetryMs
     picturesDown = { waitMs, retryAt: Date.now() + waitMs }
-    log(`pictures are not being read in time, indexing waits and retries in ${Math.round(waitMs / 1000)} s`)
+    log(`pictures and scanned pages are not being read in time, indexing waits and retries in ${Math.round(waitMs / 1000)} s`)
     changed()
   }
 
   function notePicturesUp(): void {
     if (!picturesDown) return
     picturesDown = null
-    log('pictures are read again, indexing resumes')
+    log('pictures and scanned pages are read again, indexing resumes')
     changed()
   }
 
@@ -961,7 +961,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       const kept = !timed && (e.reason === REST || staged) ? store.loadExtract(it.id, hash) : null
       const extractStarted = Date.now()
       const extracted = kept ? (JSON.parse(kept) as Extracted) : await extractor.extract(abs, c, { signal: abort.signal, beforePage: waitWhilePaused })
-      if (!kept && extracted?.picture) notePicturesUp()
+      if (!kept && (extracted?.picture || extracted?.ocrPages)) notePicturesUp()
       const keepExtract = !kept && !timed && Date.now() - extractStarted >= EXTRACT_KEEP_MS
       if (!extracted) {
         writes.push(() => {
@@ -1156,8 +1156,8 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         noteEmbedderDown(err)
         throw new EmbedderWait()
       }
-      // One after another is the system's doing, not the pictures': none uses an attempt, and nothing is read for a while.
-      if (err instanceof PictureTimeout && err.inARow >= PICTURE_TIMEOUTS_IN_A_ROW) {
+      // One after another is the system's doing, not the files': none uses an attempt, and nothing is read for a while.
+      if (err instanceof TextTimeout && err.inARow >= TIMEOUTS_IN_A_ROW) {
         notePicturesDown()
         throw new PicturesWait()
       }

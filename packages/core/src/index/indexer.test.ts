@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, un
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { type Extractor, Unreadable } from '../extract/extractor.ts'
-import { PICTURE_TIMEOUTS_IN_A_ROW, PictureTimeout } from '../extract/picture.ts'
+import { TextTimeout, TIMEOUTS_IN_A_ROW } from '../extract/ocr.ts'
 import { EmbedderUnavailableError } from '../embed/embedder.ts'
 import { type IndexingSettings, indexingInForce } from '../settings.ts'
 import { createIndexer, SPEECH_REASON, type Indexer, type IndexerOptions, OCR_OFF_NOTE } from './indexer.ts'
@@ -547,28 +547,28 @@ describe('pictures not read in time', () => {
     const extractor: Extractor = {
       pictureExts: new Set(['jpg']),
       extract: async () => {
-        if (stuck) throw new PictureTimeout('picture not read after 5000 ms', ++inARow)
+        if (stuck) throw new TextTimeout('picture not read after 5000 ms', ++inARow)
         return { text: '', picture: new Uint8Array([1]), ocrPages: 0, truncated: false }
       },
       close: async () => {},
     }
     const { store, source, indexer, embedder, write, logs } = setup({ extractor, policy: () => ({ ...indexingInForce(), pictures: true }), picturesRetryMs: 30 })
     embedder.embedPictures = async (images) => images.map(() => new Float32Array(768).fill(1 / Math.sqrt(768)))
-    const count = PICTURE_TIMEOUTS_IN_A_ROW + 2
+    const count = TIMEOUTS_IN_A_ROW + 2
     for (let i = 0; i < count; i++) write(`photo${i}.jpg`, new Uint8Array(20_000))
     await indexer.start()
     await until(() => indexer.status().pauseReason === 'pictures')
     await Bun.sleep(200) // several retries
     expect(indexer.status().sources[source.id]!.state).toBe('paused')
     // Those before it was plain each used an attempt; none after did.
-    expect(store.queue.map((q) => q.attempts).sort()).toEqual([...Array(3).fill(0), ...Array(PICTURE_TIMEOUTS_IN_A_ROW - 1).fill(1)])
-    expect(logs.some((l) => l.startsWith('pictures are not being read in time'))).toBe(true)
+    expect(store.queue.map((q) => q.attempts).sort()).toEqual([...Array(3).fill(0), ...Array(TIMEOUTS_IN_A_ROW - 1).fill(1)])
+    expect(logs.some((l) => l.startsWith('pictures and scanned pages are not being read in time'))).toBe(true)
 
     stuck = false
     indexer.wake()
     await until(() => store.stats().indexed === 3)
     expect(indexer.status().pauseReason).toBeNull()
-    expect(logs).toContain('pictures are read again, indexing resumes')
+    expect(logs).toContain('pictures and scanned pages are read again, indexing resumes')
   })
 })
 
