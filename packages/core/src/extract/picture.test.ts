@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { OcrEngine, OcrOptions } from './ocr.ts'
+import { type OcrEngine, type OcrOptions, TextReading, TextTimeout, TIMEOUTS_IN_A_ROW } from './ocr.ts'
 import { FfmpegPictures, pictureText, VisionPictures } from './picture.ts'
 
 const fixtures = join(import.meta.dir, '..', '..', 'test-fixtures')
@@ -39,6 +39,37 @@ describe('the text kept from a picture', () => {
       'a note': 'Guest WiFi\nNetwork: Sharma_Home_5G\nPassword: monsoon-mango-2026\nRouter admin: 192.168.1.1',
     })
   })
+
+  test.skipIf(process.platform === 'win32')('a picture the helper does not answer for in time is given up for now; the first, and the next after several in a row, are given longer', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'trove-picture-'))
+    try {
+      // A stand-in that answers at once, or after 0.4 s while `slow` is there. Stopped, its sleep still holds the pipe
+      // that long, so each read that runs out of time takes 0.4 s here.
+      const helper = join(dir, 'ocr-helper')
+      const out = JSON.stringify({ jpeg: '', lines: [{ text: 'read at last', confidence: 1 }], width: 640, height: 480 })
+      writeFileSync(helper, `#!/bin/sh\nif [ -e "${dir}/slow" ]; then sleep 0.4; fi\ncat <<'EOF'\n${out}\nEOF\n`)
+      chmodSync(helper, 0o755)
+      const logged: string[] = []
+      const pictures = new VisionPictures(helper, (line) => logged.push(line), 100, 5000, new TextReading())
+      const read = (path: string) => pictures.read(path, { text: true }).then((p) => p.text, (err: unknown) => err)
+      writeFileSync(join(dir, 'slow'), '')
+      // The first is given the longer time, which the slow answer fits in.
+      expect(await read('first.jpg')).toBe('read at last')
+      expect(await read('one.jpg')).toMatchObject({ message: 'picture not read after 100 ms', inARow: 1 })
+      expect(await read('one.jpg')).toBeInstanceOf(TextTimeout)
+      expect(logged).toEqual(['picture not read after 100 ms (1 in a row): one.jpg', 'picture not read after 100 ms (2 in a row): one.jpg'])
+      // One that is read starts the count again.
+      rmSync(join(dir, 'slow'))
+      expect(await read('two.jpg')).toBe('read at last')
+      writeFileSync(join(dir, 'slow'), '')
+      for (let n = 1; n <= TIMEOUTS_IN_A_ROW; n++) expect(await read('three.jpg')).toMatchObject({ inARow: n })
+      // So is the next.
+      expect(await read('four.jpg')).toBe('read at last')
+      expect(await read('five.jpg')).toMatchObject({ inARow: 1 })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 15_000)
 
   test.skipIf(process.platform === 'win32')("the helper's lines are what Apple Vision's text is kept from", async () => {
     const dir = mkdtempSync(join(tmpdir(), 'trove-picture-'))
