@@ -559,7 +559,7 @@ export interface EngineStatus {
    * `currentPath` is a recording or video, which part of it is read (what is said, what it shows, how it sounds;
    * one after another) and how far into the file that part has got, in seconds.
    */
-  indexing: { paused: boolean; why?: 'user' | 'battery' | 'heat' | 'hours' | 'embedder'; active: boolean; currentPath: string | null; chunksPerSecond: number; etaSeconds: number | null; etaLater?: number; media?: MediaProgress }
+  indexing: { paused: boolean; why?: 'user' | 'battery' | 'heat' | 'hours' | 'embedder' | 'pictures'; active: boolean; currentPath: string | null; chunksPerSecond: number; etaSeconds: number | null; etaLater?: number; media?: MediaProgress }
   /**
    * `error`: why the model could not be downloaded, while that keeps failing; search then goes by words only.
    * `download`: the bytes here of those of the model's files that are on their way, on a first run.
