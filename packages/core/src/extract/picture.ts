@@ -9,7 +9,7 @@ import { nativeDir } from '../paths.ts'
 import { decoded } from './audio.ts'
 import { Unreadable } from './extractor.ts'
 import { ocrModelDir, XbergOcr } from './ocr-xberg.ts'
-import type { OcrEngine } from './ocr.ts'
+import { COLD_MS, type OcrEngine, TextTimeout, textReading, TIMEOUTS_IN_A_ROW } from './ocr.ts'
 
 export interface Picture {
   /** A JPEG file. */
@@ -99,15 +99,38 @@ const SYSTEM = [...PLAIN, 'heic', 'heif', 'webp', 'tif', 'tiff', 'avif', 'psd', 
 const MODEL_SIDE = 640
 const TEXT_SIDE = 3000
 
+/** A picture is read in a fraction of a second: 0.8 s was the longest of 150 with eight read at once. */
+const READ_MS = 5_000
 export class VisionPictures implements PictureReader {
   readonly exts = new Set(SYSTEM)
-  constructor(private helperPath: string, private timeoutMs = 60_000) {}
+  constructor(private helperPath: string, private log: (line: string) => void = () => {}, private timeoutMs = READ_MS, private coldTimeoutMs = COLD_MS, private reading = textReading) {}
 
   async thumbnail(path: string, side: number): Promise<Uint8Array> {
     return (await this.read(path, { text: false, side })).image
   }
 
+  /**
+   * To read text the system first makes five models ready for its Neural Engine and keeps them (in
+   * ~/Library/Caches/ocr-helper), and the helper waits for that: 60 to 130 s was seen on a busy machine, against the
+   * fraction of a second a picture takes after. A helper stopped before the system is done leaves the work unfinished
+   * and the next one starts it again, which is how pictures came to hold up an index for a minute each. So the first
+   * read of text is given the time that takes, and so is the next read after several in a row ran out of the short
+   * time, which is what the models having gone from where they are kept looks like. Otherwise one that runs out of
+   * time is stopped early, as nothing else is read meanwhile, and the caller, told how many it has been, asks later.
+   */
   async read(path: string, opts: { text: boolean; side?: number; signal?: AbortSignal }): Promise<Picture> {
+    const allowed = opts.text && (!this.reading.warm || this.reading.timeouts >= TIMEOUTS_IN_A_ROW) ? this.coldTimeoutMs : this.timeoutMs
+    try {
+      const picture = await this.once(path, opts, allowed)
+      this.reading.read(opts.text)
+      return picture
+    } catch (err) {
+      if (err instanceof TextTimeout) this.log(`${err.message} (${err.inARow} in a row): ${path}`)
+      throw err
+    }
+  }
+
+  private async once(path: string, opts: { text: boolean; side?: number; signal?: AbortSignal }, allowedMs: number): Promise<Picture> {
     opts.signal?.throwIfAborted()
     const proc = Bun.spawn([this.helperPath, '--image', path, ...(opts.text ? [] : ['--no-text']), '--size', String(opts.side ?? MODEL_SIDE)], { stdout: 'pipe', stderr: 'pipe' })
     let killedFor: Error | null = null
@@ -117,7 +140,7 @@ export class VisionPictures implements PictureReader {
     }
     const onAbort = () => kill(new Error('picture reading aborted'))
     opts.signal?.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => kill(new Unreadable(`picture not read after ${this.timeoutMs} ms`)), this.timeoutMs)
+    const timer = setTimeout(() => kill(this.reading.timedOut(`picture not read after ${allowedMs} ms`)), allowedMs)
     try {
       const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
       if (killedFor) throw killedFor
@@ -184,9 +207,9 @@ export class FfmpegPictures implements PictureReader {
 }
 
 /** `modelsDir`: where the fetched ffmpeg is kept. It may arrive after this is called; nothing is read before it has. */
-export function defaultPictures(modelsDir?: string): PictureReader {
+export function defaultPictures(modelsDir?: string, log?: (line: string) => void): PictureReader {
   const helper = join(nativeDir(), 'ocr-helper')
-  if (existsSync(helper)) return new VisionPictures(helper)
+  if (existsSync(helper)) return new VisionPictures(helper, log)
   const models = ocrModelDir()
   return new FfmpegPictures(ffmpegPath(modelsDir), models ? new XbergOcr(models) : null)
 }
