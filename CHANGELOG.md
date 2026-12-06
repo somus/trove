@@ -21,6 +21,8 @@ the index format and settings can change in any release.
   five minutes again. Each is named in the log. A scanned PDF is given the same five minutes for its
   first page, and for the first page after one was not read within a minute, and its pages count
   among the five.
+- A recording, video or picture whose decoder gives nothing for two minutes no longer holds up
+  indexing for good: the decoder is stopped and the file is tried again later.
 - The model is downloaded when the first folder is added or a group is joined, not when the daemon first
   starts: an install with nothing to read fetches nothing.
 - A folder the system does not allow to be read says so on its source, where it looked like an empty one.

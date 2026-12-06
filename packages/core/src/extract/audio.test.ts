@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nativeDir } from '../paths.ts'
-import { type AudioReader, decoderSaid, FfmpegAudio, soundWindows, SystemAudio } from './audio.ts'
+import { type AudioReader, decoded, decoderSaid, FfmpegAudio, soundWindows, SystemAudio } from './audio.ts'
 import { Unreadable } from './extractor.ts'
 
 const fixtures = join(import.meta.dir, '..', '..', 'test-fixtures')
@@ -95,6 +95,29 @@ describe('the windows of a recording', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('a decoder that hangs', () => {
+  const text = (chunks: Uint8Array[]) => Buffer.concat(chunks).toString()
+
+  test('is stopped when it gives nothing while it is waited on, and the file is not said to be unreadable', async () => {
+    const got: Uint8Array[] = []
+    const err = await (async () => {
+      for await (const chunk of decoded(['sh', '-c', 'printf a; exec sleep 30'], undefined, {}, 200)) got.push(chunk)
+    })().catch((e: unknown) => e)
+    expect(text(got)).toBe('a')
+    expect(err).toMatchObject({ message: 'the decoder gave nothing for 200 ms and was stopped' })
+    expect(err).not.toBeInstanceOf(Unreadable)
+  })
+
+  test('is not one that waits while the caller works', async () => {
+    const got: Uint8Array[] = []
+    for await (const chunk of decoded(['sh', '-c', 'printf a; sleep 0.1; printf b'], undefined, {}, 300)) {
+      got.push(chunk)
+      await Bun.sleep(500)
+    }
+    expect(text(got)).toBe('ab')
   })
 })
 
