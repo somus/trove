@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.1.2
 
 - The app opens a new install on a setup of three steps: the folders to search, with Documents, Desktop
   and Downloads offered; what is read, with pictures, recordings, videos and transcripts to switch on
@@ -13,19 +13,14 @@ the index format and settings can change in any release.
 - Indexing reads what is quickest first: text and documents, then pictures, then recordings and videos,
   the newest of each first. Pictures were read among the text files by date, so a folder of recent
   pictures held up everything older for hours.
-- On macOS pictures no longer hold up an index for a minute each. To read text in them the system
-  first makes its models ready, which can take a minute or two; Trove stopped waiting after one minute,
-  so the system never finished and every picture waited again. The first picture is now given five
-  minutes. After that one not read within five seconds is put back in the queue and tried again later,
-  and when five in a row are not read indexing waits a minute, then longer, and gives the next one
-  five minutes again. Each is named in the log. A scanned PDF is given the same five minutes for its
-  first page, and for the first page after one was not read within a minute, and its pages count
-  among the five.
-- On macOS a picture or scanned PDF that was not read in time is given five minutes when it is tried
-  again, and is given up only if that is not enough either. The system makes some of its text models
-  ready when the first file that needs them comes, which took up to 40 seconds for a page read in
-  half a second after; stopped early every time, such a file was never read. A scanned page is now
-  given 20 seconds, not a minute: the slowest of 208 took 4.
+- On macOS pictures and scanned PDFs no longer hold up an index for a minute each. To read text the
+  system first makes its models ready, which can take a minute or two, some of them only when the first
+  file that needs them comes; Trove stopped waiting after one minute, so the system never finished and
+  the next file waited again. The first read is now given five minutes. After it a picture is given
+  five seconds and a scanned page twenty, and one that runs out of time is put back in the queue and
+  given five minutes when it is tried again; it is given up only if that is not enough either. When
+  five in a row run out of time indexing waits a minute, then longer, and gives the next one five
+  minutes. Each is named in the log.
 - A recording, video or picture whose decoder gives nothing for two minutes no longer holds up
   indexing for good: the decoder is stopped and the file is tried again later.
 - The footer's count of files to index includes pictures, recordings and videos that were listed by
