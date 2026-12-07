@@ -71,7 +71,9 @@ if [ -n "${TROVE_SIGN_IDENTITY:-}" ]; then
   for f in "$macos"/native/* "$macos/trove"; do
     # ONNX Runtime comes signed by its maker, with a timestamp codesign rejects when it signs over it.
     codesign --remove-signature "$f" 2>/dev/null || true
-    codesign --force --timestamp=none --sign "$TROVE_SIGN_IDENTITY" "$f"
+    # The helper keeps the name native/ocr-helper/build.sh signs it with: the system keeps its models under it.
+    id=(); [ "$(basename "$f")" = ocr-helper ] && id=(--identifier dev.trove.ocr-helper)
+    codesign --force --timestamp=none --sign "$TROVE_SIGN_IDENTITY" ${id[@]+"${id[@]}"} "$f"
   done
   codesign --force --timestamp=none --sign "$TROVE_SIGN_IDENTITY" "$app"
   codesign --verify --strict "$app"
