@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { nativeDir } from '../paths.ts'
+import { Unreadable } from './extractor.ts'
 import { ocrModelDir, XbergOcr } from './ocr-xberg.ts'
 
 export interface OcrPage {
@@ -80,6 +81,24 @@ export class TextReading {
   timeouts = 0
   /** Text has been read since this began, so the system has had its models ready. */
   warm = false
+  /**
+   * Files whose reading ran out of the short time, to be given the long one when asked again. The system makes a
+   * model ready when the first file that needs it comes, not all at the start: among 208 pages of 41 PDFs three took
+   * 8, 31 and 40 s for that and half a second when asked again. Stopped early each time, such a file would never be
+   * read, and the files around it being read keeps the count of those in a row from saying so.
+   */
+  again = new Set<string>()
+  /**
+   * What to throw for `path` having run out of `allowed` ms: it is asked again with the long time, and when that
+   * was not enough either it is the file, which is not tried again, unless nothing at all is being read.
+   */
+  failed(path: string, message: string): Error {
+    const timeout = this.timedOut(message)
+    if (!this.again.has(path)) return this.again.add(path), timeout
+    if (timeout.inARow >= TIMEOUTS_IN_A_ROW) return timeout
+    this.again.delete(path)
+    return new Unreadable(message)
+  }
   read(text: boolean): void {
     this.timeouts = 0
     if (text) this.warm = true
@@ -92,9 +111,12 @@ export class TextReading {
 /** What the readers of one process share. */
 export const textReading = new TextReading()
 
+/** A page is read in half a second: 4.2 s was the longest of 208 pages of 41 PDFs, but for those the system made a model ready for. */
+const PAGE_MS = 20_000
+
 export class VisionOcr implements OcrEngine {
   readonly name = 'apple-vision'
-  constructor(private helperPath: string, private timeoutMsPerPage = 60_000, private coldTimeoutMsPerPage = COLD_MS, private reading = textReading) {}
+  constructor(private helperPath: string, private timeoutMsPerPage = PAGE_MS, private coldTimeoutMsPerPage = COLD_MS, private reading = textReading) {}
 
   async ocrPdf(path: string, pages: number[], opts: OcrOptions = {}): Promise<OcrPage[]> {
     opts.signal?.throwIfAborted()
@@ -122,9 +144,10 @@ export class VisionOcr implements OcrEngine {
         await proc.stdin.flush()
         // The system makes its models ready on the first request, which takes a minute or two, and starts again when
         // the helper is stopped before it is done. So the first page is given longer, and so is the first after a read
-        // ran out of time, which is what the models having gone from where they are kept looks like.
-        const allowed = this.reading.warm && this.reading.timeouts === 0 ? this.timeoutMsPerPage : this.coldTimeoutMsPerPage
-        const timer = setTimeout(() => kill(this.reading.timedOut(`ocr-helper timed out after ${allowed} ms on one page`)), allowed)
+        // ran out of time, which is what the models having gone from where they are kept looks like, and so is a file
+        // asked for again after it ran out of time (TextReading.again).
+        const allowed = this.reading.warm && this.reading.timeouts === 0 && !this.reading.again.has(path) ? this.timeoutMsPerPage : this.coldTimeoutMsPerPage
+        const timer = setTimeout(() => kill(this.reading.failed(path, `ocr-helper timed out after ${allowed} ms on one page`)), allowed)
         const line = await lines.next()
         clearTimeout(timer)
         if (killedFor) throw killedFor
@@ -139,6 +162,7 @@ export class VisionOcr implements OcrEngine {
         if (p.error) throw new Error(`ocr-helper page ${p.page}: ${p.error}`)
         out.push({ page: p.page, text: p.text, confidence: p.confidence })
       }
+      this.reading.again.delete(path)
       return out
     } finally {
       opts.signal?.removeEventListener('abort', onAbort)

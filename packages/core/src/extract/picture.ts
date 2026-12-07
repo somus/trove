@@ -9,7 +9,7 @@ import { nativeDir } from '../paths.ts'
 import { decoded } from './audio.ts'
 import { Unreadable } from './extractor.ts'
 import { ocrModelDir, XbergOcr } from './ocr-xberg.ts'
-import { COLD_MS, type OcrEngine, TextTimeout, textReading, TIMEOUTS_IN_A_ROW } from './ocr.ts'
+import { COLD_MS, type OcrEngine, textReading, TIMEOUTS_IN_A_ROW } from './ocr.ts'
 
 export interface Picture {
   /** A JPEG file. */
@@ -101,6 +101,8 @@ const TEXT_SIDE = 3000
 
 /** A picture is read in a fraction of a second: 0.8 s was the longest of 150 with eight read at once. */
 const READ_MS = 5_000
+class TimedOut extends Error {}
+
 export class VisionPictures implements PictureReader {
   readonly exts = new Set(SYSTEM)
   constructor(private helperPath: string, private log: (line: string) => void = () => {}, private timeoutMs = READ_MS, private coldTimeoutMs = COLD_MS, private reading = textReading) {}
@@ -116,16 +118,22 @@ export class VisionPictures implements PictureReader {
    * and the next one starts it again, which is how pictures came to hold up an index for a minute each. So the first
    * read of text is given the time that takes, and so is the next read after several in a row ran out of the short
    * time, which is what the models having gone from where they are kept looks like. Otherwise one that runs out of
-   * time is stopped early, as nothing else is read meanwhile, and the caller, told how many it has been, asks later.
+   * time is stopped early, as nothing else is read meanwhile, and the caller, told how many it has been, asks later:
+   * the picture is then given the long time, as it may be the first to need one of the models (TextReading.again).
    */
   async read(path: string, opts: { text: boolean; side?: number; signal?: AbortSignal }): Promise<Picture> {
-    const allowed = opts.text && (!this.reading.warm || this.reading.timeouts >= TIMEOUTS_IN_A_ROW) ? this.coldTimeoutMs : this.timeoutMs
+    const allowed = opts.text && (!this.reading.warm || this.reading.timeouts >= TIMEOUTS_IN_A_ROW || this.reading.again.has(path)) ? this.coldTimeoutMs : this.timeoutMs
     try {
       const picture = await this.once(path, opts, allowed)
       this.reading.read(opts.text)
+      if (opts.text) this.reading.again.delete(path)
       return picture
     } catch (err) {
-      if (err instanceof TextTimeout) this.log(`${err.message} (${err.inARow} in a row): ${path}`)
+      if (err instanceof TimedOut) {
+        this.log(`${err.message} (${this.reading.timeouts + 1} in a row): ${path}`)
+        // Without its text a picture is read by other means, which have no models to wait for: it is only counted.
+        throw opts.text ? this.reading.failed(path, err.message) : this.reading.timedOut(err.message)
+      }
       throw err
     }
   }
@@ -140,7 +148,7 @@ export class VisionPictures implements PictureReader {
     }
     const onAbort = () => kill(new Error('picture reading aborted'))
     opts.signal?.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => kill(this.reading.timedOut(`picture not read after ${allowedMs} ms`)), allowedMs)
+    const timer = setTimeout(() => kill(new TimedOut(`picture not read after ${allowedMs} ms`)), allowedMs)
     try {
       const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
       if (killedFor) throw killedFor
