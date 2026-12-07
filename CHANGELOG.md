@@ -21,6 +21,11 @@ the index format and settings can change in any release.
   five minutes again. Each is named in the log. A scanned PDF is given the same five minutes for its
   first page, and for the first page after one was not read within a minute, and its pages count
   among the five.
+- On macOS a picture or scanned PDF that was not read in time is given five minutes when it is tried
+  again, and is given up only if that is not enough either. The system makes some of its text models
+  ready when the first file that needs them comes, which took up to 40 seconds for a page read in
+  half a second after; stopped early every time, such a file was never read. A scanned page is now
+  given 20 seconds, not a minute: the slowest of 208 took 4.
 - A recording, video or picture whose decoder gives nothing for two minutes no longer holds up
   indexing for good: the decoder is stopped and the file is tried again later.
 - The footer's count of files to index includes pictures, recordings and videos that were listed by
