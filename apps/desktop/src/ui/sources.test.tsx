@@ -394,7 +394,7 @@ describe('sources view', () => {
     expect((await m.engine.status()).indexing.paused).toBe(true)
     expect(await m.text('pause')).toBe('Resume Indexing')
     await m.app.getByTestId('pause').click()
-    await until(() => m.text('status'), (s) => /^Indexing \d/.test(s))
+    await until(() => m.text('status'), (s) => /^Indexing · \d/.test(s))
     expect((await m.engine.status()).indexing.paused).toBe(false)
   })
 
@@ -405,17 +405,17 @@ describe('sources view', () => {
     await act(m, 1, 'rescan')
     await until(() => m.text('status'), (s) => s.startsWith('Indexing') && s.endsWith('left'))
     engine.tick()
-    const strip = await until(() => m.text('status'), (s) => /^Indexing [\d,]+ of [\d,]+ files · about 12 min left$/.test(s))
-    expect(strip).toMatch(/^Indexing [\d,]+ of [\d,]+ files · about 12 min left$/)
+    const strip = await until(() => m.text('status'), (s) => /^Indexing · [\d,]+ of [\d,]+ files indexed · about 12 min left$/.test(s))
+    expect(strip).toMatch(/^Indexing · [\d,]+ of [\d,]+ files indexed · about 12 min left$/)
   })
 
   it('says how many recordings and videos come after the estimate', async () => {
     const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
     engine.setEtaLater(3)
     const m = await setup({ view: 'sources', engine })
-    expect(await until(() => m.text('status'), (s) => s.includes('then'))).toMatch(/^Indexing [\d,]+ of [\d,]+ files · about 12 min left, then 3 recordings and videos$/)
+    expect(await until(() => m.text('status'), (s) => s.includes('then'))).toMatch(/^Indexing · [\d,]+ of [\d,]+ files indexed · about 12 min left, then 3 recordings and videos$/)
     engine.setEtaLater(1)
-    expect(await until(() => m.text('status'), (s) => s.includes('then 1'))).toMatch(/^Indexing [\d,]+ of [\d,]+ files · about 12 min left, then 1 recording or video$/)
+    expect(await until(() => m.text('status'), (s) => s.includes('then 1'))).toMatch(/^Indexing · [\d,]+ of [\d,]+ files indexed · about 12 min left, then 1 recording or video$/)
   })
 
   it('shows how far into a recording the reading has got instead of an estimate', async () => {
@@ -423,10 +423,10 @@ describe('sources view', () => {
     engine.setReading({ path: '/Users/sam/Lectures/week 3.m4a', media: { part: 'speech', second: 750 } })
     const m = await setup({ view: 'sources', engine })
     const strip = await until(() => m.text('status'), (s) => s.includes('into'))
-    expect(strip).toMatch(/^Indexing [\d,]+ of [\d,]+ files · 12:30 into week 3\.m4a$/)
+    expect(strip).toMatch(/^Indexing · [\d,]+ of [\d,]+ files indexed · 12:30 into week 3\.m4a$/)
     // Once its decoder has said how long the file is, so does the strip.
     engine.setReading({ path: '/Users/sam/Lectures/week 3.m4a', media: { part: 'speech', second: 750, duration: 2890.4 } })
-    expect(await until(() => m.text('status'), (s) => s.includes(' of 48:10'))).toMatch(/^Indexing [\d,]+ of [\d,]+ files · 12:30 of 48:10 in week 3\.m4a$/)
+    expect(await until(() => m.text('status'), (s) => s.includes(' of 48:10'))).toMatch(/^Indexing · [\d,]+ of [\d,]+ files indexed · 12:30 of 48:10 in week 3\.m4a$/)
   })
 
   it('lists the files of a source that could not be read, with why', async () => {

@@ -115,7 +115,8 @@ export function statusLine(status: EngineStatus): string {
     // A recording or video takes minutes: where its reading has got, and of how long, shows it is moving. The name
     // comes last, where a long one is cut short.
     const now = media && currentPath ? `${clock(media.second)}${media.duration ? ` of ${clock(media.duration)} in` : ' into'} ${basename(currentPath)}` : eta === null ? busy.source.name : formatEtaLater(eta, etaLater)
-    return `Indexing ${formatCount(s.indexed)} of ${formatCount(s.items - s.metaOnly)} files · ${now}`
+    // "Indexing 14,657 of 73,536 files" read as if those 14,657 were being indexed now.
+    return `Indexing · ${formatCount(s.indexed)} of ${formatCount(s.items - s.metaOnly)} files indexed · ${now}`
   }
   // What reads pictures, recordings and videos, or writes down what is said, is on its way: such files wait for it.
   const fetching = [status.pictures, status.audio, status.video, status.transcripts].find((m) => m?.state === 'downloading')
