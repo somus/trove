@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.1.3
 
 - Pictures are indexed about 1.7 times as fast: the next one is read while the one before it is
   embedded. 300 photos went at 3.7 a second where they went at 2.2, on an M1 Pro.
