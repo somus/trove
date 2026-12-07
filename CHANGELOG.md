@@ -23,6 +23,9 @@ the index format and settings can change in any release.
   among the five.
 - A recording, video or picture whose decoder gives nothing for two minutes no longer holds up
   indexing for good: the decoder is stopped and the file is tried again later.
+- The footer's count of files to index includes pictures, recordings and videos that were listed by
+  name and are now to be read, from the moment their kind is turned on. They were counted only once
+  each had been read, so "13 of 13,773 files" could leave out tens of thousands.
 - The model is downloaded when the first folder is added or a group is joined, not when the daemon first
   starts: an install with nothing to read fetches nothing.
 - A folder the system does not allow to be read says so on its source, where it looked like an empty one.

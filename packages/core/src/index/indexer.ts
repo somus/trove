@@ -374,7 +374,11 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       // Evicted to the cloud after indexing: the indexed text still matches the bytes.
       if (dataless && known.state === 'indexed') return null
       // Classification changed (includeCode toggled, or a placeholder was downloaded) without a content change.
-      if ((mode === 'meta_only') !== (known.state === 'meta_only')) return { reason: 'reclassify', mtime: stat.mtime }
+      if ((mode === 'meta_only') !== (known.state === 'meta_only')) {
+        // Listed by name and now to be read (its kind was turned on): it counts among what waits to be read from here on.
+        if (known.state === 'meta_only') store.setItemState(known.id, 'pending')
+        return { reason: 'reclassify', mtime: stat.mtime }
+      }
       return null
     }
     const id = store.upsertItem({ ...stat, sourceId: source.id, kind: c.kind, title: basename(f.rel), ext: c.ext })
