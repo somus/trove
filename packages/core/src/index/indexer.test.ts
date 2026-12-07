@@ -723,6 +723,32 @@ describe('cloud placeholders and large files', () => {
     expect(store.chunks.get(store.item(source.id, 'cloud.txt').id)!.length).toBe(1)
   })
 
+  test('pictures listed by name count among what waits to be read as soon as pictures are turned on', async () => {
+    let open = () => {}
+    const gate = new Promise<void>((resolve) => (open = resolve))
+    const extractor: Extractor = {
+      pictureExts: new Set(['jpg']),
+      extract: async () => (await gate, { text: '', picture: new Uint8Array([1]), ocrPages: 0, truncated: false }),
+      close: async () => {},
+    }
+    let pictures = false
+    const { store, source, indexer, embedder, write } = setup({ extractor, policy: () => ({ ...indexingInForce(), pictures }) })
+    embedder.embedPictures = async (images) => images.map(() => new Float32Array(768).fill(1 / Math.sqrt(768)))
+    write('trip/IMG_0042.jpg', new Uint8Array(20_000))
+    write('trip/IMG_0043.jpg', new Uint8Array(20_000))
+    write('trip/icon.jpg', new Uint8Array(500))
+    await run(indexer)
+    expect(store.stats()).toMatchObject({ items: 3, metaOnly: 3 })
+
+    pictures = true
+    await indexer.rescan(source.id)
+    // None is read yet, and both are what the count of files to index is made of.
+    expect(store.stats()).toMatchObject({ items: 3, metaOnly: 1, pending: 2, indexed: 0 })
+    open()
+    await indexer.idle()
+    expect(store.stats()).toMatchObject({ metaOnly: 1, pending: 0, indexed: 2 })
+  })
+
   test('a truncated document is indexed and says so', async () => {
     const extractor: Extractor = {
       extract: async () => ({ text: 'start of a very long book', ocrPages: 0, truncated: true }),
