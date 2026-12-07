@@ -75,8 +75,12 @@ export class TextTimeout extends Error {
   }
 }
 
+/** How long the system is given to make all its models ready ahead of the first file: two minutes was seen on a quiet machine. */
+const WARM_MS = 600_000
+
 /** How the system's reading of text has gone of late. Pictures and scanned pages are read by the same models, so they share one. */
 export class TextReading {
+  constructor(private warmMs = WARM_MS) {}
   /** Reads in a row that ran out of time. */
   timeouts = 0
   /** Text has been read since this began, so the system has had its models ready. */
@@ -104,7 +108,38 @@ export class TextReading {
     if (text) this.warm = true
   }
   timedOut(message: string): TextTimeout {
-    return new TextTimeout(message, ++this.timeouts)
+    // The models having gone from where they are kept: they are made ready again before the next read.
+    if (++this.timeouts >= TIMEOUTS_IN_A_ROW) this.warming = null
+    return new TextTimeout(message, this.timeouts)
+  }
+  private warming: Promise<void> | null = null
+  /**
+   * Has the system make its models ready before the first text is read, once for all the readers. It makes each
+   * when the first text that needs it comes: on an M1 Pro a minute for the three that English needs and half a
+   * minute each for the one Devanagari needs and the one Arabic does, after which a read takes under a second. Left
+   * to the files, the first to need each ran out of its time and, stopped, lost the work: 28 pictures did in the
+   * first twenty minutes of one index. Where this fails the first read is given the long time, as before.
+   */
+  ready(helperPath: string, signal?: AbortSignal, log: (line: string) => void = () => {}): Promise<void> {
+    this.warming ??= this.warmUp(helperPath, log)
+    if (!signal) return this.warming
+    const { promise, reject } = Promise.withResolvers<void>()
+    const onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) onAbort()
+    return Promise.race([this.warming, promise]).finally(() => signal.removeEventListener('abort', onAbort))
+  }
+  private async warmUp(helperPath: string, log: (line: string) => void): Promise<void> {
+    const started = Date.now()
+    const proc = Bun.spawn([helperPath, '--warm'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+    const timer = setTimeout(() => proc.kill('SIGKILL'), this.warmMs)
+    const code = await proc.exited
+    clearTimeout(timer)
+    if (code !== 0) return log('the system\'s models for reading text were not made ready ahead of the first file')
+    this.warm = true
+    this.timeouts = 0
+    const s = Math.round((Date.now() - started) / 1000)
+    if (s >= 5) log(`the system made its models for reading text ready in ${s} s`)
   }
 }
 
@@ -120,6 +155,7 @@ export class VisionOcr implements OcrEngine {
 
   async ocrPdf(path: string, pages: number[], opts: OcrOptions = {}): Promise<OcrPage[]> {
     opts.signal?.throwIfAborted()
+    await this.reading.ready(this.helperPath, opts.signal)
     const ranges = toRanges(pages)
     const args = [this.helperPath, path, '--step', '--pages', ranges.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(',')]
     if (opts.languages?.length) args.push('--lang', opts.languages.join(','))

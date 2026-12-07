@@ -1,6 +1,6 @@
 // The text kept from a picture, on what the recognisers returned for COCO photos and pictures of text.
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Unreadable } from './extractor.ts'
@@ -45,10 +45,10 @@ describe('the text kept from a picture', () => {
     const dir = mkdtempSync(join(tmpdir(), 'trove-picture-'))
     try {
       // A stand-in that answers at once, or after 0.4 s while `slow` is there. Stopped, its sleep still holds the pipe
-      // that long, so each read that runs out of time takes 0.4 s here.
+      // that long, so each read that runs out of time takes 0.4 s here. It cannot make the models ready beforehand.
       const helper = join(dir, 'ocr-helper')
       const out = JSON.stringify({ jpeg: '', lines: [{ text: 'read at last', confidence: 1 }], width: 640, height: 480 })
-      writeFileSync(helper, `#!/bin/sh\nif [ -e "${dir}/slow" ]; then sleep 0.4; fi\ncat <<'EOF'\n${out}\nEOF\n`)
+      writeFileSync(helper, `#!/bin/sh\n[ "$1" = --warm ] && exit 1\nif [ -e "${dir}/slow" ]; then sleep 0.4; fi\ncat <<'EOF'\n${out}\nEOF\n`)
       chmodSync(helper, 0o755)
       const logged: string[] = []
       const reader = (cold: number) => {
@@ -60,7 +60,7 @@ describe('the text kept from a picture', () => {
       // The first is given the longer time, which the slow answer fits in.
       expect(await read('first.jpg')).toBe('read at last')
       expect(await read('one.jpg')).toMatchObject({ message: 'picture not read after 100 ms', inARow: 1 })
-      expect(logged).toEqual(['picture not read after 100 ms (1 in a row): one.jpg'])
+      expect(logged).toEqual(["the system's models for reading text were not made ready ahead of the first file", 'picture not read after 100 ms (1 in a row): one.jpg'])
       // Asked again it is given the longer time: it may be the first to need a model the system has yet to make ready.
       expect(await read('one.jpg')).toBe('read at last')
       // One that is read starts the count again.
@@ -78,6 +78,39 @@ describe('the text kept from a picture', () => {
       const given = await short('stuck.jpg')
       expect(given).toBeInstanceOf(Unreadable)
       expect(given).toMatchObject({ message: 'picture not read after 200 ms' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 15_000)
+
+  test.skipIf(process.platform === 'win32')('the models are made ready once before the first text is read, and again after several reads in a row ran out of time', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'trove-picture-'))
+    try {
+      // A stand-in that notes each time it is asked to make the models ready, which takes it 0.3 s.
+      const helper = join(dir, 'ocr-helper')
+      const out = JSON.stringify({ jpeg: '', lines: [{ text: 'read at last', confidence: 1 }], width: 640, height: 480 })
+      writeFileSync(helper, `#!/bin/sh\nif [ "$1" = --warm ]; then echo warmed >> "${dir}/warmed"; sleep 0.3; exit 0; fi\nif [ -e "${dir}/slow" ]; then sleep 0.6; fi\ncat <<'EOF'\n${out}\nEOF\n`)
+      chmodSync(helper, 0o755)
+      const warmed = () => readFileSync(join(dir, 'warmed'), 'utf8').trim().split('\n').length
+      const reading = new TextReading()
+      const pictures = new VisionPictures(helper, () => {}, 300, 5000, reading)
+      const read = (path: string) => pictures.read(path, { text: true }).then((p) => p.text, (err: unknown) => err)
+      // Two asked for at once wait for the same making ready; a picture read without its text waits for none.
+      await pictures.read('small.jpg', { text: false })
+      expect(existsSync(join(dir, 'warmed'))).toBe(false)
+      expect(await Promise.all([read('one.jpg'), read('two.jpg')])).toEqual(['read at last', 'read at last'])
+      expect(warmed()).toBe(1)
+      expect(reading.warm).toBe(true)
+      // One who stops waiting leaves the rest to it.
+      const gone = new AbortController()
+      gone.abort(new Error('stopped'))
+      expect(await pictures.read('three.jpg', { text: true, signal: gone.signal }).catch((err: Error) => err.message)).toBe('stopped')
+
+      writeFileSync(join(dir, 'slow'), '')
+      for (let n = 1; n <= TIMEOUTS_IN_A_ROW; n++) expect(await read(`row${n}.jpg`)).toMatchObject({ inARow: n })
+      rmSync(join(dir, 'slow'))
+      expect(await read('next.jpg')).toBe('read at last')
+      expect(warmed()).toBe(2)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
