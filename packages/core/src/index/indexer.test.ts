@@ -749,6 +749,40 @@ describe('cloud placeholders and large files', () => {
     expect(store.stats()).toMatchObject({ metaOnly: 1, pending: 0, indexed: 2 })
   })
 
+  test('the next picture is read while the one before it is embedded, and each is read once', async () => {
+    const steps: string[] = []
+    const extractor: Extractor = {
+      pictureExts: new Set(['jpg']),
+      extract: async (abs) => (steps.push(`read ${basename(abs)}`), { text: '', picture: new Uint8Array([1]), ocrPages: 0, truncated: false }),
+      close: async () => {},
+    }
+    let gentle = false
+    const { store, indexer, embedder, write } = setup({ extractor, policy: () => ({ ...indexingInForce(), pictures: true, gentle }) })
+    embedder.embedPictures = async (images) => {
+      steps.push('embed')
+      await Bun.sleep(30)
+      steps.push('embedded')
+      return images.map(() => new Float32Array(768).fill(1 / Math.sqrt(768)))
+    }
+    for (const name of ['a.jpg', 'b.jpg', 'c.jpg']) write(name, new Uint8Array(20_000))
+    await run(indexer)
+    expect(store.stats().indexed).toBe(3)
+    expect(steps.filter((x) => x.startsWith('read')).sort()).toEqual(['read a.jpg', 'read b.jpg', 'read c.jpg'])
+    // The second is read before the first is embedded, and the third before the second is.
+    const reads = steps.flatMap((x, i) => (x.startsWith('read') ? [i] : []))
+    const embedded = steps.flatMap((x, i) => (x === 'embedded' ? [i] : []))
+    expect(reads[1]).toBeLessThan(embedded[0]!)
+    expect(reads[2]).toBeLessThan(embedded[1]!)
+
+    // Asked to go gently, it works on one file at a time.
+    gentle = true
+    steps.length = 0
+    for (const name of ['d.jpg', 'e.jpg']) write(name, new Uint8Array(20_000))
+    await indexer.rescan(1)
+    await indexer.idle()
+    expect(steps.filter((x) => x !== 'embed')).toEqual([expect.stringMatching(/^read [de]\.jpg$/), 'embedded', expect.stringMatching(/^read [de]\.jpg$/), 'embedded'])
+  })
+
   test('a truncated document is indexed and says so', async () => {
     const extractor: Extractor = {
       extract: async () => ({ text: 'start of a very long book', ocrPages: 0, truncated: true }),

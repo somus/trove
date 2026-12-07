@@ -810,10 +810,11 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         }
         leftInRound = round.length
         roundIds = new Set(entries.map((e) => e.id))
-        for (const e of round) {
+        for (const [i, e] of round.entries()) {
           if (!running || paused()) break
           if (!writes.length) firstWriteAt = Date.now()
           leftInRound--
+          readAhead(round[i + 1], e)
           await processEntry(e, writes)
           finished.push(Date.now())
           if (currentTimed) {
@@ -871,6 +872,34 @@ export function createIndexer(opts: IndexerOptions): Indexer {
    * not in the round; the second pass of another long file queued since is not work to give way to.
    */
   const othersWaiting = () => leftInRound > 0 || store.peekQueue(queueWindow + 1).some((q) => !roundIds.has(q.id) && q.reason !== REST)
+
+  /**
+   * The next picture of the round, being read while the file before it is embedded. Reading a picture and embedding
+   * it take about as long, on different parts of the machine (the system's decoder and text reading, and the model on
+   * the GPU): 150 pictures went at 2.7 a second one after the other and 4.1 with two under way, on an M1 Pro. More
+   * than one ahead gains nothing, as the model takes one picture at a time. Kept by queue entry: the one read ahead
+   * for the file now being worked on, and the one for the file after it.
+   */
+  const ahead = new Map<number, { abs: string; extracted: Promise<Extracted | null> }>()
+
+  function readAhead(e: QueueEntry | undefined, current: QueueEntry): void {
+    // One never taken up (its round ended early) is dropped.
+    for (const id of ahead.keys()) if (id !== current.id && id !== e?.id) ahead.delete(id)
+    // Opted into: the machine is to work half the time, not on two files at once.
+    if (!e || e.op !== 'upsert' || e.reason === REST || ahead.has(e.id) || policy().gentle) return
+    const source = store.getSource(e.sourceId)
+    const root = source && sourceRoot(source)
+    if (!source || !root || isIgnoredPath(ignoreFor(source, root), e.path, false)) return
+    const abs = join(root, e.path)
+    const p = probe(abs, e.path)
+    if (p.kind !== 'present' || !p.stats.isFile() || (fileFlags(abs) & datalessFlag) !== 0) return
+    const c = classifyIn(source, e.path, p.stats.size)
+    if (c.mode !== 'picture') return
+    const extracted = extractor.extract(abs, c, { signal: abort.signal, beforePage: waitWhilePaused })
+    // Its failure is the file's when its turn comes; one never taken up (the round ended first) is nobody's.
+    extracted.catch(() => {})
+    ahead.set(e.id, { abs, extracted })
+  }
 
   async function processEntry(e: QueueEntry, writes: (() => void)[]): Promise<void> {
     const complete = () => store.completeQueue([e.id])
@@ -964,7 +993,10 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       // A recording or a video keeps its vectors there instead: see below.
       const kept = !timed && (e.reason === REST || staged) ? store.loadExtract(it.id, hash) : null
       const extractStarted = Date.now()
-      const extracted = kept ? (JSON.parse(kept) as Extracted) : await extractor.extract(abs, c, { signal: abort.signal, beforePage: waitWhilePaused })
+      const begun = ahead.get(e.id)
+      ahead.delete(e.id)
+      const read = begun?.abs === abs && c.mode === 'picture' ? begun.extracted : null
+      const extracted = kept ? (JSON.parse(kept) as Extracted) : await (read ?? extractor.extract(abs, c, { signal: abort.signal, beforePage: waitWhilePaused }))
       if (!kept && (extracted?.picture || extracted?.ocrPages)) notePicturesUp()
       const keepExtract = !kept && !timed && Date.now() - extractStarted >= EXTRACT_KEEP_MS
       if (!extracted) {
