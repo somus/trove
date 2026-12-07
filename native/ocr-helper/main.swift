@@ -2,12 +2,14 @@
 //   ocr-helper <file.pdf> [--pages 1-3,7] [--lang en-US,hi-IN] [--dpi 300] [--fast] [--step]
 //   ocr-helper --languages
 //   ocr-helper --image <file> [--size 1024] [--no-text] [--lang en-US,hi-IN]
+//   ocr-helper --warm
 // stdout: {"pages":[{"page":1,"text":"...","confidence":0.97,"ms":812}]}   (pages are 1-based)
 // --step: read one line from stdin before each page and print each page as its own JSON line
 // ({"page":1,...}); EOF on stdin ends the run. The caller paces the work, so it can pause between pages.
 // --image: a picture in any format the system reads, turned upright and made a JPEG of at most --size pixels a
 // side, with the lines of text in it: {"jpeg":"<base64>","lines":[{"text":"...","confidence":1}],"width":4032,"height":3024}
 // and "taken":"2024:06:14 10:22:01" when the picture says when it was taken
+// --warm: reads text it draws itself, which has the system make its models for reading text ready: {"lines":3}
 // --audio <file> [--from <seconds>]: the sound of a recording or a film, from that second on, written to stdout as it
 // is decoded: one channel of 16-bit little-endian samples, 16,000 a second, with no header. Before it, stderr says
 // how long the file is where that is known ("duration 1849.9", in seconds); so does --frames.
@@ -153,9 +155,10 @@ let dpi = Double(option("--dpi") ?? "300") ?? 300
 let imagePath = option("--image")
 let imageSize = Int(option("--size") ?? "1024") ?? 1024
 let noText = flag("--no-text")
-if imagePath == nil && args.isEmpty { fail("usage: ocr-helper <file.pdf> [--pages a-b] [--lang en-US,hi-IN] [--dpi 300] [--fast]") }
+let warm = flag("--warm")
+if imagePath == nil && !warm && args.isEmpty { fail("usage: ocr-helper <file.pdf> [--pages a-b] [--lang en-US,hi-IN] [--dpi 300] [--fast]") }
 // A picture is read as a document of no pages.
-guard let doc = imagePath != nil ? PDFDocument() : PDFDocument(url: URL(fileURLWithPath: args[0])) else { fail("cannot open PDF: \(args[0])") }
+guard let doc = imagePath != nil || warm ? PDFDocument() : PDFDocument(url: URL(fileURLWithPath: args[0])) else { fail("cannot open PDF: \(args[0])") }
 
 // --pages takes comma-separated pages and ranges, clamped to the document.
 var pageNumbers: [Int] = doc.pageCount > 0 ? Array(1...doc.pageCount) : []
@@ -297,6 +300,30 @@ func onWhite(_ img: CGImage) -> CGImage {
   ctx?.fill(CGRect(x: 0, y: 0, width: img.width, height: img.height))
   ctx?.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
   return ctx?.makeImage() ?? img
+}
+
+// The system makes a model ready when the first text that needs it comes, a minute or so for each, and a helper
+// stopped meanwhile loses that work. This reads text drawn here in each kind of writing that has models of its own,
+// so that it is all done before the first file is read.
+if warm {
+  // English makes three of the five models ready, which also read Cyrillic, Chinese, Japanese, Korean and Thai;
+  // Devanagari and Arabic each have one of their own. Each is read as a picture of its own: drawn together, the
+  // Devanagari was read as something else and its model left unmade.
+  let lines = ["The quick brown fox jumps over 13 lazy dogs.", "तेज़ भूरी लोमड़ी आलसी कुत्ते के ऊपर से कूदती है।", "الثعلب البني السريع يقفز فوق الكلب الكسول."]
+  var read = 0
+  for line in lines {
+    guard let ctx = CGContext(data: nil, width: 1600, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { fail("no picture to draw on") }
+    ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: 1600, height: 200))
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+    NSAttributedString(string: line, attributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black]).draw(at: NSPoint(x: 40, y: 60))
+    NSGraphicsContext.current = nil
+    guard let img = ctx.makeImage(), let r = try? recognise(img) else { fail("no text could be read") }
+    read += r.lines.count
+  }
+  emitLine(["lines": read])
+  exit(0)
 }
 
 if let imagePath {

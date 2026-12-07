@@ -122,6 +122,7 @@ export class VisionPictures implements PictureReader {
    * the picture is then given the long time, as it may be the first to need one of the models (TextReading.again).
    */
   async read(path: string, opts: { text: boolean; side?: number; signal?: AbortSignal }): Promise<Picture> {
+    if (opts.text) await this.reading.ready(this.helperPath, opts.signal, this.log)
     const allowed = opts.text && (!this.reading.warm || this.reading.timeouts >= TIMEOUTS_IN_A_ROW || this.reading.again.has(path)) ? this.coldTimeoutMs : this.timeoutMs
     try {
       const picture = await this.once(path, opts, allowed)

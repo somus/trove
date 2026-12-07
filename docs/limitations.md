@@ -14,7 +14,7 @@
   Now" in Finder) and the folder is rescanned or the download is seen by the watcher.
 - Only the first 20 million characters of text in one file are indexed; the rest is skipped and the
   daemon log notes the file.
-- The first OCR can take a minute or two while macOS makes its text models ready, and so can the first file that needs a model not used before. Trove waits up to five minutes for it.
+- Before the first OCR, macOS makes its text models ready, which takes about two minutes; Trove has it do that before it reads the first file, and waits up to ten minutes. It is done once, and again after an update of macOS.
 - Pictures (`pictures` on): on a Mac every format the system reads, HEIC and camera raw files among them, turned
   upright first. On Linux and Windows JPEG, PNG, GIF, BMP, WebP, TIFF, HEIC and AVIF, decoded by ffmpeg 9.1 and
   turned upright by it. That ffmpeg needs glibc; on Alpine an older static one is fetched, which reads no HEIC. Unpacking ffmpeg on Linux needs `xz` installed. Files under 8 KB (icons) and over 100 MB stay listed by name, as do SVG files. A picture

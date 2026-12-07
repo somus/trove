@@ -7,6 +7,10 @@ the index format and settings can change in any release.
 
 - Pictures are indexed about 1.7 times as fast: the next one is read while the one before it is
   embedded. 300 photos went at 3.7 a second where they went at 2.2, on an M1 Pro.
+- Before it reads text for the first time, Trove has macOS make its text models ready, about two
+  minutes on an M1 Pro. Left to the files, the first to need each model ran out of its five seconds
+  and the work was lost: 28 pictures were put back and indexing waited twice in the first twenty
+  minutes of one index.
 - The footer says "Indexing · 14,657 of 73,536 files indexed", where "Indexing 14,657 of 73,536 files"
   read as if that many were being indexed now.
 

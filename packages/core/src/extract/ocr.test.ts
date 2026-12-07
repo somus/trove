@@ -8,10 +8,10 @@ import { TextReading, TextTimeout, VisionOcr } from './ocr.ts'
 test.skipIf(process.platform === 'win32')('the first page, the first after one ran out of time, and a file asked for again are given longer', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'trove-ocr-'))
   try {
-    // A stand-in that answers each page at once, or after 0.4 s while `slow` is there.
+    // A stand-in that answers each page at once, or after 0.4 s while `slow` is there, and cannot make the models ready beforehand.
     const helper = join(dir, 'ocr-helper')
     const page = JSON.stringify({ page: 1, text: 'read at last', confidence: 1 })
-    writeFileSync(helper, `#!/bin/sh\nwhile read -r _; do if [ -e "${dir}/slow" ]; then sleep 0.4; fi; echo '${page}'; done\n`)
+    writeFileSync(helper, `#!/bin/sh\n[ "$1" = --warm ] && exit 1\nwhile read -r _; do if [ -e "${dir}/slow" ]; then sleep 0.4; fi; echo '${page}'; done\n`)
     chmodSync(helper, 0o755)
     const reader = (cold: number) => {
       const ocr = new VisionOcr(helper, 100, cold, new TextReading())
