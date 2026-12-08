@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.1.4
 
 - The daemon's log no longer grows for as long as a daemon runs. It was only looked at when a daemon
   started; now the daemon looks every minute, and past 10 MB moves what is in it to `trove.log.1`
