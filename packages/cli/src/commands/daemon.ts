@@ -7,17 +7,23 @@ import { runningEngine } from './shared.ts'
 
 export async function runDaemon(): Promise<void> {
   const paths = trovePaths()
-  // Fail before opening the database if a daemon already owns the socket.
-  const existing = await runningEngine()
-  if (existing) {
-    existing.close()
-    throw new Error(`a trove daemon is already running (${paths.socketFile})`)
-  }
-  const createEngine = await loadCreateEngine()
-  const core = await createEngine({ dataDir: paths.dataDir })
   // Lines for trove.log that say when and why a daemon ended. A daemon that is killed outright (SIGKILL, out of
   // memory) cannot write one, so it leaves a state file behind, refreshed every minute, for the next start to report.
   const note = (message: string) => console.error(`[trove] ${new Date().toISOString()} daemon ${message}`)
+  // One that cannot start says so in the same way: the error would otherwise be in the log without its time.
+  const core = await (async () => {
+    // Fail before opening the database if a daemon already owns the socket.
+    const existing = await runningEngine()
+    if (existing) {
+      existing.close()
+      throw new Error(`a trove daemon is already running (${paths.socketFile})`)
+    }
+    const createEngine = await loadCreateEngine()
+    return createEngine({ dataDir: paths.dataDir })
+  })().catch((err) => {
+    note(`did not start: ${err instanceof Error ? err.message : String(err)}`)
+    process.exit(1)
+  })
   const stateFile = join(paths.dataDir, 'daemon.state')
   const startedAt = new Date().toISOString()
   const beat = () => {
@@ -55,5 +61,5 @@ export async function runDaemon(): Promise<void> {
   // One failed promise is not worth the whole daemon; it is recorded and the daemon carries on.
   process.on('unhandledRejection', (err) => note(`unhandled error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`))
   note(`started (pid ${process.pid})`)
-  console.log(`trove daemon listening on ${paths.socketFile}`)
+  note(`listening on ${paths.socketFile}`)
 }
