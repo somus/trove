@@ -3,6 +3,14 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- The daemon's log says when: every line carries its time. It also says what it left out before:
+  when indexing waits for the machine to cool, for the battery or for the hours set, and how long it
+  waited; when it is paused and resumed; when a scan of a source starts and what it found; which
+  file was not indexed and why; and, every ten minutes while it works, how many files it got
+  through and how many are queued.
+
 ## 0.1.3
 
 - Pictures are indexed about 1.7 times as fast: the next one is read while the one before it is

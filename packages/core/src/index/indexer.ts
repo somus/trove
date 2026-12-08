@@ -42,6 +42,8 @@ const MOVE_SEARCH_MAX = 20_000
 /** An extraction that took at least this long is kept for a long file's second pass. */
 const EXTRACT_KEEP_MS = 1000
 const IDLE_POLL_MS = 5_000
+/** While files are worked through, the log says how many at most this often. */
+const PROGRESS_LOG_MS = 600_000
 const POWER_POLL_MS = 60_000
 /** On battery with `onBattery: 'recent'`, files changed within this long are still indexed. */
 const RECENT_S = 86_400
@@ -63,6 +65,11 @@ const REST = 'rest'
 const PART_NAMES = { speech: 'what is said', picture: 'what it shows', audio: 'how it sounds' } as const
 
 class Stopped extends Error {}
+/** Why indexing waits altogether, as the log says it. */
+const HELD = { battery: 'the machine is on battery', heat: 'the machine is hot', hours: 'it is outside the hours set' }
+/** A length of time for the log: "42 s", "3 min". */
+const span = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`)
+
 /** The embedder is unavailable: the current entry stays queued, untouched, until it comes back. */
 class EmbedderWait extends Error {}
 /** Pictures and scanned pages are not being read in time, one after another: the current entry stays queued, untouched, until one is. */
@@ -95,6 +102,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   let userPaused = false
   /** What the settings and the machine's state say right now: wait altogether, or do only recent files. */
   let held: 'battery' | 'heat' | 'hours' | null = null
+  let heldSince = 0
   let recentOnly = false
   /** On battery with only older files queued: nothing runs, and the status says why. */
   let backlogWaits = false
@@ -461,8 +469,15 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     }
     scanning.add(sourceId)
     changed()
+    const startedAt = Date.now()
+    // A scan of single folders is what the watcher asks for all day: it is only worth a line when it found something.
+    if (!o.folders) log(`scan of ${source.name} started`)
     try {
       await walkAndDiff(source, root, o.folders ?? null, o.retryErrors ?? false, result)
+      if (!o.folders || result.added + result.changed + result.deleted > 0) {
+        const what = o.folders ? `${o.folders.length} changed folder(s) of ${source.name}` : source.name
+        log(`scan of ${what} done in ${span(Date.now() - startedAt)}: ${result.files} files, ${result.added} added, ${result.changed} changed, ${result.deleted} deleted`)
+      }
       return result
     } finally {
       scanning.delete(sourceId)
@@ -753,6 +768,9 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   }
 
   async function drainLoop(): Promise<void> {
+    /** Files worked through since the queue last had something in it, and what the log last said of them. */
+    let worked = 0
+    let progress = { at: 0, worked: 0 }
     while (running) {
       if (paused()) {
         await sleep(IDLE_POLL_MS)
@@ -770,6 +788,8 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       if (!entries.length) {
         if (draining) {
           draining = false
+          // One saved file is not worth a line; a run of them is, as is how long it took.
+          if (Date.now() - activeSince > 60_000) log(`nothing is left to index: ${worked} files were worked through in ${span(Date.now() - activeSince)}`)
           currentPath = null
           currentSource = null
           changed()
@@ -784,6 +804,8 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       if (!draining) {
         draining = true
         activeSince = Date.now()
+        worked = 0
+        progress = { at: Date.now(), worked: 0 }
         changed()
       }
       checkpointed = false
@@ -817,6 +839,11 @@ export function createIndexer(opts: IndexerOptions): Indexer {
           readAhead(round[i + 1], e)
           await processEntry(e, writes)
           finished.push(Date.now())
+          worked++
+          if (Date.now() - progress.at >= PROGRESS_LOG_MS) {
+            log(`${worked - progress.worked} files worked through in the last ${span(Date.now() - progress.at)}, ${store.stats().queued} queued`)
+            progress = { at: Date.now(), worked }
+          }
           if (currentTimed) {
             currentTimed = false
             mediaAt = null
@@ -831,6 +858,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         if (e instanceof Stopped || e instanceof EmbedderWait || e instanceof PicturesWait) flush()
         else {
           // A store failure: report it and retry the round later rather than killing the loop.
+          if (message(e) !== loopError) log(`indexing stopped on an error and tries again every ${span(IDLE_POLL_MS)}: ${message(e)}`)
           loopError = message(e)
           changed()
           await sleep(IDLE_POLL_MS)
@@ -1200,6 +1228,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       const msg = message(err)
       // A root that went away mid-file is not the file's fault: leave the item for the rescan.
       const rootOk = rootPresent(source) === root
+      if (rootOk) log(`not indexed: ${abs}: ${msg}`)
       writes.push(() => {
         if (!rootOk) return complete()
         // A file that ran past the time or memory allowed does so every time: it is not tried again until asked.
@@ -1250,6 +1279,12 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     } catch {}
     if (!hold && p.hours && !withinHours(p.hours, (opts.clock ?? (() => new Date()))())) hold = 'hours'
     if (hold === held && recent === recentOnly) return
+    if (hold !== held) {
+      if (held) log(`indexing waited ${span(Date.now() - heldSince)} because ${HELD[held]}`)
+      if (hold) log(`indexing waits because ${HELD[hold]}`)
+      heldSince = Date.now()
+    }
+    if (recent !== recentOnly) log(recent ? 'on battery: only files changed in the last day are indexed' : 'every queued file is indexed again, not only those changed in the last day')
     const resumed = (held !== null && hold === null) || (recentOnly && !recent)
     held = hold
     recentOnly = recent
@@ -1282,6 +1317,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
           if (!s.enabled || !running) continue
           await rescan(s.id).catch((err) => {
             if (err instanceof Stopped) return
+            log(`scan of ${s.name} failed: ${message(err)}`)
             lastError.set(s.id, message(err))
           })
         }
@@ -1313,6 +1349,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     },
 
     setPaused(p) {
+      if (p !== userPaused) log(p ? 'indexing paused on request' : 'indexing resumed on request')
       userPaused = p
       if (!p) wake()
       changed()

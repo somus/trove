@@ -55,5 +55,5 @@ export async function runDaemon(): Promise<void> {
   // One failed promise is not worth the whole daemon; it is recorded and the daemon carries on.
   process.on('unhandledRejection', (err) => note(`unhandled error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`))
   note(`started (pid ${process.pid})`)
-  console.log(`trove daemon listening on ${paths.socketFile}`)
+  note(`listening on ${paths.socketFile}`)
 }

@@ -78,7 +78,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   chmodSync(paths.dataDir, 0o700)
   process.umask(0o077)
   // Log lines carry file and source names, so control characters are stripped before they reach a terminal or the log file.
-  const sink = opts.log ?? ((line: string) => console.error(`[trove] ${line}`))
+  const sink = opts.log ?? ((line: string) => console.error(`[trove] ${new Date().toISOString()} ${line}`))
   const log = (line: string) => sink(line.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '\ufffd'))
   // A removed id must not stay in the MCP allow-list. A malformed settings file already disables MCP, so only log.
   const pruneAllowList = (removed: { sourceIds?: number[]; contextIds?: number[] }) => {

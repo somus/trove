@@ -276,7 +276,7 @@ describe('content handling', () => {
   })
 
   test('one bad file never stops the loop', async () => {
-    const { store, source, indexer, write, embedder } = setup()
+    const { dir, store, source, indexer, write, embedder, logs } = setup()
     write('good1.txt', 'fine content')
     write('poison.txt', 'POISON makes the embedder throw')
     write('broken.pdf', '%PDF-1.7 not really')
@@ -295,12 +295,15 @@ describe('content handling', () => {
       expect(store.queue.find((q) => q.path === p)?.attempts).toBe(1)
     }
     expect(store.item(source.id, 'poison.txt').error).toContain('fake embedder failure')
+    // The log says which file and why, and what the scan before it found.
+    expect(logs.some((l) => l.startsWith(`not indexed: ${join(dir, 'poison.txt')}: `) && l.includes('fake embedder failure'))).toBe(true)
+    expect(logs.some((l) => /^scan of test done in \d+ s: 4 files, 4 added, 0 changed, 0 deleted$/.test(l))).toBe(true)
   })
 })
 
 describe('controls', () => {
   test('pause and resume', async () => {
-    const { store, source, indexer, write, embedder } = setup()
+    const { store, source, indexer, write, embedder, logs } = setup()
     write('a.txt', 'paused content')
     indexer.setPaused(true)
     await indexer.start()
@@ -314,6 +317,7 @@ describe('controls', () => {
     await indexer.idle()
     expect(store.item(source.id, 'a.txt').state).toBe('indexed')
     expect(indexer.status()).toMatchObject({ paused: false, pauseReason: null })
+    expect(logs.filter((l) => l.startsWith('indexing '))).toEqual(['indexing paused on request', 'indexing resumed on request'])
   })
 
   test('low battery pauses embedding', async () => {
@@ -363,7 +367,7 @@ describe('controls', () => {
     let hot = true
     let settings: IndexingSettings = {}
     let now = new Date(2026, 5, 1, 14, 0)
-    const { store, source, indexer, write } = setup({ heat: async () => hot, clock: () => now, policy: () => indexingInForce(settings) })
+    const { store, source, indexer, write, logs } = setup({ heat: async () => hot, clock: () => now, policy: () => indexingInForce(settings) })
     write('a.txt', 'some words to index later')
     await indexer.start()
     await Bun.sleep(100)
@@ -377,6 +381,13 @@ describe('controls', () => {
     await indexer.policyChanged()
     await until(() => store.item(source.id, 'a.txt').state === 'indexed')
     expect(indexer.status().pauseReason).toBeNull()
+    // Each wait is in the log with its reason, and how long it lasted once it is over.
+    expect(logs.filter((l) => l.startsWith('indexing wait')).map((l) => l.replace(/\d+ s/, 'N s'))).toEqual([
+      'indexing waits because the machine is hot',
+      'indexing waited N s because the machine is hot',
+      'indexing waits because it is outside the hours set',
+      'indexing waited N s because it is outside the hours set',
+    ])
     expect([withinHours({ from: '22:00', to: '07:00' }, new Date(2026, 5, 1, 6, 59)), withinHours({ from: '22:00', to: '07:00' }, new Date(2026, 5, 1, 7, 0)), withinHours({ from: '09:00', to: '17:00' }, new Date(2026, 5, 1, 12, 0)), withinHours({ from: '09:00', to: '17:00' }, new Date(2026, 5, 1, 17, 0))]).toEqual([true, false, true, false])
   })
 
