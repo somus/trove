@@ -159,6 +159,9 @@ export function indexingRows({ t, engine, settings, pictures, audio, video, tran
     <SettingRow key="ix-gentle" t={t} title="Gentle pace" detail={`Rests between batches: half the speed and a cooler ${MACHINE}.`}>
       <Switch t={t} checked={inForce.gentle} onToggle={() => change((n) => (n.gentle = !inForce.gentle))} testId="indexing-gentle" label="Gentle pace" />
     </SettingRow>,
+    <SettingRow key="ix-warm" t={t} title={`Slow down while the ${MACHINE} is warm`} detail={`Rests between batches before it gets hot: it is rarely hot, and indexing about a quarter slower.`}>
+      <Switch t={t} checked={inForce.slowWhenWarm} onToggle={() => change((n) => (n.slowWhenWarm = !inForce.slowWhenWarm))} testId="indexing-warm" label={`Slow down while the ${MACHINE} is warm`} />
+    </SettingRow>,
     <SettingRow key="ix-ocr" t={t} title="Read scanned pages and the text in pictures" detail="Their words are found like any other text (OCR).">
       <Switch t={t} checked={inForce.ocr} onToggle={() => change((n) => (n.ocr = !inForce.ocr))} testId="indexing-ocr" label="Read scanned pages and the text in pictures" />
     </SettingRow>,

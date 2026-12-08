@@ -66,6 +66,8 @@ export interface IndexingSettings {
   hours?: { from: string; to: string }
   /** Rest after each batch for as long as it took: half the speed, and a cooler, quieter machine. */
   gentle?: boolean
+  /** Rest between batches while the machine is warm, short of hot: fewer hot spells, about a quarter slower. */
+  slowWhenWarm?: boolean
   /** Read scanned PDF pages, and the text in pictures while `pictures` is on. Off, a scan is found by its name only. */
   ocr?: boolean
   /**
@@ -131,6 +133,7 @@ export const INDEXING_DEFAULTS = {
   onBattery: 'recent',
   pauseWhenHot: true,
   gentle: false,
+  slowWhenWarm: false,
   // Apple Vision is light. PaddleOCR holds up to 1 GB while it reads a scan: too much for a small machine.
   ocr: process.platform === 'darwin' || totalmem() >= 4 * 1024 ** 3,
   pictures: false,
@@ -276,7 +279,7 @@ export function parseIndexing(raw: unknown): IndexingSettings {
     return v as string[]
   }
   const i = object(raw, 'indexing')
-  known(i, ['onBattery', 'pauseWhenHot', 'hours', 'gentle', 'ocr', 'pictures', 'audio', 'video', 'transcripts', 'exclude', 'unread'], 'indexing')
+  known(i, ['onBattery', 'pauseWhenHot', 'hours', 'gentle', 'slowWhenWarm', 'ocr', 'pictures', 'audio', 'video', 'transcripts', 'exclude', 'unread'], 'indexing')
   const out: IndexingSettings = {}
   if (i.onBattery !== undefined) {
     if (i.onBattery !== 'recent' && i.onBattery !== 'all' && i.onBattery !== 'nothing') throw new Error('settings: indexing.onBattery must be recent, all or nothing')
@@ -284,6 +287,7 @@ export function parseIndexing(raw: unknown): IndexingSettings {
   }
   if (i.pauseWhenHot !== undefined) out.pauseWhenHot = flag(i.pauseWhenHot, 'indexing.pauseWhenHot')
   if (i.gentle !== undefined) out.gentle = flag(i.gentle, 'indexing.gentle')
+  if (i.slowWhenWarm !== undefined) out.slowWhenWarm = flag(i.slowWhenWarm, 'indexing.slowWhenWarm')
   if (i.ocr !== undefined) out.ocr = flag(i.ocr, 'indexing.ocr')
   if (i.pictures !== undefined) out.pictures = flag(i.pictures, 'indexing.pictures')
   if (i.audio !== undefined) out.audio = flag(i.audio, 'indexing.audio')

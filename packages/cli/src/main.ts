@@ -28,7 +28,7 @@ const USAGE = `Usage: trove <command> [options]
   context remove <id>            Remove a context
   pause | resume                 Pause or resume indexing
   config                         Show the indexing settings: when it runs and what it leaves out
-  config set <key> <value>       onBattery recent|all|nothing, pauseWhenHot on|off, gentle on|off, ocr on|off,
+  config set <key> <value>       onBattery recent|all|nothing, pauseWhenHot on|off, gentle on|off, slowWhenWarm on|off, ocr on|off,
                                  pictures on|off, audio on|off, video on|off, transcripts on|off, hours 22:00-07:00|off,
                                  exclude.hidden on|off
   config add | remove <list> <name...>

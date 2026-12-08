@@ -367,7 +367,7 @@ describe('controls', () => {
     let hot = true
     let settings: IndexingSettings = {}
     let now = new Date(2026, 5, 1, 14, 0)
-    const { store, source, indexer, write, logs } = setup({ heat: async () => hot, clock: () => now, policy: () => indexingInForce(settings) })
+    const { store, source, indexer, write, logs } = setup({ heat: async () => (hot ? 2 : 0), clock: () => now, policy: () => indexingInForce(settings) })
     write('a.txt', 'some words to index later')
     await indexer.start()
     await Bun.sleep(100)
@@ -389,6 +389,33 @@ describe('controls', () => {
       'indexing waited N s because it is outside the hours set',
     ])
     expect([withinHours({ from: '22:00', to: '07:00' }, new Date(2026, 5, 1, 6, 59)), withinHours({ from: '22:00', to: '07:00' }, new Date(2026, 5, 1, 7, 0)), withinHours({ from: '09:00', to: '17:00' }, new Date(2026, 5, 1, 12, 0)), withinHours({ from: '09:00', to: '17:00' }, new Date(2026, 5, 1, 17, 0))]).toEqual([true, false, true, false])
+  })
+
+  test('indexing rests between batches while the machine is warm, longer the longer it stays warm', async () => {
+    let level = 1
+    const { store, source, embedder, indexer, write, logs } = setup({ heat: async () => level, policy: () => indexingInForce({ slowWhenWarm: true }) })
+    const embed = embedder.embedDocuments.bind(embedder)
+    embedder.embedDocuments = async (docs) => {
+      await Bun.sleep(40)
+      return embed(docs)
+    }
+    await indexer.start()
+    // Warm at the start and at three more readings: the rest is twice the time a batch took.
+    for (let i = 0; i < 3; i++) await indexer.policyChanged()
+    expect(indexer.status().pauseReason).toBeNull()
+    const began = Date.now()
+    write('a.txt', 'some words to index at a slower pace')
+    await indexer.rescan(source.id)
+    await indexer.idle()
+    expect(store.item(source.id, 'a.txt').state).toBe('indexed')
+    expect(Date.now() - began).toBeGreaterThanOrEqual(110)
+    // Cool again: the rest halves at each reading and then ends.
+    level = 0
+    for (let i = 0; i < 4; i++) await indexer.policyChanged()
+    expect(logs.filter((l) => l.includes('pace') || l.includes('rests')).map((l) => l.replace(/\d+ s/, 'N s'))).toEqual([
+      'indexing rests between batches because the machine is warm',
+      'indexing is at its full pace again: the machine was warm for N s',
+    ])
   })
 
   test('what is left out follows the settings, and a scan says what it left out and why', async () => {

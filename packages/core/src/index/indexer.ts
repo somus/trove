@@ -45,6 +45,16 @@ const IDLE_POLL_MS = 5_000
 /** While files are worked through, the log says how many at most this often. */
 const PROGRESS_LOG_MS = 600_000
 const POWER_POLL_MS = 60_000
+/** While the machine is warm or hot, or files are worked through at a pace that follows the heat, it is read this often: the pace follows it, and a wait ends soon after the machine cools. */
+const HEAT_POLL_MS = 15_000
+/**
+ * The rest after each batch, as a share of the time the batch took, while the machine is warm: longer by a step at
+ * each reading that finds it still warm, halved at each that finds it cool, and none below the least. At the most
+ * the models work a quarter of the time.
+ */
+const PACE_STEP = 0.5
+const PACE_MAX = 3
+const PACE_LEAST = 0.25
 /** On battery with `onBattery: 'recent'`, files changed within this long are still indexed. */
 const RECENT_S = 86_400
 const EMBEDDER_RETRY_MAX_MS = 300_000
@@ -103,6 +113,9 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   /** What the settings and the machine's state say right now: wait altogether, or do only recent files. */
   let held: 'battery' | 'heat' | 'hours' | null = null
   let heldSince = 0
+  /** The rest after each batch as a share of the time it took: above zero while the machine is warm (PACE_STEP). */
+  let pace = 0
+  let pacedSince = 0
   let recentOnly = false
   /** On battery with only older files queued: nothing runs, and the status says why. */
   let backlogWaits = false
@@ -152,7 +165,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   let draining = false
   let checkpointed = true
   let volumeWatch: { stop(): void } | null = null
-  let powerTimer: ReturnType<typeof setInterval> | null = null
+  let powerTimer: ReturnType<typeof setTimeout> | null = null
   let rootTimer: ReturnType<typeof setInterval> | null = null
   /** Aborted by stop(): kills the extractor child or OCR helper working on the current file. */
   let abort = new AbortController()
@@ -736,6 +749,12 @@ export function createIndexer(opts: IndexerOptions): Indexer {
 
   const paused = () => userPaused || held !== null
 
+  /** The rest after work begun at `began`: as long as the work took when opted into, and by the pace while the machine is warm. */
+  async function rest(began: number, gentle = policy().gentle): Promise<void> {
+    const share = Math.max(gentle ? 1 : 0, pace)
+    if (share > 0) await sleep((Date.now() - began) * share)
+  }
+
   async function waitWhilePaused(): Promise<void> {
     while (running && paused()) await sleep(IDLE_POLL_MS)
     if (!running) throw new Stopped()
@@ -915,8 +934,8 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   function readAhead(e: QueueEntry | undefined, current: QueueEntry): void {
     // One never taken up (its round ended early) is dropped.
     for (const id of ahead.keys()) if (id !== current.id && id !== e?.id) ahead.delete(id)
-    // Opted into: the machine is to work half the time, not on two files at once.
-    if (!e || e.op !== 'upsert' || e.reason === REST || ahead.has(e.id) || policy().gentle) return
+    // Opted into, or the machine is warm: it is to work part of the time, not on two files at once.
+    if (!e || e.op !== 'upsert' || e.reason === REST || ahead.has(e.id) || policy().gentle || pace > 0) return
     const source = store.getSource(e.sourceId)
     const root = source && sourceRoot(source)
     if (!source || !root || isIgnoredPath(ignoreFor(source, root), e.path, false)) return
@@ -1060,8 +1079,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
           const embedded = await embedder.embedDocuments(fresh.map((f) => ({ text: f.text, title: basename(e.path) })))
           fresh.forEach((f, k) => (vectors[f.j] = embedded[k]!))
           noteEmbedderUp()
-          // Opted into: as long a rest as the batch took, so the model works half the time.
-          if (policy().gentle) await sleep(Date.now() - began)
+          await rest(began)
         }
         slice.forEach((ch, j) => {
           const loc: ChunkInput['loc'] = { charStart: ch.charStart, charEnd: ch.charEnd }
@@ -1074,6 +1092,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       }
       if (extracted.picture) {
         await waitWhilePaused()
+        const began = Date.now()
         // The model refusing a picture (a file its decoder cannot read) does so every time; a server that is down does not.
         const [vector] = await embedder.embedPictures!([extracted.picture]).catch((err) => {
           throw isEmbedderUnavailable(err) || !running ? err : new Unreadable(`the picture could not be read: ${message(err)}`)
@@ -1082,6 +1101,8 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         // After the passages of its text: see Store.itemVectors.
         inputs.push({ text: '', loc: { charStart: 0, charEnd: 0 }, vector: vector!, media: 'picture' })
         rate.push({ t: Date.now(), n: 1 })
+        // Reading the picture took about as long as this did (see readAhead), and is not under way for the next one.
+        await rest(2 * began - Date.now(), false)
       }
       if (extracted.frames || extracted.sound) {
         // What was made so far is kept with the second to go on from, so a recording or a video of hours that was
@@ -1178,7 +1199,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
                 keep()
                 keptAt = Date.now()
               }
-              if (policy().gentle) await sleep(Date.now() - began)
+              await rest(began)
             }
           }
         } catch (err) {
@@ -1267,18 +1288,26 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     return r
   }
 
-  /** Reads the battery, the heat and the clock against the settings. Runs every minute and when the settings change. */
+  /** Reads the battery, the heat and the clock against the settings. Runs every minute, more often while the machine is warm, and when the settings change. */
   async function pollPower(): Promise<void> {
     const p = policy()
     let hold: typeof held = null
     let recent = false
+    let level = 0
     try {
       const state = power ? await power() : null
       if (state && shouldPauseForPower(state)) hold = 'battery'
       else if (state?.onBattery && p.onBattery === 'nothing') hold = 'battery'
       else if (state?.onBattery && p.onBattery === 'recent') recent = true
-      if (!hold && p.pauseWhenHot && heat && (await heat())) hold = 'heat'
+      if (!hold && (p.pauseWhenHot || p.slowWhenWarm) && heat) level = await heat()
     } catch {}
+    if (level >= 2 && p.pauseWhenHot) hold = 'heat'
+    const before = pace
+    pace = !p.slowWhenWarm ? 0 : level >= 2 ? PACE_MAX : level === 1 ? Math.min(PACE_MAX, pace + PACE_STEP) : pace / 2 < PACE_LEAST ? 0 : pace / 2
+    if (!before && pace) {
+      pacedSince = Date.now()
+      if (!hold) log('indexing rests between batches because the machine is warm')
+    } else if (before && !pace) log(`indexing is at its full pace again: the machine was warm for ${span(Date.now() - pacedSince)}`)
     if (!hold && p.hours && !withinHours(p.hours, (opts.clock ?? (() => new Date()))())) hold = 'hours'
     if (hold === held && recent === recentOnly) return
     if (hold !== held) {
@@ -1309,8 +1338,14 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       await refreshVolumes()
       if (volumes) volumeWatch = volumes.watch(onVolumeEvent)
       await pollPower()
-      powerTimer = setInterval(pollPower, POWER_POLL_MS)
-      powerTimer.unref?.()
+      const pollAgain = () => {
+        powerTimer = setTimeout(async () => {
+          await pollPower()
+          if (running) pollAgain()
+        }, pace > 0 || held === 'heat' || (policy().slowWhenWarm && currentPath !== null) ? HEAT_POLL_MS : POWER_POLL_MS)
+        powerTimer.unref?.()
+      }
+      pollAgain()
       rootTimer = setInterval(checkRoots, opts.rootCheckMs ?? 30_000)
       rootTimer.unref?.()
       loop = drainLoop()
@@ -1335,7 +1370,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       kick()
       volumeWatch?.stop()
       volumeWatch = null
-      if (powerTimer) clearInterval(powerTimer)
+      if (powerTimer) clearTimeout(powerTimer)
       powerTimer = null
       if (rootTimer) clearInterval(rootTimer)
       rootTimer = null
