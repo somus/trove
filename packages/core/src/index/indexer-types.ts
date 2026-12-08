@@ -41,8 +41,11 @@ export type LeftOut = Partial<Record<SkipReason, { folders: number; files: numbe
 export interface IndexerOptions {
   /** The indexing settings in force, read whenever they matter. Default: INDEXING_DEFAULTS. */
   policy?: () => ReturnType<typeof indexingInForce>
-  /** Whether the machine is hot enough to wait. Default: macOS thermal pressure, unless `power` is null. null never waits for heat. */
-  heat?: (() => Promise<boolean>) | null
+  /**
+   * How hot the machine is: 0 cool, 1 warm (indexing rests between batches), 2 or more hot (indexing waits).
+   * Default: macOS thermal pressure, unless `power` is null. null never rests or waits for heat.
+   */
+  heat?: (() => Promise<number>) | null
   /** Test seam for the time of day. */
   clock?: () => Date
   store: Store

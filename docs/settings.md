@@ -17,7 +17,7 @@ cut down or replaced.
 | Setting | Default | What it does |
 |---|---|---|
 | `onBattery` | `recent` | On battery, index only files changed in the last day and leave a backlog for mains power. `all` goes on as usual, `nothing` waits. Under 20% everything waits |
-| `pauseWhenHot` | on | Wait while macOS reports heavy thermal pressure |
+| `pauseWhenHot` | on | Rest between batches while macOS reports moderate thermal pressure, longer the longer it lasts, and wait while it reports heavy |
 | `hours` | any time | Index only between two times of day: `trove config set hours 22:00-07:00` |
 | `gentle` | off | Rest between batches: half the speed, a cooler and quieter machine |
 | `ocr` | on | Read scanned PDF pages, and the text in pictures when `pictures` is on. Off by default on Linux and Windows with less than 4 GB of memory |

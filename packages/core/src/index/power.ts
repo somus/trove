@@ -32,8 +32,11 @@ export function withinHours(hours: { from: string; to: string }, now: Date): boo
   return from <= to ? at >= from && at < to : at >= from || at < to
 }
 
-/** macOS thermal pressure of "heavy" or worse: the level at which the system itself starts holding work back. */
-export async function thermalPressure(): Promise<boolean> {
+/**
+ * macOS thermal pressure: 0 nominal, 1 moderate (the fans are up), 2 heavy, the level at which the system itself
+ * starts holding work back, and above.
+ */
+export async function thermalPressure(): Promise<number> {
   const proc = Bun.spawn(['notifyutil', '-g', 'com.apple.system.thermalpressurelevel'], { stdout: 'pipe', stderr: 'ignore' })
-  return Number((await new Response(proc.stdout).text()).trim().split(' ').at(-1)) >= 2
+  return Number((await new Response(proc.stdout).text()).trim().split(' ').at(-1)) || 0
 }

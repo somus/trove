@@ -5,6 +5,10 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- Indexing slows down as the Mac warms up: at moderate thermal pressure it rests between batches,
+  longer the longer the pressure lasts, and returns to its full pace once the Mac has cooled. It
+  ran at full pace until the pressure was heavy and then stopped altogether. Follows the
+  `pauseWhenHot` setting, as the wait does.
 - When macOS cannot make its text models ready, the log says what the system gave as the reason;
   it said only that they were not made ready.
 - At a daemon's start each source's scan was in the log twice: the second walk, for what the

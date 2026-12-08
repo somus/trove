@@ -153,7 +153,7 @@ export function indexingRows({ t, engine, settings, pictures, audio, video, tran
         }
       />
     </SettingRow>,
-    <SettingRow key="ix-hot" t={t} title={`Wait while the ${MACHINE} is hot`} detail="Indexing stops until it has cooled down.">
+    <SettingRow key="ix-hot" t={t} title={`Wait while the ${MACHINE} is hot`} detail="Indexing slows down as it warms up, and stops when it is hot until it has cooled down.">
       <Switch t={t} checked={inForce.pauseWhenHot} onToggle={() => change((n) => (n.pauseWhenHot = !inForce.pauseWhenHot))} testId="indexing-hot" label={`Wait while the ${MACHINE} is hot`} />
     </SettingRow>,
     <SettingRow key="ix-gentle" t={t} title="Gentle pace" detail={`Rests between batches: half the speed and a cooler ${MACHINE}.`}>
