@@ -45,7 +45,7 @@ const IDLE_POLL_MS = 5_000
 /** While files are worked through, the log says how many at most this often. */
 const PROGRESS_LOG_MS = 600_000
 const POWER_POLL_MS = 60_000
-/** While the machine is warm or hot its heat is read this often, so the pace follows it and a wait ends soon after it cools. */
+/** While the machine is warm or hot, or files are worked through at a pace that follows the heat, it is read this often: the pace follows it, and a wait ends soon after the machine cools. */
 const HEAT_POLL_MS = 15_000
 /**
  * The rest after each batch, as a share of the time the batch took, while the machine is warm: longer by a step at
@@ -1299,11 +1299,11 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       if (state && shouldPauseForPower(state)) hold = 'battery'
       else if (state?.onBattery && p.onBattery === 'nothing') hold = 'battery'
       else if (state?.onBattery && p.onBattery === 'recent') recent = true
-      if (!hold && p.pauseWhenHot && heat) level = await heat()
+      if (!hold && (p.pauseWhenHot || p.slowWhenWarm) && heat) level = await heat()
     } catch {}
-    if (level >= 2) hold = 'heat'
+    if (level >= 2 && p.pauseWhenHot) hold = 'heat'
     const before = pace
-    pace = level >= 2 ? PACE_MAX : level === 1 ? Math.min(PACE_MAX, pace + PACE_STEP) : pace / 2 < PACE_LEAST ? 0 : pace / 2
+    pace = !p.slowWhenWarm ? 0 : level >= 2 ? PACE_MAX : level === 1 ? Math.min(PACE_MAX, pace + PACE_STEP) : pace / 2 < PACE_LEAST ? 0 : pace / 2
     if (!before && pace) {
       pacedSince = Date.now()
       if (!hold) log('indexing rests between batches because the machine is warm')
@@ -1342,7 +1342,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         powerTimer = setTimeout(async () => {
           await pollPower()
           if (running) pollAgain()
-        }, pace > 0 ? HEAT_POLL_MS : POWER_POLL_MS)
+        }, pace > 0 || held === 'heat' || (policy().slowWhenWarm && currentPath !== null) ? HEAT_POLL_MS : POWER_POLL_MS)
         powerTimer.unref?.()
       }
       pollAgain()

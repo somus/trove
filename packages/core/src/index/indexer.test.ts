@@ -393,7 +393,7 @@ describe('controls', () => {
 
   test('indexing rests between batches while the machine is warm, longer the longer it stays warm', async () => {
     let level = 1
-    const { store, source, embedder, indexer, write, logs } = setup({ heat: async () => level, policy: () => indexingInForce({}) })
+    const { store, source, embedder, indexer, write, logs } = setup({ heat: async () => level, policy: () => indexingInForce({ slowWhenWarm: true }) })
     const embed = embedder.embedDocuments.bind(embedder)
     embedder.embedDocuments = async (docs) => {
       await Bun.sleep(40)

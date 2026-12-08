@@ -34,6 +34,7 @@ export async function config(rest: string[]): Promise<void> {
           `${mark(set.pauseWhenHot !== undefined)} pauseWhenHot  ${(inForce.pauseWhenHot ? 'on' : 'off').padEnd(10)} wait while the machine is hot`,
           `${mark(set.hours !== undefined)} hours         ${(inForce.hours ? `${inForce.hours.from}-${inForce.hours.to}` : 'any time').padEnd(10)} index only between two times of day, such as 22:00-07:00`,
           `${mark(set.gentle !== undefined)} gentle        ${(inForce.gentle ? 'on' : 'off').padEnd(10)} rest between batches: half the speed, a cooler machine`,
+          `${mark(set.slowWhenWarm !== undefined)} slowWhenWarm  ${(inForce.slowWhenWarm ? 'on' : 'off').padEnd(10)} rest between batches while the machine is warm`,
           `${mark(set.ocr !== undefined)} ocr           ${(inForce.ocr ? 'on' : 'off').padEnd(10)} read scanned PDF pages, and the text in pictures while pictures is on`,
           '',
           'What is read',
@@ -60,7 +61,7 @@ export async function config(rest: string[]): Promise<void> {
     if (action === 'reset') {
       if (key === 'all') return void (await e.setIndexing({})), console.log('Indexing settings are back to the defaults')
       if (key === 'exclude.hidden') delete next.exclude?.hidden
-      else if (key === 'onBattery' || key === 'pauseWhenHot' || key === 'hours' || key === 'gentle' || key === 'ocr' || key === 'pictures' || key === 'audio' || key === 'video' || key === 'transcripts') delete next[key]
+      else if (key === 'onBattery' || key === 'pauseWhenHot' || key === 'hours' || key === 'gentle' || key === 'slowWhenWarm' || key === 'ocr' || key === 'pictures' || key === 'audio' || key === 'video' || key === 'transcripts') delete next[key]
       else {
         const [group, name] = listOf(key)
         delete lists[group]?.[name]
@@ -72,6 +73,7 @@ export async function config(rest: string[]): Promise<void> {
         next.onBattery = value
       } else if (key === 'pauseWhenHot') next.pauseWhenHot = onOff(value)
       else if (key === 'gentle') next.gentle = onOff(value)
+      else if (key === 'slowWhenWarm') next.slowWhenWarm = onOff(value)
       else if (key === 'ocr') next.ocr = onOff(value)
       else if (key === 'pictures') next.pictures = onOff(value)
       else if (key === 'audio') next.audio = onOff(value)
@@ -84,7 +86,7 @@ export async function config(rest: string[]): Promise<void> {
           const [from, to] = (value ?? '').split('-')
           next.hours = { from: from ?? '', to: to ?? '' }
         }
-      } else throw new UsageError(`${key ?? 'no key'}: the keys are onBattery, pauseWhenHot, hours, gentle, ocr, pictures, audio, video, transcripts, exclude.hidden (lists are changed with add and remove)`)
+      } else throw new UsageError(`${key ?? 'no key'}: the keys are onBattery, pauseWhenHot, hours, gentle, slowWhenWarm, ocr, pictures, audio, video, transcripts, exclude.hidden (lists are changed with add and remove)`)
     } else if (action === 'add' || action === 'remove') {
       const [group, name] = listOf(key)
       if (!values.length) throw new UsageError(usage)

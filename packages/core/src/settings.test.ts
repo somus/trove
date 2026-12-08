@@ -53,7 +53,7 @@ describe('pruneMcpAllowList', () => {
 
 describe('indexing settings', () => {
   test('every key has a default, and a list in the file replaces its default whole', () => {
-    expect(indexingInForce()).toMatchObject({ onBattery: 'recent', pauseWhenHot: true, gentle: false, exclude: { hidden: true, patterns: [] } })
+    expect(indexingInForce()).toMatchObject({ onBattery: 'recent', pauseWhenHot: true, gentle: false, slowWhenWarm: false, exclude: { hidden: true, patterns: [] } })
     expect(indexingInForce().exclude.folders).toContain('node_modules')
     const mine = indexingInForce({ onBattery: 'all', exclude: { folders: ['Archive'] } })
     expect(mine.onBattery).toBe('all')
@@ -62,7 +62,7 @@ describe('indexing settings', () => {
   })
 
   test('the file keeps what was set and refuses what it does not know', () => {
-    const set: IndexingSettings = { onBattery: 'nothing', pauseWhenHot: false, gentle: true, hours: { from: '22:00', to: '07:00' }, exclude: { hidden: false, patterns: ['*.log'] } }
+    const set: IndexingSettings = { onBattery: 'nothing', pauseWhenHot: false, gentle: true, slowWhenWarm: true, hours: { from: '22:00', to: '07:00' }, exclude: { hidden: false, patterns: ['*.log'] } }
     expect(parseSettings({ mcp: { enabled: false }, indexing: set }).indexing).toEqual(set)
     for (const bad of [{ onBattery: 'sometimes' }, { hours: { from: '25:00', to: '07:00' } }, { hours: { from: '22:00' } }, { exclude: { folders: 'node_modules' } }, { exclude: { folder: [] } }, { pauseWhenHot: 'yes' }, { speed: 'slow' }]) {
       expect(() => parseIndexing(bad)).toThrow(/settings: /)
