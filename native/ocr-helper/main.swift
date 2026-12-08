@@ -319,8 +319,8 @@ if warm {
     NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
     NSAttributedString(string: line, attributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black]).draw(at: NSPoint(x: 40, y: 60))
     NSGraphicsContext.current = nil
-    guard let img = ctx.makeImage(), let r = try? recognise(img) else { fail("no text could be read") }
-    read += r.lines.count
+    guard let img = ctx.makeImage() else { fail("no picture to draw on") }
+    do { read += try recognise(img).lines.count } catch { fail("no text could be read: \(error)") }
   }
   emitLine(["lines": read])
   exit(0)
