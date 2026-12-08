@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { createConnection, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { EngineEvent } from '../types.ts'
-import { DaemonRunningError, RpcError, connectEngine, ensureDaemon, serveEngine } from './index.ts'
+import { DaemonRunningError, RpcError, connectEngine, ensureDaemon, rotateLog, serveEngine } from './index.ts'
 import { MAX_REQUEST_BYTES, decode, encode } from './protocol.ts'
 import { createFakeEngine, type FakeEngine } from '../testing/fake-engine.ts'
 
@@ -273,6 +273,26 @@ describe('serveEngine and connectEngine', () => {
     engine.emit(event)
     await until(() => got.length === 1)
     expect(got[0]).toEqual(event)
+  })
+})
+
+describe('rotateLog', () => {
+  test('a log that has got large is put aside and started over, under the handle that is writing to it', () => {
+    const logFile = join(dir, 'trove.log')
+    writeFileSync(`${logFile}.1`, 'an older log\n')
+    const fd = openSync(logFile, 'a')
+    try {
+      writeSync(fd, 'first line\n')
+      expect(rotateLog(logFile, 100)).toBe(false)
+      writeSync(fd, `${'x'.repeat(200)}\n`)
+      expect(rotateLog(logFile, 100)).toBe(true)
+      writeSync(fd, 'a line after\n')
+    } finally {
+      closeSync(fd)
+    }
+    expect(readFileSync(`${logFile}.1`, 'utf8')).toBe(`first line\n${'x'.repeat(200)}\n`)
+    // At the start of the emptied file, not after a gap as long as what was taken out.
+    expect(readFileSync(logFile, 'utf8')).toBe('a line after\n')
   })
 })
 

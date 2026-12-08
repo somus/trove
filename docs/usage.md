@@ -71,7 +71,7 @@ again.
 | Index database | `~/Library/Application Support/Trove/index.db` (SQLite, WAL) |
 | Daemon socket | `~/Library/Application Support/Trove/core.sock` (mode 0600) |
 | Settings | `~/Library/Application Support/Trove/settings.json`, `desktop.json` |
-| Daemon log | `~/Library/Application Support/Trove/trove.log` |
+| Daemon log | `~/Library/Application Support/Trove/trove.log`; past 10 MB its contents move to `trove.log.1` |
 | Model and llama-server | `~/Library/Application Support/Trove/models/` (about 330 MB) |
 
 The directory is created with mode 0700. `TROVE_DATA_DIR` moves all of it; keep that path short,
