@@ -5,7 +5,8 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
-- The daemon's log says when: every line carries its time. It also says what it left out before:
+- The daemon's log says when: every line carries its time, those of a daemon that could not start
+  and of the text reader on Linux and Windows among them. It also says what it left out before:
   when indexing waits for the machine to cool, for the battery or for the hours set, and how long it
   waited; when it is paused and resumed; when a scan of a source starts and what it found; which
   file was not indexed and why; and, every ten minutes while it works, how many files it got

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { addonEnv, COMPILED, nativeDir } from '../paths.ts'
 import type { OcrChildRequest, OcrChildResponse } from './ocr-child.ts'
-import type { OcrEngine, OcrOptions, OcrPage } from './ocr.ts'
+import { type OcrEngine, type OcrOptions, type OcrPage, readLines } from './ocr.ts'
 
 /** Where the PaddleOCR models are: TROVE_OCR_MODELS, or ocr-models/ among the native files of a build. Null without them. */
 export function ocrModelDir(): string | null {
@@ -39,11 +39,15 @@ export class XbergOcr implements OcrEngine {
       },
       stdin: 'ignore',
       stdout: 'ignore',
-      stderr: 'inherit',
+      stderr: 'pipe',
       windowsHide: true,
       serialization: 'json',
       ipc: (m: OcrChildResponse) => (m.ok ? resolve(m.pages) : reject(new Error(`OCR failed: ${m.error}`))),
     })
+    // What the child and the libraries in it say goes to the daemon's log with its time, as the engine's own lines do.
+    void (async () => {
+      for await (const line of readLines(proc.stderr)) console.error(`[trove] ${new Date().toISOString()} ocr: ${line}`)
+    })().catch(() => {})
     const stop = (why: Error) => {
       reject(why)
       proc.kill('SIGKILL')

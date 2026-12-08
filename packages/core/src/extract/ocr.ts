@@ -214,7 +214,7 @@ export class VisionOcr implements OcrEngine {
   }
 }
 
-async function* readLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+export async function* readLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const decoder = new TextDecoder()
   let buf = ''
   for await (const chunk of stream) {
