@@ -454,7 +454,8 @@ describe('controls', () => {
     await run(indexer)
     write('later/b.txt', 'written while watching')
     rmSync(join(dir, 'a.txt'))
-    const deadline = Date.now() + 5000
+    // A loaded machine reports the change late: 5 s was once not enough on a CI runner.
+    const deadline = Date.now() + 15_000
     while (Date.now() < deadline) {
       const b = store.getItemByPath(source.id, 'later/b.txt')
       if (b?.state === 'indexed' && !store.getItemByPath(source.id, 'a.txt')) break
@@ -462,7 +463,7 @@ describe('controls', () => {
     }
     expect(store.item(source.id, 'later/b.txt').state).toBe('indexed')
     expect(store.getItemByPath(source.id, 'a.txt')).toBeNull()
-  })
+  }, 20_000)
 })
 
 describe('deletes need positive evidence', () => {

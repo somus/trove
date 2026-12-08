@@ -441,7 +441,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
    * Scans a whole source, or only `folders` below its root (new, moved or vanished folders from the watcher). Runs in
    * batches that yield to the event loop, so search and RPC stay responsive.
    */
-  async function scan(sourceId: number, o: ScanOptions & { folders?: string[] } = {}): Promise<ScanResult> {
+  async function scan(sourceId: number, o: ScanOptions & { folders?: string[]; again?: boolean } = {}): Promise<ScanResult> {
     const result: ScanResult = { files: 0, added: 0, changed: 0, deleted: 0, unchanged: 0 }
     if (scanning.has(sourceId)) {
       if (o.folders) {
@@ -470,11 +470,13 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     scanning.add(sourceId)
     changed()
     const startedAt = Date.now()
-    // A scan of single folders is what the watcher asks for all day: it is only worth a line when it found something.
-    if (!o.folders) log(`scan of ${source.name} started`)
+    // A scan of single folders is what the watcher asks for all day, and a short scan is walked once more for what
+    // the watcher missed while it started (rescan): those are only worth a line when they found something.
+    const always = !o.folders && !o.again
+    if (always) log(`scan of ${source.name} started`)
     try {
       await walkAndDiff(source, root, o.folders ?? null, o.retryErrors ?? false, result)
-      if (!o.folders || result.added + result.changed + result.deleted > 0) {
+      if (always || result.added + result.changed + result.deleted > 0) {
         const what = o.folders ? `${o.folders.length} changed folder(s) of ${source.name}` : source.name
         log(`scan of ${what} done in ${span(Date.now() - startedAt)}: ${result.files} files, ${result.added} added, ${result.changed} changed, ${result.deleted} deleted`)
       }
@@ -1260,7 +1262,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     // A short walk can be over before the watcher is up. A file made in between was seen by neither: walk once more.
     const again = walked && running && watchers.has(sourceId)
     let r = await scanned
-    if (again && !r.skipped) r = await scan(sourceId, o)
+    if (again && !r.skipped) r = await scan(sourceId, { ...o, again: true })
     if (r.skipped) await unwatch(sourceId)
     return r
   }

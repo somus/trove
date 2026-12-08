@@ -48,7 +48,7 @@ describe('the text kept from a picture', () => {
       // that long, so each read that runs out of time takes 0.4 s here. It cannot make the models ready beforehand.
       const helper = join(dir, 'ocr-helper')
       const out = JSON.stringify({ jpeg: '', lines: [{ text: 'read at last', confidence: 1 }], width: 640, height: 480 })
-      writeFileSync(helper, `#!/bin/sh\n[ "$1" = --warm ] && exit 1\nif [ -e "${dir}/slow" ]; then sleep 0.4; fi\ncat <<'EOF'\n${out}\nEOF\n`)
+      writeFileSync(helper, `#!/bin/sh\n[ "$1" = --warm ] && { echo "no text could be read: the reason" >&2; exit 1; }\nif [ -e "${dir}/slow" ]; then sleep 0.4; fi\ncat <<'EOF'\n${out}\nEOF\n`)
       chmodSync(helper, 0o755)
       const logged: string[] = []
       const reader = (cold: number) => {
@@ -60,7 +60,7 @@ describe('the text kept from a picture', () => {
       // The first is given the longer time, which the slow answer fits in.
       expect(await read('first.jpg')).toBe('read at last')
       expect(await read('one.jpg')).toMatchObject({ message: 'picture not read after 100 ms', inARow: 1 })
-      expect(logged).toEqual(["the system's models for reading text were not made ready ahead of the first file", 'picture not read after 100 ms (1 in a row): one.jpg'])
+      expect(logged).toEqual(["the system's models for reading text were not made ready ahead of the first file: no text could be read: the reason", 'picture not read after 100 ms (1 in a row): one.jpg'])
       // Asked again it is given the longer time: it may be the first to need a model the system has yet to make ready.
       expect(await read('one.jpg')).toBe('read at last')
       // One that is read starts the count again.

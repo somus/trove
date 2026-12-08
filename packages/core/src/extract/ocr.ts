@@ -131,11 +131,15 @@ export class TextReading {
   }
   private async warmUp(helperPath: string, log: (line: string) => void): Promise<void> {
     const started = Date.now()
-    const proc = Bun.spawn([helperPath, '--warm'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+    const proc = Bun.spawn([helperPath, '--warm'], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' })
     const timer = setTimeout(() => proc.kill('SIGKILL'), this.warmMs)
-    const code = await proc.exited
+    const [code, said] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
     clearTimeout(timer)
-    if (code !== 0) return log('the system\'s models for reading text were not made ready ahead of the first file')
+    if (code !== 0) {
+      // What the helper said is the system's own error, the only word there is on why.
+      const why = said.trim().split('\n').at(-1) || (proc.signalCode ? `stopped after ${Math.round((Date.now() - started) / 1000)} s` : `exit ${code}`)
+      return log(`the system's models for reading text were not made ready ahead of the first file: ${why}`)
+    }
     this.warm = true
     this.timeouts = 0
     const s = Math.round((Date.now() - started) / 1000)

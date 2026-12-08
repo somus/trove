@@ -16,7 +16,10 @@ vm() {
   docker start windows >/dev/null 2>&1 && return
   docker run -d --name windows -e VERSION=2025 -e RAM_SIZE=12G -e CPU_CORES=8 -e DISK_SIZE=64G \
     --device /dev/kvm --device /dev/net/tun --cap-add NET_ADMIN --stop-timeout 120 \
-    -p 127.0.0.1:2222:22 -v ~/winvm/storage:/storage -v ~/winvm/oem:/oem dockurr/windows >/dev/null
+    -p 127.0.0.1:2222:22 -v ~/winvm/storage:/storage -v ~/winvm/oem:/oem dockurr/windows >/dev/null && return
+  # On a machine that has just come up, `docker run` has made the container and then failed saying its name was
+  # taken, by that same container: it is there, and only has to be started.
+  docker start windows >/dev/null
 }
 if [ "${1:-}" = start ]; then
   vm

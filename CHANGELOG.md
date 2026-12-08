@@ -3,6 +3,13 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- When macOS cannot make its text models ready, the log says what the system gave as the reason;
+  it said only that they were not made ready.
+- At a daemon's start each source's scan was in the log twice: the second walk, for what the
+  watcher missed while it started, is now only there when it found something.
+
 ## 0.1.4
 
 - The daemon's log no longer grows for as long as a daemon runs. It was only looked at when a daemon
