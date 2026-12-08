@@ -1,7 +1,7 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { trovePaths } from '@trove/core/paths'
-import { serveEngine } from '@trove/core/rpc/index'
+import { rotateLog, serveEngine } from '@trove/core/rpc/index'
 import { loadCreateEngine } from '../engine-loader.ts'
 import { runningEngine } from './shared.ts'
 
@@ -30,6 +30,11 @@ export async function runDaemon(): Promise<void> {
     const state = { pid: process.pid, startedAt, seenAt: new Date().toISOString(), memoryMb: Math.round(process.memoryUsage.rss() / 1e6) }
     try {
       writeFileSync(stateFile, JSON.stringify(state), { mode: 0o600 })
+    } catch {}
+    // A daemon runs for weeks, and the log is otherwise only looked at when one starts.
+    try {
+      const logFile = process.env.TROVE_LOG_FILE
+      if (logFile && rotateLog(logFile)) note(`the log had passed 10 MB: what was in it is now in ${logFile}.1`)
     } catch {}
   }
   let stopping = false

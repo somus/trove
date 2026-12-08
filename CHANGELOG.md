@@ -5,6 +5,9 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- The daemon's log no longer grows for as long as a daemon runs. It was only looked at when a daemon
+  started; now the daemon looks every minute, and past 10 MB moves what is in it to `trove.log.1`
+  and starts the file over, so the two never hold more than about 20 MB.
 - The daemon's log says when: every line carries its time, those of a daemon that could not start
   and of the text reader on Linux and Windows among them. It also says what it left out before:
   when indexing waits for the machine to cool, for the battery or for the hours set, and how long it
