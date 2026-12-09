@@ -577,6 +577,20 @@ const MIGRATIONS: Array<string | ((db: Database) => void)> = [
     from (select 1) left join items i on i.source_id = index_queue.source_id and i.path = index_queue.path)
   where op != 'delete';
   `,
+  // The small picture of a picture or a video that can go away: one on a drive that is unplugged, or on another
+  // device. No data means none could be made of the file as it was at `mtime`.
+  `
+  create table thumbs (
+    item_id integer primary key references items(id) on delete cascade,
+    mtime   integer not null,
+    data    blob not null
+  ) strict;
+  create table remote_thumbs (
+    remote_id integer primary key,
+    mtime     integer not null,
+    data      blob not null
+  ) strict;
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

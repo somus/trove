@@ -1,6 +1,7 @@
 // Small pictures of pictures and of videos, shown beside their results. Made when first asked for and kept as files
-// in the data directory until the daemon next starts.
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+// in the data directory until the daemon next starts. One of a file that can go away, on a drive that is unplugged
+// or on another device, is kept in the index instead (see Store.thumbsDue), and is a file here while it is shown.
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Unreadable } from './extract/extractor.ts'
 import { MAX_PICTURE_BYTES, type PictureReader } from './extract/picture.ts'
@@ -16,10 +17,19 @@ const SHOWN_WHOLE_BYTES = 2 * 1024 * 1024
 const SHOWN_WHOLE = new Set(['jpg', 'jpeg', 'png', 'gif', 'bmp'])
 /** Decoders run at once: a screen of results asks for all of its pictures together. */
 const AT_ONCE = 4
+/** A small picture is some 20 KB (19.7 on average over 40 photos); one from another device is not taken beyond this. */
+export const MAX_KEPT_BYTES = 200 * 1024
+
+/** Whether `data` is a JPEG small enough to be a small picture: what another device sent is not trusted to be. */
+export const isSmallJpeg = (data: Uint8Array) => data.length > 3 && data.length <= MAX_KEPT_BYTES && data[0] === 0xff && data[1] === 0xd8
 
 export interface Thumbs {
   /** The file holding the small picture of `item`, which is at `path`; null when there is none to show. */
   of(item: Item, path: string, second?: number, large?: boolean): Promise<string | null>
+  /** The small picture of `item` as a JPEG, to be kept or sent; null when there is none. No file is left of it. */
+  jpeg(item: Item, path: string): Promise<Uint8Array | null>
+  /** The file holding `data`, a small picture that was kept, under a name that tells it from every other. */
+  kept(name: string, data: Uint8Array): string
 }
 
 export function createThumbs(opts: { dir: string; pictures: PictureReader; video: VideoReader }): Thumbs {
@@ -27,20 +37,32 @@ export function createThumbs(opts: { dir: string; pictures: PictureReader; video
   const making = new Map<string, Promise<string | null>>()
   let running = 0
   const waiting: Array<() => void> = []
+  let frames = 0
 
-  async function make(item: Item, path: string, second: number, side: number, name: string): Promise<string | null> {
-    let data: Uint8Array | null = null
+  async function limited<T>(fn: () => Promise<T>): Promise<T> {
+    if (running >= AT_ONCE) await new Promise<void>((go) => waiting.push(go))
+    else running++
+    try {
+      return await fn()
+    } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else running--
+    }
+  }
+
+  /** A JPEG of a picture, a JPEG or a BMP of a video's frame. */
+  async function decode(item: Item, path: string, second: number, side: number): Promise<Uint8Array | null> {
     if (item.kind === 'video') {
       if (!opts.video.exts.has(item.ext)) return null
-      for await (const f of videoFrames(opts.video, path, second, undefined, side)) {
-        data = f.data
-        break
-      }
-    } else {
-      if (!opts.pictures.exts.has(item.ext) || item.size > MAX_PICTURE_BYTES) return null
-      data = await opts.pictures.thumbnail(path, side)
+      for await (const f of videoFrames(opts.video, path, second, undefined, side)) return f.data
+      return null
     }
-    if (!data) return null
+    if (!opts.pictures.exts.has(item.ext) || item.size > MAX_PICTURE_BYTES) return null
+    return opts.pictures.thumbnail(path, side)
+  }
+
+  function write(name: string, data: Uint8Array): string {
     mkdirSync(opts.dir, { recursive: true })
     const file = join(opts.dir, `${name}.${data[0] === 0x42 ? 'bmp' : 'jpg'}`)
     writeFileSync(`${file}.part`, data)
@@ -54,24 +76,40 @@ export function createThumbs(opts: { dir: string; pictures: PictureReader; video
       const name = `${item.id}-${item.mtime}-${Math.floor(second)}${large ? '-large' : ''}`
       let p = making.get(name)
       if (!p) {
-        p = (async () => {
-          if (running >= AT_ONCE) await new Promise<void>((go) => waiting.push(go))
-          else running++
+        p = limited(async () => {
           try {
-            return await make(item, path, Math.floor(second), large ? LARGE_SIDE : SIDE, name)
+            const data = await decode(item, path, Math.floor(second), large ? LARGE_SIDE : SIDE)
+            return data && write(name, data)
           } catch (err) {
             // A file that cannot be decoded keeps its icon. With no ffmpeg here yet to decode anything, a small
             // picture the panel can read shows itself.
             return !(err instanceof Unreadable) && item.kind === 'image' && SHOWN_WHOLE.has(item.ext) && item.size <= SHOWN_WHOLE_BYTES ? path : null
-          } finally {
-            const next = waiting.shift()
-            if (next) next()
-            else running--
           }
-        })()
+        })
         making.set(name, p)
       }
       return p
+    },
+    jpeg(item, path) {
+      if (item.kind !== 'image' && item.kind !== 'video') return Promise.resolve(null)
+      return limited(async () => {
+        let data = await decode(item, path, 0, SIDE)
+        // A frame as it was decoded is several times the size of a JPEG: the picture reader makes it one.
+        if (data?.[0] === 0x42) {
+          if (!opts.pictures.exts.has('bmp')) return null
+          const frame = write(`frame-${frames++}`, data)
+          try {
+            data = await opts.pictures.thumbnail(frame, SIDE)
+          } finally {
+            rmSync(frame, { force: true })
+          }
+        }
+        return data && isSmallJpeg(data) ? data : null
+      })
+    },
+    kept(name, data) {
+      const file = join(opts.dir, `${name}.jpg`)
+      return existsSync(file) ? file : write(name, data)
     },
   }
 }

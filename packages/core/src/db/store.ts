@@ -190,6 +190,24 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
       db.query('delete from contexts where id = ?').run(id)
     },
 
+    thumbsDue(after, limit) {
+      const rows = db
+        .query(
+          `select i.* from volumes v join sources s on s.volume_uuid = v.uuid join items i on i.source_id = s.id
+           where v.online = 1 and v.mount_point is not null and (v.is_external = 1 or v.is_removable = 1)
+             and i.kind in ('image', 'video') and i.id > ?
+             and not exists (select 1 from thumbs t where t.item_id = i.id and t.mtime = i.mtime)
+           order by i.id limit ?`,
+        )
+        .all(after, limit) as ItemRow[]
+      return rows.map(toItem)
+    },
+    setThumb(itemId, mtime, data) {
+      db.query('insert or replace into thumbs(item_id, mtime, data) select id, ?, ? from items where id = ?').run(mtime, data, itemId)
+    },
+    thumb(itemId) {
+      return db.query('select mtime, data from thumbs where item_id = ?').get(itemId) as { mtime: number; data: Uint8Array } | null
+    },
     getItem(id) {
       const r = db.query('select * from items where id = ?').get(id) as ItemRow | null
       return r ? toItem(r) : null

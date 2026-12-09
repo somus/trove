@@ -353,6 +353,13 @@ word in its kept text, or else the share of them in its name and folders), the n
 it sorts among the local results as the same file on this device would, short of the weighting of words by
 rarity. A device that answers for one that is away sends those scores with its own.
 
+A picture or a video that can go away keeps a small picture, a JPEG of 256 pixels a side (a video's first
+frame). For a file on an external or removable volume it is in `thumbs`, made by the engine a little after
+the status last changed (`Store.thumbsDue`: mounted such volumes, no row for the file as it is now); a row
+with no data says none could be made. For a file of another device it is asked of that device (`thumbnail`)
+when the result is first shown and kept in `remote_thumbs`, with the time of the file it was made of, and
+asked for again once the catalog has a newer one. The panel is given either as a file in `thumbs/`.
+
 A file asked for is first written to the `wanted` table. If the device cannot be reached or the transfer is cut
 short, the row stays and the copy is tried again each time that device connects. A refusal (not shared, gone,
 damaged in transit) or a cancel removes it. A copy that was waiting ends with a macOS notification. Progress of

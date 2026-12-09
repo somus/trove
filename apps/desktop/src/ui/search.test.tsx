@@ -125,8 +125,44 @@ describe('tiles', () => {
     expect(m.calls.open.at(-1)).toContain(hits[30]!.title)
   })
 
-  it('a file on a drive that is away has its name and says where it is', async () => {
+  it('a file on a drive that is away shows the picture kept of it and says where it is', async () => {
     const m = await setup()
+    const asked: Array<Parameters<typeof m.engine.thumbnail>[0]> = []
+    const thumbnail = m.engine.thumbnail
+    m.engine.thumbnail = (input) => (asked.push(input), thumbnail(input))
+    const hits = await expected(m.engine, 'image ')
+    const away = hits.findIndex((h) => !h.provenance.online)
+    await m.input.fill('image ')
+    await until(() => m.exists(`tile-picture-${away}`), Boolean)
+    expect(await m.text(`tile-away-${away}`)).toBe(hits[away]!.provenance.volumeName)
+    // The one picture kept of it: no larger one is asked for beside the tiles.
+    for (let i = 0; i < away; i++) await m.input.press('down')
+    await until(() => m.text('preview-title'), (s) => s === hits[away]!.title)
+    await until(() => m.exists('preview-picture'), Boolean)
+    expect(asked.filter((a) => a.itemId === hits[away]!.itemId)).toEqual([{ itemId: hits[away]!.itemId }])
+  })
+
+  it('a picture on another device is asked of that device', async () => {
+    const m = await setup()
+    const search = m.engine.search.bind(m.engine)
+    m.engine.search = async (input) => {
+      const res = await search(input)
+      for (const h of res.hits) h.provenance = { ...h.provenance, absolutePath: null, device: { id: 'dev-a', name: 'Studio Mac' } }
+      return res
+    }
+    const asked: Array<Parameters<typeof m.engine.thumbnail>[0]> = []
+    const thumbnail = m.engine.thumbnail
+    m.engine.thumbnail = (input) => (asked.push(input), thumbnail(input))
+    const there = (await expected(m.engine, 'image ')).findIndex((h) => h.provenance.online)
+    await m.input.fill('image ')
+    await until(() => m.exists(`tile-picture-${there}`), Boolean)
+    expect(await m.text(`tile-away-${there}`)).toBe('Studio Mac')
+    expect(asked.every((a) => a.device === 'dev-a' && a.second === undefined && a.large === undefined)).toBe(true)
+  })
+
+  it('a file that is away with no picture kept of it has its name and says where it is', async () => {
+    const m = await setup()
+    m.engine.keptPictures = false
     const hits = await expected(m.engine, 'image ')
     const away = hits.findIndex((h) => !h.provenance.online)
     expect(away).toBeGreaterThanOrEqual(0)

@@ -670,11 +670,14 @@ export class FakeEngine implements Engine {
     throw new Error('not connected')
   }
 
+  /** Whether a picture was kept of the files that are away: tests turn it off for a drive indexed before pictures were kept. */
+  keptPictures = true
   /** Pictures and videos show a small picture, one of two so that a screen of them is not all the same; everything else keeps its icon. */
   thumbnail: Engine['thumbnail'] = async (input) => {
     const item = [...this.items.values()].flat().find((i) => i.id === input.itemId)
     const path = input.itemId % 3 ? PHOTO : PICTURE
-    return item && (item.kind === 'image' || item.kind === 'video') && existsSync(path) ? { path } : null
+    const away = item && (input.device !== undefined || !this.provenance(item).online)
+    return item && (item.kind === 'image' || item.kind === 'video') && (!away || this.keptPictures) && existsSync(path) ? { path } : null
   }
 
   async getItemText(input: { itemId: number; maxChars?: number }) {

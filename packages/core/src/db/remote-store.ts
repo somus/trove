@@ -8,7 +8,7 @@ import type { ChunkLoc, Store, Wanted } from '../types.ts'
 
 const REMOTE_COLUMNS = 'r.item_id itemId, r.source_id sourceId, r.source_name sourceName, r.path, r.title, r.ext, r.kind, r.size, r.mtime, r.indexed_at indexedAt'
 
-type RemoteStore = Pick<Store, 'catalogItems' | 'catalogStamp' | 'remoteCatalog' | 'setRemoteBucket' | 'keepRemoteDevices' | 'searchRemote' | 'getRemoteItem' | 'remoteSources' | 'remoteTextDue' | 'setRemoteText' | 'remoteText' | 'searchRemoteText' | 'dropRemoteText' | 'itemVectors' | 'remoteVectorsDue' | 'setRemoteVectors' | 'remoteVectors' | 'remoteVectorStamp' | 'remotePassages' | 'dropRemoteVectors' | 'addWanted' | 'removeWanted' | 'listWanted'>
+type RemoteStore = Pick<Store, 'catalogItems' | 'catalogStamp' | 'remoteCatalog' | 'setRemoteBucket' | 'keepRemoteDevices' | 'searchRemote' | 'getRemoteItem' | 'remoteSources' | 'remoteTextDue' | 'setRemoteText' | 'remoteText' | 'searchRemoteText' | 'dropRemoteText' | 'itemVectors' | 'remoteVectorsDue' | 'setRemoteVectors' | 'remoteVectors' | 'remoteVectorStamp' | 'setRemoteThumb' | 'remoteThumb' | 'remotePassages' | 'dropRemoteVectors' | 'addWanted' | 'removeWanted' | 'listWanted'>
 
 export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStore {
   /** Moves with every change to remote_vec: the in-memory copy of it is reloaded when this differs. */
@@ -61,6 +61,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
           unname.run(id)
           db.query('delete from remote_text where rowid = ?').run(id)
           vecStamp += db.query('delete from remote_vec where remote_id = ?').run(id).changes
+          db.query('delete from remote_thumbs where remote_id = ?').run(id)
           db.query('delete from remote_items where id = ?').run(id)
         }
       })
@@ -72,6 +73,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
         db.query(`delete from remote_fts where rowid in ${gone}`).run(list)
         db.query(`delete from remote_text where rowid in ${gone}`).run(list)
         vecStamp += db.query(`delete from remote_vec where remote_id in ${gone}`).run(list).changes
+        db.query(`delete from remote_thumbs where remote_id in ${gone}`).run(list)
         db.query('delete from remote_items where device not in (select value from json_each(?))').run(list)
         db.query('delete from wanted where device not in (select value from json_each(?))').run(list)
       })
@@ -179,6 +181,12 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
     },
     remoteVectorStamp() {
       return vecStamp
+    },
+    setRemoteThumb(device, itemId, mtime, data) {
+      db.query('insert or replace into remote_thumbs(remote_id, mtime, data) select id, ?, ? from remote_items where device = ? and item_id = ?').run(mtime, data, device, itemId)
+    },
+    remoteThumb(device, itemId) {
+      return db.query('select t.mtime, t.data from remote_thumbs t join remote_items r on r.id = t.remote_id where r.device = ? and r.item_id = ?').get(device, itemId) as { mtime: number; data: Uint8Array } | null
     },
     remotePassages(ids, devices) {
       return db

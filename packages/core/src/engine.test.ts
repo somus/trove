@@ -3,6 +3,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { openStore } from './db/store.ts'
 import { createEngine, type EngineOptions } from './engine.ts'
 import { FakeEmbedder as ScriptedEmbedder, FakeVolumes, fakeVolume } from './testing/fakes.ts'
 import { createExtractor, type Extractor } from './extract/extractor.ts'
@@ -160,6 +161,88 @@ describe('engine', () => {
     expect(await engine.thumbnail({ itemId: id('harbour-notes.txt') })).toBeNull()
     expect(await engine.thumbnail({ itemId: 99_999 })).toBeNull()
   })
+
+  const isJpeg = (path: string) => readFileSync(path).subarray(0, 2).toString('hex') === 'ffd8'
+  const soon = async (what: () => Promise<boolean> | boolean) => {
+    for (let i = 0; i < 300 && !(await what()); i++) await Bun.sleep(50)
+    expect(await what()).toBe(true)
+  }
+
+  test.skipIf(process.platform !== 'darwin' || !existsSync(join(nativeDir(), 'ocr-helper')))('a picture and a video on a drive that is unplugged show the small picture kept of them', async () => {
+    const w = workspace()
+    const fixtures = join(import.meta.dir, '..', 'test-fixtures')
+    copyFileSync(join(fixtures, 'sample-picture.jpg'), join(w.backup, 'harbour-scan.jpg'))
+    copyFileSync(join(fixtures, 'sample-film.mp4'), join(w.backup, 'harbour-walk.mp4'))
+    w.write(join(w.backup, 'harbour-notes.txt'), 'the harbour at dawn')
+    copyFileSync(join(fixtures, 'sample-picture.jpg'), join(w.corpus, 'harbour-inside.jpg'))
+    const first = await start(w.dataDir, w.volumes)
+    await first.addFolder({ path: w.backup })
+    await first.addFolder({ path: w.corpus })
+    await settled(first)
+    const hits = (await first.search({ query: 'harbour', limit: 10 })).hits
+    const id = (title: string) => hits.find((h) => h.title === title)!.itemId
+    // Kept a little after the files are indexed, and only of those on the drive that can be unplugged.
+    const kept = () => {
+      const store = openStore(join(w.dataDir, 'index.db'), { readonly: true })
+      try {
+        return ['harbour-scan.jpg', 'harbour-walk.mp4', 'harbour-inside.jpg'].map((t) => store.thumb(id(t))?.data.length ?? null)
+      } finally {
+        store.close()
+      }
+    }
+    await soon(() => kept().slice(0, 2).every((n) => n !== null))
+    expect(kept()[0]).toBeGreaterThan(1000)
+    expect(kept()[0]).toBeLessThan(40_000)
+    expect(kept()[1]).toBeLessThan(40_000)
+    expect(kept()[2]).toBeNull()
+
+    w.volumes.emit({ type: 'unmount', mountPoint: w.ext })
+    // The directory of small pictures is emptied when the daemon starts; what was kept is in the index.
+    for (const again of [false, true]) {
+      if (again) await first.shutdown()
+      const engine = again ? await start(w.dataDir, w.volumes) : first
+      const picture = await engine.thumbnail({ itemId: id('harbour-scan.jpg'), large: true })
+      expect(picture!.path).toStartWith(join(w.dataDir, 'thumbs', 'kept-'))
+      expect(isJpeg(picture!.path)).toBe(true)
+      expect(isJpeg((await engine.thumbnail({ itemId: id('harbour-walk.mp4'), second: 5 }))!.path)).toBe(true)
+      expect(await engine.thumbnail({ itemId: id('harbour-notes.txt') })).toBeNull()
+    }
+  }, 30_000)
+
+  test.skipIf(process.platform !== 'darwin' || !existsSync(join(nativeDir(), 'ocr-helper')))('a picture on another device is sent by it and kept for when it is away', async () => {
+    const [a, b] = [workspace(), workspace()]
+    const fixtures = join(import.meta.dir, '..', 'test-fixtures')
+    a.write(join(a.corpus, 'shared/harbour-notes.txt'), 'the harbour at dawn')
+    copyFileSync(join(fixtures, 'sample-picture.jpg'), join(a.corpus, 'shared/harbour-scan.jpg'))
+    mkdirSync(join(a.corpus, 'private'))
+    copyFileSync(join(fixtures, 'sample-picture.jpg'), join(a.corpus, 'private/harbour-own.jpg'))
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
+    const shared = await ea.addFolder({ path: join(a.corpus, 'shared') })
+    await ea.addFolder({ path: join(a.corpus, 'private') })
+    await settled(ea)
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await ea.setShared({ sourceIds: [shared.id] })
+    await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 2)
+    const hits = (await eb.search({ query: 'harbour', limit: 10 })).hits
+    const scan = hits.find((h) => h.title === 'harbour-scan.jpg')!
+    const device = scan.provenance.device!.id
+
+    const sent = await eb.thumbnail({ itemId: scan.itemId, device })
+    expect(sent!.path).toStartWith(join(b.dataDir, 'thumbs'))
+    expect(isJpeg(sent!.path)).toBe(true)
+    expect(await eb.thumbnail({ itemId: hits.find((h) => h.title === 'harbour-notes.txt')!.itemId, device })).toBeNull()
+    // A file the device does not share has no picture for the asking.
+    const own = (await ea.search({ query: 'harbour own', limit: 10, local: true })).hits.find((h) => h.title === 'harbour-own.jpg')!
+    expect(await eb.thumbnail({ itemId: own.itemId, device })).toBeNull()
+
+    await ea.shutdown()
+    await soon(async () => !(await eb.p2pStatus()).peers[0]!.connected)
+    rmSync(sent!.path)
+    const later = await eb.thumbnail({ itemId: scan.itemId, device })
+    expect(isJpeg(later!.path)).toBe(true)
+  }, 60_000)
 
   test('a kind word keeps its chip when pictures show the rest of the query, and is dropped when a document has it', async () => {
     const w = workspace()

@@ -8,6 +8,7 @@ import type { TroveStore } from '../db/store.ts'
 import { DEFAULT_LIMIT, PEER_MAX_LIMIT } from '../engine-search.ts'
 import { provenanceOf } from '../search/provenance.ts'
 import { type P2pSettings, readSettings, updateSettings } from '../settings.ts'
+import { isSmallJpeg, MAX_KEPT_BYTES } from '../thumbs.ts'
 import type { Embedder, Engine, Item, SearchHit, Wanted } from '../types.ts'
 import { createAwayHits } from './away-hits.ts'
 import { cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
@@ -48,6 +49,8 @@ export interface SharingOptions {
   /** The engine's own search and text, which answer the other devices. */
   search: Engine['search']
   getItemText: Engine['getItemText']
+  /** The small picture of one of this device's files as a JPEG, which another device is sent; null when it has none. */
+  picture: (item: Item) => Promise<Uint8Array | null>
 }
 
 type SharingMethods = Pick<Engine, 'p2pStatus' | 'peerInvite' | 'peerJoin' | 'removePeer' | 'peerRecovery' | 'leaveGroup' | 'setShared' | 'getRemoteText' | 'getRemoteFile' | 'cancelRemoteFile' | 'setKeepText' | 'setPeerAddress'>
@@ -122,6 +125,11 @@ export function createSharing(deps: SharingOptions) {
             const item = sharedItem(params)
             const doc = await deps.getItemText({ itemId: item.id, maxChars: max })
             return { title: item.title, text: doc.text, truncated: doc.truncated }
+          }
+          if (method === 'thumbnail') {
+            const item = sharedItem(params)
+            const data = await deps.picture(item)
+            return { mtime: item.mtime, jpeg: data ? Buffer.from(data).toString('base64') : null }
           }
           if (method === 'vectors') {
             const from = (params as { from?: unknown } | null)?.from
@@ -473,6 +481,17 @@ export function createSharing(deps: SharingOptions) {
     node: () => node,
     awayHits,
     keepText: () => p2p.keepText === true,
+    /**
+     * The small picture of another device's item, asked of that device: its bytes (none when the device has no
+     * picture of it) and the time of the file they were made of. Fails while the device cannot be asked.
+     */
+    async picture(device: string, itemId: number): Promise<{ mtime: number; data: Uint8Array }> {
+      const res = (await (await connected()).call(device, 'thumbnail', { itemId }, PEER_FETCH_TIMEOUT_MS)) as { mtime?: unknown; jpeg?: unknown } | null
+      if (typeof res?.mtime !== 'number' || !Number.isFinite(res.mtime)) throw new Error('no picture was sent')
+      // Another machine's answer: only a JPEG of the size of a small picture is taken for one.
+      const data = typeof res.jpeg === 'string' && res.jpeg.length <= 2 * MAX_KEPT_BYTES ? new Uint8Array(Buffer.from(res.jpeg, 'base64')) : new Uint8Array(0)
+      return { mtime: res.mtime, data: isSmallJpeg(data) ? data : new Uint8Array(0) }
+    },
     async close() {
       clearInterval(catalogTimer)
       clearInterval(announceTimer)
