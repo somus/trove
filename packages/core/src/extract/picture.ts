@@ -115,9 +115,10 @@ export class VisionPictures implements PictureReader {
    * To read text the system first makes five models ready for its Neural Engine and keeps them (in
    * ~/Library/Caches/ocr-helper), and the helper waits for that: 60 to 130 s was seen on a busy machine, against the
    * fraction of a second a picture takes after. A helper stopped before the system is done leaves the work unfinished
-   * and the next one starts it again, which is how pictures came to hold up an index for a minute each. So the first
-   * read of text is given the time that takes, and so is the next read after several in a row ran out of the short
-   * time, which is what the models having gone from where they are kept looks like. Otherwise one that runs out of
+   * and the next one starts it again, which is how pictures came to hold up an index for a minute each. So the
+   * models are made ready before the first read of text and again after one that ran out of time, which is what
+   * their having gone from where they are kept looks like (TextReading.timedOut). Where that cannot be done, the
+   * first read is given the time it takes, and so is the next after several in a row. Otherwise one that runs out of
    * time is stopped early, as nothing else is read meanwhile, and the caller, told how many it has been, asks later:
    * the picture is then given the long time, as it may be the first to need one of the models (TextReading.again).
    */

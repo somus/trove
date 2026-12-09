@@ -83,7 +83,7 @@ describe('the text kept from a picture', () => {
     }
   }, 15_000)
 
-  test.skipIf(process.platform === 'win32')('the models are made ready once before the first text is read, and again after several reads in a row ran out of time', async () => {
+  test.skipIf(process.platform === 'win32')('the models are made ready once before the first text is read, and again after a read ran out of time', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'trove-picture-'))
     try {
       // A stand-in that notes each time it is asked to make the models ready, which takes it 0.3 s.
@@ -106,11 +106,21 @@ describe('the text kept from a picture', () => {
       gone.abort(new Error('stopped'))
       expect(await pictures.read('three.jpg', { text: true, signal: gone.signal }).catch((err: Error) => err.message)).toBe('stopped')
 
+      // One that ran out of time may mean the models are gone: they are made ready again before the next read, and
+      // what a helper stopped part way left where they are kept is removed, but not what one still running has there.
+      const kept = join(dir, 'caches', 'ocr-helper', 'com.apple.e5rt.e5bundlecache', '26B123', 'AB12')
+      const ended = Bun.spawn(['true'])
+      await ended.exited
+      const left = join(kept, `CD34.tmp.${ended.pid}_517860229120.bundle`)
+      const inUse = join(kept, `CD34.tmp.${process.pid}_517860229121.bundle`)
+      for (const d of [left, inUse, join(kept, 'CD34.bundle')]) mkdirSync(join(d, 'model'), { recursive: true })
       writeFileSync(join(dir, 'slow'), '')
-      for (let n = 1; n <= TIMEOUTS_IN_A_ROW; n++) expect(await read(`row${n}.jpg`)).toMatchObject({ inARow: n })
+      expect(await read('row1.jpg')).toMatchObject({ inARow: 1 })
+      expect(await read('row2.jpg')).toMatchObject({ inARow: 1 })
       rmSync(join(dir, 'slow'))
       expect(await read('next.jpg')).toBe('read at last')
-      expect(warmed()).toBe(2)
+      expect(warmed()).toBe(3)
+      expect([left, inUse, join(kept, 'CD34.bundle')].map((d) => existsSync(d))).toEqual([false, true, true])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

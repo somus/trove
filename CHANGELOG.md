@@ -8,6 +8,9 @@ the index format and settings can change in any release.
 - The status says when indexing is slowed because the Mac is warm (the `slowWhenWarm` setting): "Indexing
   slowly while the Mac is warm" in the app's footer, and the same in `trove status`. Only the log
   said so.
+- A read of text that runs out of time has the system's models made ready again before the next
+  read. Trove waited for five in a row, and each stopped the system part way through making a
+  model. What such stops left behind in `~/Library/Caches/ocr-helper` is now removed.
 
 ## 0.1.5
 
