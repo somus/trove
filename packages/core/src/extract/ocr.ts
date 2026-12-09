@@ -1,6 +1,6 @@
 // OCR behind a small platform interface. macOS: Apple Vision via the native ocr-helper. Elsewhere: PaddleOCR through
 // Xberg (ocr-xberg.ts), when its models are there.
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { nativeDir } from '../paths.ts'
@@ -79,6 +79,15 @@ export class TextTimeout extends Error {
 /** How long the system is given to make all its models ready ahead of the first file: two minutes was seen on a quiet machine. */
 const WARM_MS = 600_000
 
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
 /** How the system's reading of text has gone of late. Pictures and scanned pages are read by the same models, so they share one. */
 export class TextReading {
   /** `cachesDir`: where the system keeps what each program has had made ready, in a folder named for the program. */
@@ -110,8 +119,11 @@ export class TextReading {
     if (text) this.warm = true
   }
   timedOut(message: string): TextTimeout {
-    // The models having gone from where they are kept: they are made ready again before the next read.
-    if (++this.timeouts >= TIMEOUTS_IN_A_ROW) this.warming = null
+    // It may be the models having gone from where they are kept, which the system sees to every few hours: they are
+    // made ready again before the next read, which takes a fraction of a second when they were there after all.
+    // Waiting for several in a row to run out of time stopped a helper part way through that work each time.
+    this.timeouts++
+    this.warming = null
     return new TextTimeout(message, this.timeouts)
   }
   private warming: Promise<void> | null = null
@@ -139,8 +151,21 @@ export class TextReading {
   private kept(helperPath: string): string {
     return join(this.cachesDir, basename(helperPath), 'com.apple.e5rt.e5bundlecache')
   }
+  /**
+   * Removes what helpers stopped part way left where the models are kept: a folder each, named for the process,
+   * which the system never removes. 27 of them, 80 MB, were there after a day of reads that ran out of time.
+   */
+  private sweep(helperPath: string): void {
+    const kept = this.kept(helperPath)
+    if (!existsSync(kept)) return
+    for (const rel of readdirSync(kept, { recursive: true }) as string[]) {
+      const pid = /\.tmp\.(\d+)_\d+\.bundle$/.exec(rel)?.[1]
+      if (pid && !alive(Number(pid))) rmSync(join(kept, rel), { recursive: true, force: true })
+    }
+  }
   private async warmUp(helperPath: string, log: (line: string) => void, again = false): Promise<void> {
     const started = Date.now()
+    this.sweep(helperPath)
     const proc = Bun.spawn([helperPath, '--warm'], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' })
     const timer = setTimeout(() => proc.kill('SIGKILL'), this.warmMs)
     const [code, said] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
