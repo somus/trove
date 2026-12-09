@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { MACHINE } from './platform'
 import type { SearchHit } from '@trove/core/types'
 
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -125,5 +126,15 @@ describe('the footer while a model is on its way', () => {
     await engine.shutdown()
     const idle = { ...status, sources: status.sources.map((x) => ({ ...x, state: 'idle' as const })) }
     expect(statusLine({ ...idle, pictures: { state: 'downloading', received: 100_000_000, total: 555_000_000 } })).toBe('Downloading what reads pictures, recordings and videos · 100 MB of 555 MB')
+  })
+
+  it('says so when indexing is slowed because the machine is warm', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW })
+    const status = await engine.status()
+    await engine.shutdown()
+    const busy = { ...status, sources: status.sources.map((x, i) => ({ ...x, state: i === 0 ? ('indexing' as const) : ('idle' as const) })), stats: { ...status.stats, items: 500, metaOnly: 100, indexed: 150 } }
+    const line = (slowed: boolean) => statusLine({ ...busy, indexing: { paused: false, active: true, currentPath: null, chunksPerSecond: 1, etaSeconds: null, ...(slowed ? { slowed: true as const } : {}) } })
+    expect(line(false)).toStartWith('Indexing · 150 of 400 files indexed')
+    expect(line(true)).toStartWith(`Indexing slowly while the ${MACHINE} is warm · 150 of 400 files indexed`)
   })
 })

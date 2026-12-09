@@ -100,6 +100,7 @@ test('a recording or video being read says where the reading has got, with no ra
     }).split('\n')[2]
   expect(now({ media: { part: 'speech', second: 750 } })).toBe('now: /m/lecture.m4a (writing down what is said, at 12:30)')
   expect(now({ media: { part: 'speech', second: 750, duration: 2890.4 } })).toBe('now: /m/lecture.m4a (writing down what is said, at 12:30 of 48:10)')
+  expect(formatStatus({ version: '1', sources: [], stats: { items: 0, indexed: 0, metaOnly: 0, pending: 0, errors: 0, chunks: 0, queued: 0, dbBytes: 0 }, indexing: { paused: false, active: true, slowed: true, currentPath: null, chunksPerSecond: 0, etaSeconds: null }, embedder: { modelId: 'm', ready: true } }).split('\n')[0]).toBe('trove 1  indexing: indexing slowly while the machine is warm  embedder: m (ready)')
   expect(now({ currentPath: '/d/a.pdf', chunksPerSecond: 40, etaSeconds: 700 })).toBe('now: /d/a.pdf (40.0 chunks/s, about 12 min left)')
   expect(now({ currentPath: '/d/a.pdf', chunksPerSecond: 40, etaSeconds: 700, etaLater: 3 })).toBe('now: /d/a.pdf (40.0 chunks/s, about 12 min left, then 3 recordings and videos)')
 })

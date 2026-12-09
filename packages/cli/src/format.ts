@@ -138,7 +138,7 @@ export function formatSources(status: EngineStatus): string {
 export function formatStatus(status: EngineStatus): string {
   const ix = status.indexing
   const waits = { user: 'paused', battery: 'waiting for mains power', heat: 'waiting for the machine to cool', hours: 'waiting for the hours set', embedder: 'waiting for the model', pictures: 'waiting for the system to read text in pictures and scans' }
-  const state = ix.paused ? (ix.why ? waits[ix.why] : 'paused') : ix.active ? 'indexing' : 'idle'
+  const state = ix.paused ? (ix.why ? waits[ix.why] : 'paused') : ix.active ? (ix.slowed ? 'indexing slowly while the machine is warm' : 'indexing') : 'idle'
   const st = status.stats
   const lines = [
     `trove ${clean(status.version)}  indexing: ${state}  embedder: ${clean(status.embedder.modelId)} (${status.embedder.ready ? 'ready' : status.embedder.download ? `downloading, ${Math.floor((100 * status.embedder.download.received) / (status.embedder.download.total || 1))}%` : 'not ready'})`,

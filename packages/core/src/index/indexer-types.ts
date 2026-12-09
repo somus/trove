@@ -18,6 +18,8 @@ export interface IndexerStatus {
   embedderError: string | null
   /** Work is being done (scanning or draining the queue). */
   active: boolean
+  /** Indexing rests between batches because the machine is warm (the `slowWhenWarm` setting). */
+  slowed: boolean
   /** Absolute path of the file being processed. */
   currentPath: string | null
   chunksPerSecond: number

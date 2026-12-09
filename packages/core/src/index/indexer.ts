@@ -262,6 +262,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       pauseReason,
       embedderError: embedderDown?.error ?? null,
       active: draining || scanning.size > 0,
+      slowed: pace > 0,
       currentPath: current,
       chunksPerSecond: chunksPerSecond(),
       ...eta(),
