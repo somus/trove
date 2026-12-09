@@ -219,7 +219,7 @@ export function createFakeEngine(): FakeEngine {
     },
     async updates(input) {
       engine.calls.push(['updates', input])
-      return { check: input.check ?? true, current: '0.0.1-test', ...(input.now ? { latest: { version: '0.0.2', url: 'https://example.test/releases/v0.0.2' }, checkedAt: 1_750_000_000 } : {}) }
+      return { check: input.check ?? true, auto: input.auto ?? true, current: '0.0.1-test', ...(input.now ? { latest: { version: '0.0.2', url: 'https://example.test/releases/v0.0.2' }, checkedAt: 1_750_000_000 } : {}) }
     },
     async thumbnail(input) {
       engine.calls.push(['thumbnail', input])

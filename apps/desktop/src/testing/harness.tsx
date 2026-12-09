@@ -64,18 +64,22 @@ export async function mount(opts: {
   }
   let setViewOutside: (v: View) => void = () => {}
   let summonOutside: () => void = () => {}
+  let hideOutside: () => void = () => {}
   const setup = opts.setup && { folders: opts.setup, onDone: () => void calls.setupDone++ }
   function Harness() {
     const [view, setView] = useState<View>(opts.view ?? 'search')
     const [summon, setSummon] = useState(0)
     setViewOutside = setView
-    summonOutside = () => setSummon((n) => n + 1)
+    const [shown, setShown] = useState(true)
+    summonOutside = () => (setShown(true), setSummon((n) => n + 1))
+    hideOutside = () => setShown(false)
     return (
       <App
         connect={connect}
         actions={actions}
         appearance={opts.appearance ?? 'dark'}
         summon={summon}
+        shown={shown}
         view={view}
         onViewChange={setView}
         onDismiss={() => calls.dismiss++}
@@ -102,6 +106,8 @@ export async function mount(opts: {
     setView: (v: View) => setViewOutside(v),
     /** The panel is shown again, as by its shortcut. */
     summon: () => summonOutside(),
+    /** The panel goes off the screen, as when it is dismissed on macOS. */
+    hide: () => hideOutside(),
     close: async () => {
       await app.close()
       await engine.shutdown()

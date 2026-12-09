@@ -27,7 +27,16 @@ export interface UpdateStatus {
   checkedAt?: number
   /** Why the last check got none. */
   error?: string
+  /** Whether a release that is found is installed without being asked, once the panel is not in use. */
+  auto: boolean
+  /** The panel is on screen: a release found meanwhile is installed once it is not. */
+  panelShown?: true
+  /** Why the release found was not installed by itself. It is tried again at the next daily check. */
+  autoError?: string
 }
+
+/** Where `trove update --background` notes the release it installed, for the panel to say so once. */
+export const UPDATED_FILE = 'updated.json'
 
 function numbers(version: string): number[] | null {
   const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version)

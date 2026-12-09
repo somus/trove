@@ -179,19 +179,39 @@ for (const appearance of ['dark', 'light'] as const) {
   scenes.push({
     name: `update-${appearance}`,
     appearance,
-    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, update: '0.2.0' }),
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, update: '0.2.0', autoUpdate: false }),
     run: async (m) => {
       await typeAndSettle(m, 'budget pdf ')
+      await until(() => m.exists('update-banner'), Boolean)
+    },
+  })
+  scenes.push({
+    name: `update-later-${appearance}`,
+    appearance,
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, update: '0.2.0', autoUpdate: false }),
+    run: async (m) => {
+      await typeAndSettle(m, 'budget pdf ')
+      await until(() => m.exists('update-banner'), Boolean)
+      await m.app.getByTestId('update-banner-later').click()
       await until(() => m.exists('update-available'), Boolean)
+    },
+  })
+  scenes.push({
+    name: `updated-${appearance}`,
+    appearance,
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, updated: '0.2.0' }),
+    run: async (m) => {
+      await typeAndSettle(m, 'budget pdf ')
+      await until(() => m.exists('updated'), Boolean)
     },
   })
   scenes.push({
     name: `update-settings-${appearance}`,
     appearance,
+    view: 'sources',
     engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, update: '0.2.0' }),
     run: async (m) => {
-      await until(() => m.exists('update-available'), Boolean)
-      await m.app.getByTestId('update-available').click()
+      await m.app.getByTestId('tab-settings').click()
       await until(() => m.exists('update-state'), Boolean)
       for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
     },

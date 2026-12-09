@@ -14,6 +14,8 @@ import { DEFAULT_RETRY, useEngineConnection, type RetryPolicy } from './use-engi
 
 export const PANEL_WIDTH = 760
 export const PANEL_HEIGHT = 500
+/** How often the panel tells the daemon that it is on screen. */
+const PANEL_SHOWN_EVERY_MS = 60_000
 
 export type View = 'search' | 'sources'
 export type Notice = { text: string; tone: 'info' | 'warn' | 'error' }
@@ -30,6 +32,8 @@ export type AppProps = {
   glass?: boolean
   /** Increments every time the panel is summoned. */
   summon: number
+  /** Whether the panel is on screen. Absent: for as long as this process runs. */
+  shown?: boolean
   view: View
   onViewChange: (view: View) => void
   /** Hide the panel. */
@@ -100,6 +104,47 @@ export function App(props: AppProps) {
     setupDecided.current = true
     if (props.setup && conn.status.sources.length === 0) setSetupOpen(true)
   }, [conn.status, props.setup])
+
+  // The daemon installs a new release only while the panel is off the screen: it is told when it is on, and told
+  // again every minute, so a panel that died is not waited for.
+  const shown = props.shown ?? true
+  useEffect(() => {
+    const engine = conn.engine
+    if (!engine) return
+    const say = () => void engine.updates({ panel: shown }).catch(() => {})
+    say()
+    if (!shown) return
+    const timer = setInterval(say, PANEL_SHOWN_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [conn.engine, shown])
+
+  // A release that is left to the user, and the starting of its install from the row that offers it.
+  const found = conn.status?.update
+  const [installing, setInstalling] = useState(false)
+  const fail = (e: unknown) => setNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
+  const installUpdate = () => {
+    setInstalling(true)
+    setNotice({ text: 'Downloading the new version. Trove opens again when it is installed.', tone: 'info' })
+    actions.update().catch((e) => {
+      setInstalling(false)
+      fail(e)
+    })
+  }
+
+  // That this build was installed by itself is said for one showing of the panel: the daemon is told once it has
+  // been on screen, and the note goes at the next summon.
+  const [updatedNote, setUpdatedNote] = useState<{ version: string; url: string; summon: number | null } | null>(null)
+  const noted = conn.status?.updated
+  useEffect(() => {
+    if (noted && !updatedNote) setUpdatedNote({ ...noted, summon: null })
+  }, [noted?.version])
+  useEffect(() => {
+    if (!updatedNote || !shown) return
+    if (updatedNote.summon === null) {
+      setUpdatedNote({ ...updatedNote, summon })
+      void conn.engine?.updates({ seen: true }).catch(() => {})
+    } else if (summon > updatedNote.summon) setUpdatedNote(null)
+  }, [updatedNote, shown, summon, conn.engine])
 
   const paused = conn.status?.indexing.paused ?? false
   const onPausedChange = props.onPausedChange
@@ -243,10 +288,17 @@ export function App(props: AppProps) {
             setFirstTab('sources')
             onViewChange('sources')
           }}
-          update={conn.status?.update?.version ?? null}
+          update={found && !found.auto ? { version: found.version, later: found.later ?? false, installing } : null}
+          updated={updatedNote?.version ?? null}
           onOpenUpdate={() => {
             setFirstTab('settings')
             onViewChange('sources')
+          }}
+          onInstallUpdate={installUpdate}
+          onUpdateLater={() => found && void conn.engine?.updates({ later: found.version }).catch(fail)}
+          onUpdateNotes={() => {
+            const url = found && !found.auto ? found.url : updatedNote?.url
+            if (url) actions.browse(url).catch(fail)
           }}
         />
       ) : (

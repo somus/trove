@@ -29,9 +29,10 @@ verified by size and SHA-256:
 A build also asks `api.github.com` once a day for the latest release of trove, a minute after the daemon
 starts and every 24 hours after. The request names no machine and no file: it carries the address it comes
 from, as any request does, and the words `trove` as its client. Turn it off with `trove update off` or in the
-app's Settings; `"checkUpdates": false` in `settings.json` does the same. `trove update` and the app's Install
-button then download that release's archive and its `SHA256SUMS` from `github.com`, and the archive replaces
-nothing unless its size and SHA-256 match. A daemon run from source never asks.
+app's Settings; `"checkUpdates": false` in `settings.json` does the same. A release that is found, `trove update`
+and the app's Install button then download that release's archive and its `SHA256SUMS` from `github.com`, and the archive replaces
+nothing unless its size and SHA-256 match. `trove update auto off`, or `"autoUpdate": false`, leaves the
+download to be asked for. A daemon run from source never asks.
 
 Building from source additionally downloads the SQLite amalgamation from `www.sqlite.org`, and
 `bun install` fetches packages from the npm registry.

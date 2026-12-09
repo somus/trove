@@ -33,10 +33,9 @@ whether trove ships its own OAuth client or asks you to bring one.
 ### Updates
 
 The app and the `trove` command learn of a new release and install it, in place of downloading an
-archive again. The daily check, `trove update` and the app's Install button are there (see
-[usage.md](usage.md#updates)); what is left:
+archive again. The daily check, installing what it finds by itself, `trove update` and the app's Install
+button are there (see [usage.md](usage.md#updates)); what is left:
 
-- The app installs a new version by itself if you choose that.
 - A download is verified against the release's signature once builds are signed. Until then it is
   verified against the release's checksums, which come from the same place as the archive.
 - An install from a package manager (Homebrew, `apt`) is left to that manager: trove says a version is

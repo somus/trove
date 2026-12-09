@@ -50,6 +50,8 @@ const USAGE = `Usage: trove <command> [options]
   update                         Install the latest release in place of this one
   update --check                 Only say whether there is a newer release
   update on | off                Ask GitHub once a day whether there is one (on at first), or never
+  update auto on | off           Install what is found by itself while the panel is not in use (on at first), or
+                                 only say that it is out
   search ... --local             Search this machine only, without asking the other devices in its group
   search ... --all               Also list results well below the best match
   peer invite                    Print a one-time invite into this device's group (the first one creates it)

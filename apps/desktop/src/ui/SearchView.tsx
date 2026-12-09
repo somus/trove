@@ -8,7 +8,7 @@ import { excerptOf, formatCount, formatDate, formatSize, hitKey, matchedBy, pars
 import { clock } from '../moments'
 import { RADIUS, TYPE, type Theme } from '../theme'
 import type { FileAction, FooterInfo } from './App'
-import { Badge, ChipView, EmptyState, Footer, Hint, Keys, KindIcon, MenuItems, menuSurface, SearchGlyph, type MenuItem } from './components'
+import { Badge, Button, ChipView, EmptyState, Footer, Hint, Keys, KindIcon, MenuItems, menuSurface, SearchGlyph, type MenuItem } from './components'
 import type { SearchSession, SearchSnapshot } from './search-session'
 import type { Connection } from './use-engine'
 
@@ -42,12 +42,21 @@ type Props = {
   onAddFolder: () => void
   onEscapeEmpty: () => void
   onOpenSources: () => void
-  /** The version of a release newer than this one, when the daemon found one. */
-  update: string | null
+  /**
+   * A release newer than this one that is left to the user to install: one that installs by itself is not said. It
+   * is offered in a row above the results until it is put off, and after that in the footer.
+   */
+  update: { version: string; later: boolean; installing: boolean } | null
+  /** The version this build was installed as by itself, said once in the footer. */
+  updated: string | null
   onOpenUpdate: () => void
+  onInstallUpdate: () => void
+  onUpdateLater: () => void
+  /** Opens what changed in the release that is offered, or in the one that was installed. */
+  onUpdateNotes: () => void
 }
 
-export function SearchView({ t, session, snap, conn, summon, footer, openAt, onAction, onAddFolder, onEscapeEmpty, onOpenSources, update, onOpenUpdate }: Props) {
+export function SearchView({ t, session, snap, conn, summon, footer, openAt, onAction, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
   const renderer = useGpuixRequired()
   const inputRef = useRef<PublicInstance>(null)
   const listRef = useRef<PublicInstance>(null)
@@ -367,12 +376,25 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
       </div>
 
       <div style={{ height: 1, backgroundColor: t.separator, flexShrink: 0 }} />
+      {update && !update.later && (
+        <div testId="update-banner" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingLeft: 18, paddingRight: 12, flexShrink: 0, backgroundColor: t.button, borderBottomWidth: 1, borderColor: t.separator }}>
+          <text testId="update-banner-text" style={{ color: t.text, fontSize: TYPE.body, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{`Trove ${update.version} is available`}</text>
+          <Button t={t} testId="update-banner-notes" label="What's New" onClick={onUpdateNotes} />
+          <Button t={t} testId="update-banner-later" label="Later" onClick={onUpdateLater} />
+          <Button t={t} testId="update-banner-install" tone="primary" label={update.installing ? 'Installing…' : 'Install'} disabled={update.installing} onClick={onInstallUpdate} />
+        </div>
+      )}
       <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{body}</div>
 
       <Footer t={t} {...footer}>
-        {update && (
-          <div testId="update-available" role="button" aria-label={`Update to Trove ${update}`} onClick={onOpenUpdate} style={{ flexShrink: 0, cursor: 'pointer' }}>
-            <text style={{ color: t.accent, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{`Update to ${update}`}</text>
+        {update?.later && (
+          <div testId="update-available" role="button" aria-label={`Update to Trove ${update.version}`} onClick={onOpenUpdate} style={{ flexShrink: 0, cursor: 'pointer' }}>
+            <text style={{ color: t.accent, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{`Update to ${update.version}`}</text>
+          </div>
+        )}
+        {updated && !update && (
+          <div testId="updated" role="button" aria-label={`What's new in Trove ${updated}`} onClick={onUpdateNotes} style={{ flexShrink: 0, cursor: 'pointer' }}>
+            <text style={{ color: t.accent, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{`Updated to ${updated} · What's New`}</text>
           </div>
         )}
         <div testId="hints" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 14, flexShrink: 0 }}>

@@ -422,13 +422,59 @@ describe('the actions menu', () => {
 })
 
 describe('a newer release', () => {
-  it('is said in the footer, and a click opens Settings on it', async () => {
-    const m = await setup({ engineOptions: { update: '0.2.0' } })
+  it('is offered in a row above the results where it is left to the user, with what changed and an install', async () => {
+    const m = await setup({ engineOptions: { update: '0.2.0', autoUpdate: false } })
+    await until(() => m.exists('update-banner'), Boolean)
+    expect(await m.text('update-banner-text')).toBe('Trove 0.2.0 is available')
+    expect(await m.exists('update-available')).toBe(false)
+    await m.app.getByTestId('update-banner-notes').click()
+    await until(async () => m.calls.browse.length, (n) => n === 1)
+    expect(m.calls.browse).toEqual(['https://github.com/somus/trove/releases/tag/v0.2.0'])
+    await m.app.getByTestId('update-banner-install').click()
+    await until(async () => m.calls.update, (n) => n === 1)
+    expect(await m.text('status')).toBe('Downloading the new version. Trove opens again when it is installed.')
+  })
+
+  it('put off, is said in the footer only, and a click there opens Settings on it', async () => {
+    const m = await setup({ engineOptions: { update: '0.2.0', autoUpdate: false } })
+    await until(() => m.exists('update-banner'), Boolean)
+    await m.app.getByTestId('update-banner-later').click()
     await until(() => m.exists('update-available'), Boolean)
+    expect(await m.exists('update-banner')).toBe(false)
     expect(await m.text('update-available')).toBe('Update to 0.2.0')
     await m.app.getByTestId('update-available').click()
     await until(() => m.exists('update-state'), Boolean)
     expect(await m.text('update-state')).toBe('Trove 0.2.0 is available')
+  })
+
+  it('is not said where it installs by itself', async () => {
+    const m = await setup({ engineOptions: { update: '0.2.0' } })
+    await until(() => m.text('status'), (s) => s.length > 0)
+    expect((await m.engine.status()).update).toMatchObject({ version: '0.2.0', auto: true })
+    expect([await m.exists('update-banner'), await m.exists('update-available')]).toEqual([false, false])
+  })
+
+  it('that was installed by itself is said in the footer for one showing of the panel', async () => {
+    const m = await setup({ engineOptions: { updated: '0.2.0' } })
+    await until(() => m.exists('updated'), Boolean)
+    expect(await m.text('updated')).toBe("Updated to 0.2.0 · What's New")
+    // The daemon is told it was shown, and does not say it to the next panel.
+    await until(async () => (await m.engine.status()).updated, (u) => u === undefined)
+    await m.app.getByTestId('updated').click()
+    await until(async () => m.calls.browse.length, (n) => n === 1)
+    expect(m.calls.browse).toEqual(['https://github.com/somus/trove/releases/tag/v0.2.0'])
+    m.summon()
+    await until(() => m.exists('updated'), (there) => !there)
+  })
+
+  it('is installed only while the panel is off the screen, so the panel says when it is on and when it goes', async () => {
+    const m = await setup()
+    await until(async () => (m.engine as FakeEngine).panel.length, (n) => n >= 1)
+    m.hide()
+    await until(async () => (m.engine as FakeEngine).panel.at(-1), (on) => on === false)
+    m.summon()
+    await until(async () => (m.engine as FakeEngine).panel.at(-1), (on) => on === true)
+    expect((m.engine as FakeEngine).panel.slice(0, 3)).toEqual([true, false, true])
   })
 
   it('is not said when there is none', async () => {

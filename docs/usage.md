@@ -48,13 +48,21 @@ on the search panel, which offers a few searches to try.
 
 ## Updates
 
-Once a day the daemon asks GitHub whether there is a newer release. When there is, `trove status` says so,
-the panel's footer shows "Update to" with its version, and Settings has What's New and Install.
+Once a day the daemon asks GitHub whether there is a newer release. When there is, it downloads the release
+and installs it by itself the next time the panel is off the screen, so a search is never cut short. Trove
+restarts, indexing carries on where it stopped, and the next time the panel is shown its footer says
+"Updated to" with the version, once. A release that could not be installed this way is tried again the next day.
+
+With that turned off, in Settings or with `trove update auto off`, a row above the results says that the
+release is available, with What's New, Later and Install. Later puts the row away for that release and leaves
+"Update to" with its version in the footer. `trove status` says that a release is out either way, and Settings
+has What's New and Install.
 
 ```sh
 trove update            # download the latest release, check it and install it in place of this one
 trove update --check    # only say whether there is one
 trove update off | on   # never ask, or ask once a day again
+trove update auto off | on   # leave installing to you, or install what is found again
 ```
 
 The download is the archive from the releases page, kept only when it matches the release's `SHA256SUMS`. On
@@ -62,7 +70,8 @@ macOS it replaces the Trove.app the command is in. On Linux and Windows it runs 
 so it replaces an install made by `install.sh` or `install.ps1` and no other: a trove unpacked somewhere else
 says where to download the release. The daemon is stopped and started again by the installer, or on macOS by
 the next command or the panel, and indexing carries on where it stopped. A panel that was open is opened
-again.
+again. An install that was not asked for starts the daemon again itself, and on macOS brings the panel back
+hidden.
 
 ## Data locations
 

@@ -5,6 +5,14 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- Trove installs a new release by itself. The daemon downloads what its daily check finds and
+  installs it the next time the panel is off the screen; Trove restarts, indexing carries on where
+  it stopped, and the footer says "Updated to" with the version the next time the panel is shown.
+  Turn it off with "Install new releases automatically" in Settings or `trove update auto off`.
+- With that off, a release that is out is offered in a row above the results, with What's New,
+  Later and Install. It was only a few words in the footer, which led to Settings.
+- An update on macOS that fails after the old app was put back opens the panel again; it was left
+  closed.
 - The status says when indexing is slowed because the Mac is warm (the `slowWhenWarm` setting): "Indexing
   slowly while the Mac is warm" in the app's footer, and the same in `trove status`. Only the log
   said so.

@@ -79,7 +79,7 @@ In progress:
 
 - **Connectors**: mail and cloud accounts (IMAP, Google Drive) as sources beside folders.
 - **Signed installers**: a notarised Mac app, and proper packages for Linux and Windows.
-- **Updates**: the app and `trove update` install a new release today; installing by itself, package
+- **Updates**: the app installs a new release by itself, and `trove update` does when asked; package
   managers and a group's versions are next.
 - **Multi-device hardening**: recovery codes, better search of devices that are away, a parser sandbox
   off macOS.
