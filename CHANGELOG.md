@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.2.0
 
 - Trove installs a new release by itself. The daemon downloads what its daily check finds and
   installs it the next time the panel is off the screen; Trove restarts, indexing carries on where
