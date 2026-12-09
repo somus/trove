@@ -139,7 +139,8 @@ describe('trove against a running daemon', () => {
     await trove(['config', 'remove', 'unread.nameStarts', 'secret'])
     expect((lastCall('setIndexing') as { unread: { nameStarts: string[] } }).unread.nameStarts).not.toContain('secret')
     await trove(['config', 'reset', 'all'])
-  })
+    // More than twenty runs of the command: in the Windows test machine they twice took longer than the usual 5 s.
+  }, 20_000)
 
   test('excluded lists what a source leaves out and why', async () => {
     const out = (await trove(['excluded', '1'])).stdout
