@@ -402,7 +402,7 @@ describe('controls', () => {
     await indexer.start()
     // Warm at the start and at three more readings: the rest is twice the time a batch took.
     for (let i = 0; i < 3; i++) await indexer.policyChanged()
-    expect(indexer.status().pauseReason).toBeNull()
+    expect(indexer.status()).toMatchObject({ pauseReason: null, slowed: true })
     const began = Date.now()
     write('a.txt', 'some words to index at a slower pace')
     await indexer.rescan(source.id)
@@ -412,6 +412,7 @@ describe('controls', () => {
     // Cool again: the rest halves at each reading and then ends.
     level = 0
     for (let i = 0; i < 4; i++) await indexer.policyChanged()
+    expect(indexer.status().slowed).toBe(false)
     expect(logs.filter((l) => l.includes('pace') || l.includes('rests')).map((l) => l.replace(/\d+ s/, 'N s'))).toEqual([
       'indexing rests between batches because the machine is warm',
       'indexing is at its full pace again: the machine was warm for N s',

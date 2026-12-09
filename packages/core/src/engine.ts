@@ -295,7 +295,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       sources,
       stats: store.stats(),
       // An embedder outage shows as paused indexing with a not-ready embedder (the reason is in the log).
-      indexing: { paused: ix.paused, ...(ix.pauseReason ? { why: ix.pauseReason } : {}), active: ix.active, currentPath: ix.currentPath, chunksPerSecond: Math.round(ix.chunksPerSecond * 10) / 10, etaSeconds: ix.etaSeconds, ...(ix.etaLater ? { etaLater: ix.etaLater } : {}), ...(ix.media ? { media: ix.media } : {}) },
+      indexing: { paused: ix.paused, ...(ix.pauseReason ? { why: ix.pauseReason } : {}), active: ix.active, ...(ix.slowed ? { slowed: true as const } : {}), currentPath: ix.currentPath, chunksPerSecond: Math.round(ix.chunksPerSecond * 10) / 10, etaSeconds: ix.etaSeconds, ...(ix.etaLater ? { etaLater: ix.etaLater } : {}), ...(ix.media ? { media: ix.media } : {}) },
       embedder: { modelId: embedder.modelId, ready: ix.pauseReason !== 'embedder' && (managed ? managed.ready() : true), ...((managed ?? keeperModel)?.error() ? { error: (managed ?? keeperModel)!.error()! } : {}), ...((managed ?? keeperModel)?.download() ? { download: (managed ?? keeperModel)!.download()! } : {}) },
       ...(managed ? { pictures: managed.media('pictures'), audio: managed.media('audio'), video: managed.media('video'), transcripts: managed.media('transcripts') } : {}),
       version: VERSION,

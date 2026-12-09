@@ -3,6 +3,12 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- The status says when indexing is slowed because the Mac is warm (the `slowWhenWarm` setting): "Indexing
+  slowly while the Mac is warm" in the app's footer, and the same in `trove status`. Only the log
+  said so.
+
 ## 0.1.5
 
 - A new setting, `slowWhenWarm` ("Slow down while the Mac is warm"), off by default: at moderate
