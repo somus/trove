@@ -1,6 +1,6 @@
 // The text kept from a picture, on what the recognisers returned for COCO photos and pictures of text.
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Unreadable } from './extractor.ts'
@@ -52,7 +52,7 @@ describe('the text kept from a picture', () => {
       chmodSync(helper, 0o755)
       const logged: string[] = []
       const reader = (cold: number) => {
-        const pictures = new VisionPictures(helper, (line) => logged.push(line), 100, cold, new TextReading())
+        const pictures = new VisionPictures(helper, (line) => logged.push(line), 100, cold, new TextReading(undefined, join(dir, 'caches')))
         return (path: string) => pictures.read(path, { text: true }).then((p) => p.text, (err: unknown) => err)
       }
       const read = reader(5000)
@@ -92,7 +92,7 @@ describe('the text kept from a picture', () => {
       writeFileSync(helper, `#!/bin/sh\nif [ "$1" = --warm ]; then echo warmed >> "${dir}/warmed"; sleep 0.3; exit 0; fi\nif [ -e "${dir}/slow" ]; then sleep 0.6; fi\ncat <<'EOF'\n${out}\nEOF\n`)
       chmodSync(helper, 0o755)
       const warmed = () => readFileSync(join(dir, 'warmed'), 'utf8').trim().split('\n').length
-      const reading = new TextReading()
+      const reading = new TextReading(undefined, join(dir, 'caches'))
       const pictures = new VisionPictures(helper, () => {}, 300, 5000, reading)
       const read = (path: string) => pictures.read(path, { text: true }).then((p) => p.text, (err: unknown) => err)
       // Two asked for at once wait for the same making ready; a picture read without its text waits for none.
@@ -115,6 +115,31 @@ describe('the text kept from a picture', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   }, 15_000)
+
+  test.skipIf(process.platform === 'win32')('models that cannot be made ready are made anew once, from nothing kept', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'trove-picture-'))
+    try {
+      // A stand-in that cannot make the models ready for as long as what the system kept of them is there.
+      const helper = join(dir, 'ocr-helper')
+      const kept = join(dir, 'caches', 'ocr-helper', 'com.apple.e5rt.e5bundlecache')
+      mkdirSync(join(kept, 'stale'), { recursive: true })
+      const out = JSON.stringify({ jpeg: '', lines: [{ text: 'read at last', confidence: 1 }], width: 640, height: 480 })
+      writeFileSync(helper, `#!/bin/sh\nif [ "$1" = --warm ]; then [ -e "${kept}" ] && { echo "no text could be read: error 13" >&2; exit 1; }; exit 0; fi\ncat <<'EOF'\n${out}\nEOF\n`)
+      chmodSync(helper, 0o755)
+      const logged: string[] = []
+      const reading = new TextReading(5000, join(dir, 'caches'))
+      const pictures = new VisionPictures(helper, (line) => logged.push(line), 300, 5000, reading)
+      expect((await pictures.read('one.jpg', { text: true })).text).toBe('read at last')
+      expect(existsSync(kept)).toBe(false)
+      expect(reading.warm).toBe(true)
+      expect(logged).toEqual([
+        "the system's models for reading text were not made ready ahead of the first file: no text could be read: error 13",
+        'what the system had kept of those models is removed, and they are made ready once more',
+      ])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 
   test.skipIf(process.platform === 'win32')("the helper's lines are what Apple Vision's text is kept from", async () => {
     const dir = mkdtempSync(join(tmpdir(), 'trove-picture-'))

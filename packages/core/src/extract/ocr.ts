@@ -1,7 +1,8 @@
 // OCR behind a small platform interface. macOS: Apple Vision via the native ocr-helper. Elsewhere: PaddleOCR through
 // Xberg (ocr-xberg.ts), when its models are there.
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, join } from 'node:path'
 import { nativeDir } from '../paths.ts'
 import { Unreadable } from './extractor.ts'
 import { ocrModelDir, XbergOcr } from './ocr-xberg.ts'
@@ -80,7 +81,8 @@ const WARM_MS = 600_000
 
 /** How the system's reading of text has gone of late. Pictures and scanned pages are read by the same models, so they share one. */
 export class TextReading {
-  constructor(private warmMs = WARM_MS) {}
+  /** `cachesDir`: where the system keeps what each program has had made ready, in a folder named for the program. */
+  constructor(private warmMs = WARM_MS, private cachesDir = join(homedir(), 'Library', 'Caches')) {}
   /** Reads in a row that ran out of time. */
   timeouts = 0
   /** Text has been read since this began, so the system has had its models ready. */
@@ -129,7 +131,15 @@ export class TextReading {
     if (signal.aborted) onAbort()
     return Promise.race([this.warming, promise]).finally(() => signal.removeEventListener('abort', onAbort))
   }
-  private async warmUp(helperPath: string, log: (line: string) => void): Promise<void> {
+  /**
+   * Where the system keeps the models it made ready for the helper. What is kept can stop being usable: on one Mac
+   * every read took a minute, each making the models anew, and making them ready ahead failed with the system's
+   * error 13 for a day, until the folder was gone and made again. It is safe to remove: the system fills it again.
+   */
+  private kept(helperPath: string): string {
+    return join(this.cachesDir, basename(helperPath), 'com.apple.e5rt.e5bundlecache')
+  }
+  private async warmUp(helperPath: string, log: (line: string) => void, again = false): Promise<void> {
     const started = Date.now()
     const proc = Bun.spawn([helperPath, '--warm'], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' })
     const timer = setTimeout(() => proc.kill('SIGKILL'), this.warmMs)
@@ -138,7 +148,12 @@ export class TextReading {
     if (code !== 0) {
       // What the helper said is the system's own error, the only word there is on why.
       const why = said.trim().split('\n').at(-1) || (proc.signalCode ? `stopped after ${Math.round((Date.now() - started) / 1000)} s` : `exit ${code}`)
-      return log(`the system's models for reading text were not made ready ahead of the first file: ${why}`)
+      log(`the system's models for reading text were not made ready ahead of the first file: ${why}`)
+      // Not for one that ran out of time: the system was still at work on them.
+      if (again || proc.signalCode || !existsSync(this.kept(helperPath))) return
+      rmSync(this.kept(helperPath), { recursive: true, force: true })
+      log('what the system had kept of those models is removed, and they are made ready once more')
+      return this.warmUp(helperPath, log, true)
     }
     this.warm = true
     this.timeouts = 0
