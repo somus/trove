@@ -625,6 +625,12 @@ export interface Engine {
      * device in the group or the MCP server, whose results must not show what this user opens.
      */
     personal?: boolean
+    /**
+     * How much of the start of `query` holds filters the user has settled on: the panel's tokens, and the kind
+     * its tab shows. With any there, a filter that leaves nothing is not searched as a word: the answer is that
+     * nothing was found, with the filters as they were.
+     */
+    settled?: number
   }): Promise<SearchResponse & { query: string; parsed: ParsedQuery }>
   /** The user opened `itemId` from the results of `query`. Ignored when history is off. */
   recordOpen(input: { query: string; itemId: number; rank: number }): Promise<void>
@@ -670,8 +676,9 @@ export interface Engine {
   /**
    * A small picture of a picture or of a video at `second`, as a file on this machine to show beside its result.
    * Null when there is none to show: another kind of file, one on a drive that is away, a format this build cannot read.
+   * `large` asks for the one shown at length beside the results, in place of the one a row or a tile shows.
    */
-  thumbnail(input: { itemId: number; second?: number }): Promise<{ path: string } | null>
+  thumbnail(input: { itemId: number; second?: number; large?: true }): Promise<{ path: string } | null>
   /** Subscribe to status and volume events. Returns an unsubscribe function. */
   subscribe(listener: (e: EngineEvent) => void): () => void
   p2pStatus(): Promise<P2pStatus>

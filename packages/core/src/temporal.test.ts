@@ -97,6 +97,15 @@ test('a date filter that leaves nothing is reported, not hidden', async () => {
   expect((await search('minutes last week')).res.parsed.dropped).toBeUndefined()
 })
 
+test('a filter the user has settled on is kept when it leaves nothing', async () => {
+  // As the panel asks with "last week" standing as a token before the words.
+  const res = await engine.search({ query: 'last week garden plan', settled: 'last week '.length })
+  expect(res.hits).toEqual([])
+  expect(res.parsed.dropped).toBeUndefined()
+  expect(res.parsed.chips.map((c) => c.label)).toEqual(['Last week'])
+  expect((await engine.search({ query: 'last week garden plan' })).parsed.dropped?.map((c) => c.label)).toEqual(['Last week'])
+})
+
 test('quarters and two-year spans', async () => {
   expect((await search('donations report q1 2024')).titles[0]).toBe('donations-early.md')
   expect((await search('donations report in q1 2024')).titles).toEqual(['donations-early.md'])

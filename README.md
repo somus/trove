@@ -83,12 +83,13 @@ In progress:
   managers and a group's versions are next.
 - **Multi-device hardening**: recovery codes, better search of devices that are away, a parser sandbox
   off macOS.
+- **A grid for pictures and videos**: they are shown as tiles; pictures for files that are away and
+  arrow keys in two directions are next.
 
 Planned:
 
 - **A phone and a browser client** that search the group's devices.
 - **Tailscale**: devices on a tailnet find each other without an address typed in by hand.
-- **A grid for pictures and videos**: results as tiles where they are judged by eye.
 
 [docs/ROADMAP.md](docs/ROADMAP.md) has the detail.
 

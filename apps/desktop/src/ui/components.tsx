@@ -95,7 +95,8 @@ export function Hint({ t, keys, label, onClick, testId }: { t: Theme; keys: stri
   )
 }
 
-export function Badge({ t, label, tone = 'neutral', testId }: { t: Theme; label: string; tone?: 'neutral' | 'warn'; testId?: string }) {
+/** `over` is for a badge that lies on a picture, which no colour of the theme is sure to show against. */
+export function Badge({ t, label, tone = 'neutral', testId }: { t: Theme; label: string; tone?: 'neutral' | 'warn' | 'over'; testId?: string }) {
   return (
     <div
       testId={testId}
@@ -107,10 +108,10 @@ export function Badge({ t, label, tone = 'neutral', testId }: { t: Theme; label:
         paddingRight: 5,
         borderRadius: RADIUS.badge,
         flexShrink: 0,
-        backgroundColor: tone === 'warn' ? t.warnWash : t.chip,
+        backgroundColor: tone === 'warn' ? t.warnWash : tone === 'over' ? 'rgba(0, 0, 0, 0.6)' : t.chip,
       }}
     >
-      <text style={{ color: tone === 'warn' ? t.warn : t.secondary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>
+      <text style={{ color: tone === 'warn' ? t.warn : tone === 'over' ? '#ffffff' : t.secondary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>
         {label}
       </text>
     </div>

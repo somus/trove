@@ -30,6 +30,9 @@ describe('small pictures', () => {
     expect(two).toBe(one)
     expect(made).toBe(1)
     expect(statSync(one!).size).toBe(4)
+    // The one shown at length is another file, made at its own size.
+    expect(await thumbs.of(item({}), '/x/a.jpg', 0, true)).toBe(join(dir, 'a', '1-1-0-large.jpg'))
+    expect(made).toBe(2)
     expect(await thumbs.of(item({ kind: 'pdf', ext: 'pdf' }), '/x/a.pdf')).toBeNull()
     expect(await thumbs.of(item({ id: 2, ext: 'svg' }), '/x/a.svg')).toBeNull()
   })
@@ -59,7 +62,7 @@ describe.skipIf(!helper)('small pictures on macOS', () => {
     const frame = await thumbs.of(item({ id: 3, kind: 'video', ext: 'mp4' }), film, 5)
     expect(frame).toBe(join(dir, 'c', '3-1-5.bmp'))
     const bmp = new DataView(await Bun.file(frame!).arrayBuffer())
-    expect(Math.max(bmp.getInt32(18, true), Math.abs(bmp.getInt32(22, true)))).toBeLessThanOrEqual(96)
+    expect(Math.max(bmp.getInt32(18, true), Math.abs(bmp.getInt32(22, true)))).toBeLessThanOrEqual(256)
   })
 })
 

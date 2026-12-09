@@ -49,7 +49,7 @@ through the same path as the hotkey.
 | Cmd+Enter | Reveal in Finder |
 | Cmd+Shift+C | Copy the path. Cmd+C stays with the text field: GPUIX's input consumes it |
 | Cmd+Y | Quick Look (`qlmanage -p`) |
-| Up, Down, Page Up, Page Down | Move the selection |
+| Up, Down, Page Up, Page Down | Move the selection. Among tiles, Down is the next one and Up the one before, and a page is three lines |
 | Cmd+1 to Cmd+9 | Open the nth visible result; with nothing found, run the nth way to widen the search |
 | Tab, Shift+Tab | Go through the kinds under the field: All, PDFs, Documents, Pictures, Recordings, Videos |
 | Cmd+K | The actions menu for the selected result; arrows move in it, Enter runs, Escape closes |

@@ -165,6 +165,28 @@ scenes.push({
     await until(() => m.exists('idle'), Boolean)
   },
 })
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `grid-${appearance}`,
+    appearance,
+    run: async (m) => {
+      await typeAndSettle(m, 'image ')
+      await until(() => m.exists('tile-0'), Boolean)
+      for (let i = 0; i < 5; i++) await m.input.press('down')
+      await until(() => m.exists('preview-picture'), Boolean)
+      await sleep(200)
+    },
+  })
+}
+scenes.push({
+  name: 'grid-videos-dark',
+  appearance: 'dark',
+  run: async (m) => {
+    await typeAndSettle(m, 'harbour video ')
+    await until(() => m.exists('tile-0'), Boolean)
+    await sleep(300)
+  },
+})
 scenes.push({
   name: 'actions-dark',
   appearance: 'dark',
