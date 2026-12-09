@@ -319,7 +319,9 @@ export class SearchSession {
     if (!engine || gen !== this.gen) return
     this.outstanding.add(mode)
     // The keyword answer is the instant one, so it never waits for another device; those join in the full answer.
-    engine.search({ query, mode, limit: RESULT_LIMIT, personal: true, ...(mode === 'keyword' ? { local: true } : {}) }).then(
+    // The tokens before the text, and the kind the tab shows, are filters the user has settled on.
+    const settled = prefixLength(this.snap.committed)
+    engine.search({ query, mode, limit: RESULT_LIMIT, personal: true, ...(settled ? { settled } : {}), ...(mode === 'keyword' ? { local: true } : {}) }).then(
       (res) => {
         if (gen !== this.gen) return // a newer query superseded this one
         this.outstanding.delete(mode)

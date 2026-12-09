@@ -625,6 +625,12 @@ export interface Engine {
      * device in the group or the MCP server, whose results must not show what this user opens.
      */
     personal?: boolean
+    /**
+     * How much of the start of `query` holds filters the user has settled on: the panel's tokens, and the kind
+     * its tab shows. With any there, a filter that leaves nothing is not searched as a word: the answer is that
+     * nothing was found, with the filters as they were.
+     */
+    settled?: number
   }): Promise<SearchResponse & { query: string; parsed: ParsedQuery }>
   /** The user opened `itemId` from the results of `query`. Ignored when history is off. */
   recordOpen(input: { query: string; itemId: number; rank: number }): Promise<void>

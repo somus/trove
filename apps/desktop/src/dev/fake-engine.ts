@@ -94,7 +94,7 @@ export class FakeEngine implements Engine {
   private timer: ReturnType<typeof setInterval> | null = null
   private closed = false
   /** Call counts per mode, for tests. */
-  readonly calls: Array<{ query: string; mode: 'hybrid' | 'keyword' }> = []
+  readonly calls: Array<{ query: string; mode: 'hybrid' | 'keyword'; settled?: number }> = []
 
   constructor(opts: FakeEngineOptions = {}) {
     this.opts = opts
@@ -244,10 +244,10 @@ export class FakeEngine implements Engine {
     return mode === 'keyword' ? 8 + Math.floor(Math.random() * 25) : 120 + Math.floor(Math.random() * 160)
   }
 
-  async search(input: { query: string; limit?: number; mode?: 'hybrid' | 'keyword' }): Promise<SearchResponse & { query: string; parsed: ParsedQuery }> {
+  async search(input: { query: string; limit?: number; mode?: 'hybrid' | 'keyword'; settled?: number }): Promise<SearchResponse & { query: string; parsed: ParsedQuery }> {
     const started = performance.now()
     const mode = input.mode ?? 'hybrid'
-    this.calls.push({ query: input.query, mode })
+    this.calls.push({ query: input.query, mode, ...(input.settled ? { settled: input.settled } : {}) })
     const parsed = parseQuery(input.query, this.vocabulary())
     const semantic = mode === 'hybrid' && this.embedderReady
     await sleep(this.latency(mode, input.query))

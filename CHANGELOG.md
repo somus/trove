@@ -10,6 +10,9 @@ the index format and settings can change in any release.
   list showed six. A video's tile is its frame at the moment that was found, with the moment on it;
   a file on a drive that is away or on another device has its icon, its name and where it is. Down
   and Up go through the tiles in the order they were found.
+- A kind chosen by its tab stays chosen when it finds nothing, and the panel says that nothing was
+  found and offers to search without it. The kind was searched as a word, and the tab went back to
+  All with "video" in the field. The same holds for a filter left standing as a token.
 - The picture beside the results is sharp: it was made 96 pixels across and stretched. Beside tiles
   it is shown whole and larger.
 

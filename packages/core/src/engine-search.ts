@@ -75,7 +75,9 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     // The decision rests on keyword matches in both modes, so the keyword and hybrid answers to one query always
     // agree on its chips (a client that saw them disagree would search again, and again).
     const filtering = parsed.chips.filter((c) => !c.soft && c.kind !== 'sort')
-    const guessed = filtering.length > 0 && filtering.every((c) => c.kind === 'kind' || c.kind === 'date')
+    // Not one the user has settled on: a tab chosen, a token left standing. Those are meant as filters.
+    const settled = filtering.some((c) => c.start < (input.settled ?? 0))
+    const guessed = filtering.length > 0 && !settled && filtering.every((c) => c.kind === 'kind' || c.kind === 'date')
     // Pictures, recordings and videos have little text or none: for them, what they show or sound like counts as
     // much as words do ("giraffe photos"), and is judged by a full search in both modes alike. Matches by the
     // meaning of text alone do not count, as they do not in keyword mode.

@@ -53,6 +53,23 @@ describe('small pictures', () => {
   })
 })
 
+describe('a kind chosen by its tab', () => {
+  it('is asked for as a filter the user settled on, and stays chosen when it finds nothing', async () => {
+    const m = await setup()
+    await m.input.fill('zzqx')
+    await m.app.getByTestId('kind-video').click()
+    await until(() => m.exists('no-results'), Boolean)
+    // The engine is told the kind is no guess from a typed word, so it does not search "video" as a word.
+    expect(m.engine.calls.at(-1)).toMatchObject({ query: 'video zzqx', settled: 'video '.length })
+    expect(await m.text('relax-0')).toContain('Search without Videos')
+    // A word that is only typed is still the engine's to read either way.
+    await m.app.getByTestId('kind-all').click()
+    await m.input.fill('zzqx video')
+    await until(async () => m.engine.calls.at(-1)?.query, (q) => q === 'zzqx video')
+    expect(m.engine.calls.at(-1)?.settled).toBeUndefined()
+  })
+})
+
 describe('tiles', () => {
   it('pictures are tiles, four to a line, and other results stay rows', async () => {
     const m = await setup()
