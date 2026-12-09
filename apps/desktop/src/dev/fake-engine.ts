@@ -29,7 +29,7 @@ import { parseQuery } from './fake-parser'
 import { clock } from '../moments'
 import { type IndexingSettings, indexingInForce } from '@trove/core/settings'
 import type { UpdateStatus } from '@trove/core/update'
-import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MEDIA, NOUNS, PICTURE, RELATED, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
+import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MEDIA, NOUNS, PHOTO, PICTURE, RELATED, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
 
 export type FakeEngineOptions = {
   /** Corpus seed. */
@@ -670,10 +670,11 @@ export class FakeEngine implements Engine {
     throw new Error('not connected')
   }
 
-  /** The pictures and videos among the media items show a small picture; everything else keeps its icon. */
+  /** Pictures and videos show a small picture, one of two so that a screen of them is not all the same; everything else keeps its icon. */
   thumbnail: Engine['thumbnail'] = async (input) => {
     const item = [...this.items.values()].flat().find((i) => i.id === input.itemId)
-    return item?.media && item.kind !== 'audio' && existsSync(PICTURE) ? { path: PICTURE } : null
+    const path = input.itemId % 3 ? PHOTO : PICTURE
+    return item && (item.kind === 'image' || item.kind === 'video') && existsSync(path) ? { path } : null
   }
 
   async getItemText(input: { itemId: number; maxChars?: number }) {

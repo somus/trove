@@ -619,7 +619,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       const item = store.getItem(input.itemId)
       const path = item && provenanceOf(store, item).absolutePath
       thumbs ??= createThumbs({ dir: join(paths.dataDir, 'thumbs'), pictures: defaultPictures(join(paths.dataDir, 'models')), video: defaultVideo(join(paths.dataDir, 'models')) })
-      const file = path ? await thumbs.of(item!, path, input.second) : null
+      const file = path ? await thumbs.of(item!, path, input.second, input.large) : null
       return file ? { path: file } : null
     },
 

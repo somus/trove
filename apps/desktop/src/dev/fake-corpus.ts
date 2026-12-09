@@ -19,6 +19,7 @@ export const MEDIA: FakeMedia[] = [
 export const ENCODER_BYTES = 555e6
 export const SPEECH_BYTES = 1.0e9
 export const PICTURE = join(import.meta.dir, '..', '..', '..', '..', 'packages', 'core', 'test-fixtures', 'sample-picture.jpg')
+export const PHOTO = join(import.meta.dir, '..', '..', '..', '..', 'packages', 'core', 'test-fixtures', 'sample-photo.jpg')
 
 /** A folder of source 1 that looks like a dataset: a download of COCO's validation pictures. */
 export const FAKE_DATASET = { path: 'Downloads/coco/val2017', files: 5000 }

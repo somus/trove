@@ -1,6 +1,6 @@
 # Roadmap
 
-trove is at 0.1: folders as sources, on one device or a group of them. This page says what is being
+trove is at 0.2: folders as sources, on one device or a group of them. This page says what is being
 worked on, what is planned after it, and which known gaps each covers. It is a statement of direction,
 not a schedule. What does not work today is in [limitations.md](limitations.md).
 
@@ -63,6 +63,17 @@ button are there (see [usage.md](usage.md#updates)); what is left:
   will list which device searched which sources, which files were copied where, and what each agent
   asked for through MCP and was given. It is never sent anywhere.
 
+### A grid for pictures and videos
+
+On the Pictures and Videos tabs, and when nearly all of what a search found is one of those, the results
+are tiles in place of rows, with the selected one shown at length beside them. What is left:
+
+- A file on a drive that is away or on another device has a tile with its icon and its name. It will
+  have its picture, from a small one kept when it was indexed.
+- Down and Up go through the tiles in the order they were found. Left and Right belong to the caret of
+  the search field and do not reach the tiles; the arrow keys will move in two directions.
+- Tiles are squares, and a picture is cropped to fill one.
+
 ## Planned
 
 ### A phone and a browser client
@@ -82,21 +93,6 @@ Tailscale IP typed in by hand (`trove peer address`). trove will find that addre
 - Identity stays with the group: a device is let in by its invite and its key, not because it is on
   the tailnet. Tailscale is the path, and a tailnet's other machines see nothing.
 - trove asks the local Tailscale client and no service of Tailscale's, and does not bundle one.
-
-### A grid for pictures and videos
-
-Pictures and videos are judged by eye, and a list shows seven of them at a time. On the Pictures and
-Videos tabs, and when most of what a search found is one of those, the results are tiles in place of
-rows.
-
-- A video's tile is the frame at the moment that was found, not its first frame, with the moment on
-  it.
-- The arrow keys move in two directions, and the selected tile is shown at length beside the grid as a
-  row is today: larger, with where it is and the words found in it.
-- The same filters, kinds and keys apply; the grid is another way to lay out results, not another
-  search.
-- A file on a drive that is away or on another device still has its tile, from a small picture kept
-  when it was indexed, and the tile says where the file is.
 
 ### Private sources
 

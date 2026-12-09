@@ -30,7 +30,9 @@
   moment will be used. Quick Look on a Mac goes to the moment, and to the page of a PDF.
 - A file whose whole text is one or two words ("draft", "check later") is found by those words and by its name,
   not by meaning: the model puts such a file close to every query.
-- The small picture beside a result is made when the result is first shown and kept in the data directory until
+- Among tiles, Down and Up go to the next result and the one before; Left and Right move the caret in the search
+  field, not the selection. A tile crops its picture to a square, and the picture beside the tiles shows it whole.
+- The small picture of a result is made when the result is first shown and kept in the data directory until
   Trove next starts. On Linux and Windows it is made by ffmpeg, which is there once `pictures`, `audio` or `video` has
   been on; without it only pictures under 2 MB show themselves, and videos keep their icon. Results from another
   device keep their icon. When a photo was taken is read from the photo on a Mac in every format, elsewhere from

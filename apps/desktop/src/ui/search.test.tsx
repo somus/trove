@@ -40,16 +40,95 @@ describe('small pictures', () => {
       asked.push(input.itemId)
       return { path: join(import.meta.dir, '..', '..', '..', '..', 'packages', 'core', 'test-fixtures', 'sample-picture.jpg') }
     }
-    const hits = (await expected(m.engine, 'image')).slice(0, 8)
+    const hits = (await expected(m.engine, 'harbour')).slice(0, 6)
     const pictures = hits.flatMap((h, i) => (h.kind === 'image' && h.provenance.online ? [i] : []))
     expect(pictures.length).toBeGreaterThan(0)
-    await m.input.fill('image')
+    await m.input.fill('harbour')
     await until(() => m.exists(`thumb-${pictures[0]}`), Boolean)
     expect(asked).toContain(hits[pictures[0]!]!.itemId)
 
     await m.input.fill('budget')
     await until(() => m.text('meta'), settled)
     expect(await m.exists('thumb-0')).toBe(false)
+  })
+})
+
+describe('tiles', () => {
+  it('pictures are tiles, four to a line, and other results stay rows', async () => {
+    const m = await setup()
+    await m.input.fill('budget')
+    await until(() => m.exists('row-0'), Boolean)
+    expect(await m.exists('tile-0')).toBe(false)
+
+    const hits = await expected(m.engine, 'image ')
+    await m.input.fill('image ')
+    await until(() => m.exists('tile-0'), Boolean)
+    expect(await m.exists('row-0')).toBe(false)
+    // The second line starts with the fifth result.
+    expect(await m.exists('tiles-1')).toBe(true)
+    expect(await m.app.getByTestId('tiles-1').getByTestId('tile-4').count()).toBe(1)
+    expect(await m.app.getByTestId('tiles-0').getByTestId('tile-4').count()).toBe(0)
+    const here = hits.findIndex((h) => h.provenance.online)
+    await until(() => m.exists(`tile-picture-${here}`), Boolean)
+  })
+
+  it('down is the next result and up the one before, and one far down is brought into view', async () => {
+    const m = await setup()
+    const hits = await expected(m.engine, 'image ')
+    await m.input.fill('image ')
+    await until(() => m.exists('tile-0'), Boolean)
+    await m.input.press('down')
+    await until(() => m.text('preview-title'), (s) => s === hits[1]!.title)
+    await m.input.press('up')
+    await until(() => m.text('preview-title'), (s) => s === hits[0]!.title)
+    for (let i = 0; i < 30; i++) await m.input.press('down')
+    await until(() => m.text('preview-title'), (s) => s === hits[30]!.title)
+    await until(() => m.exists('tile-30'), Boolean)
+    await m.input.press('enter')
+    expect(m.calls.open.at(-1)).toContain(hits[30]!.title)
+  })
+
+  it('a file on a drive that is away has its name and says where it is', async () => {
+    const m = await setup()
+    const hits = await expected(m.engine, 'image ')
+    const away = hits.findIndex((h) => !h.provenance.online)
+    expect(away).toBeGreaterThanOrEqual(0)
+    expect(away).toBeLessThan(40)
+    await m.input.fill('image ')
+    await until(() => m.exists(`tile-${away}`), Boolean)
+    expect(await m.text(`tile-name-${away}`)).toBe(hits[away]!.title)
+    expect(await m.text(`tile-away-${away}`)).toBe(hits[away]!.provenance.volumeName)
+    expect(await m.exists(`tile-picture-${away}`)).toBe(false)
+  })
+
+  it("a video's tile has the moment that was found, and the picture beside the tiles is asked for large", async () => {
+    const m = await setup()
+    const asked: Array<{ second?: number; large?: true }> = []
+    const thumbnail = m.engine.thumbnail
+    m.engine.thumbnail = async (input) => (asked.push(input), thumbnail(input))
+    const hits = await expected(m.engine, 'harbour video ')
+    const at = hits.findIndex((h) => h.loc?.second)
+    await m.input.fill('harbour video ')
+    await until(() => m.exists(`tile-moment-${at}`), Boolean)
+    expect(await m.text(`tile-moment-${at}`)).toMatch(/^\d+:\d\d/)
+    await until(() => m.exists('preview-picture'), Boolean)
+    expect(asked.some((a) => a.second === hits[at]!.loc!.second && !a.large)).toBe(true)
+    expect(asked.some((a) => a.large)).toBe(true)
+  })
+
+  it('with no kind chosen, results are tiles only when nearly all of them are pictures or videos', async () => {
+    const m = await setup()
+    const mixed = await expected(m.engine, 'harbour')
+    expect(mixed.filter((h) => h.kind === 'image' || h.kind === 'video').length).toBeLessThan(mixed.length * 0.8)
+    await m.input.fill('harbour')
+    await until(() => m.exists('row-0'), Boolean)
+    expect(await m.exists('tile-0')).toBe(false)
+
+    const pictures = await expected(m.engine, 'IMG_')
+    expect(pictures.length).toBeGreaterThan(0)
+    expect(pictures.every((h) => h.kind === 'image')).toBe(true)
+    await m.input.fill('IMG_')
+    await until(() => m.exists('tile-0'), Boolean)
   })
 })
 

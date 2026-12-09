@@ -16,6 +16,16 @@ export const ROW_HEIGHT = 54
 const WINDOW = 40
 const LIST_PADDING = 6
 const LIST_WIDTH = 330
+/** Pictures and videos are judged by eye: where results are those, they are tiles, this many to a line. */
+export const GRID_COLUMNS = 4
+const TILE = 100
+const TILE_GAP = 6
+const GRID_PADDING = 11
+const GRID_WIDTH = GRID_COLUMNS * TILE + (GRID_COLUMNS - 1) * TILE_GAP + 2 * GRID_PADDING
+const GRID_ROW = TILE + TILE_GAP
+/** The share of the results that pictures and videos must be for all of them to be shown as tiles. */
+const GRID_SHARE = 0.8
+const pictured = (hit: SearchHit) => hit.kind === 'image' || hit.kind === 'video'
 /** The most of a file read for the passage beside a result. A match further in shows the engine's own snippet. */
 const PREVIEW_MAX_CHARS = 60_000
 
@@ -70,12 +80,12 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
   const texts = useRef(new Map<string, Promise<string>>())
   const engine = conn.engine
   const thumbOf = useCallback(
-    (hit: SearchHit): Promise<string | null> => {
+    (hit: SearchHit, large = false): Promise<string | null> => {
       if (!engine) return Promise.resolve(null)
-      const key = `${hit.itemId}:${hit.mtime}:${hit.loc?.second ?? 0}`
+      const key = `${hit.itemId}:${hit.mtime}:${hit.loc?.second ?? 0}:${large}`
       let p = thumbs.current.get(key)
       if (!p) {
-        p = engine.thumbnail({ itemId: hit.itemId, ...(hit.loc?.second ? { second: hit.loc.second } : {}) }).then((r) => r?.path ?? null, () => null)
+        p = engine.thumbnail({ itemId: hit.itemId, ...(hit.loc?.second ? { second: hit.loc.second } : {}), ...(large ? { large: true as const } : {}) }).then((r) => r?.path ?? null, () => null)
         thumbs.current.set(key, p)
       }
       return p
@@ -98,13 +108,24 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
     [engine],
   )
   const { hits, selected } = snap
+  const chips: Chip[] = [...snap.committed.map((c) => c.chip), ...snap.draftChips]
+  const kindTab = chips.map(tabOf).find(Boolean)
+  const idle = !snap.query.trim()
+  // Tiles on the Pictures and Videos tabs, and wherever nearly all that was found is one of those. What was opened
+  // lately stays a list: it is known by name.
+  const grid = !idle && hits.length > 0 && (kindTab?.id === 'image' || kindTab?.id === 'video' || hits.filter(pictured).length >= hits.length * GRID_SHARE)
+  /** Results to a line of the list, and the line the selected one is on: `start`, `visible` and the list itself count lines. */
+  const per = grid ? GRID_COLUMNS : 1
+  const lineHeight = grid ? GRID_ROW : ROW_HEIGHT
+  const lines = Math.ceil(hits.length / per)
+  const line = Math.floor(selected / per)
 
-  // New result set: back to the top.
+  // New result set, or the other layout: back to the top.
   useEffect(() => {
     setStart(0)
     visible.current = { start: 0, end: 0 }
     if (listRef.current) renderer.scrollToItem?.(listRef.current.id, 0)
-  }, [snap.resultsVersion, renderer])
+  }, [snap.resultsVersion, grid, renderer])
 
   // Summon: focus the field and select its text so typing replaces the last query.
   useEffect(() => {
@@ -116,25 +137,22 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
     ;(renderer as { simulateKeystrokes?: (keys: string) => void }).simulateKeystrokes?.(MAC ? 'cmd-a' : 'ctrl-a')
   }, [summon, renderer, session])
 
-  // Keep the selected row mounted (windowed list) and inside the viewport.
+  // Keep the selected line mounted (windowed list) and inside the viewport.
   useEffect(() => {
-    if (selected < start || selected >= start + WINDOW) setStart(Math.max(0, selected - WINDOW / 2))
+    if (line < start || line >= start + WINDOW) setStart(Math.max(0, line - WINDOW / 2))
     const list = listRef.current
     if (!list) return
     const { start: vs, end: ve } = visible.current
-    if (selected <= vs) renderer.scrollToItem?.(list.id, selected)
-    else if (selected >= ve - 1) {
-      const viewport = renderer.getListScrollTop?.(list.id)?.[2] ?? ROW_HEIGHT * 5
-      renderer.scrollToItem?.(list.id, selected, -(viewport - ROW_HEIGHT - 2 * LIST_PADDING))
+    if (line <= vs) renderer.scrollToItem?.(list.id, line)
+    else if (line >= ve - 1) {
+      const viewport = renderer.getListScrollTop?.(list.id)?.[2] ?? lineHeight * (grid ? 3 : 5)
+      renderer.scrollToItem?.(list.id, line, -(viewport - lineHeight - 2 * LIST_PADDING))
     }
   }, [selected]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const chips: Chip[] = [...snap.committed.map((c) => c.chip), ...snap.draftChips]
-  const kindTab = chips.map(tabOf).find(Boolean)
   const pickKind = (tab: (typeof KIND_TABS)[number] | null) => session.setKind(tab && tab.id !== kindTab?.id ? tab.raw : null, tab?.label)
   const firstRun = conn.status !== null && conn.status.sources.length === 0
   const status = conn.status
-  const idle = !snap.query.trim()
   const noResults = !idle && snap.phase !== 'none' && hits.length === 0 && !snap.loading && !snap.hybridPending
 
   /** What widens a search that found nothing, the likeliest first. Cmd and its number runs one. */
@@ -179,13 +197,16 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
     else if (cmd && /^[1-9]$/.test(key)) {
       // With nothing found the numbers widen the search; otherwise they open the nth result in view.
       const relax = relaxations[Number(key) - 1]
-      const hit = session.getSnapshot().hits[visible.current.start + Number(key) - 1]
+      const hit = session.getSnapshot().hits[visible.current.start * per + Number(key) - 1]
       if (relax) relax.run()
       else if (hit) onAction('open', hit)
-    } else if (key === 'down') session.move(1)
+    }
+    // Among tiles too, down is the next result and up the one before, in the order they were found: the field has
+    // the left and right keys for its caret, and they never come here.
+    else if (key === 'down') session.move(1)
     else if (key === 'up') session.move(-1)
-    else if (key === 'pagedown') session.move(6)
-    else if (key === 'pageup') session.move(-6)
+    else if (key === 'pagedown') session.move(grid ? 3 * GRID_COLUMNS : 6)
+    else if (key === 'pageup') session.move(grid ? -3 * GRID_COLUMNS : -6)
     else if (key === 'tab') {
       // Through All and the kinds, and round again.
       const at = kindTab ? KIND_TABS.indexOf(kindTab) + 1 : 0
@@ -213,19 +234,20 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
 
   const split = (
     <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'row' }}>
-      <div style={{ width: LIST_WIDTH, flexShrink: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ width: grid ? GRID_WIDTH : LIST_WIDTH, flexShrink: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {idle && (
           <div style={{ display: 'flex', alignItems: 'flex-end', height: 28, paddingLeft: 18, paddingBottom: 2, flexShrink: 0 }}>
             <text testId="recent" style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500 }}>Recently opened</text>
           </div>
         )}
         <virtual-list
+          key={grid ? 'grid' : 'list'}
           ref={listRef}
           testId="results"
-          itemCount={hits.length}
+          itemCount={lines}
           windowStart={start}
-          estimatedItemHeight={ROW_HEIGHT}
-          overdraw={ROW_HEIGHT * 4}
+          estimatedItemHeight={lineHeight}
+          overdraw={lineHeight * 4}
           style={{ flexGrow: 1, minHeight: 0, paddingTop: LIST_PADDING, paddingBottom: LIST_PADDING, scrollbarColor: t.scrollbar, scrollbarWidth: 5 }}
           onVisibleRange={(e) => {
             const vs = Math.floor(e.startIndex ?? 0)
@@ -234,22 +256,39 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
             if (vs < start + 5 || ve > start + WINDOW - 5) setStart(Math.max(0, vs - WINDOW / 4))
           }}
         >
-          {hits.slice(start, start + WINDOW).map((hit, i) => (
-            <Row
-              key={hitKey(hit)}
-              hit={hit}
-              t={t}
-              index={start + i}
-              selected={start + i === selected}
-              onPick={(index) => session.select(index)}
-              onOpen={(h) => onAction('open', h)}
-              thumbOf={thumbOf}
-            />
-          ))}
+          {grid
+            ? Array.from({ length: Math.max(0, Math.min(WINDOW, lines - start)) }, (_, i) => (
+                <div key={start + i} testId={`tiles-${start + i}`} style={{ display: 'flex', flexDirection: 'row', gap: TILE_GAP, height: GRID_ROW, paddingLeft: GRID_PADDING, paddingRight: GRID_PADDING }}>
+                  {hits.slice((start + i) * per, (start + i + 1) * per).map((hit, j) => (
+                    <Tile
+                      key={hitKey(hit)}
+                      hit={hit}
+                      t={t}
+                      index={(start + i) * per + j}
+                      selected={(start + i) * per + j === selected}
+                      onPick={(index) => session.select(index)}
+                      onOpen={(h) => onAction('open', h)}
+                      thumbOf={thumbOf}
+                    />
+                  ))}
+                </div>
+              ))
+            : hits.slice(start, start + WINDOW).map((hit, i) => (
+                <Row
+                  key={hitKey(hit)}
+                  hit={hit}
+                  t={t}
+                  index={start + i}
+                  selected={start + i === selected}
+                  onPick={(index) => session.select(index)}
+                  onOpen={(h) => onAction('open', h)}
+                  thumbOf={thumbOf}
+                />
+              ))}
         </virtual-list>
       </div>
       <div style={{ width: 1, backgroundColor: t.separator, flexShrink: 0 }} />
-      {chosen && <Preview key={hitKey(chosen)} t={t} hit={chosen} thumbOf={thumbOf} textOf={textOf} />}
+      {chosen && <Preview key={hitKey(chosen)} t={t} hit={chosen} whole={grid} thumbOf={thumbOf} textOf={textOf} />}
     </div>
   )
 
@@ -444,19 +483,82 @@ export function resultMeta(snap: SearchSnapshot, embedderReady: boolean): string
 }
 
 /** The small picture of a picture or a video on this machine, once it is made; null until then, and for any other file. */
-function useThumb(hit: SearchHit, thumbOf: (hit: SearchHit) => Promise<string | null>): string | null {
-  const pictured = hit.provenance.online && !hit.provenance.device && (hit.kind === 'image' || hit.kind === 'video')
+function useThumb(hit: SearchHit, thumbOf: ThumbOf, large = false): string | null {
+  const here = hit.provenance.online && !hit.provenance.device && pictured(hit)
   const [thumb, setThumb] = useState<string | null>(null)
   useEffect(() => {
-    if (!pictured) return
+    if (!here) return
     let live = true
-    void thumbOf(hit).then((path) => live && setThumb(path))
+    void thumbOf(hit, large).then((path) => live && setThumb(path))
     return () => {
       live = false
     }
-  }, [pictured, thumbOf, hit])
+  }, [here, thumbOf, hit, large])
   return thumb
 }
+
+type ThumbOf = (hit: SearchHit, large?: boolean) => Promise<string | null>
+
+/**
+ * A result as a tile: the picture, or a video's frame at the moment that was found with that moment on it. A file
+ * that is away, and one of another kind among pictures, has its icon and its name, and says where it is.
+ */
+const Tile = memo(function Tile({ hit, t, index, selected, onPick, onOpen, thumbOf }: {
+  hit: SearchHit
+  t: Theme
+  index: number
+  selected: boolean
+  onPick: (i: number) => void
+  onOpen: (hit: SearchHit) => void
+  thumbOf: ThumbOf
+}) {
+  const p = hit.provenance
+  const thumb = useThumb(hit, thumbOf)
+  const { moment } = splitMoment(hit, parseSnippet(hit.snippet).text)
+  const away = !p.online ? p.volumeName : p.device?.name
+  return (
+    <div
+      testId={`tile-${index}`}
+      role="option"
+      aria-selected={selected}
+      aria-label={hit.title}
+      onClick={(e) => (e.clickCount === 2 ? onOpen(hit) : onPick(index))}
+      style={{
+        position: 'relative',
+        width: TILE,
+        height: TILE,
+        flexShrink: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        overflow: 'hidden',
+        borderRadius: RADIUS.card,
+        borderWidth: 2,
+        borderColor: selected ? t.accent : 'transparent',
+        backgroundColor: selected ? t.selectedRow : t.button,
+        cursor: 'pointer',
+        hover: selected ? undefined : { backgroundColor: t.hoverRow },
+      }}
+    >
+      {thumb ? (
+        <img testId={`tile-picture-${index}`} src={thumb} objectFit="cover" style={{ position: 'absolute', left: 0, top: 0, width: TILE - 4, height: TILE - 4, borderRadius: RADIUS.card - 2 }} />
+      ) : (
+        <>
+          <KindIcon t={t} kind={hit.kind} dim={!p.online} />
+          <text testId={`tile-name-${index}`} style={{ color: p.online ? t.secondary : t.tertiary, fontSize: TYPE.caption, lineHeight: 14, lineClamp: 2, textAlign: 'center', paddingLeft: 6, paddingRight: 6 }}>{hit.title}</text>
+        </>
+      )}
+      {(moment || away) && (
+        <div style={{ position: 'absolute', left: 4, bottom: 4, right: 4, display: 'flex', flexDirection: 'row', gap: 4, overflow: 'hidden' }}>
+          {moment && <Badge t={t} tone="over" testId={`tile-moment-${index}`} label={moment} />}
+          {away && <Badge t={t} tone={p.online ? 'over' : 'warn'} testId={`tile-away-${index}`} label={away} />}
+        </div>
+      )}
+    </div>
+  )
+})
 
 const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf }: {
   hit: SearchHit
@@ -465,7 +567,7 @@ const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf
   selected: boolean
   onPick: (i: number) => void
   onOpen: (hit: SearchHit) => void
-  thumbOf: (hit: SearchHit) => Promise<string | null>
+  thumbOf: ThumbOf
 }) {
   const offline = !hit.provenance.online
   // A picture or a video on this machine shows itself in place of its icon, once that is made.
@@ -538,14 +640,16 @@ const KIND_NAME: Record<ItemKind, string> = {
 }
 
 /** The selected result at length: what it is, where it is, and the passage that found it with more of the file around it. */
-function Preview({ t, hit, thumbOf, textOf }: {
+function Preview({ t, hit, whole, thumbOf, textOf }: {
   t: Theme
   hit: SearchHit
-  thumbOf: (hit: SearchHit) => Promise<string | null>
+  /** Beside tiles, which crop it, the picture is shown whole and larger. */
+  whole: boolean
+  thumbOf: ThumbOf
   textOf: (hit: SearchHit) => Promise<string>
 }) {
   const p = hit.provenance
-  const thumb = useThumb(hit, thumbOf)
+  const thumb = useThumb(hit, thumbOf, true)
   const { text, terms } = parseSnippet(hit.snippet)
   const { moment, words: snippet } = splitMoment(hit, text)
   const [more, setMore] = useState('')
@@ -570,7 +674,7 @@ function Preview({ t, hit, thumbOf, textOf }: {
       : null
   return (
     <div testId="preview" style={{ flexGrow: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 16, paddingBottom: 14, paddingLeft: 20, paddingRight: 20, overflow: 'hidden' }}>
-      {thumb && <img testId="preview-picture" src={thumb} objectFit="cover" style={{ width: '100%', height: 150, borderRadius: RADIUS.card, flexShrink: 0 }} />}
+      {thumb && <img testId="preview-picture" src={thumb} objectFit={whole ? 'contain' : 'cover'} style={{ width: '100%', height: whole ? 170 : 150, borderRadius: RADIUS.card, flexShrink: 0, backgroundColor: whole ? t.button : undefined }} />}
       <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: 12, flexShrink: 0 }}>
         {!thumb && <KindIcon t={t} kind={hit.kind} dim={!p.online} size={44} />}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flexGrow: 1, minWidth: 0 }}>
@@ -589,7 +693,7 @@ function Preview({ t, hit, thumbOf, textOf }: {
           </div>
           {passage && (
             <div testId="preview-text" highlight={terms.map((query) => ({ query, color: t.matchWash, radius: 3 }))} style={{ minWidth: 0 }}>
-              <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 19, lineClamp: thumb ? 4 : 11 }}>{passage}</text>
+              <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 19, lineClamp: thumb ? (whole ? 2 : 4) : 11 }}>{passage}</text>
             </div>
           )}
         </div>

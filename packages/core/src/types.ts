@@ -670,8 +670,9 @@ export interface Engine {
   /**
    * A small picture of a picture or of a video at `second`, as a file on this machine to show beside its result.
    * Null when there is none to show: another kind of file, one on a drive that is away, a format this build cannot read.
+   * `large` asks for the one shown at length beside the results, in place of the one a row or a tile shows.
    */
-  thumbnail(input: { itemId: number; second?: number }): Promise<{ path: string } | null>
+  thumbnail(input: { itemId: number; second?: number; large?: true }): Promise<{ path: string } | null>
   /** Subscribe to status and volume events. Returns an unsubscribe function. */
   subscribe(listener: (e: EngineEvent) => void): () => void
   p2pStatus(): Promise<P2pStatus>

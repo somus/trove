@@ -3,6 +3,16 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- Pictures and videos are shown as tiles, four to a line. On the Pictures and Videos tabs, and when
+  at least four in five of the results are pictures or videos, twelve or more are in view where the
+  list showed six. A video's tile is its frame at the moment that was found, with the moment on it;
+  a file on a drive that is away or on another device has its icon, its name and where it is. Down
+  and Up go through the tiles in the order they were found.
+- The picture beside the results is sharp: it was made 96 pixels across and stretched. Beside tiles
+  it is shown whole and larger.
+
 ## 0.2.0
 
 - Trove installs a new release by itself. The daemon downloads what its daily check finds and
