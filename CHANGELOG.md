@@ -13,6 +13,8 @@ the index format and settings can change in any release.
 - A kind chosen by its tab stays chosen when it finds nothing, and the panel says that nothing was
   found and offers to search without it. The kind was searched as a word, and the tab went back to
   All with "video" in the field. The same holds for a filter left standing as a token.
+- The Documents tab narrows to documents. It put the word "document" into the field and stayed on
+  All: that word is a kind only after `type:`.
 - The picture beside the results is sharp: it was made 96 pixels across and stretched. Beside tiles
   it is shown whole and larger.
 

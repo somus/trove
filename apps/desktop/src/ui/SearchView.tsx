@@ -30,9 +30,10 @@ const pictured = (hit: SearchHit) => hit.kind === 'image' || hit.kind === 'video
 const PREVIEW_MAX_CHARS = 60_000
 
 /** The kinds a tab under the field narrows to. `raw` is the word the parser reads as that kind; `words` are the ones a typed filter may use. */
-const KIND_TABS = [
+export const KIND_TABS = [
   { id: 'pdf', label: 'PDFs', raw: 'pdf', words: ['pdf', 'pdfs'] },
-  { id: 'document', label: 'Documents', raw: 'document', words: ['doc', 'docs', 'document', 'documents'] },
+  // "document" is a kind only after type:, so that the word can be searched for: the tab's word is "doc".
+  { id: 'document', label: 'Documents', raw: 'doc', words: ['doc', 'docs'] },
   { id: 'image', label: 'Pictures', raw: 'image', words: ['image', 'images', 'photo', 'photos', 'picture', 'pictures'] },
   { id: 'audio', label: 'Recordings', raw: 'recording', words: ['audio', 'recording', 'recordings'] },
   { id: 'video', label: 'Videos', raw: 'video', words: ['video', 'videos', 'movie', 'movies', 'clip', 'clips'] },

@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import type { SearchHit } from '@trove/core/types'
 
 import { FakeEngine } from '../dev/fake-engine'
+import { KIND_TABS } from './SearchView'
 import { HYBRID_DELAY_MS } from './search-session'
 import { FIXED_NOW, mount, sleep, until } from '../testing/harness'
 
@@ -54,6 +55,25 @@ describe('small pictures', () => {
 })
 
 describe('a kind chosen by its tab', () => {
+  it('every tab narrows to its kind, and none puts its word into the field', async () => {
+    const m = await setup()
+    await m.input.fill('report')
+    await until(() => m.text('meta'), settled)
+    for (const tab of KIND_TABS) {
+      await m.app.getByTestId(`kind-${tab.id}`).click()
+      await until(async () => m.engine.calls.at(-1)?.query, (q) => q === `${tab.raw} report`)
+      await until(() => m.text('meta'), settled)
+      await sleep(HYBRID_DELAY_MS + 50)
+      // Had the word gone back into the field, the same query would have been asked again with nothing settled.
+      expect(m.engine.calls.at(-1)).toEqual({ query: `${tab.raw} report`, mode: 'hybrid', settled: tab.raw.length + 1 })
+      // The engine reads the tab's word as a kind.
+      const { parsed, hits } = await m.engine.search({ query: `${tab.raw} report`, mode: 'hybrid' })
+      expect(parsed.chips.map((c) => c.kind)).toEqual(['kind'])
+      expect(parsed.text).toBe('report')
+      expect(hits.every((h) => h.kind === tab.id)).toBe(true)
+    }
+  })
+
   it('is asked for as a filter the user settled on, and stays chosen when it finds nothing', async () => {
     const m = await setup()
     await m.input.fill('zzqx')
@@ -421,7 +441,7 @@ describe('kinds', () => {
     await until(lastQuery(m), (q) => q === 'pdfs budget ')
     expect(await m.exists('chip-0')).toBe(false)
     await m.input.press('tab')
-    await until(lastQuery(m), (q) => q === 'document budget ')
+    await until(lastQuery(m), (q) => q === 'doc budget ')
     await m.input.press('shift-tab')
     await m.input.press('shift-tab')
     await until(lastQuery(m), (q) => q === 'budget ')
