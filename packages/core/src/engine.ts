@@ -1,6 +1,6 @@
 // The core engine: one per data directory, run by the daemon (`trove daemon`) and exposed over RPC.
 // It owns the store, the indexer with its watchers, the searcher and the embedding model.
-import { chmodSync, mkdirSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { openStore } from './db/store.ts'
 import { EmbedderUnavailableError } from './embed/embedder.ts'
@@ -13,7 +13,7 @@ import { createIndexer, type Indexer, OCR_OFF_NOTE, SPEECH_REASON } from './inde
 import type { PowerSource } from './index/power.ts'
 import { addFolderSource } from './index/sources.ts'
 import { COMPILED, trovePaths } from './paths.ts'
-import { latestRelease, newerThan, type Release, type UpdateStatus } from './update.ts'
+import { latestRelease, newerThan, type Release, UPDATED_FILE, type UpdateStatus } from './update.ts'
 import { VERSION } from './version.ts'
 import { createThumbs, type Thumbs } from './thumbs.ts'
 import { createSearcher, type Scoring } from './search/searcher.ts'
@@ -29,6 +29,8 @@ export { VERSION } from './version.ts'
 /** A new release is asked for this long after the daemon starts, and once a day after. */
 const UPDATE_FIRST_CHECK_MS = 60_000
 const UPDATE_CHECK_MS = 24 * 60 * 60 * 1000
+/** The panel says every minute that it is on screen: after this long without, it is taken to be gone. */
+const PANEL_SHOWN_MS = 150_000
 
 /** Status events are coalesced to at most one per this interval. */
 const STATUS_INTERVAL_MS = 300
@@ -66,6 +68,11 @@ export interface EngineOptions {
   notify?: (text: string) => void
   /** Test seam: the latest release. Given one, the daemon checks as a build does; a source checkout does not. */
   release?: () => Promise<Release>
+  /**
+   * Installs the latest release in place of this one, once the panel is not in use: `trove update --background`,
+   * which stops this daemon when it does. Rejects with why it did not. Absent, a release is never installed by itself.
+   */
+  installUpdate?: () => Promise<void>
   /** Log sink for model download and server messages. Default: stderr (the daemon's log file). */
   log?: (line: string) => void
 }
@@ -262,11 +269,16 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   let historyOn = true
   // On unless turned off: once a day GitHub is asked for the latest release.
   let checkUpdates = true
+  // On unless turned off: a release that is found is installed without being asked.
+  let autoUpdate = true
+  let updateLater: string | undefined
   try {
     const settings = readSettings(paths.dataDir)
     paused = settings.paused === true
     historyOn = settings.history !== false
     checkUpdates = settings.checkUpdates !== false
+    autoUpdate = settings.autoUpdate !== false
+    updateLater = settings.updateLater
   } catch (err) {
     log(`ignoring settings: ${(err as Error).message}`)
   }
@@ -299,13 +311,45 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       embedder: { modelId: embedder.modelId, ready: ix.pauseReason !== 'embedder' && (managed ? managed.ready() : true), ...((managed ?? keeperModel)?.error() ? { error: (managed ?? keeperModel)!.error()! } : {}), ...((managed ?? keeperModel)?.download() ? { download: (managed ?? keeperModel)!.download()! } : {}) },
       ...(managed ? { pictures: managed.media('pictures'), audio: managed.media('audio'), video: managed.media('video'), transcripts: managed.media('transcripts') } : {}),
       version: VERSION,
-      ...(update.latest ? { update: update.latest } : {}),
+      ...(update.latest ? { update: { ...update.latest, ...(installsItself() ? { auto: true as const } : {}), ...(updateLater === update.latest.version ? { later: true as const } : {}) } } : {}),
+      ...(updated ? { updated } : {}),
     }
   }
 
   // ---------- releases ----------
 
-  const update: Pick<UpdateStatus, 'latest' | 'checkedAt' | 'error'> = {}
+  const update: Pick<UpdateStatus, 'latest' | 'checkedAt' | 'error' | 'autoError'> = {}
+  /** The release this build is, when it was installed by itself and the panel has not said so. */
+  let updated: { version: string; url: string } | undefined
+  try {
+    const noted = JSON.parse(readFileSync(join(paths.dataDir, UPDATED_FILE), 'utf8')) as { version: string; url: string }
+    if (noted.version === VERSION) updated = { version: noted.version, url: noted.url }
+    else rmSync(join(paths.dataDir, UPDATED_FILE), { force: true })
+  } catch {}
+  /** When the panel last said it was on screen, in ms. It says so every minute, so one that died is not waited for. */
+  let panelSeenAt = 0
+  const panelShown = () => Date.now() - panelSeenAt < PANEL_SHOWN_MS
+  /** The release that was not installed by itself: it is left to the user until the next daily check. */
+  let notInstalled: string | undefined
+  let installing = false
+  const installsItself = () => autoUpdate && !!opts.installUpdate && notInstalled !== update.latest?.version
+  const installUpdate = () => {
+    const latest = update.latest
+    if (!latest || !installsItself() || installing || closing) return
+    installing = true
+    log(`trove ${latest.version} is out: it is downloaded, and installed once the panel is not in use`)
+    opts.installUpdate!().then(
+      () => {},
+      (err) => {
+        notInstalled = latest.version
+        update.autoError = (err as Error).message
+        log(`trove ${latest.version} was not installed by itself: ${update.autoError}`)
+        statusChanged()
+      },
+    ).finally(() => {
+      installing = false
+    })
+  }
   let updateTimer: ReturnType<typeof setTimeout> | null = null
   const checkForUpdate = async () => {
     try {
@@ -316,6 +360,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       if (newerThan(release.version, VERSION)) update.latest = { version: release.version, url: release.url }
       else delete update.latest
       if (update.latest?.version !== had) statusChanged()
+      installUpdate()
     } catch (err) {
       update.error = (err as Error).message
     }
@@ -325,7 +370,12 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     if (updateTimer) clearTimeout(updateTimer)
     updateTimer = null
     if (!checkUpdates || closing || (!opts.release && !COMPILED)) return
-    updateTimer = setTimeout(() => void checkForUpdate().then(() => scheduleUpdateCheck(UPDATE_CHECK_MS)), ms)
+    updateTimer = setTimeout(() => {
+      // One that could not be installed by itself yesterday is tried again today.
+      notInstalled = undefined
+      delete update.autoError
+      void checkForUpdate().then(() => scheduleUpdateCheck(UPDATE_CHECK_MS))
+    }, ms)
     updateTimer.unref?.()
   }
   scheduleUpdateCheck(UPDATE_FIRST_CHECK_MS)
@@ -515,8 +565,29 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
         checkUpdates = input.check
         scheduleUpdateCheck(UPDATE_CHECK_MS)
       }
+      if (input.auto !== undefined) {
+        updateSettings((s) => {
+          s.autoUpdate = input.auto!
+        }, paths.dataDir)
+        autoUpdate = input.auto
+        statusChanged()
+        installUpdate()
+      }
+      if (input.later !== undefined) {
+        updateSettings((s) => {
+          s.updateLater = input.later!
+        }, paths.dataDir)
+        updateLater = input.later
+        statusChanged()
+      }
+      if (input.seen && updated) {
+        updated = undefined
+        rmSync(join(paths.dataDir, UPDATED_FILE), { force: true })
+        statusChanged()
+      }
+      if (input.panel !== undefined) panelSeenAt = input.panel ? Date.now() : 0
       if (input.now) await checkForUpdate()
-      return { check: checkUpdates, current: VERSION, ...update }
+      return { check: checkUpdates, current: VERSION, ...update, auto: autoUpdate, ...(panelShown() ? { panelShown: true as const } : {}) }
     },
 
     async setPaused(input) {

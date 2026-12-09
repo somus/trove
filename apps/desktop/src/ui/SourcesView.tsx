@@ -73,7 +73,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   const found = conn.status?.update?.version
   useEffect(() => {
     engine?.updates({}).then(setUpdates, () => setUpdates(null))
-  }, [engine, found])
+  }, [engine, found, conn.status?.update?.auto])
   const checkNow = () =>
     engine?.updates({ now: true }).then((u) => {
       setUpdates(u)
@@ -297,7 +297,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                 t={t}
                 titleTestId="update-state"
                 title={updates.latest ? `Trove ${updates.latest.version} is available` : `Trove ${updates.current}`}
-                detail={updates.latest ? `This is ${updates.current}. Installing it restarts Trove; indexing carries on where it stopped.` : updates.checkedAt ? 'This is the latest release.' : undefined}
+                detail={updates.latest ? (updates.auto && !updates.autoError ? `This is ${updates.current}. It is installed once this panel is closed; indexing carries on where it stopped.` : `This is ${updates.current}. Installing it restarts Trove; indexing carries on where it stopped.`) : updates.checkedAt ? 'This is the latest release.' : undefined}
               >
                 {updates.latest && <Button t={t} testId="update-notes" label="What's New" onClick={() => actions.browse(updates.latest!.url).catch(fail)} />}
                 {updates.latest ? (
@@ -315,6 +315,17 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                   label="Look for a new release every day"
                   checked={updates.check}
                   onToggle={() => engine?.updates({ check: !updates.check }).then(setUpdates, fail)}
+                />
+              </SettingRow>
+            )}
+            {updates && (
+              <SettingRow t={t} indent dim={!updates.check} title="Install new releases automatically" detail={updates.auto ? 'While this panel is closed. Trove restarts, and indexing carries on where it stopped.' : 'Off: Trove says when a release is out and leaves installing it to you.'}>
+                <Switch
+                  t={t}
+                  testId="update-auto"
+                  label="Install new releases automatically"
+                  checked={updates.auto}
+                  onToggle={() => engine?.updates({ auto: !updates.auto }).then(setUpdates, fail)}
                 />
               </SettingRow>
             )}

@@ -144,7 +144,7 @@ export function formatStatus(status: EngineStatus): string {
     `trove ${clean(status.version)}  indexing: ${state}  embedder: ${clean(status.embedder.modelId)} (${status.embedder.ready ? 'ready' : status.embedder.download ? `downloading, ${Math.floor((100 * status.embedder.download.received) / (status.embedder.download.total || 1))}%` : 'not ready'})`,
     `items ${st.items}  indexed ${st.indexed}  name-only ${st.metaOnly}  pending ${st.pending}  errors ${st.errors}  chunks ${st.chunks}  queued ${st.queued}  database ${bytes(st.dbBytes)}`,
   ]
-  if (status.update) lines.push(`trove ${clean(status.update.version)} is out. To install it: trove update`)
+  if (status.update) lines.push(`trove ${clean(status.update.version)} is out. ${status.update.auto ? 'It is installed by itself while the panel is not in use, or now with: trove update' : 'To install it: trove update'}`)
   // Pictures, recordings and videos share one download: said once, for the kinds that wait for it.
   const waiting = ([['pictures', status.pictures], ['recordings', status.audio], ['videos', status.video]] as const).filter(([, m]) => m?.state === 'downloading')
   const shared = waiting[0]?.[1]

@@ -3,7 +3,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { createEngine } from './engine.ts'
+import { createEngine, type EngineOptions } from './engine.ts'
 import { FakeEmbedder as ScriptedEmbedder, FakeVolumes, fakeVolume } from './testing/fakes.ts'
 import { createExtractor, type Extractor } from './extract/extractor.ts'
 import { FakeEmbedder, hashEmbed } from './testing/fake-embedder.ts'
@@ -41,8 +41,8 @@ function workspace() {
   return { dataDir, corpus: join(main, 'corpus'), backup: join(ext, 'backup'), ext, volumes, write }
 }
 
-async function start(dataDir: string, volumes: FakeVolumes, embedder = new FakeEmbedder(), release?: () => Promise<Release>) {
-  const engine = await createEngine({ dataDir, embedder, volumes, power: null, timeZone: 'UTC', log: () => {}, notify: (text) => void notices.push(text), ...(release ? { release } : {}) })
+async function start(dataDir: string, volumes: FakeVolumes, embedder = new FakeEmbedder(), release?: () => Promise<Release>, more: Partial<EngineOptions> = {}) {
+  const engine = await createEngine({ dataDir, embedder, volumes, power: null, timeZone: 'UTC', log: () => {}, notify: (text) => void notices.push(text), ...(release ? { release } : {}), ...more })
   engines.push(engine)
   return engine
 }
@@ -977,7 +977,7 @@ describe('releases', () => {
     const ws = workspace()
     let latest = release('99.0.0')
     const engine = await start(ws.dataDir, ws.volumes, new FakeEmbedder(), async () => latest)
-    expect(await engine.updates({})).toEqual({ check: true, current: VERSION })
+    expect(await engine.updates({})).toEqual({ check: true, auto: true, current: VERSION })
     expect((await engine.status()).update).toBeUndefined()
     const told = await engine.updates({ now: true })
     expect(told.latest).toEqual({ version: '99.0.0', url: 'https://example.test/v99.0.0' })
@@ -1011,5 +1011,62 @@ describe('releases', () => {
     await engine.shutdown()
     engines.length = 0
     expect((await (await start(ws.dataDir, ws.volumes)).updates({})).check).toBe(false)
+  })
+
+  test('a release that is found is installed by itself, once, and is left to the user when that fails or is turned off', async () => {
+    const ws = workspace()
+    const logs: string[] = []
+    let installs = 0
+    let outcome = Promise.withResolvers<void>()
+    const engine = await start(ws.dataDir, ws.volumes, new FakeEmbedder(), async () => release('99.0.0'), { log: (l) => logs.push(l), installUpdate: () => (installs++, outcome.promise) })
+    await engine.updates({ now: true })
+    expect(installs).toBe(1)
+    expect((await engine.status()).update).toEqual({ version: '99.0.0', url: 'https://example.test/v99.0.0', auto: true })
+    // Asked again while that one is under way, it is not started a second time.
+    await engine.updates({ now: true })
+    expect(installs).toBe(1)
+    // It could not be installed: the status no longer says it installs itself, so the panel offers it.
+    outcome.reject(new Error('the download was cut short'))
+    await Bun.sleep(10)
+    const told = await engine.updates({})
+    expect(told.autoError).toBe('the download was cut short')
+    expect((await engine.status()).update).toEqual({ version: '99.0.0', url: 'https://example.test/v99.0.0' })
+    expect(logs.filter((l) => l.startsWith('trove 99.0.0'))).toEqual(['trove 99.0.0 is out: it is downloaded, and installed once the panel is not in use', 'trove 99.0.0 was not installed by itself: the download was cut short'])
+    await engine.updates({ now: true })
+    expect(installs).toBe(1)
+
+    // Turned off, it stays off, and nothing is installed; put off, its notice is not shown again.
+    expect((await engine.updates({ auto: false, later: '99.0.0' })).auto).toBe(false)
+    expect(readSettings(ws.dataDir)).toMatchObject({ autoUpdate: false, updateLater: '99.0.0' })
+    await engine.shutdown()
+    engines.length = 0
+    outcome = Promise.withResolvers<void>()
+    const off = await start(ws.dataDir, ws.volumes, new FakeEmbedder(), async () => release('99.0.0'), { installUpdate: () => (installs++, outcome.promise) })
+    await off.updates({ now: true })
+    expect(installs).toBe(1)
+    expect((await off.status()).update).toEqual({ version: '99.0.0', url: 'https://example.test/v99.0.0', later: true })
+    // Turned on, what was found is installed.
+    await off.updates({ auto: true })
+    expect(installs).toBe(2)
+  })
+
+  test('the panel says when it is on screen, and that this build was installed by itself is said until the panel has shown it', async () => {
+    const ws = workspace()
+    mkdirSync(ws.dataDir, { recursive: true })
+    writeFileSync(join(ws.dataDir, 'updated.json'), JSON.stringify({ version: VERSION, url: 'https://example.test/this' }))
+    const engine = await start(ws.dataDir, ws.volumes)
+    expect((await engine.updates({})).panelShown).toBeUndefined()
+    expect((await engine.updates({ panel: true })).panelShown).toBe(true)
+    expect((await engine.updates({ panel: false })).panelShown).toBeUndefined()
+    expect((await engine.status()).updated).toEqual({ version: VERSION, url: 'https://example.test/this' })
+    await engine.updates({ seen: true })
+    expect((await engine.status()).updated).toBeUndefined()
+    expect(existsSync(join(ws.dataDir, 'updated.json'))).toBe(false)
+    // A note of another build than this one is of an update that did not take.
+    await engine.shutdown()
+    engines.length = 0
+    writeFileSync(join(ws.dataDir, 'updated.json'), JSON.stringify({ version: '0.0.0', url: 'https://example.test/old' }))
+    expect((await (await start(ws.dataDir, ws.volumes)).status()).updated).toBeUndefined()
+    expect(existsSync(join(ws.dataDir, 'updated.json'))).toBe(false)
   })
 })

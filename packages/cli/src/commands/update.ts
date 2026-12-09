@@ -3,14 +3,14 @@
 // Each platform's archive is the one a person downloads, and it is installed the way they would install it:
 // Trove.app is swapped on macOS, and on Linux and Windows the installer inside the archive is run, which already
 // installs over an earlier version and restarts the daemon.
-import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { COMPILED, trovePaths } from '@trove/core/paths'
-import { type Release, downloadRelease, latestRelease, newerThan } from '@trove/core/update'
+import { type Release, UPDATED_FILE, downloadRelease, latestRelease, newerThan } from '@trove/core/update'
 import { VERSION } from '@trove/core/version'
 import { clean } from '../format.ts'
-import { UsageError, args, runningEngine, withEngine } from './shared.ts'
+import { UsageError, args, engine, runningEngine, withEngine } from './shared.ts'
 
 async function run(command: string[], what: string): Promise<void> {
   const proc = Bun.spawn(command, { stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' })
@@ -27,13 +27,41 @@ async function closePanel(path: string): Promise<boolean> {
   return (await proc.exited) === 0
 }
 
-async function stopDaemon(): Promise<void> {
+/** Stops the daemon when one runs, and says whether one did. */
+async function stopDaemon(): Promise<boolean> {
   const e = await runningEngine()
-  if (!e) return
+  if (!e) return false
   try {
     await e.shutdown()
   } finally {
     e.close()
+  }
+  return true
+}
+
+/** How often an update that installs by itself asks whether the panel is still on screen, and how long it asks for. */
+const PANEL_POLL_MS = 30_000
+const PANEL_WAIT_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Waits for the panel to be off the screen, so that a search is not cut short. False when there is nothing left to
+ * do: installing by itself was turned off meanwhile, or the release was installed by hand. With no daemon running
+ * there is no panel at work either.
+ */
+async function panelOutOfUse(version: string): Promise<boolean> {
+  const until = Date.now() + PANEL_WAIT_MS
+  for (;;) {
+    const e = await runningEngine()
+    if (!e) return true
+    try {
+      const u = await e.updates({})
+      if (!u.auto || !newerThan(version, u.current)) return false
+      if (!u.panelShown) return true
+    } finally {
+      e.close()
+    }
+    if (Date.now() > until) throw new Error('the panel stayed on screen for a day')
+    await Bun.sleep(PANEL_POLL_MS)
   }
 }
 
@@ -55,7 +83,8 @@ function installed(): { kind: 'mac'; app: string } | { kind: 'linux'; lib: strin
   return null
 }
 
-async function installMac(app: string, archive: string, work: string): Promise<void> {
+/** `background`: nobody asked for it now, so the panel that was running comes back hidden, and a daemon that ran without one is started again. */
+async function installMac(app: string, archive: string, work: string, background: boolean): Promise<void> {
   const unpacked = join(work, 'unpacked')
   rmSync(unpacked, { recursive: true, force: true })
   await run(['ditto', '-x', '-k', archive, unpacked], 'unpacking the release')
@@ -63,7 +92,12 @@ async function installMac(app: string, archive: string, work: string): Promise<v
   if (!existsSync(join(next, 'Contents', 'MacOS', 'trove'))) throw new Error('the release has no Trove.app in it')
   // The panel goes first: left open, it would start the daemon again while the app is being swapped.
   const panel = await closePanel(join(app, 'Contents', 'MacOS', 'trove-app'))
-  await stopDaemon()
+  const daemon = await stopDaemon()
+  // What was running runs again whether the new app or the old one is there in the end.
+  const again = async () => {
+    if (panel) await run(['open', app, ...(background ? ['--args', '--hidden'] : [])], 'opening Trove')
+    else if (daemon && background) (await engine()).close()
+  }
   // The app in use is moved aside, not written over: a copy that fails half way leaves it to be put back.
   const old = `${app}.old`
   rmSync(old, { recursive: true, force: true })
@@ -79,10 +113,11 @@ async function installMac(app: string, archive: string, work: string): Promise<v
   } catch (err) {
     rmSync(app, { recursive: true, force: true })
     renameSync(old, app)
+    await again().catch(() => {})
     throw err
   }
   rmSync(old, { recursive: true, force: true })
-  if (panel) await run(['open', app], 'opening Trove')
+  await again()
 }
 
 async function installLinux(lib: string, archive: string, work: string): Promise<void> {
@@ -140,7 +175,7 @@ async function newer(): Promise<Release | null> {
   return null
 }
 
-async function install(): Promise<void> {
+async function install(background = false): Promise<void> {
   if (!COMPILED) throw new Error('this trove runs from its source: update it with git pull')
   const release = await newer()
   if (!release) return
@@ -164,33 +199,47 @@ async function install(): Promise<void> {
   })
   if (tty && shown >= 0) process.stderr.write('\n')
 
+  if (background) {
+    if (!(await panelOutOfUse(release.version))) return console.log(`trove ${release.version} is not installed by itself: that was turned off, or it was installed meanwhile.`)
+    // For the panel of the new version to say once that it was installed. A build that is not that version drops it.
+    writeFileSync(join(trovePaths().dataDir, UPDATED_FILE), JSON.stringify({ version: release.version, url: release.url }), { mode: 0o600 })
+  }
   if (where.kind === 'windows') {
     const log = installWindows(where.dest, archive, work)
     console.log(`trove ${release.version} is downloaded and is being installed. What the installer did is written to ${log}`)
     return
   }
-  if (where.kind === 'mac') await installMac(where.app, archive, work)
+  if (where.kind === 'mac') await installMac(where.app, archive, work, background)
   else await installLinux(where.lib, archive, work)
   rmSync(root, { recursive: true, force: true })
   console.log(`trove is now ${release.version}. What changed: ${release.url}`)
 }
 
 export async function update(rest: string[]): Promise<void> {
-  const { values, positionals } = args(rest, { check: { type: 'boolean' } })
+  const { values, positionals } = args(rest, { check: { type: 'boolean' }, background: { type: 'boolean' } })
+  const usage = new UsageError('usage: trove update [--check | on | off | auto on | auto off]')
+  if (positionals[0] === 'auto') {
+    const [, to, ...more] = positionals
+    if (more.length || values.check || values.background || (to !== 'on' && to !== 'off')) throw usage
+    return withEngine(async (e) => {
+      const u = await e.updates({ auto: to === 'on' })
+      console.log(!u.auto ? 'trove says when a new release is out, and leaves installing it to you: trove update' : u.check ? 'trove installs a new release by itself, while the panel is not in use.' : 'trove installs a new release by itself once it looks for one: trove update on')
+    })
+  }
   const [action, ...more] = positionals
-  if (more.length || (action !== undefined && (values.check || !['on', 'off'].includes(action)))) throw new UsageError('usage: trove update [--check | on | off]')
+  if (more.length || (values.check && values.background) || (action !== undefined && (values.check || values.background || !['on', 'off'].includes(action)))) throw usage
   if (action) {
     return withEngine(async (e) => {
       const u = await e.updates({ check: action === 'on' })
       console.log(u.check ? 'trove asks GitHub once a day whether there is a new release.' : 'trove does not look for new releases. To look once: trove update --check')
     })
   }
-  if (!values.check) return install()
+  if (!values.check) return install(values.background)
   // Through the daemon, so the app learns of it too.
   return withEngine(async (e) => {
     const u = await e.updates({ now: true })
     if (u.error) throw new Error(`could not ask for the latest release: ${u.error}`)
     if (!u.latest) return console.log(`trove ${clean(u.current)} is the latest.`)
-    console.log(`trove ${clean(u.latest.version)} is out (this is ${clean(u.current)}). To install it: trove update\nWhat changed: ${clean(u.latest.url)}`)
+    console.log(`trove ${clean(u.latest.version)} is out (this is ${clean(u.current)}). ${u.auto && !u.autoError ? 'It is installed by itself while the panel is not in use, or now with: trove update' : 'To install it: trove update'}\nWhat changed: ${clean(u.latest.url)}`)
   })
 }

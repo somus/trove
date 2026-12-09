@@ -11,6 +11,7 @@ cut down or replaced.
 | `p2p` | The device group, what this device shares, its address | `trove peer`, the app's Devices section |
 | `hotkey`, `history` | The search shortcut; the record of opened results | the app, `trove history` |
 | `checkUpdates` | Whether GitHub is asked once a day for a new release (on at first) | the app, `trove update on \| off` |
+| `autoUpdate` | Whether a release that is found is installed by itself while the panel is off the screen (on at first) | the app, `trove update auto on \| off` |
 
 `trove config` shows the indexing settings in force, with a `*` beside the ones you changed:
 

@@ -28,10 +28,11 @@ const forcedTheme = process.env.TROVE_THEME as Appearance | undefined
 
 // ---------- state shared with React ----------
 
-type State = { summon: number; appearance: Appearance; view: View; pauseToggle: number; hotkey: HotkeyInfo }
+type State = { summon: number; shown: boolean; appearance: Appearance; view: View; pauseToggle: number; hotkey: HotkeyInfo }
 const settings = loadSettings()
 let state: State = {
   summon: 0,
+  shown: false,
   appearance: forcedTheme ?? 'dark',
   view: 'search',
   pauseToggle: 0,
@@ -63,13 +64,14 @@ function show(screen: ScreenFrame | undefined, t: number, view?: View) {
   panel.show()
   visible = true
   pendingSummonAt = t
-  setState({ summon: state.summon + 1, ...(view ? { view } : {}) })
+  setState({ summon: state.summon + 1, shown: true, ...(view ? { view } : {}) })
 }
 
 function hide() {
   if (!panel || !visible) return
   panel.hide()
   visible = false
+  setState({ shown: false })
 }
 
 function onPainted(summon: number) {
@@ -123,6 +125,7 @@ function onHelperEvent(e: HelperEvent) {
       if (visible && e.pid !== process.pid && e.pid !== helper.pid && wallMs() - launchedAt > 1000) {
         panel?.hide()
         visible = false
+        setState({ shown: false })
       }
       break
     case 'appearance':
@@ -211,6 +214,7 @@ function Root() {
       appearance={s.appearance}
       glass={MAC}
       summon={s.summon}
+      shown={s.shown}
       view={s.view}
       onViewChange={setView}
       onDismiss={hide}

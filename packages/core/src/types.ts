@@ -574,8 +574,13 @@ export interface EngineStatus {
   /** Whether what is said in recordings and videos is written down. 'off' while it is not asked for, and while neither audio nor video is on. */
   transcripts?: MediaStatus
   version: string
-  /** A release newer than this build, once the daily check found one. */
-  update?: { version: string; url: string }
+  /**
+   * A release newer than this build, once the daily check found one. `auto`: it is installed by itself once the
+   * panel is not in use. `later`: its notice in the panel was put off.
+   */
+  update?: { version: string; url: string; auto?: true; later?: true }
+  /** This build was installed by itself, and the panel has not said so yet. */
+  updated?: { version: string; url: string }
 }
 
 /** The record of files opened from search results. */
@@ -630,8 +635,13 @@ export interface Engine {
   recentOpens(input: { limit?: number }): Promise<SearchHit[]>
   /** Reads the history setting; `enabled` changes it and `clear` forgets every recorded open. */
   history(input: { enabled?: boolean; clear?: boolean }): Promise<HistoryStatus>
-  /** What is known about releases. `check` turns the daily check on or off, and `now` asks GitHub before answering. */
-  updates(input: { check?: boolean; now?: boolean }): Promise<UpdateStatus>
+  /**
+   * What is known about releases. `check` turns the daily check on or off, `auto` the installing of what it finds,
+   * and `now` asks GitHub before answering. `later` puts off the panel's notice of that release, `seen` is the panel
+   * having said that this build was installed by itself, and `panel` is the panel saying whether it is on screen,
+   * which it repeats every minute while it is.
+   */
+  updates(input: { check?: boolean; auto?: boolean; now?: boolean; later?: string; seen?: true; panel?: boolean }): Promise<UpdateStatus>
   status(): Promise<EngineStatus>
   /** Adds a folder (absolute path) as a source and starts scanning it. */
   /** `exclude`: patterns the folder leaves out from its first scan on, as `setSourceIgnore` sets them later. */

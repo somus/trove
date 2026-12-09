@@ -1,6 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { trovePaths } from '@trove/core/paths'
+import { COMPILED, trovePaths } from '@trove/core/paths'
 import { rotateLog, serveEngine } from '@trove/core/rpc/index'
 import { loadCreateEngine } from '../engine-loader.ts'
 import { runningEngine } from './shared.ts'
@@ -10,6 +10,17 @@ export async function runDaemon(): Promise<void> {
   // Lines for trove.log that say when and why a daemon ended. A daemon that is killed outright (SIGKILL, out of
   // memory) cannot write one, so it leaves a state file behind, refreshed every minute, for the next start to report.
   const note = (message: string) => console.error(`[trove] ${new Date().toISOString()} daemon ${message}`)
+  /**
+   * `trove update --background` from the build this daemon is, which stops the daemon when it installs: it is
+   * started on its own, and what it says goes to update.log.
+   */
+  const installUpdate = async () => {
+    const log = join(paths.dataDir, 'update.log')
+    const proc = Bun.spawn([process.execPath, 'update', '--background'], { stdin: 'ignore', stdout: 'ignore', stderr: Bun.file(log), windowsHide: true, detached: true })
+    proc.unref()
+    const code = await proc.exited
+    if (code !== 0) throw new Error((await Bun.file(log).text().catch(() => '')).trim().split('\n').at(-1)?.replace(/^trove: /, '') || `trove update exited with ${code}`)
+  }
   // One that cannot start says so in the same way: the error would otherwise be in the log without its time.
   const core = await (async () => {
     // Fail before opening the database if a daemon already owns the socket.
@@ -19,7 +30,8 @@ export async function runDaemon(): Promise<void> {
       throw new Error(`a trove daemon is already running (${paths.socketFile})`)
     }
     const createEngine = await loadCreateEngine()
-    return createEngine({ dataDir: paths.dataDir })
+    // A build can put a release in its own place; a checkout is updated with git.
+    return createEngine({ dataDir: paths.dataDir, ...(COMPILED ? { installUpdate } : {}) })
   })().catch((err) => {
     note(`did not start: ${err instanceof Error ? err.message : String(err)}`)
     process.exit(1)

@@ -177,6 +177,10 @@ describe('sources view', () => {
     await until(() => m.text('status'), (s) => s === 'Trove 0.1.0-fake is the latest')
     await click(m, 'update-toggle')
     await until(async () => (await m.engine.updates({})).check, (on) => !on)
+    // Installing what is found by itself is on at first, and is turned off beside it.
+    expect((await m.engine.updates({})).auto).toBe(true)
+    await click(m, 'update-auto')
+    await until(async () => (await m.engine.updates({})).auto, (on) => !on)
   })
 
   it('shows the history, turns it off and clears it', async () => {

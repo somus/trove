@@ -139,7 +139,8 @@ describe('trove against a running daemon', () => {
     await trove(['config', 'remove', 'unread.nameStarts', 'secret'])
     expect((lastCall('setIndexing') as { unread: { nameStarts: string[] } }).unread.nameStarts).not.toContain('secret')
     await trove(['config', 'reset', 'all'])
-  })
+    // More than twenty runs of the command: in the Windows test machine they twice took longer than the usual 5 s.
+  }, 20_000)
 
   test('excluded lists what a source leaves out and why', async () => {
     const out = (await trove(['excluded', '1'])).stdout
@@ -207,8 +208,15 @@ describe('trove against a running daemon', () => {
 
   test('update --check asks the daemon to look now and says what is out', async () => {
     const r = await trove(['update', '--check'])
-    expect(r.stdout).toBe('trove 0.0.2 is out (this is 0.0.1-test). To install it: trove update\nWhat changed: https://example.test/releases/v0.0.2\n')
+    expect(r.stdout).toBe('trove 0.0.2 is out (this is 0.0.1-test). It is installed by itself while the panel is not in use, or now with: trove update\nWhat changed: https://example.test/releases/v0.0.2\n')
     expect(lastCall('updates')).toEqual({ now: true })
+  })
+
+  test('update auto on and off switch the installing of what is found', async () => {
+    expect((await trove(['update', 'auto', 'off'])).stdout).toBe('trove says when a new release is out, and leaves installing it to you: trove update\n')
+    expect(lastCall('updates')).toEqual({ auto: false })
+    expect((await trove(['update', 'auto', 'on'])).stdout).toBe('trove installs a new release by itself, while the panel is not in use.\n')
+    expect((await trove(['update', 'auto'])).stderr).toContain('usage: trove update [--check | on | off | auto on | auto off]')
   })
 
   test('update on and off switch the daily check', async () => {

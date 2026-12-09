@@ -28,6 +28,10 @@ export interface Settings {
   history?: boolean
   /** False stops the daily check for a new release, the only request made besides model downloads. Default true. */
   checkUpdates?: boolean
+  /** False leaves a release that is found to be installed by hand. Default true. Nothing is found while `checkUpdates` is off. */
+  autoUpdate?: boolean
+  /** The release whose notice in the panel was put off: it is not shown for that one again. */
+  updateLater?: string
   /** When and what the daemon indexes. Every key has a default; see INDEXING_DEFAULTS. */
   indexing?: IndexingSettings
   mcp: McpSettings
@@ -230,6 +234,14 @@ export function parseSettings(raw: unknown): Settings {
   if (r.checkUpdates !== undefined) {
     if (typeof r.checkUpdates !== 'boolean') throw new Error('settings: checkUpdates must be a boolean')
     s.checkUpdates = r.checkUpdates
+  }
+  if (r.autoUpdate !== undefined) {
+    if (typeof r.autoUpdate !== 'boolean') throw new Error('settings: autoUpdate must be a boolean')
+    s.autoUpdate = r.autoUpdate
+  }
+  if (r.updateLater !== undefined) {
+    if (typeof r.updateLater !== 'string') throw new Error('settings: updateLater must be a string')
+    s.updateLater = r.updateLater
   }
   if (r.mcp !== undefined) {
     if (typeof r.mcp !== 'object' || r.mcp === null || Array.isArray(r.mcp)) throw new Error('settings: mcp must be an object')

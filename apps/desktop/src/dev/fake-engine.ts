@@ -55,6 +55,10 @@ export type FakeEngineOptions = {
   modelDownload?: { received: number; total: number }
   /** The version of a release newer than this one, found by the first check. */
   update?: string
+  /** False: a release that is found is left to the user. Default: it installs by itself, as in a build. */
+  autoUpdate?: boolean
+  /** The version this build was installed as by itself, which the panel has yet to say. */
+  updated?: string
 }
 
 type FakeItem = Item & { body: string; pages: number | null; media?: FakeMedia['found'] }
@@ -107,6 +111,8 @@ export class FakeEngine implements Engine {
       t.unref?.()
     }
     if (!opts.empty) this.seedDefaults(opts.itemCount ?? 3200)
+    this.autoUpdate = opts.autoUpdate ?? true
+    this.updated = opts.updated
     if (opts.update) this.latest = { version: opts.update, url: `https://github.com/somus/trove/releases/tag/v${opts.update}` }
     if (opts.simulate) this.ensureTimer()
   }
@@ -375,7 +381,8 @@ export class FakeEngine implements Engine {
       embedder: { modelId: 'fake-embedder-768', ready: this.embedderReady, ...(this.opts.modelDownload && !this.embedderReady ? { download: this.opts.modelDownload } : {}) },
       ...this.mediaStatus(),
       version: VERSION,
-      ...(this.latest ? { update: this.latest } : {}),
+      ...(this.latest ? { update: { ...this.latest, ...(this.autoUpdate ? { auto: true as const } : {}), ...(this.later === this.latest.version ? { later: true as const } : {}) } } : {}),
+      ...(this.updated ? { updated: { version: this.updated, url: `https://github.com/somus/trove/releases/tag/v${this.updated}` } } : {}),
     }
   }
 
@@ -541,14 +548,25 @@ export class FakeEngine implements Engine {
   private latest: { version: string; url: string } | null = null
   private checkedAt: number | undefined
 
-  async updates(input: { check?: boolean; now?: boolean }): Promise<UpdateStatus> {
+  private autoUpdate = true
+  private later: string | undefined
+  private updated: string | undefined
+  /** What the panel said of being on screen, in order. */
+  readonly panel: boolean[] = []
+
+  async updates(input: { check?: boolean; auto?: boolean; now?: boolean; later?: string; seen?: true; panel?: boolean }): Promise<UpdateStatus> {
     if (input.check !== undefined) this.checkUpdates = input.check
+    if (input.panel !== undefined) this.panel.push(input.panel)
+    if (input.auto !== undefined) this.autoUpdate = input.auto
+    if (input.later !== undefined) this.later = input.later
+    if (input.seen) this.updated = undefined
+    if (input.auto !== undefined || input.later !== undefined || input.seen) for (const l of this.listeners) l({ type: 'status', status: await this.status() })
     if (input.now) {
       this.checkedAt = this.now
       this.latest = this.opts.update ? { version: this.opts.update, url: `https://github.com/somus/trove/releases/tag/v${this.opts.update}` } : null
       for (const l of this.listeners) l({ type: 'status', status: await this.status() })
     }
-    return { check: this.checkUpdates, current: VERSION, ...(this.latest ? { latest: this.latest } : {}), ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}) }
+    return { check: this.checkUpdates, auto: this.autoUpdate, current: VERSION, ...(this.latest ? { latest: this.latest } : {}), ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}) }
   }
 
   async history(input: { enabled?: boolean; clear?: boolean }): Promise<{ enabled: boolean; opens: number }> {
