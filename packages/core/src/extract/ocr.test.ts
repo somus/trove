@@ -14,7 +14,7 @@ test.skipIf(process.platform === 'win32')('the first page, the first after one r
     writeFileSync(helper, `#!/bin/sh\n[ "$1" = --warm ] && exit 1\nwhile read -r _; do if [ -e "${dir}/slow" ]; then sleep 0.4; fi; echo '${page}'; done\n`)
     chmodSync(helper, 0o755)
     const reader = (cold: number) => {
-      const ocr = new VisionOcr(helper, 100, cold, new TextReading())
+      const ocr = new VisionOcr(helper, 100, cold, new TextReading(undefined, join(dir, 'caches')))
       return (path: string) => ocr.ocrPdf(path, [1]).then((pages) => pages[0]!.text, (err: unknown) => err)
     }
     const read = reader(5000)

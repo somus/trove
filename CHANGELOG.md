@@ -11,6 +11,9 @@ the index format and settings can change in any release.
   Mac was at heavy pressure 4% of the time, against 24% without it, and 28% fewer pictures were
   indexed.
 - A wait for the Mac to cool ends within 15 s of it cooling; it could take a minute.
+- When macOS cannot make its text models ready ahead of the first file, Trove removes what the
+  system had kept of them and has them made once more. On one Mac that had gone wrong, every
+  read took a minute until the kept models were gone.
 - When macOS cannot make its text models ready, the log says what the system gave as the reason;
   it said only that they were not made ready.
 - At a daemon's start each source's scan was in the log twice: the second walk, for what the
