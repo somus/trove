@@ -51,8 +51,9 @@ let quickLookProc: ReturnType<typeof Bun.spawn> | null = null
 const update = async () => {
   if (!COMPILED) throw new Error('This Trove runs from its source: update it with git pull')
   const trove = join(dirname(process.execPath), process.platform === 'win32' ? 'trove.exe' : 'trove')
-  // What it says goes to a file, not a pipe to this panel: the panel is gone before the command is done.
-  const log = join(trovePaths().dataDir, 'update.log')
+  // What it says goes to a file, not a pipe to this panel: the panel is gone before the command is done. A file of
+  // its own: the daemon's installer may be running too, and the two wrote over each other's lines in one.
+  const log = join(trovePaths().dataDir, 'update-panel.log')
   const proc = Bun.spawn([trove, 'update'], { stdin: 'ignore', stdout: 'ignore', stderr: Bun.file(log), windowsHide: true, detached: true })
   const code = await proc.exited
   if (code !== 0) throw new Error((await Bun.file(log).text().catch(() => '')).trim().split('\n').at(-1)?.replace(/^trove: /, '') || `trove update exited with ${code}`)

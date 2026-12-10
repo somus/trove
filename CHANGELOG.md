@@ -3,6 +3,14 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- Updating from the panel while Trove was installing the same release by itself failed with
+  "checksum mismatch": both wrote the one download. One downloads at a time now, and the other
+  waits and uses the archive once it is checked. The panel's installer writes what it says to
+  `update-panel.log`, where it shared `update.log` with the daemon's and the two wrote over each
+  other's lines.
+
 ## 0.3.0
 
 - Pictures and videos are shown as tiles, four to a line. On the Pictures and Videos tabs, and when

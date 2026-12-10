@@ -1,7 +1,7 @@
 // Learning of a new release and fetching it. The check asks GitHub for the latest release and sends nothing about
 // this machine or its files. The archive is the one a person would download, verified against the release's
 // SHA256SUMS before anything is unpacked.
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type DownloadProgress, downloadVerified, ffmpegIsStatic } from './embed/model.ts'
 
@@ -102,6 +102,74 @@ export async function downloadRelease(
   if (!sha256) throw new Error(`release ${release.version} gives no checksum for ${name}`)
   mkdirSync(dir, { recursive: true })
   const dest = join(dir, name)
-  await downloadVerified({ name, url: asset.url, size: asset.size, sha256 }, dest, { onProgress: opts.onProgress, signal: opts.signal })
+  // The daemon installs a release by itself and the user may ask for it at the same moment, each as a process of
+  // its own. Two writing the one partial file leave an archive of the right size and the wrong bytes, so one
+  // downloads at a time and the other waits, then finds the archive there.
+  const unlock = await locked(`${dest}.lock`, opts.signal)
+  try {
+    if (!(await verified(dest, asset.size, sha256))) await downloadVerified({ name, url: asset.url, size: asset.size, sha256 }, dest, { onProgress: opts.onProgress, signal: opts.signal })
+  } finally {
+    unlock()
+  }
   return dest
+}
+
+/** Whether the file at `path` is the one of this size and SHA-256. One that is not is deleted. */
+async function verified(path: string, size: number, sha256: string): Promise<boolean> {
+  if (!existsSync(path)) return false
+  if (statSync(path).size === size) {
+    const hasher = new Bun.CryptoHasher('sha256')
+    for await (const chunk of Bun.file(path).stream()) hasher.update(chunk)
+    if (hasher.digest('hex') === sha256) return true
+  }
+  rmSync(path, { force: true })
+  return false
+}
+
+const LOCK_POLL_MS = 250
+
+/**
+ * Takes the lock file at `path`, waiting while a process that is still running holds it, and returns what gives
+ * it back. The file holds its owner's pid and a number of its own, so one left by a process that died is taken over.
+ */
+async function locked(path: string, signal?: AbortSignal): Promise<() => void> {
+  const mine = `${process.pid} ${crypto.randomUUID()}`
+  for (;;) {
+    signal?.throwIfAborted()
+    try {
+      writeFileSync(path, mine, { flag: 'wx', mode: 0o600 })
+      return () => {
+        try {
+          if (readFileSync(path, 'utf8') === mine) rmSync(path, { force: true })
+        } catch {}
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    }
+    let owner = ''
+    try {
+      owner = readFileSync(path, 'utf8')
+    } catch {
+      continue
+    }
+    if (!alive(Number(owner.split(' ')[0]))) {
+      // Its owner is gone. Two that find it so both delete it, and one of them then makes it anew.
+      try {
+        if (readFileSync(path, 'utf8') === owner) rmSync(path, { force: true })
+      } catch {}
+      continue
+    }
+    await Bun.sleep(LOCK_POLL_MS)
+  }
+}
+
+function alive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    // No permission to signal it means it is there.
+    return (err as NodeJS.ErrnoException).code === 'EPERM'
+  }
 }
