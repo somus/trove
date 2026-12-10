@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.1
 
 - Updating from the panel while Trove was installing the same release by itself failed with
   "checksum mismatch": both wrote the one download. One downloads at a time now, and the other
