@@ -21,6 +21,11 @@ if [ "${1:-}" = --remove ]; then
   exit 0
 fi
 
+# Started from inside the service, as an update that installs by itself is, this would be stopped along with the
+# service half way: it moves out of the service first.
+if has_systemd && [ -z "${TROVE_OUT_OF_SERVICE:-}" ] && command -v systemd-run >/dev/null && grep -q '/trove\.service' /proc/self/cgroup 2>/dev/null; then
+  TROVE_OUT_OF_SERVICE=1 exec systemd-run --user --scope --quiet --collect sh "$0" "$@"
+fi
 if has_systemd; then systemctl --user stop trove.service 2>/dev/null || true; fi
 "$lib/trove" stop >/dev/null 2>&1 || true
 mkdir -p "$lib" "$bin"

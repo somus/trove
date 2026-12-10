@@ -12,11 +12,13 @@ export async function runDaemon(): Promise<void> {
   const note = (message: string) => console.error(`[trove] ${new Date().toISOString()} daemon ${message}`)
   /**
    * `trove update --background` from the build this daemon is, which stops the daemon when it installs: it is
-   * started on its own, and what it says goes to update.log.
+   * started on its own, and what it says goes to update.log. As a systemd service the daemon is stopped with
+   * everything it started, so there the command runs in a scope of its own.
    */
   const installUpdate = async () => {
     const log = join(paths.dataDir, 'update.log')
-    const proc = Bun.spawn([process.execPath, 'update', '--background'], { stdin: 'ignore', stdout: 'ignore', stderr: Bun.file(log), windowsHide: true, detached: true })
+    const scope = process.platform === 'linux' && process.env.INVOCATION_ID && Bun.which('systemd-run') ? ['systemd-run', '--user', '--scope', '--quiet', '--collect'] : []
+    const proc = Bun.spawn([...scope, process.execPath, 'update', '--background'], { stdin: 'ignore', stdout: 'ignore', stderr: Bun.file(log), windowsHide: true, detached: true })
     proc.unref()
     const code = await proc.exited
     if (code !== 0) throw new Error((await Bun.file(log).text().catch(() => '')).trim().split('\n').at(-1)?.replace(/^trove: /, '') || `trove update exited with ${code}`)
