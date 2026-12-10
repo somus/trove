@@ -1,6 +1,6 @@
 // The core engine: one per data directory, run by the daemon (`trove daemon`) and exposed over RPC.
 // It owns the store, the indexer with its watchers, the searcher and the embedding model.
-import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { openStore } from './db/store.ts'
 import { EmbedderUnavailableError } from './embed/embedder.ts'
@@ -15,10 +15,11 @@ import { addFolderSource } from './index/sources.ts'
 import { COMPILED, trovePaths } from './paths.ts'
 import { latestRelease, newerThan, type Release, UPDATED_FILE, type UpdateStatus } from './update.ts'
 import { VERSION } from './version.ts'
+import { Unreadable } from './extract/extractor.ts'
 import { createThumbs, type Thumbs } from './thumbs.ts'
 import { createSearcher, type Scoring } from './search/searcher.ts'
 import { type IndexingSettings, indexingInForce, parseIndexing, pruneMcpAllowList, readSettings, updateSettings } from './settings.ts'
-import type { ChunkLoc, Embedder, Engine, EngineEvent, EngineStatus, SourceStatus } from './types.ts'
+import type { ChunkLoc, Embedder, Engine, EngineEvent, EngineStatus, Item, SourceStatus } from './types.ts'
 import { MEDIA_KINDS, type MediaKind, backgroundEmbedder } from './embed/background.ts'
 import { provenanceOf } from './search/provenance.ts'
 import { createEngineSearch } from './engine-search.ts'
@@ -38,6 +39,9 @@ const MAX_HISTORY_QUERY_CHARS = 500
 const MAX_RECENT_OPENS = 50
 const META_MODEL = 'embedding_model_id'
 const IDLE_COLLECT_MS = 60_000
+/** How long after the last change of status the small pictures to keep are looked for. */
+const KEEP_PICTURES_MS = 2000
+const KEEP_FAILURES = 3
 /** Which model the vectors kept for other devices came from. */
 const META_KEPT_MODEL = 'kept_vectors_model'
 
@@ -124,8 +128,60 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     Bun.gc(true)
   }, IDLE_COLLECT_MS)
   idleTimer.unref?.()
+  /** Made when a small picture is first asked for: only the daemon is asked, and making it empties the directory. */
+  let thumbs: Thumbs | undefined
+  const thumbsOf = () => (thumbs ??= createThumbs({ dir: join(paths.dataDir, 'thumbs'), pictures: defaultPictures(join(paths.dataDir, 'models')), video: defaultVideo(join(paths.dataDir, 'models')) }))
+  // A picture or a video on a drive that can be unplugged keeps its small picture in the index, to show while the
+  // drive is away. They are made a little after the last change of status, which is when files were indexed or a
+  // drive was plugged in, one at a time.
+  let keeping = false
+  let keepTimer: ReturnType<typeof setTimeout> | null = null
+  async function keepPictures(): Promise<void> {
+    if (keeping) return
+    keeping = true
+    try {
+      let failed = 0
+      for (let after = 0; !closing; ) {
+        const due = store.thumbsDue(after, 20)
+        if (!due.length) return
+        for (const item of due) {
+          after = item.id
+          const path = provenanceOf(store, item).absolutePath
+          if (!path || closing) return
+          let data: Uint8Array | null = null
+          try {
+            data = await thumbsOf().jpeg(item, path)
+            failed = 0
+          } catch (err) {
+            // A file that cannot be decoded has no picture. Anything else is not the file's doing, a decoder that
+            // is not here yet or one that ran out of time: it is asked again later, and several in a row end the round.
+            if (!(err instanceof Unreadable)) {
+              if (++failed >= KEEP_FAILURES) return
+              continue
+            }
+          }
+          // Nothing is concluded about a file that is not there: its drive was unplugged, or it is being deleted.
+          if (closing || (!data && !existsSync(path))) continue
+          store.setThumb(item.id, item.mtime, data ?? new Uint8Array(0))
+        }
+      }
+    } catch (err) {
+      log(`keeping small pictures: ${(err as Error).message}`)
+    } finally {
+      keeping = false
+    }
+  }
+  function keepSoon(): void {
+    if (keepTimer || closing) return
+    keepTimer = setTimeout(() => {
+      keepTimer = null
+      void keepPictures()
+    }, KEEP_PICTURES_MS)
+    keepTimer.unref?.()
+  }
   const statusChanged = () => {
     worked()
+    keepSoon()
     if (statusTimer || listeners.size === 0) return
     const wait = Math.max(0, lastStatusAt + STATUS_INTERVAL_MS - Date.now())
     statusTimer = setTimeout(() => {
@@ -380,9 +436,15 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   }
   scheduleUpdateCheck(UPDATE_FIRST_CHECK_MS)
 
-  /** Made when a small picture is first asked for: only the daemon is asked, and making it empties the directory. */
-  let thumbs: Thumbs | undefined
+  /** The small picture of a file of this device, as another device is sent it: the one kept, or one made of the file. */
+  async function smallPicture(item: Item): Promise<Uint8Array | null> {
+    const kept = store.thumb(item.id)
+    const path = provenanceOf(store, item).absolutePath
+    if (kept && (kept.mtime === item.mtime || !path)) return kept.data.length ? kept.data : null
+    return path ? thumbsOf().jpeg(item, path).catch(() => null) : null
+  }
   const sharing = createSharing({
+    picture: smallPicture,
     store,
     dataDir: paths.dataDir,
     log,
@@ -616,11 +678,27 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     },
 
     async thumbnail(input) {
+      if (input.device) {
+        // Another device's: the one kept here, or the one it sends while it can be asked, which is then kept.
+        let kept = store.remoteThumb(input.device, input.itemId)
+        if (!kept || kept.mtime !== store.getRemoteItem(input.device, input.itemId)?.mtime) {
+          const sent = await sharing.picture(input.device, input.itemId).catch(() => null)
+          if (sent) {
+            store.setRemoteThumb(input.device, input.itemId, sent.mtime, sent.data)
+            kept = sent
+          }
+        }
+        return kept?.data.length ? { path: thumbsOf().kept(`${input.device.replace(/[^A-Za-z0-9]/g, '').slice(0, 24)}-${input.itemId}-${kept.mtime}`, kept.data) } : null
+      }
       const item = store.getItem(input.itemId)
-      const path = item && provenanceOf(store, item).absolutePath
-      thumbs ??= createThumbs({ dir: join(paths.dataDir, 'thumbs'), pictures: defaultPictures(join(paths.dataDir, 'models')), video: defaultVideo(join(paths.dataDir, 'models')) })
-      const file = path ? await thumbs.of(item!, path, input.second, input.large) : null
-      return file ? { path: file } : null
+      if (!item) return null
+      const path = provenanceOf(store, item).absolutePath
+      if (path) {
+        const file = await thumbsOf().of(item, path, input.second, input.large)
+        return file ? { path: file } : null
+      }
+      const kept = store.thumb(item.id)
+      return kept?.data.length ? { path: thumbsOf().kept(`kept-${item.id}-${kept.mtime}`, kept.data) } : null
     },
 
     subscribe(listener) {
@@ -639,6 +717,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
         managed?.close()
         keeperModel?.close()
         clearInterval(idleTimer)
+        if (keepTimer) clearTimeout(keepTimer)
         if (updateTimer) clearTimeout(updateTimer)
         await sharing.close()
         await indexer.stop()

@@ -295,6 +295,17 @@ export interface Store {
   remoteVectorsDue(device: string, limit: number): Array<{ itemId: number; indexedAt: number }>
   /** Keeps the vectors of another device's item, as of `indexedAt`. */
   setRemoteVectors(device: string, itemId: number, indexedAt: number, passages: Array<{ v: Uint8Array; snippet: string; kind?: number }>): void
+  /**
+   * Pictures and videos on mounted drives that can be unplugged, with no small picture kept of them as they are
+   * now: those with an id above `after`, lowest first.
+   */
+  thumbsDue(after: number, limit: number): Item[]
+  /** Keeps the small picture of an item as it was at `mtime`, a JPEG. Empty: none could be made. */
+  setThumb(itemId: number, mtime: number, data: Uint8Array): void
+  thumb(itemId: number): { mtime: number; data: Uint8Array } | null
+  /** The same for an item of another device, which sent it. Nothing is kept for an item not in the copy of its catalog. */
+  setRemoteThumb(device: string, itemId: number, mtime: number, data: Uint8Array): void
+  remoteThumb(device: string, itemId: number): { mtime: number; data: Uint8Array } | null
   /** Every vector kept for other devices, and a number that changes whenever they do. */
   remoteVectors(): { stamp: number; rows: IterableIterator<{ id: number; remoteId: number; v: Uint8Array; kind?: number }> }
   remoteVectorStamp(): number
@@ -675,10 +686,12 @@ export interface Engine {
   getItemText(input: { itemId: number; maxChars?: number }): Promise<{ item: Item; provenance: Provenance; text: string; truncated: boolean }>
   /**
    * A small picture of a picture or of a video at `second`, as a file on this machine to show beside its result.
-   * Null when there is none to show: another kind of file, one on a drive that is away, a format this build cannot read.
-   * `large` asks for the one shown at length beside the results, in place of the one a row or a tile shows.
+   * Null when there is none to show: another kind of file, a format this build cannot read, a file that is away
+   * with no picture kept of it. `large` asks for the one shown at length beside the results, in place of the one a
+   * row or a tile shows. A file on a drive that is unplugged has the small one that was kept, whatever is asked.
+   * `device`: the item is that device's, and its picture is the one the device sends, kept here from then on.
    */
-  thumbnail(input: { itemId: number; second?: number; large?: true }): Promise<{ path: string } | null>
+  thumbnail(input: { itemId: number; second?: number; large?: true; device?: string }): Promise<{ path: string } | null>
   /** Subscribe to status and volume events. Returns an unsubscribe function. */
   subscribe(listener: (e: EngineEvent) => void): () => void
   p2pStatus(): Promise<P2pStatus>

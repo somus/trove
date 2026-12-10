@@ -49,6 +49,22 @@ describe('small pictures', () => {
     expect(await thumbs.of(item({ id: 2, size: 5_000_000 }), '/x/b.jpg')).toBeNull()
     expect(await thumbs.of(item({ id: 3, ext: 'heic' }), '/x/c.heic')).toBeNull()
   })
+
+  test('the picture to keep is a JPEG that leaves no file, and a kept one is a file while it is shown', async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 1, 2])
+    const pictures: PictureReader = { exts: new Set(['jpg', 'png']), read: async () => ({ image: new Uint8Array(), text: '' }), thumbnail: async (path) => (path.endsWith('.png') ? new Uint8Array(300_000).fill(0xff) : jpeg) }
+    const thumbs = createThumbs({ dir: join(dir, 'e'), pictures, video: noVideo })
+    expect(await thumbs.jpeg(item({}), '/x/a.jpg')).toEqual(jpeg)
+    expect(existsSync(join(dir, 'e'))).toBe(false)
+    // What is not a small JPEG is not kept, nor is anything of a file of another kind.
+    expect(await thumbs.jpeg(item({ ext: 'png' }), '/x/a.png')).toBeNull()
+    expect(await thumbs.jpeg(item({ kind: 'pdf', ext: 'pdf' }), '/x/a.pdf')).toBeNull()
+    const file = thumbs.kept('kept-1-1', jpeg)
+    expect(file).toBe(join(dir, 'e', 'kept-1-1.jpg'))
+    expect(statSync(file).size).toBe(4)
+    expect(thumbs.kept('kept-1-1', new Uint8Array([0xff, 0xd8]))).toBe(file)
+    expect(statSync(file).size).toBe(4)
+  })
 })
 
 const helper = existsSync(join(nativeDir(), 'ocr-helper'))

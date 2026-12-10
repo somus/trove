@@ -176,6 +176,17 @@ export class FakeStore implements Store {
     return []
   }
   setRemoteVectors() {}
+  thumbsDue() {
+    return []
+  }
+  setThumb() {}
+  thumb() {
+    return null
+  }
+  setRemoteThumb() {}
+  remoteThumb() {
+    return null
+  }
   remoteVectors() {
     return { stamp: 0, rows: [][Symbol.iterator]() }
   }

@@ -34,8 +34,10 @@
   field, not the selection. A tile crops its picture to a square, and the picture beside the tiles shows it whole.
 - The small picture of a result is made when the result is first shown and kept in the data directory until
   Trove next starts. On Linux and Windows it is made by ffmpeg, which is there once `pictures`, `audio` or `video` has
-  been on; without it only pictures under 2 MB show themselves, and videos keep their icon. Results from another
-  device keep their icon. When a photo was taken is read from the photo on a Mac in every format, elsewhere from
+  been on; without it only pictures under 2 MB show themselves, and videos keep their icon. A picture or a video
+  on an external or removable drive also keeps a small picture in the index (some 20 KB, a video's first frame), shown
+  while the drive is unplugged; files on the internal disk keep none. One on another device shows the picture that
+  device sent the last time the result was shown while it was connected, and its icon until then. When a photo was taken is read from the photo on a Mac in every format, elsewhere from
   JPEG files, and only while `pictures` is on. It makes a photo preferred for a search that names its period; a
   date given as a filter counts it too, beside when the file was made, changed or named.
 - Recordings (`audio` on): MP3, M4A, AAC, WAV, FLAC and AIFF, and on Linux and Windows also Ogg, Opus and WMA,

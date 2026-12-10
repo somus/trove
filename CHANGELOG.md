@@ -8,8 +8,12 @@ the index format and settings can change in any release.
 - Pictures and videos are shown as tiles, four to a line. On the Pictures and Videos tabs, and when
   at least four in five of the results are pictures or videos, twelve or more are in view where the
   list showed six. A video's tile is its frame at the moment that was found, with the moment on it;
-  a file on a drive that is away or on another device has its icon, its name and where it is. Down
-  and Up go through the tiles in the order they were found.
+  Down and Up go through the tiles in the order they were found.
+- A picture or a video on a drive that is unplugged, or on another device, shows its picture. One on
+  an external or removable drive keeps a small picture in the index, about 20 KB each, made when it
+  is indexed and for what is already indexed the next time the drive is connected. One on another
+  device is sent by that device when first shown and kept from then on; a device on an older
+  version sends none, and the file has its icon, its name and where it is.
 - A kind chosen by its tab stays chosen when it finds nothing, and the panel says that nothing was
   found and offers to search without it. The kind was searched as a word, and the tab went back to
   All with "video" in the field. The same holds for a filter left standing as a token.

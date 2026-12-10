@@ -83,10 +83,13 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
   const thumbOf = useCallback(
     (hit: SearchHit, large = false): Promise<string | null> => {
       if (!engine) return Promise.resolve(null)
-      const key = `${hit.itemId}:${hit.mtime}:${hit.loc?.second ?? 0}:${large}`
+      // A file that is away has the one small picture that was kept of it, whatever the moment and the size.
+      const device = hit.provenance.device?.id
+      const ask = device ? { device } : hit.provenance.online ? { ...(hit.loc?.second ? { second: hit.loc.second } : {}), ...(large ? { large: true as const } : {}) } : {}
+      const key = `${hit.itemId}:${hit.mtime}:${JSON.stringify(ask)}`
       let p = thumbs.current.get(key)
       if (!p) {
-        p = engine.thumbnail({ itemId: hit.itemId, ...(hit.loc?.second ? { second: hit.loc.second } : {}), ...(large ? { large: true as const } : {}) }).then((r) => r?.path ?? null, () => null)
+        p = engine.thumbnail({ itemId: hit.itemId, ...ask }).then((r) => r?.path ?? null, () => null)
         thumbs.current.set(key, p)
       }
       return p
@@ -483,9 +486,12 @@ export function resultMeta(snap: SearchSnapshot, embedderReady: boolean): string
   return `${dropped}${count}${weaker} · ${snap.tookMs} ms · ${semantic}`
 }
 
-/** The small picture of a picture or a video on this machine, once it is made; null until then, and for any other file. */
+/**
+ * The small picture of a picture or a video, once it is made; null until then, and for any other file. One that is
+ * away, on a drive that is unplugged or on another device, has the picture kept of it, when there is one.
+ */
 function useThumb(hit: SearchHit, thumbOf: ThumbOf, large = false): string | null {
-  const here = hit.provenance.online && !hit.provenance.device && pictured(hit)
+  const here = pictured(hit)
   const [thumb, setThumb] = useState<string | null>(null)
   useEffect(() => {
     if (!here) return
@@ -502,7 +508,8 @@ type ThumbOf = (hit: SearchHit, large?: boolean) => Promise<string | null>
 
 /**
  * A result as a tile: the picture, or a video's frame at the moment that was found with that moment on it. A file
- * that is away, and one of another kind among pictures, has its icon and its name, and says where it is.
+ * that is away says where it is, on the picture kept of it. One with no picture, and one of another kind among
+ * pictures, has its icon and its name.
  */
 const Tile = memo(function Tile({ hit, t, index, selected, onPick, onOpen, thumbOf }: {
   hit: SearchHit
@@ -554,7 +561,7 @@ const Tile = memo(function Tile({ hit, t, index, selected, onPick, onOpen, thumb
       {(moment || away) && (
         <div style={{ position: 'absolute', left: 4, bottom: 4, right: 4, display: 'flex', flexDirection: 'row', gap: 4, overflow: 'hidden' }}>
           {moment && <Badge t={t} tone="over" testId={`tile-moment-${index}`} label={moment} />}
-          {away && <Badge t={t} tone={p.online ? 'over' : 'warn'} testId={`tile-away-${index}`} label={away} />}
+          {away && <Badge t={t} tone={p.online || thumb ? 'over' : 'warn'} testId={`tile-away-${index}`} label={away} />}
         </div>
       )}
     </div>

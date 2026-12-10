@@ -68,8 +68,8 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 On the Pictures and Videos tabs, and when nearly all of what a search found is one of those, the results
 are tiles in place of rows, with the selected one shown at length beside them. What is left:
 
-- A file on a drive that is away or on another device has a tile with its icon and its name. It will
-  have its picture, from a small one kept when it was indexed.
+- A file on another device has its picture once it was shown while that device was connected. The
+  pictures of what a device shares will be fetched ahead, so they are there the first time.
 - Down and Up go through the tiles in the order they were found. Left and Right belong to the caret of
   the search field and do not reach the tiles; the arrow keys will move in two directions.
 - Tiles are squares, and a picture is cropped to fill one.
