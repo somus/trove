@@ -3,6 +3,15 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- On Linux an update that installed by itself stopped its own daemon and never finished: the
+  installer ran inside the systemd service and was stopped with it, which left the old version
+  in place and the daemon down. The installer now moves out of the service first, so an install
+  from 0.3.1 or earlier gets through as well. After such a stop, `trove update` puts it right.
+- On macOS an update from the panel, or one that installed by itself, left the old panel running
+  beside the new daemon.
+
 ## 0.3.1
 
 - Updating from the panel while Trove was installing the same release by itself failed with

@@ -23,7 +23,9 @@ const panelPattern = (path: string) => `^${path.replace(/[.*+?^${}()|[\]\\]/g, '
 
 /** Closes the panel when it is open, and says whether it was, so it can be opened again as the new version. */
 async function closePanel(path: string): Promise<boolean> {
-  const proc = Bun.spawn(['pkill', '-f', panelPattern(path)], { stdout: 'ignore', stderr: 'ignore' })
+  // The pkill of macOS leaves out its own ancestors unless told not to, and the panel is one: it started the daemon
+  // that started this command, or this command itself.
+  const proc = Bun.spawn(['pkill', ...(process.platform === 'darwin' ? ['-a'] : []), '-f', panelPattern(path)], { stdout: 'ignore', stderr: 'ignore' })
   return (await proc.exited) === 0
 }
 
