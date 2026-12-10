@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.0
 
 - Pictures and videos are shown as tiles, four to a line. On the Pictures and Videos tabs, and when
   at least four in five of the results are pictures or videos, twelve or more are in view where the
