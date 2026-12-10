@@ -1,6 +1,6 @@
 // A release as GitHub serves it, from a server on this machine.
 import { afterAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assetName, downloadRelease, latestRelease, newerThan, sumOf } from './update.ts'
@@ -9,14 +9,27 @@ const dir = mkdtempSync(join(tmpdir(), 'trove-update-'))
 const archive = new TextEncoder().encode('the archive of a release')
 const sha = new Bun.CryptoHasher('sha256').update(archive).digest('hex')
 /** What the server gives for SHA256SUMS, and for the latest release. */
-const served = { sums: `${sha}  trove-linux-x64.tar.gz\n`, latest: null as unknown, status: 200 }
+const served = { sums: `${sha}  trove-linux-x64.tar.gz\n`, latest: null as unknown, status: 200, archives: 0, slow: 0 }
 const server = Bun.serve({
   port: 0,
   fetch(req) {
     const path = new URL(req.url).pathname
     if (path === '/latest') return Response.json(served.latest, { status: served.status })
     if (path === '/SHA256SUMS') return new Response(served.sums)
-    if (path === '/trove-linux-x64.tar.gz') return new Response(archive)
+    if (path === '/trove-linux-x64.tar.gz') {
+      served.archives++
+      // In two parts with a wait between, so two downloads started together are under way together.
+      return new Response(
+        new ReadableStream({
+          async start(c) {
+            c.enqueue(archive.subarray(0, 10))
+            await Bun.sleep(served.slow)
+            c.enqueue(archive.subarray(10))
+            c.close()
+          },
+        }),
+      )
+    }
     return new Response('not found', { status: 404 })
   },
 })
@@ -97,6 +110,27 @@ describe('downloading a release', () => {
     expect(existsSync(join(dir, 'bad', 'trove-linux-x64.tar.gz'))).toBe(false)
     served.sums = `${sha}  another.tar.gz\n`
     await expect(downloadRelease(release(), join(dir, 'bad'), { asset: 'trove-linux-x64.tar.gz' })).rejects.toThrow(/no checksum for trove-linux-x64/)
+  })
+
+  test('two downloads of one release at once fetch it once, and an archive that is there is not fetched again', async () => {
+    served.sums = `${sha}  trove-linux-x64.tar.gz\n`
+    served.archives = 0
+    served.slow = 300
+    const into = join(dir, 'twice')
+    const both = await Promise.all([downloadRelease(release(), into, { asset: 'trove-linux-x64.tar.gz' }), downloadRelease(release(), into, { asset: 'trove-linux-x64.tar.gz' })])
+    served.slow = 0
+    expect(both).toEqual([join(into, 'trove-linux-x64.tar.gz'), join(into, 'trove-linux-x64.tar.gz')])
+    expect(new Uint8Array(readFileSync(both[0]!))).toEqual(archive)
+    expect(served.archives).toBe(1)
+    expect(readdirSync(into)).toEqual(['trove-linux-x64.tar.gz'])
+
+    // A lock left by a process that died does not hold the next one up, and an archive that is not the release's is replaced.
+    writeFileSync(join(into, 'trove-linux-x64.tar.gz.lock'), '999999999 gone')
+    writeFileSync(join(into, 'trove-linux-x64.tar.gz'), 'the archive of a relaese')
+    await downloadRelease(release(), into, { asset: 'trove-linux-x64.tar.gz' })
+    expect(new Uint8Array(readFileSync(both[0]!))).toEqual(archive)
+    expect(served.archives).toBe(2)
+    expect(readdirSync(into)).toEqual(['trove-linux-x64.tar.gz'])
   })
 
   test('says so when the release has no archive for this machine, or no checksums', async () => {
