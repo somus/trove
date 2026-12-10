@@ -5,7 +5,8 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 work=$(mktemp -d)
-(cd "$work" && unzip -q "$repo/dist/trove-windows-x64.zip")
+# The tar that comes with Windows reads zips. Git Bash has no unzip of its own, and the runners stopped having one.
+(cd "$work" && /c/Windows/System32/tar.exe -xf "$(cygpath -w "$repo/dist/trove-windows-x64.zip")")
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/windows-x64/install.ps1")"
 trove="$(cygpath "$LOCALAPPDATA")/Programs/trove/trove.exe"
 export TROVE_DATA_DIR="$(cygpath -w "$work/data")"
