@@ -1,6 +1,6 @@
 # Roadmap
 
-trove is at 0.2: folders as sources, on one device or a group of them. This page says what is being
+trove is at 0.3: folders as sources, on one device or a group of them. This page says what is being
 worked on, what is planned after it, and which known gaps each covers. It is a statement of direction,
 not a schedule. What does not work today is in [limitations.md](limitations.md).
 
