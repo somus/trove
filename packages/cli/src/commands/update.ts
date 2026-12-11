@@ -21,12 +21,49 @@ async function run(command: string[], what: string): Promise<void> {
 /** The panel of this install, by the path it was started from: another install's panel is left alone. */
 const panelPattern = (path: string) => `^${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`
 
-/** Closes the panel when it is open, and says whether it was, so it can be opened again as the new version. */
+/** How long a panel that was told to end is waited for before it is ended outright. */
+const PANEL_EXIT_MS = 10_000
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Closes the panel when it is open and waits until it is gone, and says whether it was open, so it can be opened
+ * again as the new version: `open` on macOS starts nothing while the old one is still there. A search that cannot be
+ * made, or a panel that cannot be told to end, stops the install, as the old panel would otherwise be left running
+ * beside the new daemon.
+ */
 async function closePanel(path: string): Promise<boolean> {
-  // The pkill of macOS leaves out its own ancestors unless told not to, and the panel is one: it started the daemon
+  // The pgrep of macOS leaves out its own ancestors unless told not to, and the panel is one: it started the daemon
   // that started this command, or this command itself.
-  const proc = Bun.spawn(['pkill', ...(process.platform === 'darwin' ? ['-a'] : []), '-f', panelPattern(path)], { stdout: 'ignore', stderr: 'ignore' })
-  return (await proc.exited) === 0
+  const proc = Bun.spawn(['pgrep', ...(process.platform === 'darwin' ? ['-a'] : []), '-f', panelPattern(path)], { stdout: 'pipe', stderr: 'pipe' })
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+  // 1 is none found.
+  if (code > 1) throw new Error(`looking for the open panel failed (pgrep exit ${code}): ${err.trim()}`)
+  const pids = out.split('\n').map(Number).filter((pid) => pid > 0)
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGTERM')
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw new Error(`the open panel (pid ${pid}) could not be closed: ${(e as Error).message}`)
+    }
+  }
+  const until = Date.now() + PANEL_EXIT_MS
+  while (pids.some(alive) && Date.now() < until) await Bun.sleep(100)
+  for (const pid of pids.filter(alive)) {
+    console.error(`trove: the panel (pid ${pid}) did not close in ${PANEL_EXIT_MS / 1000} s and was ended`)
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {}
+  }
+  while (pids.some(alive) && Date.now() < until + 2000) await Bun.sleep(100)
+  return pids.length > 0
 }
 
 /** Stops the daemon when one runs, and says whether one did. */
