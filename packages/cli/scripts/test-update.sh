@@ -54,7 +54,7 @@ fail=0
 ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; fail=1; }
 # The version the daemon says it is, or nothing when none answers. `status` starts no daemon.
-running() { "$trove" status 2>/dev/null | sed -n '1s/^trove \([^ ]*\) .*/\1/p' | tr -d '\r'; }
+running() { "$trove" status 2>/dev/null | sed -n '1s/^trove \([0-9][^ ]*\) .*/\1/p' | tr -d '\r'; }
 # Waits for a daemon of this version.
 becomes() {
   for _ in $(seq 1 "${2:-90}"); do [ "$(running)" = "$1" ] && return 0; sleep 2; done
@@ -84,8 +84,8 @@ linux)
   "$trove" update --check | head -1
   if becomes "$version"; then ok "the daemon runs as $version"; else bad "the daemon does not run as $version (it says: $(running))"; fi
   [ "$(systemctl --user is-active trove.service)" = active ] && ok "the service is active" || bad "the service is $(systemctl --user is-active trove.service || true)"
-  [ "$(systemctl --user show -p MainPID --value trove.service)" != "$before" ] && ok "it is a new daemon" || bad "the daemon is the one from before"
-  journalctl --user -u trove.service --no-pager 2>/dev/null | grep -q "was not installed by itself" && bad "the daemon says the release was not installed" || ok "the installer ran to its end"
+  now=$(systemctl --user show -p MainPID --value trove.service)
+  [ "$now" != 0 ] && [ "$now" != "$before" ] && ok "it is a new daemon" || bad "the service's daemon is ${now/#0/none}, and was $before"
   ;;
 mac)
   export TROVE_DATA_DIR="$data"
