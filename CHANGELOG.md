@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.3
 
 - A Mac reads the kinds of video and recording its own decoder does not: AVI, MKV, WebM, WMV, MPEG
   and 3GP videos, and Ogg, Opus and WMA recordings. Their tiles show a picture, and with `video`
