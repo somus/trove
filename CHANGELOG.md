@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.5
 
 - Among tiles the arrow keys go four ways. Down hands the keys from the search field to the tiles, where
   Left and Right go to the tile beside and Up and Down to the one above and below. Up from the first
