@@ -153,7 +153,9 @@ windows)
   "$(dirname "$trove")/trove-app.exe" >/dev/null 2>&1 &
   before=
   for _ in $(seq 1 15); do before=$(panels); [ -n "$before" ] && break; sleep 2; done
-  [ -n "$before" ] || bad "the panel did not open"
+  # One that cannot draw its window is gone again within seconds, and there is then no panel to bring back.
+  sleep 5
+  [ -n "$before" ] && [ "$(panels)" = "$before" ] || bad "the panel did not open, or did not stay open: this needs a desktop to draw on"
   TROVE_RELEASE_URL=$(cat "$work/address2") "$trove" update >/dev/null || bad "trove update failed"
   after=
   for _ in $(seq 1 60); do after=$(panels); [ -n "$after" ] && [ "$after" != "$before" ] && break; sleep 2; done
