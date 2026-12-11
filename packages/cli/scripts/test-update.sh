@@ -113,7 +113,14 @@ windows)
   export TROVE_DATA_DIR
   TROVE_DATA_DIR=$(cygpath -w "$data")
   trove="$(cygpath "$LOCALAPPDATA")/Programs/trove/trove.exe"
-  log() { tail -40 "$data/trove.log" 2>/dev/null || true; cat "$data/update.log" "$data"/update/*/install.log 2>/dev/null | tr -d '\0' || true; }
+  log() {
+    tail -40 "$data/trove.log" 2>/dev/null || true
+    cat "$data/update.log" 2>/dev/null || true
+    echo "what the installer said:"
+    cat "$data"/update/*/install.log 2>/dev/null | tr -d '\0' || true
+    ls -la "$data"/update/* "$(dirname "$trove")" 2>/dev/null || true
+    tasklist //FO CSV //NH 2>/dev/null | grep -iE '^"(trove|powershell|conhost)' || true
+  }
   daemons() { tasklist //FO CSV //NH 2>/dev/null | grep -ci '^"trove.exe"' || true; }
   cleanup() { "$trove" stop >/dev/null 2>&1 || true; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/old/windows-x64/install.ps1")" -Remove >/dev/null 2>&1 || true; }
   export TROVE_RELEASE_URL="$url"
