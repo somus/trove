@@ -160,12 +160,13 @@ async function installWindows(dest: string, archive: string, work: string, backg
   const again = background
     ? `if ($panel) { Start-Process ${quoted(app)} -ArgumentList '--hidden' } else { Start-Process conhost.exe -WindowStyle Hidden -ArgumentList '--headless "${inner(join(dest, 'trove.exe'))}" sources' }`
     : `if ($panel) { Start-Process ${quoted(app)} }`
-  // What was downloaded goes once it is installed; the log stays.
+  // An installer that stops at an error says so in the log, and what ran before runs again as the version that is
+  // there. What was downloaded goes either way; the log stays.
   // In a file, with the mark that has Windows PowerShell read it as UTF-8: a path may have any letter in it.
   const script = join(work, 'install.run.ps1')
   writeFileSync(
     script,
-    `\ufeff${[`$panel = [bool](Get-Process trove-app -ErrorAction SilentlyContinue)`, `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue`, `& ${quoted(installer)} *> ${quoted(log)}`, again, `Remove-Item -Recurse -Force ${quoted(unpacked)}, ${quoted(archive)} -ErrorAction SilentlyContinue`].join('\r\n')}\r\n`,
+    `\ufeff${[`$panel = [bool](Get-Process trove-app -ErrorAction SilentlyContinue)`, `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue`, `try { & ${quoted(installer)} *> ${quoted(log)} } catch { $_ | Out-File -Append ${quoted(log)} }`, again, `Remove-Item -Recurse -Force ${quoted(unpacked)}, ${quoted(archive)} -ErrorAction SilentlyContinue`].join('\r\n')}\r\n`,
   )
   // PowerShell does not run without a console, which is what a detached start leaves it. So one with a hidden
   // console starts the one that stays, in a hidden window of its own, and ends.

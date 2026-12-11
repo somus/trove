@@ -3,6 +3,13 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- On Windows an install or update could stop without a word just after it had stopped the daemon,
+  leaving the old version in place and nothing running: Windows PowerShell took a line the daemon
+  wrote as it stopped for an error. It is let pass now, and an installer that does fail during an
+  update says why in `install.log`, with the daemon started again.
+
 ## 0.3.2
 
 - On Linux an update that installed by itself stopped its own daemon and never finished: the

@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { type DownloadProgress, downloadVerified, ffmpegIsStatic } from './embed/model.ts'
 
 const REPO = 'somus/trove'
-export const LATEST_RELEASE_URL = `https://api.github.com/repos/${REPO}/releases/latest`
+/** TROVE_RELEASE_URL names another place that answers as GitHub does, which the update test stands in for a release with. */
+export const LATEST_RELEASE_URL = process.env.TROVE_RELEASE_URL || `https://api.github.com/repos/${REPO}/releases/latest`
 
 export interface Release {
   /** Without the tag's `v`. */

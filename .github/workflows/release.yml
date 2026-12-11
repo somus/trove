@@ -86,6 +86,8 @@ jobs:
           "$trove" search "budget" --keyword | grep budget-2025-26
           "$trove" stop
       - run: mkdir -p dist && ditto -c -k --keepParent apps/desktop/dist/Trove.app dist/Trove-macos-arm64.zip
+      # An older build of this code, its panel open, is given this app as the latest release and must install it by itself.
+      - run: bash packages/cli/scripts/test-update.sh
       - if: env.TAG != ''
         run: gh release upload "$TAG" dist/Trove-macos-arm64.zip
       - if: env.TAG == ''
@@ -128,6 +130,10 @@ jobs:
       - run: mkdir -p "$RUNNER_TEMP/trove-data/models" && ln -s "$RUNNER_TEMP/trove-data/models" dist/.models
       # Installs the archive in a clean container, indexes the test corpus and searches it.
       - run: bash packages/cli/scripts/test-linux.sh ${{ matrix.arch }} ${{ matrix.libc }}
+      # An older build of this code, running as the systemd service, is given this archive as the latest release and
+      # must install it by itself. On the runner itself: a container has no systemd.
+      - if: matrix.libc == 'gnu'
+        run: bash packages/cli/scripts/test-update.sh
       # The container wrote them as root.
       - if: steps.models.outputs.cache-hit != 'true'
         run: sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/trove-data"
@@ -181,6 +187,9 @@ jobs:
         run: bash packages/cli/scripts/test-windows.sh
         env:
           TROVE_CI_MODELS: ${{ runner.temp }}/trove-data/models
+      # An older build of this code is given this archive as the latest release and must install it by itself.
+      - shell: bash
+        run: bash packages/cli/scripts/test-update.sh
       - if: env.TAG != ''
         shell: bash
         run: gh release upload "$TAG" dist/trove-windows-x64.zip
