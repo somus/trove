@@ -8,5 +8,6 @@
  */
 import addon from '@gpuix/native-darwin-arm64/gpuix-native.darwin-arm64.node' with { type: 'file' }
 
-process.env.NAPI_RS_NATIVE_LIBRARY_PATH ??= addon
+// Always set, not ??=: a panel that an update opens inherits the daemon's value, which names another addon.
+process.env.NAPI_RS_NATIVE_LIBRARY_PATH = addon
 await import('./main')
