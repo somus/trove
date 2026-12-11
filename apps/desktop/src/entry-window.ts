@@ -5,5 +5,6 @@
  */
 import { dirname, join } from 'node:path'
 
-process.env.NAPI_RS_NATIVE_LIBRARY_PATH ??= join(dirname(process.execPath), 'native', 'gpuix-native.node')
+// Always set, not ??=: a panel that an update opens inherits the daemon's value, which names another addon.
+process.env.NAPI_RS_NATIVE_LIBRARY_PATH = join(dirname(process.execPath), 'native', 'gpuix-native.node')
 await import('./main-window')

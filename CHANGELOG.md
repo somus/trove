@@ -3,6 +3,12 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- After an update installed by itself on a Mac with the panel open, neither the panel nor the daemon was
+  running: the panel that the update opened took the daemon's setting for which native library to load,
+  and stopped as it started. The panel names its own library now, whatever started it.
+
 ## 0.3.3
 
 - A Mac reads the kinds of video and recording its own decoder does not: AVI, MKV, WebM, WMV, MPEG

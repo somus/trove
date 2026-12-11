@@ -97,17 +97,25 @@ mac)
   # An app that `open` starts has the environment of the user's session, not of this shell: the panel, and the one
   # the installer opens after.
   launchctl setenv TROVE_RELEASE_URL "$url"
+  export TROVE_RELEASE_URL="$url"
   launchctl setenv TROVE_DATA_DIR "$TROVE_DATA_DIR"
   mkdir "$work/app" && ditto -x -k "$work/old/$asset" "$work/app"
-  # The panel starts the daemon, as it does for a user: the installer that the daemon starts is its descendant.
+  # The daemon is started by the command, not by the panel: the installer it starts, and the panel that one opens,
+  # then have the command's environment, which names the addon of the daemon and not the panel's.
+  "$trove" sources >/dev/null
+  becomes 0.0.1 30 || bad "the daemon of 0.0.1 did not start"
   open "$app" --args --hidden
-  becomes 0.0.1 30 || bad "the panel of 0.0.1 did not start its daemon"
+  for _ in $(seq 1 15); do [ -n "$(panels)" ] && break; sleep 2; done
   before=$(panels)
   [ -n "$before" ] || bad "the panel of 0.0.1 is not running"
   "$trove" update --check | head -1
   if becomes "$version"; then ok "the daemon runs as $version"; else bad "the daemon does not run as $version (it says: $(running))"; fi
   for _ in $(seq 1 15); do after=$(panels); [ -n "$after" ] && [ "$after" != "$before" ] && break; sleep 2; done
   if [ -z "$after" ]; then bad "no panel runs after the update"; elif [ "$after" = "$before" ]; then bad "the panel of 0.0.1 is still the one running"; else ok "the panel was opened again"; fi
+  # A panel that cannot start is gone within a second, and takes with it the daemon it was to start.
+  sleep 10
+  [ "$(panels)" = "$after" ] && [ -n "$after" ] && ok "the panel stays open" || bad "the panel that was opened is gone"
+  [ "$(running)" = "$version" ] && ok "the daemon still runs" || bad "the daemon stopped (it says: $(running))"
   ;;
 windows)
   export TROVE_DATA_DIR
