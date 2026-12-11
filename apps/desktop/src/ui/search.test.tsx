@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { SearchHit } from '@trove/core/types'
 
 import { FakeEngine } from '../dev/fake-engine'
-import { KIND_TABS } from './SearchView'
+import { GRID_COLUMNS, KIND_TABS } from './SearchView'
 import { HYBRID_DELAY_MS } from './search-session'
 import { FIXED_NOW, mount, sleep, until } from '../testing/harness'
 
@@ -109,20 +109,49 @@ describe('tiles', () => {
     await until(() => m.exists(`tile-picture-${here}`), Boolean)
   })
 
-  it('down is the next result and up the one before, and one far down is brought into view', async () => {
+  it('down gives the keys to the tiles, where the arrows go four ways, and up from the first line gives them back', async () => {
+    const m = await setup()
+    const hits = await expected(m.engine, 'image ')
+    const shown = (i: number) => until(() => m.text('preview-title'), (s) => s === hits[i]!.title)
+    await m.input.fill('image ')
+    await until(() => m.exists('tile-0'), Boolean)
+    // The tile that is selected stays so as the keys change hands.
+    await m.input.press('down')
+    await shown(0)
+    await m.key('right')
+    await shown(1)
+    await m.key('down')
+    await shown(1 + GRID_COLUMNS)
+    await m.key('left')
+    await shown(GRID_COLUMNS)
+    await m.key('up')
+    await shown(0)
+    // Back in the field, where up does nothing among tiles and down hands the keys over again.
+    await m.key('up')
+    await m.key('up')
+    await shown(0)
+    await m.key('down')
+    await m.key('right')
+    await shown(1)
+  })
+
+  it('among tiles one far down is brought into view and opened, and what is typed goes on in the field', async () => {
     const m = await setup()
     const hits = await expected(m.engine, 'image ')
     await m.input.fill('image ')
     await until(() => m.exists('tile-0'), Boolean)
     await m.input.press('down')
-    await until(() => m.text('preview-title'), (s) => s === hits[1]!.title)
-    await m.input.press('up')
-    await until(() => m.text('preview-title'), (s) => s === hits[0]!.title)
-    for (let i = 0; i < 30; i++) await m.input.press('down')
-    await until(() => m.text('preview-title'), (s) => s === hits[30]!.title)
-    await until(() => m.exists('tile-30'), Boolean)
-    await m.input.press('enter')
-    expect(m.calls.open.at(-1)).toContain(hits[30]!.title)
+    for (let i = 0; i < 8; i++) await m.key('down')
+    await until(() => m.text('preview-title'), (s) => s === hits[8 * GRID_COLUMNS]!.title)
+    await until(() => m.exists(`tile-${8 * GRID_COLUMNS}`), Boolean)
+    await m.key('enter')
+    expect(m.calls.open.at(-1)).toContain(hits[8 * GRID_COLUMNS]!.title)
+    await m.key('s')
+    await until(async () => m.engine.calls.at(-1)?.query, (q) => q === 'image s')
+    await m.key('u')
+    await until(async () => m.engine.calls.at(-1)?.query, (q) => q === 'image su')
+    await m.key('backspace')
+    await until(async () => m.engine.calls.at(-1)?.query, (q) => q === 'image s')
   })
 
   it('a file on a drive that is away shows the picture kept of it and says where it is', async () => {
@@ -445,7 +474,7 @@ describe('chips', () => {
     await until(async () => (await m.app.getByTestId('chips').element()).children?.length ?? 0, (n) => n === 2)
     expect(await m.text('chip-1')).toBe('Last week')
     await until(() => m.text('meta'), settled)
-    await m.input.press('backspace')
+    await m.key('backspace')
     await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'in Documents "last week"')
     // The removed chip's text is back in the field as literal text.
     await until(() => m.text('meta'), settled)

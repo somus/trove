@@ -172,7 +172,8 @@ for (const appearance of ['dark', 'light'] as const) {
     run: async (m) => {
       await typeAndSettle(m, 'image ')
       await until(() => m.exists('tile-0'), Boolean)
-      for (let i = 0; i < 5; i++) await m.input.press('down')
+      // To the tiles, then to the second of the second line.
+      for (const key of ['down', 'down', 'right']) await m.key(key)
       await until(() => m.exists('preview-picture'), Boolean)
       await sleep(200)
     },

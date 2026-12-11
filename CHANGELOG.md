@@ -3,6 +3,14 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- Among tiles the arrow keys go four ways. Down hands the keys from the search field to the tiles, where
+  Left and Right go to the tile beside and Up and Down to the one above and below. Up from the first
+  line, Escape, or typing hands them back to the field, and what was typed goes on in it. The tile that
+  is selected has the accent around it while the tiles have the keys. In the field, Down and Up no
+  longer step through tiles one by one.
+
 ## 0.3.4
 
 - After an update installed by itself on a Mac with the panel open, neither the panel nor the daemon was

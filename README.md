@@ -83,8 +83,8 @@ In progress:
   managers and a group's versions are next.
 - **Multi-device hardening**: recovery codes, better search of devices that are away, a parser sandbox
   off macOS.
-- **A grid for pictures and videos**: they are shown as tiles; pictures for files that are away and
-  arrow keys in two directions are next.
+- **A grid for pictures and videos**: they are shown as tiles, with arrow keys that go four ways; pictures for
+  files that are away are next.
 
 Planned:
 
