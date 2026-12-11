@@ -41,7 +41,8 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 - An install from a package manager (Homebrew, `apt`) is left to that manager: trove says a version is
   there and how to get it.
 - In a group, a device says which of the others runs a version too old to search with it.
-- The Windows installer is run in the background and has not been tried on a release yet.
+- On Linux nothing tests that an open panel comes back after an update: the update test runs there without
+  a display. On macOS it does, and on Windows for an update that is asked for with the panel open.
 
 ### Multi-device hardening
 

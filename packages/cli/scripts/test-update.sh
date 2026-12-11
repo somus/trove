@@ -2,7 +2,8 @@
 # Does a Trove that learns of a newer release install it by itself? Builds this checkout once more as version 0.0.1,
 # installs that the way a user would, and gives it this checkout's own archive as the latest release (through
 # serve-release.ts, which stands in for GitHub). It passes when the daemon runs again as this checkout's version
-# without a command having been given. On macOS the panel is open meanwhile and must come back as the new one.
+# without a command having been given. On macOS the panel is open meanwhile and must come back as the new one. On
+# Windows, where an open panel holds an update back, the panel is opened for an update that is asked for after.
 #   test-update.sh        after build-linux.sh (x64 or arm64, glibc), build-windows.sh, or `bun run package` on macOS
 # It installs over the Trove of the user it runs as and removes it at the end, so it only runs where CI is set.
 # Linux needs the systemd of a user session: the daemon is its service there, which is what an update has to survive.
@@ -130,7 +131,9 @@ windows)
     tasklist //FO CSV //NH 2>/dev/null | grep -iE '^"(trove|powershell|conhost)' || true
   }
   daemons() { tasklist //FO CSV //NH 2>/dev/null | grep -ci '^"trove.exe"' || true; }
-  cleanup() { "$trove" stop >/dev/null 2>&1 || true; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/old/windows-x64/install.ps1")" -Remove >/dev/null 2>&1 || true; }
+  panels() { tasklist //FO CSV //NH 2>/dev/null | sed -n 's/^"trove-app.exe","\([0-9]*\)".*/\1/p' | tr -d '\r' || true; }
+  server2=
+  cleanup() { [ -z "$server2" ] || { kill "$server2" 2>/dev/null && wait "$server2" 2>/dev/null || true; }; taskkill //F //IM trove-app.exe >/dev/null 2>&1 || true; "$trove" stop >/dev/null 2>&1 || true; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/old/windows-x64/install.ps1")" -Remove >/dev/null 2>&1 || true; }
   export TROVE_RELEASE_URL="$url"
   (cd "$work/old" && /c/Windows/System32/tar.exe -xf "$asset")
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/old/windows-x64/install.ps1")" >/dev/null
@@ -140,6 +143,26 @@ windows)
   "$trove" update --check | head -1
   if becomes "$version"; then ok "the daemon runs as $version"; else bad "the daemon does not run as $version (it says: $(running))"; fi
   [ "$(daemons)" = 1 ] && ok "one daemon runs" || bad "$(daemons) daemons run"
+  # The panel here is a window that is there only while it is on screen, and an update waits for it to go. So the
+  # panel is opened for an update that is asked for, which closes it and must open the new one. The same archive is
+  # the release again, under a later version, and nothing installs itself meanwhile.
+  "$trove" update auto off >/dev/null
+  bun "$repo/packages/cli/scripts/serve-release.ts" "$work/new" 99.0.0 > "$work/address2" &
+  server2=$!
+  for _ in $(seq 1 50); do [ -s "$work/address2" ] && break; sleep 0.2; done
+  "$(dirname "$trove")/trove-app.exe" >/dev/null 2>&1 &
+  before=
+  for _ in $(seq 1 15); do before=$(panels); [ -n "$before" ] && break; sleep 2; done
+  # One that cannot draw its window is gone again within seconds, and there is then no panel to bring back.
+  sleep 5
+  [ -n "$before" ] && [ "$(panels)" = "$before" ] || bad "the panel did not open, or did not stay open: this needs a desktop to draw on"
+  TROVE_RELEASE_URL=$(cat "$work/address2") "$trove" update >/dev/null || bad "trove update failed"
+  after=
+  for _ in $(seq 1 60); do after=$(panels); [ -n "$after" ] && [ "$after" != "$before" ] && break; sleep 2; done
+  if [ -z "$after" ]; then bad "no panel runs after the update that was asked for"; elif [ "$after" = "$before" ]; then bad "the panel from before the update is still the one running"; else ok "the panel was opened again"; fi
+  sleep 10
+  [ -n "$after" ] && [ "$(panels)" = "$after" ] && ok "the panel stays open" || bad "the panel that was opened is gone"
+  [ "$(running)" = "$version" ] && ok "the daemon runs again" || bad "no daemon runs after the update that was asked for (it says: $(running))"
   ;;
 esac
 # Nothing of the download stays but, on Windows, what the installer said.
