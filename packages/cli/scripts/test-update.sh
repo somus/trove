@@ -135,6 +135,11 @@ windows)
   ;;
 esac
 # Nothing of the download stays but, on Windows, what the installer said.
-left=$(find "$data/update" -type f ! -name install.log ! -name install.run.ps1 2>/dev/null | head -3 || true)
+# The new daemon answers before the installer has cleared up after itself.
+for _ in $(seq 1 30); do
+  left=$(find "$data/update" -type f ! -name install.log ! -name install.run.ps1 2>/dev/null | head -3 || true)
+  [ -z "$left" ] && break
+  sleep 2
+done
 [ -z "$left" ] && ok "the download is gone" || bad "left behind: $left"
 exit $fail
