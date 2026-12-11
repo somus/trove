@@ -51,8 +51,8 @@ export const SPEECH_FILES: [model: PinnedFile, encoder: PinnedFile] = [
 /**
  * ffmpeg 9.1 for each platform: the LGPL builds of BtbN/FFmpeg-Builds, from a release that is kept (the last of a
  * month). They read HEIC, WebP and TIFF pictures and turn a picture upright by its orientation, which 6.1.1 did
- * not. Fetched only when pictures, recordings or videos are to be indexed, and only where the system has no decoder
- * of its own (anywhere but macOS). The archive also holds ffprobe and ffplay; only ffmpeg is unpacked.
+ * not. Fetched only when pictures, recordings or videos are to be indexed. The archive also holds ffprobe and
+ * ffplay; only ffmpeg is unpacked.
  */
 const FFMPEG_TAG = 'n9.1-7-gb19b76de55'
 const FFMPEG_RELEASE = 'autobuild-2026-11-30-12-45'
@@ -62,25 +62,30 @@ const FFMPEG_BUILDS: Record<string, { build: string; ext: string; size: number; 
   'win32-x64': { build: 'win64', ext: 'zip', size: 178_485_182, sha256: 'b6542fbb6d391bab3c52f77210e2403b3804b90241c3099f8497d8f4ca772536' },
 }
 /**
- * Those builds need glibc. Linux with musl (Alpine) keeps ffmpeg 6.1.1 as one static file, gzipped: release b6.1.1
- * of eugeneware/ffmpeg-static, which republishes the builds of John Van Sickle under the GPL.
+ * Those builds need glibc, and there is none for macOS. Linux with musl (Alpine) and macOS keep ffmpeg 6.1.1 as one
+ * static file, gzipped: release b6.1.1 of eugeneware/ffmpeg-static, which republishes under the GPL the builds of
+ * John Van Sickle for Linux and of osxexperts.net for macOS. A Mac decodes with the system what the system reads,
+ * and only the other kinds of recording and video with this.
  */
 const FFMPEG_STATIC_TAG = 'b6.1.1'
 const FFMPEG_STATIC_BUILDS: Record<string, { size: number; sha256: string }> = {
   'linux-x64': { size: 29_354_986, sha256: 'bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa' },
   'linux-arm64': { size: 25_568_691, sha256: '754a678672298bc68156adff58aa7385a592c2b30b1d0ae8750c45c915c4bac0' },
+  'darwin-arm64': { size: 19_246_198, sha256: '8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa' },
 }
 
 let musl: boolean | undefined
-/** Whether the fetched ffmpeg is the old static one, which reads fewer kinds of picture and turns none upright. */
+/** Whether this is Linux with musl, where the fetched ffmpeg is the old static one, which reads fewer kinds of picture and turns none upright. */
 export function ffmpegIsStatic(): boolean {
   return (musl ??= process.platform === 'linux' && !(process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header?.glibcVersionRuntime)
 }
+/** Whether the ffmpeg fetched here is the one static file. */
+const oneFile = () => ffmpegIsStatic() || process.platform === 'darwin'
 
 /** The ffmpeg build for this platform, with the path of ffmpeg inside its archive; null where none is pinned. */
 export function ffmpegFile(): (PinnedFile & { member?: string }) | null {
   const key = `${process.platform}-${process.arch}`
-  if (ffmpegIsStatic()) {
+  if (oneFile()) {
     const b = FFMPEG_STATIC_BUILDS[key]
     const name = `ffmpeg-${key}.gz`
     return b ? { name, url: `https://github.com/eugeneware/ffmpeg-static/releases/download/${FFMPEG_STATIC_TAG}/${name}`, ...b } : null
@@ -99,7 +104,7 @@ export function ffmpegFile(): (PinnedFile & { member?: string }) | null {
 
 /** Where the fetched ffmpeg is, or will be. */
 export function ffmpegPath(modelsDir = trovePaths().modelsDir): string {
-  return join(modelsDir, `ffmpeg-${ffmpegIsStatic() ? FFMPEG_STATIC_TAG : FFMPEG_TAG}${process.platform === 'win32' ? '.exe' : ''}`)
+  return join(modelsDir, `ffmpeg-${oneFile() ? FFMPEG_STATIC_TAG : FFMPEG_TAG}${process.platform === 'win32' ? '.exe' : ''}`)
 }
 
 /** Windows's own tar reads zips. It is named in full: a tar from elsewhere on the PATH (Git's) takes C: for a host. */

@@ -45,8 +45,8 @@ export const LISTS = [
 type ListKey = `${(typeof LISTS)[number]['group']}.${(typeof LISTS)[number]['name']}`
 type Lists = Record<string, Record<string, string[] | undefined> | undefined>
 
-/** Off the Mac, which decodes them itself, ffmpeg is fetched too: once, for pictures, recordings and videos. */
-const DECODER = process.platform === 'darwin' ? '' : ` and ffmpeg to decode them (${process.platform === 'win32' ? 178 : 59} MB)`
+/** ffmpeg is fetched too, once: to decode pictures, recordings and videos, or on a Mac the kinds of recording and video the system does not read. */
+const DECODER = process.platform === 'darwin' ? ' and ffmpeg for the kinds of video the Mac does not read (19 MB)' : ` and ffmpeg to decode them (${process.platform === 'win32' ? 178 : 59} MB)`
 const DOWNLOAD = `A 555 MB download${DECODER}, once`
 /** That download as one figure, for where there is room for no more: first-run setup. */
 export const MEDIA_DOWNLOAD = `${555 + (process.platform === 'darwin' ? 0 : process.platform === 'win32' ? 178 : 59)} MB`

@@ -31,6 +31,8 @@ afconvert -f m4af -d aac -b 24000 -c 1 "$tmp/speech.aiff" sample-speech.m4a
 ffmpeg -v error -y -loop 1 -t 6 -i sample-picture.jpg -f lavfi -t 6 -i color=c=blue:s=320x240 -i sample-speech.m4a \
   -filter_complex "[0:v]scale=320:240,setsar=1,fps=10[a];[1:v]fps=10,setsar=1[b];[a][b]concat=n=2:v=1[v]" \
   -map "[v]" -map 2:a -c:v libx264 -pix_fmt yuv420p -g 10 -crf 32 -c:a aac -b:a 24k sample-film.mp4
+# The same film as a kind of file a Mac does not read by itself.
+ffmpeg -v error -y -i sample-film.mp4 -c:v mpeg4 -q:v 24 -g 10 -c:a libmp3lame -b:a 24k -ar 16000 -ac 1 sample-film.avi
 
 cat > sample.md <<'EOF'
 # Netherfield

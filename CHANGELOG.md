@@ -5,6 +5,10 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- A Mac reads the kinds of video and recording its own decoder does not: AVI, MKV, WebM, WMV, MPEG
+  and 3GP videos, and Ogg, Opus and WMA recordings. Their tiles show a picture, and with `video`
+  or `audio` on they are found by what they show and say. They are decoded by ffmpeg 6.1.1, a 19 MB
+  download made once `pictures`, `audio` or `video` is on, which runs without access to the network.
 - On Windows an install or update could stop without a word just after it had stopped the daemon,
   leaving the old version in place and nothing running: Windows PowerShell took a line the daemon
   wrote as it stopped for an error. It is let pass now, and an installer that does fail during an

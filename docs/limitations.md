@@ -34,14 +34,15 @@
   field, not the selection. A tile crops its picture to a square, and the picture beside the tiles shows it whole.
 - The small picture of a result is made when the result is first shown and kept in the data directory until
   Trove next starts. On Linux and Windows it is made by ffmpeg, which is there once `pictures`, `audio` or `video` has
-  been on; without it only pictures under 2 MB show themselves, and videos keep their icon. A picture or a video
+  been on; without it only pictures under 2 MB show themselves, and videos keep their icon. On a Mac the system makes
+  it, and ffmpeg for the kinds of video the system does not read, which keep their icon until it is there. A picture or a video
   on an external or removable drive also keeps a small picture in the index (some 20 KB, a video's first frame), shown
   while the drive is unplugged; files on the internal disk keep none. One on another device shows the picture that
   device sent the last time the result was shown while it was connected, and its icon until then. When a photo was taken is read from the photo on a Mac in every format, elsewhere from
   JPEG files, and only while `pictures` is on. It makes a photo preferred for a search that names its period; a
   date given as a filter counts it too, beside when the file was made, changed or named.
-- Recordings (`audio` on): MP3, M4A, AAC, WAV, FLAC and AIFF, and on Linux and Windows also Ogg, Opus and WMA,
-  which the Mac's own decoder does not read. A recording is found by speech only: music and other sounds are
+- Recordings (`audio` on): MP3, M4A, AAC, WAV, FLAC and AIFF, and Ogg, Opus and WMA. A Mac decodes the last three
+  with ffmpeg, as its own decoder does not read them. A recording is found by speech only: music and other sounds are
   listened to at the same cost and found by little, so leave a music library out with `exclude.patterns` or
   keep `audio` off for it. Without `transcripts` the model compares the query with ten seconds of sound at a
   time, so the words you search for should be words that were said, and a result shows where they were said,
@@ -58,8 +59,8 @@
   Arabic, Japanese, Korean and Hindi; one Hindi sentence was tried and came out right. Speech in a language it
   does not have comes out as words that mean nothing (Tamil, tried, was written as Hindi). Music, noise and
   silence give no text.
-- Videos (`video` on): MP4, MOV and M4V, and on Linux and Windows also MKV, WebM, AVI, WMV, MPEG and 3GP, which
-  the Mac's own decoder does not read. A frame is taken for every five seconds, from the key frames of the video
+- Videos (`video` on): MP4, MOV and M4V, and MKV, WebM, AVI, WMV, MPEG and 3GP. A Mac decodes the last six with
+  ffmpeg, as its own decoder does not read them. A frame is taken for every five seconds, from the key frames of the video
   only, which is what keeps a long film quick to go through; a frame that shows what the one before it shows is
   passed over, so a talk with slides costs a picture for each slide. What happens between two frames, and text
   on screen, is not read. The sound is read as a recording is, with the same limits. A result shows the moment

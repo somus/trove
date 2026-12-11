@@ -22,7 +22,7 @@ export async function config(rest: string[]): Promise<void> {
     const { set, inForce } = await e.getIndexing()
     if (action === undefined) {
       const mark = (changed: boolean) => (changed ? '*' : ' ')
-      const download = `a 555 MB download${process.platform === 'darwin' ? '' : ` and ffmpeg, ${process.platform === 'win32' ? 178 : 59} MB`}`
+      const download = `a 555 MB download and ffmpeg, ${process.platform === 'darwin' ? 19 : process.platform === 'win32' ? 178 : 59} MB`
       const list = (k: ListKey) => {
         const [group, name] = k.split('.') as [string, string]
         return `${mark((set as Lists)[group]?.[name] !== undefined)} ${k.padEnd(23)} ${(inForce as unknown as Lists)[group]![name]!.map((x) => clean(x)).join(', ') || 'none'}`

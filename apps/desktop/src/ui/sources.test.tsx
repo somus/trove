@@ -76,7 +76,7 @@ describe('sources view', () => {
     await until(() => m.exists('audio-offer'), (shown) => !shown)
     expect(m.engine.indexing).toEqual({ pictures: false, audio: true })
     await until(() => m.exists('video-offer'), Boolean)
-    expect(await m.text('video-offer')).toContain('The same download as for recordings')
+    expect(await m.text('video-offer')).toContain('The same downloads as for recordings')
     await click(m, 'video-later')
     await until(() => m.exists('video-offer'), (shown) => !shown)
     expect(m.engine.indexing).toEqual({ pictures: false, audio: true, video: false })
@@ -345,7 +345,7 @@ describe('sources view', () => {
     await click(m, 'indexing-audio')
     await until(async () => m.engine.indexing.audio, (on) => on === true)
     await until(() => m.text('indexing-transcripts-state'), (s) => s.includes('1.0 GB'))
-    expect(await m.text('indexing-video-state')).toContain('The same download as for recordings')
+    expect(await m.text('indexing-video-state')).toContain('The same downloads as for recordings')
 
     // The shared download is said once, and the speech model is said to come after it.
     engine.indexing = { pictures: true, audio: true, video: true, transcripts: true }

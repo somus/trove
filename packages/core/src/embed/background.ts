@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createEmbedder, EmbedderUnavailableError, type ManagedEmbedder } from './embedder.ts'
 import { downloadProgress, ENCODERS_FILE, ensureEncoders, ensureFfmpeg, ensureModel, ensureSpeech, ffmpegFile, ffmpegPath, findEncoders, findSpeech, MODEL_ID, type PinnedFile, SPEECH_FILES, type SpeechFiles } from './model.ts'
 import { createTranscriber } from './transcriber.ts'
-import { needsFfmpeg } from '../extract/audio.ts'
+import { usesFfmpeg } from '../extract/audio.ts'
 import type { Embedder, MediaStatus, Transcriber } from '../types.ts'
 
 /** Wait between model download attempts after a failure (offline first run). */
@@ -134,13 +134,13 @@ export function backgroundEmbedder(dataDir: string, log: (line: string) => void,
   const missing = (files: Array<PinnedFile | null>) => files.filter((f): f is PinnedFile => f !== null && !existsSync(join(modelsDir, f.name)))
   /** The kinds of file that are read with the embedding model's own encoders. Transcripts are made from those that are. */
   const anyWanted = () => wanted.pictures || wanted.audio || wanted.video
-  const ffmpegWanted = () => anyWanted() && needsFfmpeg() && !ffmpegHere
+  const ffmpegWanted = () => anyWanted() && usesFfmpeg() && !ffmpegHere
   /** What is said is written down from the recordings and videos that are read: with neither read, there is nothing to. */
   const transcribed = () => wanted.transcripts && (wanted.audio || wanted.video)
   const speechWanted = () => transcribed() && !speech
   /**
    * Says which of pictures and recordings are to be read. What they need is fetched first if it is not here: the
-   * encoders for any of them, and an ffmpeg where the system has no decoder. `onMedia` says when something arrived.
+   * encoders for any of them, and an ffmpeg for what the system has no decoder for. `onMedia` says when something arrived.
    */
   async function setMedia(want: Record<MediaKind, boolean>): Promise<void> {
     wanted = { pictures: want.pictures, audio: want.audio, video: want.video, transcripts: want.transcripts }

@@ -3,8 +3,9 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { nativeDir } from '../paths.ts'
 import { createExtractor, Unreadable } from './extractor.ts'
-import { FfmpegAudio, SystemAudio } from './audio.ts'
-import { FfmpegVideo, SystemVideo, videoFrames, type VideoReader } from './video.ts'
+import { EitherAudio, FfmpegAudio, SYSTEM_MEDIA, SystemAudio } from './audio.ts'
+import { sandboxed } from './sandbox.ts'
+import { EitherVideo, FfmpegVideo, SystemVideo, videoFrames, type VideoReader } from './video.ts'
 
 const fixtures = join(import.meta.dir, '..', '..', 'test-fixtures')
 const film = join(fixtures, 'sample-film.mp4')
@@ -75,3 +76,35 @@ for (const [name, video, audio] of [
     })
   })
 }
+
+describe('a Mac with a fetched ffmpeg', () => {
+  const video = new EitherVideo(new SystemVideo('helper'), new FfmpegVideo('ffmpeg'))
+  const audio = new EitherAudio(new SystemAudio('helper'), new FfmpegAudio('ffmpeg'), SYSTEM_MEDIA)
+
+  test('the system decodes the videos it reads, and ffmpeg the other kinds', () => {
+    expect(video.command('/films/a.MOV', 0)[0]).toBe('helper')
+    expect(video.command('/films/a.avi', 0)[0]).toBe('ffmpeg')
+    expect(video.command('/films/a.mkv', 5, 256)[0]).toBe('ffmpeg')
+    expect([...video.exts]).toEqual(expect.arrayContaining(['mp4', 'avi', 'mkv', 'webm', 'wmv']))
+  })
+
+  test('the sound of a video is decoded by what decodes the video', () => {
+    expect(audio.command('/films/a.mp4', 0)[0]).toBe('helper')
+    expect(audio.command('/films/a.avi', 0)[0]).toBe('ffmpeg')
+    expect(audio.command('/sound/a.m4a', 0)[0]).toBe('helper')
+    expect(audio.command('/sound/a.ogg', 0)[0]).toBe('ffmpeg')
+    // A video is not a recording: only its sound is asked for here.
+    expect(audio.exts.has('avi')).toBe(false)
+  })
+
+  // In the sandbox it runs in there: it reads the file and writes to its output, which is all it is let do.
+  test.skipIf(!existsSync(helper) || !ffmpeg)('an AVI comes back as its frames and the windows of its sound', async () => {
+    const through = sandboxed()
+    const readers = { video: new EitherVideo(new SystemVideo(helper), new FfmpegVideo(ffmpeg!, through)), audio: new EitherAudio(new SystemAudio(helper), new FfmpegAudio(ffmpeg!, through), SYSTEM_MEDIA) }
+    const r = (await createExtractor(readers).extract(join(fixtures, 'sample-film.avi'), { kind: 'video', ext: 'avi', mode: 'video' }))!
+    expect((await Array.fromAsync(r.frames!(0))).map((f) => f.start)).toEqual([0, 10])
+    expect((await Array.fromAsync(r.sound!(0))).map((w) => w.start)).toEqual([0])
+    // And the film the system reads still goes to the system.
+    expect(await starts(readers.video, 0, film)).toEqual([0, 10])
+  })
+})

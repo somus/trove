@@ -21,6 +21,12 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build:native
       - run: bun run typecheck
+      # The ffmpeg a Mac fetches for the kinds of video it does not read, fetched the same way and put on the PATH,
+      # where the tests of that path look for it.
+      - name: Fetch ffmpeg
+        run: |
+          TROVE_DATA_DIR="$RUNNER_TEMP/trove-data" bun packages/cli/scripts/fetch-media-models.ts "$RUNNER_TEMP/ffmpeg-bin" ffmpeg
+          echo "$RUNNER_TEMP/ffmpeg-bin" >> "$GITHUB_PATH"
       - run: bun run test
 
   linux:
