@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.4
 
 - After an update installed by itself on a Mac with the panel open, neither the panel nor the daemon was
   running: the panel that the update opened took the daemon's setting for which native library to load,
