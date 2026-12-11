@@ -9,7 +9,9 @@ afterEach(() => dir && rmSync(dir, { recursive: true, force: true }))
 const temp = () => (dir = mkdtempSync(join(tmpdir(), 'trove-login-')))
 
 describe('starting at sign-in', () => {
-  it('on a Mac writes a LaunchAgent that starts this copy of the app without its panel, and takes it away again', () => {
+  // The Mac's is told by the path of the app, with the slashes of a Mac: not something to make up on Windows.
+  const onMac = it.skipIf(process.platform === 'win32')
+  onMac('on a Mac writes a LaunchAgent that starts this copy of the app without its panel, and takes it away again', () => {
     const home = temp()
     const bin = join(home, 'Apps & more', 'Trove.app', 'Contents', 'MacOS')
     mkdirSync(bin, { recursive: true })
@@ -32,7 +34,7 @@ describe('starting at sign-in', () => {
     }
   })
 
-  it('on a Mac an agent for a copy of the app that is elsewhere does not count, and a run from source has nothing to turn on', () => {
+  onMac('on a Mac an agent for a copy of the app that is elsewhere does not count, and a run from source has nothing to turn on', () => {
     const home = temp()
     const bin = join(home, 'Trove.app', 'Contents', 'MacOS')
     mkdirSync(bin, { recursive: true })
