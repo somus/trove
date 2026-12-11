@@ -63,7 +63,7 @@ becomes() {
 cleanup() { :; }
 log() { :; }
 data="$work/data"
-trap 's=$?; [ $s = 0 ] && [ $fail = 0 ] || log; cleanup; kill $server 2>/dev/null || true; rm -rf "$work"; exit $(( s ? s : fail ))' EXIT
+trap 's=$?; [ $s = 0 ] && [ $fail = 0 ] || log; cleanup; kill $server 2>/dev/null && wait $server 2>/dev/null || true; rm -rf "$work"; exit $(( s ? s : fail ))' EXIT
 
 case $os in
 linux)
