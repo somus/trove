@@ -95,6 +95,13 @@ without it:
 | ffmpeg (Linux, Windows) | on the `PATH` | picture, audio, video and thumbnail tests |
 | The native helpers (macOS) | `bun run build:native` | extraction, volumes, thumbnails |
 
+What an installed Trove does is tested on the built archives, in CI: `test-linux.sh` and `test-windows.sh` install
+one and search with it, and `packages/cli/scripts/test-update.sh` installs an older build of the checkout and has
+it update itself to the checkout's own archive, served in place of GitHub's release (`TROVE_RELEASE_URL` names
+where a Trove asks for the latest release). The update test replaces the Trove of the user it runs as, so it
+refuses to run without `CI` set. It runs for pull requests that touch the updater or an installer, and in the
+release workflow before anything is published.
+
 ## Search quality
 
 A change to ranking, the query parser or extraction is judged on the evals, not by eye:

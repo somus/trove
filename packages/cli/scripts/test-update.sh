@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Does a Trove that learns of a newer release install it by itself? Builds this checkout once more as version 0.0.1,
+# installs that the way a user would, and gives it this checkout's own archive as the latest release (through
+# serve-release.ts, which stands in for GitHub). It passes when the daemon runs again as this checkout's version
+# without a command having been given. On macOS the panel is open meanwhile and must come back as the new one.
+#   test-update.sh        after build-linux.sh (x64 or arm64, glibc), build-windows.sh, or `bun run package` on macOS
+# It installs over the Trove of the user it runs as and removes it at the end, so it only runs where CI is set.
+# Linux needs the systemd of a user session: the daemon is its service there, which is what an update has to survive.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/../../.." && pwd)
+[ -n "${CI:-}" ] || { echo "this replaces and then removes the Trove installed for this user: run it in CI, or with CI=1 on a machine without one" >&2; exit 2; }
+version=$(sed -n "s/^export const VERSION = '\(.*\)'$/\1/p" "$repo/packages/core/src/version.ts")
+arch=$([ "$(uname -m)" = x86_64 ] && echo x64 || echo arm64)
+case "$(uname -s)" in
+Darwin) os=mac asset=Trove-macos-arm64.zip ;;
+Linux) os=linux asset=trove-linux-$arch.tar.gz ;;
+MINGW*) os=windows asset=trove-windows-x64.zip ;;
+*) echo "no update test for $(uname -s)" >&2; exit 2 ;;
+esac
+# A short path: the daemon's socket is in the data folder on macOS, and a socket's path is at most 104 bytes.
+work=$(mktemp -d /tmp/trove-up.XXXXXX)
+# As the system names it: /tmp is a link on macOS, and a running program is listed by where it really is.
+work=$(cd "$work" && pwd -P)
+mkdir "$work/new" "$work/old"
+
+# The archive as the release workflow names it. On macOS that is the app, zipped.
+archive() {
+  if [ $os = mac ]; then ditto -c -k --keepParent "$repo/apps/desktop/dist/Trove.app" "$1/$asset"; else cp "$repo/dist/$asset" "$1/$asset"; fi
+}
+build() {
+  case $os in
+  mac) (cd "$repo/apps/desktop" && TROVE_SIGN_IDENTITY=${TROVE_SIGN_IDENTITY:--} bun run package) ;;
+  linux) bash "$repo/packages/cli/scripts/build-linux.sh" "$arch" gnu ;;
+  windows) bash "$repo/packages/cli/scripts/build-windows.sh" ;;
+  esac
+}
+[ -e "$repo/dist/$asset" ] || [ -d "$repo/apps/desktop/dist/Trove.app" ] || { echo "nothing is built: build this checkout first" >&2; exit 2; }
+archive "$work/new"
+# The same code under an older version. The build of this checkout is put back after, for what runs next.
+cp "$repo/packages/core/src/version.ts" "$work/version.ts"
+sed "s/^export const VERSION = .*/export const VERSION = '0.0.1'/" "$work/version.ts" > "$repo/packages/core/src/version.ts"
+build >/dev/null 2>&1 || { cp "$work/version.ts" "$repo/packages/core/src/version.ts"; echo "the build as 0.0.1 failed" >&2; exit 1; }
+cp "$work/version.ts" "$repo/packages/core/src/version.ts"
+archive "$work/old"
+if [ $os = mac ]; then rm -rf "$repo/apps/desktop/dist/Trove.app" && ditto -x -k "$work/new/$asset" "$repo/apps/desktop/dist"; else cp "$work/new/$asset" "$repo/dist/$asset"; fi
+
+bun "$repo/packages/cli/scripts/serve-release.ts" "$work/new" "$version" > "$work/address" &
+server=$!
+for _ in $(seq 1 50); do [ -s "$work/address" ] && break; sleep 0.2; done
+url=$(cat "$work/address")
+[ -n "$url" ] || { echo "the stand-in for the release did not start" >&2; exit 1; }
+
+fail=0
+ok() { echo "ok    $1"; }
+bad() { echo "FAIL  $1"; fail=1; }
+# The version the daemon says it is, or nothing when none answers. `status` starts no daemon.
+running() { "$trove" status 2>/dev/null | sed -n '1s/^trove \([^ ]*\) .*/\1/p' | tr -d '\r'; }
+# Waits for a daemon of this version.
+becomes() {
+  for _ in $(seq 1 "${2:-90}"); do [ "$(running)" = "$1" ] && return 0; sleep 2; done
+  return 1
+}
+cleanup() { :; }
+log() { :; }
+data="$work/data"
+trap 's=$?; [ $s = 0 ] && [ $fail = 0 ] || log; cleanup; kill $server 2>/dev/null || true; rm -rf "$work"; exit $(( s ? s : fail ))' EXIT
+
+case $os in
+linux)
+  export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+  # A runner's user has no session until it is told to keep one.
+  systemctl --user show-environment >/dev/null 2>&1 || { sudo loginctl enable-linger "$(id -un)"; for _ in $(seq 1 30); do systemctl --user show-environment >/dev/null 2>&1 && break; sleep 1; done; }
+  systemctl --user show-environment >/dev/null 2>&1 || { echo "no systemd user session here" >&2; exit 2; }
+  trove="$HOME/.local/lib/trove/trove"
+  data="${XDG_DATA_HOME:-$HOME/.local/share}/trove"
+  log() { journalctl --user -u trove.service --no-pager -n 40 2>/dev/null || true; }
+  cleanup() { "$work/old/linux-$arch/install.sh" --remove >/dev/null 2>&1 || true; systemctl --user unset-environment TROVE_RELEASE_URL || true; }
+  # The service is given the address: it has the environment of the user's systemd, not of this shell.
+  systemctl --user set-environment TROVE_RELEASE_URL="$url"
+  tar -xzf "$work/old/$asset" -C "$work/old"
+  "$work/old/linux-$arch/install.sh" >/dev/null
+  becomes 0.0.1 30 || bad "the daemon of 0.0.1 did not start"
+  before=$(systemctl --user show -p MainPID --value trove.service)
+  "$trove" update --check | head -1
+  if becomes "$version"; then ok "the daemon runs as $version"; else bad "the daemon does not run as $version (it says: $(running))"; fi
+  [ "$(systemctl --user is-active trove.service)" = active ] && ok "the service is active" || bad "the service is $(systemctl --user is-active trove.service || true)"
+  [ "$(systemctl --user show -p MainPID --value trove.service)" != "$before" ] && ok "it is a new daemon" || bad "the daemon is the one from before"
+  journalctl --user -u trove.service --no-pager 2>/dev/null | grep -q "was not installed by itself" && bad "the daemon says the release was not installed" || ok "the installer ran to its end"
+  ;;
+mac)
+  export TROVE_DATA_DIR="$data"
+  app="$work/app/Trove.app"
+  trove="$app/Contents/MacOS/trove"
+  log() { tail -40 "$data/trove.log" 2>/dev/null || true; cat "$data/update.log" 2>/dev/null || true; }
+  panels() { pgrep -f "^$app/Contents/MacOS/trove-app( |\$)" || true; }
+  cleanup() { pkill -f "^$app/Contents/MacOS/trove-app( |\$)" || true; "$trove" stop >/dev/null 2>&1 || true; launchctl unsetenv TROVE_RELEASE_URL; launchctl unsetenv TROVE_DATA_DIR; }
+  # An app that `open` starts has the environment of the user's session, not of this shell: the panel, and the one
+  # the installer opens after.
+  launchctl setenv TROVE_RELEASE_URL "$url"
+  launchctl setenv TROVE_DATA_DIR "$TROVE_DATA_DIR"
+  mkdir "$work/app" && ditto -x -k "$work/old/$asset" "$work/app"
+  # The panel starts the daemon, as it does for a user: the installer that the daemon starts is its descendant.
+  open "$app" --args --hidden
+  becomes 0.0.1 30 || bad "the panel of 0.0.1 did not start its daemon"
+  before=$(panels)
+  [ -n "$before" ] || bad "the panel of 0.0.1 is not running"
+  "$trove" update --check | head -1
+  if becomes "$version"; then ok "the daemon runs as $version"; else bad "the daemon does not run as $version (it says: $(running))"; fi
+  for _ in $(seq 1 15); do after=$(panels); [ -n "$after" ] && [ "$after" != "$before" ] && break; sleep 2; done
+  if [ -z "$after" ]; then bad "no panel runs after the update"; elif [ "$after" = "$before" ]; then bad "the panel of 0.0.1 is still the one running"; else ok "the panel was opened again"; fi
+  ;;
+windows)
+  export TROVE_DATA_DIR
+  TROVE_DATA_DIR=$(cygpath -w "$data")
+  trove="$(cygpath "$LOCALAPPDATA")/Programs/trove/trove.exe"
+  log() { tail -40 "$data/trove.log" 2>/dev/null || true; cat "$data/update.log" "$data"/update/*/install.log 2>/dev/null | tr -d '\0' || true; }
+  daemons() { tasklist //FO CSV //NH 2>/dev/null | grep -ci '^"trove.exe"' || true; }
+  cleanup() { "$trove" stop >/dev/null 2>&1 || true; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/old/windows-x64/install.ps1")" -Remove >/dev/null 2>&1 || true; }
+  export TROVE_RELEASE_URL="$url"
+  (cd "$work/old" && /c/Windows/System32/tar.exe -xf "$asset")
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/old/windows-x64/install.ps1")" >/dev/null
+  # As at sign-in: a command that needs the daemon starts it.
+  "$trove" sources >/dev/null
+  becomes 0.0.1 30 || bad "the daemon of 0.0.1 did not start"
+  "$trove" update --check | head -1
+  if becomes "$version"; then ok "the daemon runs as $version"; else bad "the daemon does not run as $version (it says: $(running))"; fi
+  [ "$(daemons)" = 1 ] && ok "one daemon runs" || bad "$(daemons) daemons run"
+  ;;
+esac
+# Nothing of the download stays but, on Windows, what the installer said.
+left=$(find "$data/update" -type f ! -name install.log ! -name install.run.ps1 2>/dev/null | head -3 || true)
+[ -z "$left" ] && ok "the download is gone" || bad "left behind: $left"
+exit $fail
