@@ -23,9 +23,7 @@ const panelPattern = (path: string) => `^${path.replace(/[.*+?^${}()|[\]\\]/g, '
 
 /** Closes the panel when it is open, and says whether it was, so it can be opened again as the new version. */
 async function closePanel(path: string): Promise<boolean> {
-  // The pkill of macOS leaves out its own ancestors unless told not to, and the panel is one: it started the daemon
-  // that started this command, or this command itself.
-  const proc = Bun.spawn(['pkill', ...(process.platform === 'darwin' ? ['-a'] : []), '-f', panelPattern(path)], { stdout: 'ignore', stderr: 'ignore' })
+  const proc = Bun.spawn(['pkill', '-f', panelPattern(path)], { stdout: 'ignore', stderr: 'ignore' })
   return (await proc.exited) === 0
 }
 
@@ -139,40 +137,33 @@ async function installLinux(lib: string, archive: string, work: string): Promise
 
 /**
  * Windows does not let a running program be written over, and this is one: the installer is started on its own,
- * waits for this command to end, and writes what it did to a log. `background`: as in installMac.
+ * waits for this command to end, and writes what it did to a log.
  */
-async function installWindows(dest: string, archive: string, work: string, background: boolean): Promise<string> {
+function installWindows(dest: string, archive: string, work: string): string {
   const unpacked = join(work, 'unpacked')
   rmSync(unpacked, { recursive: true, force: true })
   mkdirSync(unpacked, { recursive: true })
-  // The tar that comes with Windows reads zips. It is named in full: a trove started from Git Bash would find
-  // that shell's tar first, which does not.
-  const tar = Bun.spawnSync([join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), '-xf', archive, '-C', unpacked])
+  // The tar that comes with Windows reads zips.
+  const tar = Bun.spawnSync(['tar', '-xf', archive, '-C', unpacked])
   if (tar.exitCode !== 0) throw new Error(`unpacking the release failed (exit ${tar.exitCode})`)
   const [folder] = readdirSync(unpacked)
   const installer = join(unpacked, folder ?? '', 'install.ps1')
   if (!existsSync(installer)) throw new Error('the release has no install.ps1 in it')
   const log = join(work, 'install.log')
-  const inner = (s: string) => s.replaceAll("'", "''")
-  const quoted = (s: string) => `'${inner(s)}'`
-  const app = join(dest, 'trove-app.exe')
-  // The daemon is started as it is at sign-in (see install-windows.ps1).
-  const again = background
-    ? `if ($panel) { Start-Process ${quoted(app)} -ArgumentList '--hidden' } else { Start-Process conhost.exe -WindowStyle Hidden -ArgumentList '--headless "${inner(join(dest, 'trove.exe'))}" sources' }`
-    : `if ($panel) { Start-Process ${quoted(app)} }`
-  // What was downloaded goes once it is installed; the log stays.
-  // In a file, with the mark that has Windows PowerShell read it as UTF-8: a path may have any letter in it.
-  const script = join(work, 'install.run.ps1')
-  writeFileSync(
-    script,
-    `\ufeff${[`$panel = [bool](Get-Process trove-app -ErrorAction SilentlyContinue)`, `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue`, `& ${quoted(installer)} *> ${quoted(log)}`, again, `Remove-Item -Recurse -Force ${quoted(unpacked)}, ${quoted(archive)} -ErrorAction SilentlyContinue`].join('\r\n')}\r\n`,
-  )
-  // PowerShell does not run without a console, which is what a detached start leaves it. So one with a hidden
-  // console starts the one that stays, in a hidden window of its own, and ends.
-  const start = `Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File "${inner(script)}"'`
-  const proc = Bun.spawn(['powershell.exe', '-NoProfile', '-Command', start], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', windowsHide: true })
-  const code = await proc.exited
-  if (code !== 0) throw new Error(`starting the installer failed (exit ${code})`)
+  const quoted = (s: string) => `'${s.replaceAll("'", "''")}'`
+  const script = [
+    `$panel = [bool](Get-Process trove-app -ErrorAction SilentlyContinue)`,
+    `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue`,
+    `& ${quoted(installer)} *> ${quoted(log)}`,
+    `if ($panel) { Start-Process ${quoted(join(dest, 'trove-app.exe'))} }`,
+  ].join('; ')
+  Bun.spawn(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', script], {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'ignore',
+    windowsHide: true,
+    detached: true,
+  }).unref()
   return log
 }
 
@@ -214,7 +205,7 @@ async function install(background = false): Promise<void> {
     writeFileSync(join(trovePaths().dataDir, UPDATED_FILE), JSON.stringify({ version: release.version, url: release.url }), { mode: 0o600 })
   }
   if (where.kind === 'windows') {
-    const log = await installWindows(where.dest, archive, work, background)
+    const log = installWindows(where.dest, archive, work)
     console.log(`trove ${release.version} is downloaded and is being installed. What the installer did is written to ${log}`)
     return
   }
