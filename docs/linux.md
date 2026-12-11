@@ -16,6 +16,9 @@ trove search <query>
 trove get <ref> --to <folder>
 ```
 
+The service starts the daemon when you sign in; `trove config set startAtLogin off` turns that off, and the
+daemon then starts with the first `trove` command.
+
 On a desktop, the panel is in the launcher as Trove. Nothing of it runs between uses: it is a window that
 closes when dismissed, and the daemon holds the index. To summon it with a key, add a custom shortcut in
 the desktop's keyboard settings that runs `trove-app --toggle`: it closes the open panel or opens one, on

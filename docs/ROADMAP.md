@@ -25,7 +25,7 @@ whether trove ships its own OAuth client or asks you to bring one.
 
 ### Signed installers
 
-- A notarised Mac app in a disk image, started at login.
+- A notarised Mac app in a disk image.
 - Packages for Linux (`.deb`, and a repository) and an installer for Windows in place of the archives
   and their scripts.
 - A Mac build for Intel is not planned.

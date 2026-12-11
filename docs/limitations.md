@@ -77,6 +77,6 @@
   and 41% on 16 of Tamil books, most of them in old type (11%).
 - A scan indexed while OCR was off (`trove config set ocr off`) is marked, and is read again when OCR is turned on.
 - Ranking constants are not tuned on real user data; see [ARCHITECTURE.md](ARCHITECTURE.md) for known weak spots.
-- No login item: start the app yourself. The global hotkey needs no permission, but the UI has only
+- The global hotkey needs no permission, but the UI has only
   been verified with GPUIX automation, not by a person at the keyboard.
 

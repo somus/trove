@@ -12,7 +12,7 @@
 import { useSyncExternalStore } from 'react'
 import { render } from '@gpuix/react'
 
-import { stopQuickLook, systemActions } from './actions'
+import { type Actions, stopQuickLook, systemActions } from './actions'
 import { getEngine } from './engine-client'
 import { usualFolders } from './folders'
 import { HotkeyHelper, type HelperEvent } from './helper'
@@ -91,6 +91,7 @@ function onHelperEvent(e: HelperEvent) {
   switch (e.type) {
     case 'ready':
       lastScreen = e.screen
+      sayLogin()
       if (!forcedTheme) setState({ appearance: e.dark ? 'dark' : 'light' })
       setState({ hotkey: { ...state.hotkey, registered: e.hotkeyRegistered } })
       if (!e.hotkeyRegistered) log(`hotkey ${state.hotkey.label} could not be registered`)
@@ -114,6 +115,17 @@ function onHelperEvent(e: HelperEvent) {
       break
     case 'togglePause':
       setState({ pauseToggle: state.pauseToggle + 1 })
+      break
+    case 'toggleLogin':
+      try {
+        actions.login.set(!actions.login.state())
+      } catch (err) {
+        console.error('[trove] start at login:', err)
+        sayLogin()
+      }
+      break
+    case 'menu':
+      sayLogin()
       break
     case 'hotkeyRegistered':
       setState({ hotkey: { ...state.hotkey, registered: e.ok } })
@@ -204,13 +216,25 @@ async function runBench() {
 
 const setView = (view: View) => setState({ view })
 const onPausedChange = (paused: boolean) => helper.send({ cmd: 'setPaused', paused })
+/** The menu shows what is so: it is told when it opens, and when the panel or the menu changes it. */
+const sayLogin = () => helper.send({ cmd: 'setLogin', on: systemActions.login.state() })
+const actions: Actions = {
+  ...systemActions,
+  login: {
+    state: systemActions.login.state,
+    set(on) {
+      systemActions.login.set(on)
+      sayLogin()
+    },
+  },
+}
 
 function Root() {
   const s = useSyncExternalStore(subscribe, () => state)
   return (
     <App
       connect={getEngine}
-      actions={systemActions}
+      actions={actions}
       appearance={s.appearance}
       glass={MAC}
       summon={s.summon}

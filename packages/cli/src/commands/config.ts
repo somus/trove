@@ -1,3 +1,4 @@
+import { loginItem } from '@trove/core/login'
 import { AUDIO_PACE, indexingInForce, SPEECH_PACE, VIDEO_PACE } from '@trove/core/settings'
 import { clean } from '../format.ts'
 import { UsageError, withEngine } from './shared.ts'
@@ -18,6 +19,16 @@ export async function config(rest: string[]): Promise<void> {
     if (v !== 'on' && v !== 'off') throw new UsageError('the value is on or off')
     return v === 'on'
   }
+  // Whether Trove starts at sign-in is the system's to hold, not the daemon's: no daemon is asked.
+  const login = loginItem()
+  const atLogin = process.platform === 'darwin' ? 'at login' : 'when you sign in'
+  if (key === 'startAtLogin') {
+    if (action !== 'set') throw new UsageError('startAtLogin is set on or off: trove config set startAtLogin on')
+    const on = onOff(values[0])
+    if (login.state() === null) throw new Error(`this trove cannot be started ${atLogin}: ${process.platform === 'linux' ? 'it is not installed as a systemd user service' : 'it is not an installed one'}`)
+    login.set(on)
+    return console.log(on ? `Trove starts ${atLogin}.` : `Trove no longer starts ${atLogin}. It starts with the first trove command${process.platform === 'linux' ? '' : ' or when the app is opened'}.`)
+  }
   return withEngine(async (e) => {
     const { set, inForce } = await e.getIndexing()
     if (action === undefined) {
@@ -36,6 +47,9 @@ export async function config(rest: string[]): Promise<void> {
           `${mark(set.gentle !== undefined)} gentle        ${(inForce.gentle ? 'on' : 'off').padEnd(10)} rest between batches: half the speed, a cooler machine`,
           `${mark(set.slowWhenWarm !== undefined)} slowWhenWarm  ${(inForce.slowWhenWarm ? 'on' : 'off').padEnd(10)} rest between batches while the machine is warm`,
           `${mark(set.ocr !== undefined)} ocr           ${(inForce.ocr ? 'on' : 'off').padEnd(10)} read scanned PDF pages, and the text in pictures while pictures is on`,
+          '',
+          'When Trove starts',
+          `  startAtLogin  ${(login.state() === null ? 'no' : login.state() ? 'on' : 'off').padEnd(10)} start ${atLogin}${login.state() === null ? ': not for this trove, which is not an installed one' : ''}`,
           '',
           'What is read',
           `${mark(set.pictures !== undefined)} pictures      ${(inForce.pictures ? 'on' : 'off').padEnd(10)} find pictures by what they show and the text in them (${download}, and about 1.2 GB of memory while pictures are read)`,
@@ -86,7 +100,7 @@ export async function config(rest: string[]): Promise<void> {
           const [from, to] = (value ?? '').split('-')
           next.hours = { from: from ?? '', to: to ?? '' }
         }
-      } else throw new UsageError(`${key ?? 'no key'}: the keys are onBattery, pauseWhenHot, hours, gentle, slowWhenWarm, ocr, pictures, audio, video, transcripts, exclude.hidden (lists are changed with add and remove)`)
+      } else throw new UsageError(`${key ?? 'no key'}: the keys are onBattery, pauseWhenHot, hours, gentle, slowWhenWarm, ocr, pictures, audio, video, transcripts, startAtLogin, exclude.hidden (lists are changed with add and remove)`)
     } else if (action === 'add' || action === 'remove') {
       const [group, name] = listOf(key)
       if (!values.length) throw new UsageError(usage)

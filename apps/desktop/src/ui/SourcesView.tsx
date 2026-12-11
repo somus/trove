@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { keys, MACHINE, mod } from '../platform'
+import { AT_LOGIN, keys, MAC, MACHINE, mod } from '../platform'
 import type { KeyEvent } from '@gpuix/react'
 import type { Context, HistoryStatus, SourceStatus } from '@trove/core/types'
 import type { UpdateStatus } from '@trove/core/update'
@@ -67,6 +67,21 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   }
 
   const fail = (e: unknown) => onNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
+
+  /** Whether Trove starts at sign-in, read when Settings opens: the menu or a command may have changed it. Null where this run cannot be. */
+  const [startsAtLogin, setStartsAtLogin] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (tab === 'settings') setStartsAtLogin(actions.login.state())
+  }, [tab, actions])
+  const toggleLogin = () => {
+    try {
+      actions.login.set(!startsAtLogin)
+      onNotice({ text: startsAtLogin ? `Trove no longer starts ${AT_LOGIN}` : `Trove starts ${AT_LOGIN}`, tone: 'info' })
+    } catch (e) {
+      fail(e)
+    }
+    setStartsAtLogin(actions.login.state())
+  }
   const [updates, setUpdates] = useState<UpdateStatus | null>(null)
   const [installing, setInstalling] = useState(false)
   // Read again when the daemon's daily check finds a release.
@@ -264,6 +279,17 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
 
           <SectionTitle t={t} title="Never read" detail="Files listed by name whose contents stay closed, such as keys and password exports." />
           <Card t={t}>{ix?.unread}</Card>
+
+          {startsAtLogin !== null && (
+            <>
+              <SectionTitle t={t} title="Startup" />
+              <Card t={t}>
+                <SettingRow t={t} title={`Start Trove ${AT_LOGIN}`} detail={MAC ? 'It waits in the menu bar without showing this panel, and indexing carries on.' : 'Its daemon starts, so indexing carries on and a search answers at once.'}>
+                  <Switch t={t} testId="login-toggle" label={`Start Trove ${AT_LOGIN}`} checked={startsAtLogin} onToggle={toggleLogin} />
+                </SettingRow>
+              </Card>
+            </>
+          )}
 
           <SectionTitle t={t} title="Shortcut" />
           <Card t={t}>

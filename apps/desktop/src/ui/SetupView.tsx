@@ -11,7 +11,7 @@ import { NOT_ALLOWED, type MediaStatus } from '@trove/core/types'
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
 import { formatSize } from '../format'
-import { MAC, MACHINE } from '../platform'
+import { AT_LOGIN, MAC, MACHINE } from '../platform'
 import { TYPE, type Theme } from '../theme'
 import type { HotkeyInfo } from './App'
 import { Badge, Button, Card, Checkbox, ProgressBar, SettingRow, StatusDot, Switch } from './components'
@@ -48,6 +48,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onChangeHotkey, summon, onDone }: Props) {
   const [step, setStep] = useState(0)
+  /** Whether Trove is to start at sign-in, asked on the last step and done as setup is finished. Null where this run cannot be. */
+  const [atLogin, setAtLogin] = useState<boolean | null>(() => (actions.login.state() === null ? null : true))
   const [rows, setRows] = useState<Row[]>(() => folders.map((f) => ({ ...f, on: true, excluded: [] })))
   /** The folders that are sources already, and the source of each: going back and on again does not add them twice. */
   const [added, setAdded] = useState<Record<string, number>>({})
@@ -145,7 +147,14 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
     else if (step === 1) {
       shownBefore.current = summon
       setStep(2)
-    } else onDone()
+    } else {
+      try {
+        if (atLogin !== null && atLogin !== actions.login.state()) actions.login.set(atLogin)
+      } catch (e) {
+        return setError(message(e))
+      }
+      onDone()
+    }
   }
 
   const onKeyDown = (event: KeyEvent) => {
@@ -245,6 +254,16 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
       ...(onChangeHotkey && hotkey
         ? [sentence(tried ? 'The shortcut works.' : hotkey.registered ? `Try it: press ${hotkey.label} to hide Trove, and again to bring it back.` : `Another app holds ${hotkey.label}. Choose a different one.`, { color: tried ? t.ok : t.secondary, testId: 'setup-try' })]
         : []),
+      ...(atLogin !== null
+        ? [
+            <Card t={t}>
+              <SettingRow t={t} title={`Start Trove ${AT_LOGIN}`} detail={MAC ? 'It waits in the menu bar, and the shortcut works from then on.' : 'Its daemon starts, so indexing carries on and a search answers at once.'}>
+                <Switch t={t} testId="setup-login" label={`Start Trove ${AT_LOGIN}`} checked={atLogin} onToggle={() => setAtLogin(!atLogin)} />
+              </SettingRow>
+            </Card>,
+          ]
+        : []),
+      ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
       sentence(`Next is the search itself, with a few searches to try over what Trove has read so far${hasSources ? '' : ', once there is a folder'}.`, { color: t.tertiary }),
     ]
   }

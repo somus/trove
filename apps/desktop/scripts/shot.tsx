@@ -236,7 +236,7 @@ for (const appearance of ['dark', 'light'] as const) {
     run: async (m) => {
       await m.app.getByTestId('tab-settings').click()
       await until(() => m.exists('update-state'), Boolean)
-      for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+      for (let i = 0; i < 3; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
     },
   })
 }

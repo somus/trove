@@ -103,6 +103,11 @@ describe('trove against a running daemon', () => {
     expect(shown).toContain('  unread.extensions       pem, key, p12')
     expect(shown).toContain('  hours         any time')
     expect(shown).toContain('  pictures      off')
+    // A run from source is not an install that the system can start.
+    expect(shown).toContain('  startAtLogin  no ')
+    const login = await trove(['config', 'set', 'startAtLogin', 'on'])
+    expect(login.code).not.toBe(0)
+    expect(login.stderr).toContain('cannot be started')
     expect((await trove(['config', 'set', 'pictures', 'on'])).code).toBe(0)
     expect(lastCall('setIndexing')).toEqual({ pictures: true })
     expect((await trove(['config', 'reset', 'pictures'])).code).toBe(0)

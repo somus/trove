@@ -183,6 +183,25 @@ describe('sources view', () => {
     await until(async () => (await m.engine.updates({})).auto, (on) => !on)
   })
 
+  it('starting at sign-in is a switch in Settings that shows what is so, and is not there for a run that cannot be started', async () => {
+    const m = await setup({ view: 'sources', login: true })
+    await click(m, 'tab-settings')
+    await until(() => m.exists('history-state'), Boolean)
+    for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+    await click(m, 'login-toggle')
+    await until(async () => m.calls.login, (on) => on === false)
+    await click(m, 'login-toggle')
+    await until(async () => m.calls.login, (on) => on === true)
+    await m.close()
+
+    const source = await setup({ view: 'sources', login: null })
+    await click(source, 'tab-settings')
+    await until(() => source.exists('history-state'), Boolean)
+    for (let i = 0; i < 2; i++) await source.app.getByTestId('sources-view').wheel(0, -20000)
+    expect(await source.exists('history-toggle')).toBe(true)
+    expect(await source.exists('login-toggle')).toBe(false)
+  })
+
   it('shows the history, turns it off and clears it', async () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-settings')

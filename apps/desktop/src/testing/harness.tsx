@@ -18,7 +18,7 @@ export const FIXED_NOW = 1795521600
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-export type Calls = { open: string[]; openedAt: Array<number | undefined>; reveal: string[]; copy: string[]; quickLook: string[]; browse: string[]; update: number; setupDone: number; dismiss: number; chooseFolder: number; clipboard: string }
+export type Calls = { open: string[]; openedAt: Array<number | undefined>; reveal: string[]; copy: string[]; quickLook: string[]; browse: string[]; update: number; setupDone: number; dismiss: number; chooseFolder: number; login: boolean | null; clipboard: string }
 
 export async function until<T>(read: () => Promise<T>, ok: (v: T) => boolean, timeoutMs = 4000): Promise<T> {
   const end = Date.now() + timeoutMs
@@ -41,9 +41,11 @@ export async function mount(opts: {
   hotkeyRegistered?: boolean
   /** The folders first-run setup offers. Absent: setup was done before, as in every test that is not about it. */
   setup?: UsualFolder[]
+  /** Whether Trove starts at sign-in as the panel opens. Null: this run cannot be, as one from source. */
+  login?: boolean | null
 } = {}) {
   const engine = opts.engine ?? new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, ...opts.engineOptions })
-  const calls: Calls = { open: [], openedAt: [], reveal: [], copy: [], quickLook: [], browse: [], update: 0, setupDone: 0, dismiss: 0, chooseFolder: 0, clipboard: '' }
+  const calls: Calls = { open: [], openedAt: [], reveal: [], copy: [], quickLook: [], browse: [], update: 0, setupDone: 0, dismiss: 0, chooseFolder: 0, clipboard: '', login: opts.login === undefined ? false : opts.login }
   const actions: Actions = {
     open: async (p, second) => {
       calls.open.push(p)
@@ -56,6 +58,7 @@ export async function mount(opts: {
     quickLook: async (p) => void calls.quickLook.push(p),
     browse: async (url) => void calls.browse.push(url),
     update: async () => void calls.update++,
+    login: { state: () => calls.login, set: (on) => void (calls.login = on) },
   }
   const connect = opts.connect ?? (() => Promise.resolve(engine))
   const chooseFolder = async () => {

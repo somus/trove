@@ -11,6 +11,7 @@ cut down or replaced.
 | `p2p` | The device group, what this device shares, its address | `trove peer`, the app's Devices section |
 | `hotkey`, `history` | The search shortcut; the record of opened results | the app, `trove history` |
 | `checkUpdates` | Whether GitHub is asked once a day for a new release (on at first) | the app, `trove update on \| off` |
+| none: the system holds it | Whether Trove starts when you sign in | the app, `trove config set startAtLogin on \| off` |
 | `autoUpdate` | Whether a release that is found is installed by itself while the panel is off the screen (on at first) | the app, `trove update auto on \| off` |
 
 `trove config` shows the indexing settings in force, with a `*` beside the ones you changed:
@@ -77,6 +78,21 @@ trove read 3 remove Downloads/coco/val2017  # back to their names
 ```
 
 In the app the folder shows under the source's Exclusions button, with Read Anyway, and Undo once it is read.
+
+## Starting when you sign in
+
+Trove can start by itself when you sign in, so indexing carries on and a search answers at once. Setup offers
+it, and it is in the app's Settings and in `trove config set startAtLogin on | off`. `trove config` shows what
+is so. It is not kept in `settings.json`: the system holds it.
+
+| System | What starts | Where it is kept | At first |
+|---|---|---|---|
+| macOS | The app, in the menu bar without its panel, and with it the daemon | A LaunchAgent, `~/Library/LaunchAgents/dev.trove.desktop.plist` | Off until setup is finished with it on, or it is turned on. The menu bar item has it as Start at Login |
+| Windows | The daemon | A value named `trove` under the user's `Run` key | On: the installer turns it on |
+| Linux | The daemon, as the systemd user service `trove` | Whether that service is enabled | On: the installer enables it. Without a systemd user session there is nothing to turn on |
+
+Turned off, the daemon starts with the first `trove` command or when the app is opened, and one that runs is
+left running. An update leaves it as you have it. A copy of Trove run from source cannot be started this way.
 
 ## Behind a firewall
 
