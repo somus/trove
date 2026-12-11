@@ -11,7 +11,13 @@ $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Trove.lnk'
 
 Get-Process trove-app -ErrorAction SilentlyContinue | Stop-Process -Force
-if (Test-Path (Join-Path $dest 'trove.exe')) { & (Join-Path $dest 'trove.exe') stop 2>$null | Out-Null }
+# Whatever the daemon says as it stops is let pass: with errors made to stop the script, Windows PowerShell also stops
+# at a line a program writes to its error output, and the daemon may close the connection before it has answered.
+if (Test-Path (Join-Path $dest 'trove.exe')) {
+  $ErrorActionPreference = 'Continue'
+  & (Join-Path $dest 'trove.exe') stop *> $null
+  $ErrorActionPreference = 'Stop'
+}
 if ($Remove) {
   if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
   [Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User')
