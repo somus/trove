@@ -11,7 +11,7 @@
     },
     "apps/desktop": {
       "name": "@trove/desktop",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "dependencies": {
         "@gpuix/native": "0.11.0",
         "@gpuix/react": "0.11.0",
@@ -27,7 +27,7 @@
     },
     "packages/cli": {
       "name": "@trove/cli",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "bin": {
         "trove": "./src/main.ts",
       },
@@ -39,7 +39,7 @@
     },
     "packages/core": {
       "name": "@trove/core",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "dependencies": {
         "@number0/iroh": "1.2.0",
         "@parcel/watcher": "2.6.0",
