@@ -26,6 +26,12 @@ fi
 if has_systemd && [ -z "${TROVE_OUT_OF_SERVICE:-}" ] && command -v systemd-run >/dev/null && grep -q '/trove\.service' /proc/self/cgroup 2>/dev/null; then
   TROVE_OUT_OF_SERVICE=1 exec systemd-run --user --scope --quiet --collect sh "$0" "$@"
 fi
+# An update leaves starting at sign-in as the user has it (Settings, or trove config set startAtLogin off): a
+# service that was turned off is not turned on again, and is only started when a daemon ran until now.
+off=
+ran=
+if has_systemd && [ -f "$unit" ] && [ "$(systemctl --user is-enabled trove.service 2>/dev/null || true)" = disabled ]; then off=1; fi
+if pgrep -f "^$lib/trove daemon" >/dev/null 2>&1; then ran=1; fi
 if has_systemd; then systemctl --user stop trove.service 2>/dev/null || true; fi
 "$lib/trove" stop >/dev/null 2>&1 || true
 mkdir -p "$lib" "$bin"
@@ -67,10 +73,15 @@ RestartSec=5
 WantedBy=default.target
 UNIT
   systemctl --user daemon-reload
-  systemctl --user enable --now trove.service
-  # Without this the service only runs while the user is logged in.
-  loginctl enable-linger "$USER" 2>/dev/null || echo "Could not enable lingering: the daemon will stop when you log out. Run: sudo loginctl enable-linger $USER"
-  echo "Installed. The daemon runs as the systemd user service 'trove'."
+  if [ -n "$off" ]; then
+    if [ -n "$ran" ]; then systemctl --user start trove.service; fi
+    echo "Installed. The systemd user service 'trove' is left turned off: the daemon does not start when you sign in."
+  else
+    systemctl --user enable --now trove.service
+    # Without this the service only runs while the user is logged in.
+    loginctl enable-linger "$USER" 2>/dev/null || echo "Could not enable lingering: the daemon will stop when you log out. Run: sudo loginctl enable-linger $USER"
+    echo "Installed. The daemon runs as the systemd user service 'trove'."
+  fi
 else
   echo "Installed. No systemd user session here: the daemon starts with the first trove command and stops at reboot."
 fi

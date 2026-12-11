@@ -87,6 +87,16 @@ linux)
   [ "$(systemctl --user is-active trove.service)" = active ] && ok "the service is active" || bad "the service is $(systemctl --user is-active trove.service || true)"
   now=$(systemctl --user show -p MainPID --value trove.service)
   [ "$now" != 0 ] && [ "$now" != "$before" ] && ok "it is a new daemon" || bad "the service's daemon is ${now/#0/none}, and was $before"
+  # Starting at sign-in, turned off, stays off through an install over it, which starts the daemon that ran.
+  enabled() { systemctl --user is-enabled trove.service 2>/dev/null || true; }
+  "$trove" config set startAtLogin off >/dev/null
+  [ "$(enabled)" = disabled ] && ok "trove config set startAtLogin off turns the service off" || bad "the service is $(enabled) after it was turned off"
+  mkdir "$work/again" && tar -xzf "$work/new/$asset" -C "$work/again"
+  "$work/again/linux-$arch/install.sh" >/dev/null
+  [ "$(enabled)" = disabled ] && ok "an install over it leaves the service off" || bad "the service is $(enabled) after an install over one turned off"
+  [ "$(systemctl --user is-active trove.service || true)" = active ] && ok "and starts the daemon that ran" || bad "no daemon runs after an install over a service turned off"
+  "$trove" config set startAtLogin on >/dev/null
+  [ "$(enabled)" = enabled ] && ok "trove config set startAtLogin on turns it on" || bad "the service is $(enabled) after it was turned on"
   ;;
 mac)
   export TROVE_DATA_DIR="$data"

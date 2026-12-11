@@ -11,7 +11,7 @@ trove search <query>
 ```
 
 The installer copies it to `%LOCALAPPDATA%\Programs\trove`, puts that folder on the user's PATH, starts
-the daemon at sign-in and puts the panel in the Start menu as Trove, where Ctrl+Shift+Space opens it and closes it
+the daemon at sign-in (turned off in Settings, or with `trove config set startAtLogin off`) and puts the panel in the Start menu as Trove, where Ctrl+Shift+Space opens it and closes it
 (the key is in the properties of that shortcut); `install.ps1 -Remove` takes it out again. Its data is in `%LOCALAPPDATA%\Trove`. A
 disk is known by its volume GUID, so a changed drive letter keeps its sources; a mapped network drive or a
 `\\server\share` path is known by its root. Trove needs the Microsoft Visual C++ runtime, which a

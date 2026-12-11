@@ -10,6 +10,10 @@ the index format and settings can change in any release.
   line, Escape, or typing hands them back to the field, and what was typed goes on in it. The tile that
   is selected has the accent around it while the tiles have the keys. In the field, Down and Up no
   longer step through tiles one by one.
+- Whether Trove starts when you sign in is yours to choose, on every system: a switch in Settings, and
+  `trove config set startAtLogin on | off`. On a Mac the last step of setup offers it, turned on, and the
+  menu bar's Start at Login shows the same thing. On Windows and Linux, where the installer turns it on,
+  it can now be turned off, and an update leaves it as you have it.
 
 ## 0.3.4
 

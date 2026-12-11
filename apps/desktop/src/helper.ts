@@ -12,6 +12,8 @@ export type HelperEvent =
   | { type: 'ready'; pid: number; hotkeyRegistered: boolean; hotkey: HotkeySpec; dark: boolean; screen: ScreenFrame }
   | { type: 'hotkey' | 'showSearch' | 'showSources'; t: number; screen: ScreenFrame }
   | { type: 'togglePause' }
+  /** The menu's Start at Login was chosen, or the menu was opened and may show an old state. */
+  | { type: 'toggleLogin' | 'menu' }
   | { type: 'quit' }
   | { type: 'hotkeyRegistered'; ok: boolean; key: string; modifiers: string[] }
   | { type: 'folderChosen'; requestId: number; path: string | null }
@@ -22,6 +24,8 @@ export type HelperEvent =
 export type HelperCommand =
   | { cmd: 'setHotkey'; key: string; modifiers: string[] }
   | { cmd: 'setPaused'; paused: boolean }
+  /** What the menu's Start at Login shows. Null takes the item away: this run cannot be started at login. */
+  | { cmd: 'setLogin'; on: boolean | null }
   | { cmd: 'chooseFolder'; requestId: number }
   | { cmd: 'simulateHotkey' }
   | { cmd: 'screen' }

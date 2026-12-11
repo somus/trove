@@ -4,6 +4,7 @@
  */
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { type LoginItem, loginItem } from '@trove/core/login'
 import { COMPILED, nativeDir, trovePaths } from '@trove/core/paths'
 import { pathToFileURL } from 'node:url'
 import { openAt, opensAt } from './moments'
@@ -25,6 +26,8 @@ export interface Actions {
   browse(url: string): Promise<void>
   /** Install the latest release with `trove update`, which closes this panel and opens the new one. */
   update(): Promise<void>
+  /** Whether Trove starts when the user signs in. Its state is null where this run cannot be: one from source. */
+  login: LoginItem
 }
 
 async function run(cmd: string[], input?: string): Promise<void> {
@@ -48,6 +51,7 @@ const atMoment = async (path: string, second: number | undefined, plain: () => P
 let quickLookProc: ReturnType<typeof Bun.spawn> | null = null
 
 /** The `trove` beside this panel in a build. It outlives the panel, which it closes. */
+const login = loginItem()
 const update = async () => {
   if (!COMPILED) throw new Error('This Trove runs from its source: update it with git pull')
   const trove = join(dirname(process.execPath), process.platform === 'win32' ? 'trove.exe' : 'trove')
@@ -75,6 +79,7 @@ const macActions: Actions = {
   },
   browse: (url) => run(['open', url]),
   update,
+  login,
 }
 
 /** The clipboard tool of the session: Wayland's or X11's. Neither is part of a desktop, so a missing one is said. */
@@ -110,6 +115,7 @@ const linuxActions: Actions = {
   quickLook: (path) => run(['xdg-open', path]),
   browse: (url) => run(['xdg-open', url]),
   update,
+  login,
 }
 
 /** PowerShell with text in and out as UTF-8, which it does not use by itself. */
@@ -131,6 +137,7 @@ const windowsActions: Actions = {
   quickLook: explorer,
   browse: explorer,
   update,
+  login,
 }
 
 export const systemActions: Actions = process.platform === 'darwin' ? macActions : process.platform === 'win32' ? windowsActions : linuxActions

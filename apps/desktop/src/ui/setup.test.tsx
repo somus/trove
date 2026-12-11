@@ -43,10 +43,41 @@ describe('first-run setup', () => {
     m.summon()
     await until(() => m.text('setup-try'), (s) => s === 'The shortcut works.')
 
+    expect(await m.exists('setup-login')).toBe(true)
+    expect(m.calls.login).toBe(false)
     expect(m.calls.setupDone).toBe(0)
     await m.app.getByTestId('setup-next').click()
     await until(() => m.exists('idle'), Boolean)
     expect(m.calls.setupDone).toBe(1)
+    // Starting at sign-in is offered turned on, and is done as setup ends.
+    expect(m.calls.login).toBe(true)
+  })
+
+  it('starting at sign-in turned off on the last step is left off, skipping leaves it alone, and a run that cannot be started is not asked', async () => {
+    const m = await setup()
+    for (const n of [2, 3]) {
+      await m.app.getByTestId('setup-next').click()
+      await step(m, n)
+    }
+    await m.app.getByTestId('setup-login').click()
+    await m.app.getByTestId('setup-next').click()
+    await until(async () => m.calls.setupDone, (n) => n === 1)
+    expect(m.calls.login).toBe(false)
+    await m.close()
+
+    const skipped = await setup()
+    await skipped.app.getByTestId('setup-skip').click()
+    await until(async () => skipped.calls.setupDone, (n) => n === 1)
+    expect(skipped.calls.login).toBe(false)
+    await skipped.close()
+
+    const source = await setup({ login: null })
+    for (const n of [2, 3]) {
+      await source.app.getByTestId('setup-next').click()
+      await step(source, n)
+    }
+    expect(await source.exists('setup-hotkey')).toBe(true)
+    expect(await source.exists('setup-login')).toBe(false)
   })
 
   it('skipped, it adds nothing and leaves the welcome that offers a folder', async () => {

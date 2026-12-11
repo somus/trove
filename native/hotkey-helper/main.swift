@@ -9,9 +9,9 @@
 // The hotkey uses Carbon RegisterEventHotKey, which needs no Accessibility or
 // Input Monitoring permission.
 //
-// Events:   ready, hotkey, showSearch, showSources, togglePause, quit,
+// Events:   ready, hotkey, showSearch, showSources, togglePause, toggleLogin, menu, quit,
 //           hotkeyRegistered, folderChosen, appActivated, appearance, screen
-// Commands: setHotkey, setPaused, chooseFolder, simulateHotkey, screen
+// Commands: setHotkey, setPaused, setLogin, chooseFolder, simulateHotkey, screen
 
 import AppKit
 import Carbon.HIToolbox
@@ -101,7 +101,7 @@ final class Hotkey {
 
 // MARK: App
 
-final class Helper: NSObject, NSApplicationDelegate {
+final class Helper: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let hotkey = Hotkey()
   var statusItem: NSStatusItem!
   var pauseItem: NSMenuItem!
@@ -162,17 +162,17 @@ final class Helper: NSObject, NSApplicationDelegate {
     pauseItem = NSMenuItem(title: "Pause Indexing", action: #selector(togglePause), keyEquivalent: "")
     pauseItem.target = self
     menu.addItem(pauseItem)
-    // Only the packaged app can start at login; a development run has no app executable beside the helper.
-    if loginExecutable != nil {
-      loginItem = NSMenuItem(title: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "")
-      loginItem.target = self
-      loginItem.state = loginEnabled ? .on : .off
-      menu.addItem(loginItem)
-    }
+    // The app knows whether it starts at login and changes it (setLogin); hidden until it has said so, and where
+    // it cannot be: a development run.
+    loginItem = NSMenuItem(title: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "")
+    loginItem.target = self
+    loginItem.isHidden = true
+    menu.addItem(loginItem)
     menu.addItem(.separator())
     let quit = NSMenuItem(title: "Quit Trove", action: #selector(quit), keyEquivalent: "q")
     quit.target = self
     menu.addItem(quit)
+    menu.delegate = self
     statusItem.menu = menu
   }
 
@@ -202,41 +202,9 @@ final class Helper: NSObject, NSApplicationDelegate {
   @objc func showSources() { emitShow("showSources") }
   @objc func togglePause() { emit(["type": "togglePause"]) }
 
-  /// The app executable two levels up (Trove.app/Contents/MacOS/native/<helper>), when it exists.
-  var loginExecutable: String? {
-    let path = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
-      .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("trove-app").path
-    return path.contains(".app/Contents/MacOS/") && FileManager.default.isExecutableFile(atPath: path) ? path : nil
-  }
-
-  var loginAgentURL: URL {
-    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/dev.trove.desktop.plist")
-  }
-
-  /// True when the LaunchAgent exists and starts this copy of the app (not one that was since moved or deleted).
-  var loginEnabled: Bool {
-    guard let agent = NSDictionary(contentsOf: loginAgentURL), let args = agent["ProgramArguments"] as? [String] else { return false }
-    return args.first == loginExecutable
-  }
-
-  /// A per-user LaunchAgent starts the app, without its panel, at login. launchd reads the folder at login, so
-  /// writing or removing the file is all it takes.
-  @objc func toggleLogin() {
-    guard let exe = loginExecutable else { return }
-    let fm = FileManager.default
-    do {
-      if loginEnabled {
-        try fm.removeItem(at: loginAgentURL)
-      } else {
-        let agent: [String: Any] = ["Label": "dev.trove.desktop", "ProgramArguments": [exe, "--hidden"], "RunAtLoad": true]
-        try fm.createDirectory(at: loginAgentURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try PropertyListSerialization.data(fromPropertyList: agent, format: .xml, options: 0).write(to: loginAgentURL, options: .atomic)
-      }
-    } catch {
-      NSSound.beep()
-    }
-    loginItem.state = loginEnabled ? .on : .off
-  }
+  @objc func toggleLogin() { emit(["type": "toggleLogin"]) }
+  /// What starts at login may have been changed elsewhere, in Settings or by a command: the app says what is so.
+  func menuWillOpen(_ menu: NSMenu) { emit(["type": "menu"]) }
 
   @objc func quit() {
     emit(["type": "quit"])
@@ -292,6 +260,10 @@ final class Helper: NSObject, NSApplicationDelegate {
     case "setPaused":
       let paused = cmd["paused"] as? Bool ?? false
       pauseItem.title = paused ? "Resume Indexing" : "Pause Indexing"
+    case "setLogin":
+      let on = cmd["on"] as? Bool
+      loginItem.isHidden = on == nil
+      loginItem.state = on == true ? .on : .off
     case "chooseFolder":
       let requestId = cmd["requestId"] as? Int ?? 0
       // Let the current command loop iteration finish before entering the modal loop.

@@ -57,6 +57,7 @@ const actions: Actions = {
   quickLook: tracked(systemActions.quickLook),
   browse: tracked(systemActions.browse),
   update: systemActions.update,
+  login: systemActions.login,
 }
 const quit = () => {
   rmSync(socket, { force: true })

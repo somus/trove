@@ -80,4 +80,15 @@ if "$trove" search "caught in the rain in Clips" --json 2>&1 | grep -q '"second"
 tools=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | timeout 10 "$trove" mcp 2>/dev/null | tail -1 || true)
 if echo "$tools" | grep -q '"name":"search"'; then echo "ok    mcp lists its tools"; else echo "FAIL  mcp did not list its tools"; fail=1; fi
 "$trove" stop >/dev/null || true
+# Starting at sign-in: on after a first install, turned off by a command, left off by an update, and turned on again.
+starts() { if reg.exe query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' //v trove >/dev/null 2>&1; then echo on; else echo off; fi; }
+said() { if [ "$(starts)" = "$2" ]; then echo "ok    $1"; else echo "FAIL  $1: starting at sign-in is $(starts)"; fail=1; fi; }
+said "a first install starts the daemon at sign-in" on
+"$trove" config set startAtLogin off >/dev/null
+said "trove config set startAtLogin off turns it off" off
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/windows-x64/install.ps1")" >/dev/null
+said "an update leaves it off" off
+"$trove" config set startAtLogin on >/dev/null
+said "trove config set startAtLogin on turns it on" on
+"$trove" stop >/dev/null 2>&1 || true
 exit $fail
