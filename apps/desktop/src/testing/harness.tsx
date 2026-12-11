@@ -103,6 +103,11 @@ export async function mount(opts: {
     text,
     exists,
     input: app.getByTestId('query'),
+    /** A key for whatever has the keys: a locator's `press` gives them to its own element first. */
+    key: async (keys: string) => {
+      renderer.simulateKeystrokes(keys)
+      await renderer.flush?.()
+    },
     setView: (v: View) => setViewOutside(v),
     /** The panel is shown again, as by its shortcut. */
     summon: () => summonOutside(),

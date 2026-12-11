@@ -71,6 +71,15 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
   const renderer = useGpuixRequired()
   const inputRef = useRef<PublicInstance>(null)
   const listRef = useRef<PublicInstance>(null)
+  const tilesRef = useRef<PublicInstance>(null)
+  /** Whether the tiles have the keys and not the field: there the arrows go four ways. */
+  const [inTiles, setInTilesState] = useState(false)
+  /** The same, for a key that comes before the keys have changed hands: it is handled as where they are going. */
+  const tilesHaveKeys = useRef(false)
+  const setInTiles = (to: boolean) => {
+    tilesHaveKeys.current = to
+    setInTilesState(to)
+  }
   const visible = useRef({ start: 0, end: 0 })
   const [start, setStart] = useState(0)
   /** The item of the actions menu the arrow keys are on; null while it is closed. */
@@ -134,6 +143,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
   // Summon: focus the field and select its text so typing replaces the last query.
   useEffect(() => {
     setMenu(null)
+    setInTiles(false)
     if (summon === 0 || !inputRef.current) return
     session.loadRecent()
     renderer.focusElement?.(inputRef.current.id)
@@ -153,6 +163,20 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
       renderer.scrollToItem?.(list.id, line, -(viewport - lineHeight - 2 * LIST_PADDING))
     }
   }, [selected]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toField = () => {
+    setInTiles(false)
+    if (inputRef.current) renderer.focusElement?.(inputRef.current.id)
+  }
+  const toTiles = () => {
+    if (!tilesRef.current) return
+    setInTiles(true)
+    renderer.focusElement?.(tilesRef.current.id)
+  }
+  // The tiles went, for a list or for nothing: the keys are the field's again.
+  useEffect(() => {
+    if (!grid && inTiles) toField()
+  }, [grid]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickKind = (tab: (typeof KIND_TABS)[number] | null) => session.setKind(tab && tab.id !== kindTab?.id ? tab.raw : null, tab?.label)
   const firstRun = conn.status !== null && conn.status.sources.length === 0
@@ -190,10 +214,11 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
   }
   const firstEnabled = Math.max(0, actions.findIndex((a) => !a.disabled))
 
-  const onKeyDown = (event: KeyEvent) => {
+  const onKeyDown = (event: KeyEvent, fromTiles = false): void => {
     const cmd = mod(event)
     const shift = event.modifiers?.shift ?? false
     const key = event.key ?? ''
+    if (tilesHaveKeys.current && !fromTiles) return onTilesKey(event)
     if (menu !== null && (key === 'down' || key === 'up' || key === 'escape')) {
       if (key === 'escape') setMenu(null)
       else moveMenu(key === 'down' ? 1 : -1)
@@ -205,10 +230,10 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
       if (relax) relax.run()
       else if (hit) onAction('open', hit)
     }
-    // Among tiles too, down is the next result and up the one before, in the order they were found: the field has
-    // the left and right keys for its caret, and they never come here.
-    else if (key === 'down') session.move(1)
-    else if (key === 'up') session.move(-1)
+    // The field has the left and right keys for its caret, and they never come here. So among tiles down hands the
+    // keys to the tiles, where the arrows go four ways (onTilesKey); the tile that is selected stays so.
+    else if (key === 'down') grid ? toTiles() : session.move(1)
+    else if (key === 'up') grid ? undefined : session.move(-1)
     else if (key === 'pagedown') session.move(grid ? 3 * GRID_COLUMNS : 6)
     else if (key === 'pageup') session.move(grid ? -3 * GRID_COLUMNS : -6)
     else if (key === 'tab') {
@@ -229,6 +254,27 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
     else return
     event.preventDefault()
   }
+  /** The keys while the tiles have them. What is typed goes to the field, and the keys with it. */
+  const onTilesKey = (event: KeyEvent): void => {
+    const key = event.key ?? ''
+    const typed = mod(event) || event.modifiers?.ctrl || event.modifiers?.alt ? '' : (event.keyChar ?? (key.length === 1 ? key : ''))
+    if (menu !== null) return onKeyDown(event, true)
+    if (key === 'left') session.move(-1)
+    else if (key === 'right') session.move(1)
+    // Down from the line before the last goes to the last tile when there is none right below.
+    else if (key === 'down') line < lines - 1 && session.move(per)
+    else if (key === 'up') line === 0 ? toField() : session.move(-per)
+    else if (key === 'escape') toField()
+    else if (key === 'enter' && !mod(event)) onSubmit()
+    else if (key === 'backspace') {
+      toField()
+      session.input(snap.inputValue.slice(0, -1))
+    } else if (typed.length === 1) {
+      toField()
+      session.input(snap.inputValue + typed)
+    } else return onKeyDown(event, true)
+    event.preventDefault()
+  }
   const onSubmit = () => {
     if (menu === null) return onAction('open', session.selectedHit())
     const item = actions[menu]
@@ -238,7 +284,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
 
   const split = (
     <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'row' }}>
-      <div style={{ width: grid ? GRID_WIDTH : LIST_WIDTH, flexShrink: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div ref={tilesRef} testId="tiles" tabIndex={grid ? 0 : undefined} onKeyDown={grid ? onTilesKey : undefined} style={{ width: grid ? GRID_WIDTH : LIST_WIDTH, flexShrink: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {idle && (
           <div style={{ display: 'flex', alignItems: 'flex-end', height: 28, paddingLeft: 18, paddingBottom: 2, flexShrink: 0 }}>
             <text testId="recent" style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500 }}>Recently opened</text>
@@ -270,6 +316,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
                       t={t}
                       index={(start + i) * per + j}
                       selected={(start + i) * per + j === selected}
+                      keys={inTiles}
                       onPick={(index) => session.select(index)}
                       onOpen={(h) => onAction('open', h)}
                       thumbOf={thumbOf}
@@ -397,9 +444,13 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
           autoFocus
           value={snap.inputValue}
           placeholder={chips.length ? '' : 'Search files, folders and drives'}
-          onChange={(e) => session.input(e.value ?? '')}
+          onChange={(e) => {
+            // Typed into after a click on it: the keys are the field's again.
+            if (tilesHaveKeys.current) setInTiles(false)
+            session.input(e.value ?? '')
+          }}
           onSubmit={onSubmit}
-          onKeyDown={onKeyDown}
+          onKeyDown={(e) => onKeyDown(e)}
           theme={{ caret: t.accent }}
           style={{ flexGrow: 1, minWidth: 80, fontSize: TYPE.query, lineHeight: 28, height: 28, color: t.text, selectionColor: t.selection }}
         />
@@ -511,11 +562,13 @@ type ThumbOf = (hit: SearchHit, large?: boolean) => Promise<string | null>
  * that is away says where it is, on the picture kept of it. One with no picture, and one of another kind among
  * pictures, has its icon and its name.
  */
-const Tile = memo(function Tile({ hit, t, index, selected, onPick, onOpen, thumbOf }: {
+const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen, thumbOf }: {
   hit: SearchHit
   t: Theme
   index: number
   selected: boolean
+  /** Whether the tiles have the keys: the selected one then has the accent around it. */
+  keys: boolean
   onPick: (i: number) => void
   onOpen: (hit: SearchHit) => void
   thumbOf: ThumbOf
@@ -544,7 +597,7 @@ const Tile = memo(function Tile({ hit, t, index, selected, onPick, onOpen, thumb
         overflow: 'hidden',
         borderRadius: RADIUS.card,
         borderWidth: 2,
-        borderColor: selected ? t.accent : 'transparent',
+        borderColor: selected ? (keys ? t.accent : t.tertiary) : 'transparent',
         backgroundColor: selected ? t.selectedRow : t.button,
         cursor: 'pointer',
         hover: selected ? undefined : { backgroundColor: t.hoverRow },
