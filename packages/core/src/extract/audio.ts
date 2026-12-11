@@ -1,10 +1,12 @@
 // Sound: a recording decoded to plain samples and cut into the windows the model's sound encoder is given. macOS:
-// AVFoundation through the native ocr-helper. Elsewhere: ffmpeg, a pinned build fetched when recordings are turned on.
+// AVFoundation through the native ocr-helper, and ffmpeg for what that does not read. Elsewhere: ffmpeg. It is a
+// pinned build fetched when recordings are turned on.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { ffmpegPath } from '../embed/model.ts'
+import { ffmpegFile, ffmpegPath } from '../embed/model.ts'
 import { nativeDir } from '../paths.ts'
 import { Unreadable } from './extractor.ts'
+import { sandboxed } from './sandbox.ts'
 
 /** A piece of a recording or a film as the model takes it: a window of sound as a WAV file (one channel, 16-bit, 16,000 samples a second), or a frame as a BMP file. */
 export interface Piece {
@@ -40,7 +42,7 @@ export const SPEECH_SECONDS = 30
 /** Below this root mean square (about -54 dB) a window is silence, and is not given to the model. */
 const SILENCE = 64
 
-/** What AVFoundation reads. Ogg and WMA files are not among them. */
+/** What AVFoundation reads. Ogg and WMA files are not among them: on a Mac those go to ffmpeg. */
 const SYSTEM = ['mp3', 'm4a', 'aac', 'wav', 'flac', 'aif', 'aiff']
 const FFMPEG = [...SYSTEM, 'ogg', 'opus', 'wma']
 
@@ -54,22 +56,49 @@ export class SystemAudio implements AudioReader {
 
 export class FfmpegAudio implements AudioReader {
   readonly exts = new Set(FFMPEG)
-  constructor(private ffmpeg: string) {}
+  /** `before`: what the command is run through, such as a sandbox. */
+  constructor(private ffmpeg: string, private before: string[] = []) {}
   command(path: string, from: number): string[] {
-    return [this.ffmpeg, ...FFMPEG_FLAGS, ...(from ? ['-ss', String(from)] : []), '-i', path, '-vn', '-map', '0:a:0', '-f', 's16le', '-ac', '1', '-ar', String(RATE), '-']
+    // Run through something else, a missing ffmpeg would look like a file it gave up on, which is not tried again.
+    if (this.before.length && !existsSync(this.ffmpeg)) throw new Error('ffmpeg is not fetched yet')
+    return [...this.before, this.ffmpeg, ...FFMPEG_FLAGS, ...(from ? ['-ss', String(from)] : []), '-i', path, '-vn', '-map', '0:a:0', '-f', 's16le', '-ac', '1', '-ar', String(RATE), '-']
   }
 }
 
 /** How ffmpeg is run to decode: without stdin, and with each message tagged with its level, so that its Duration line can be told from its errors. */
 export const FFMPEG_FLAGS = ['-nostdin', '-loglevel', 'level+info', '-hide_banner', '-nostats']
 
+/** The extension of a path, as the readers list theirs. */
+export const extOf = (path: string) => path.slice(path.lastIndexOf('.') + 1).toLowerCase()
+
+/**
+ * A Mac with a fetched ffmpeg: what the system reads it decodes, and ffmpeg the rest. The sound of a video is asked
+ * for by the video's path, so the system is given what it reads of either kind (`system`).
+ */
+export class EitherAudio implements AudioReader {
+  readonly exts: ReadonlySet<string>
+  constructor(private helper: AudioReader, private ffmpeg: AudioReader, private system: ReadonlySet<string>) {
+    this.exts = new Set([...helper.exts, ...ffmpeg.exts])
+  }
+  command(path: string, from: number): string[] {
+    return (this.system.has(extOf(path)) ? this.helper : this.ffmpeg).command(path, from)
+  }
+}
+
 let noHelper: boolean | undefined
-/** Whether sound is decoded by a fetched ffmpeg here, which has to arrive before a recording is read. */
+/** Whether everything is decoded by a fetched ffmpeg here: where the system has no decoder of its own. */
 export const needsFfmpeg = () => (noHelper ??= !existsSync(join(nativeDir(), 'ocr-helper')))
+/** Whether a fetched ffmpeg decodes anything here, and so has to arrive before a recording or a video is read. */
+export const usesFfmpeg = () => needsFfmpeg() || ffmpegFile() !== null
+/** What the Mac's helper decodes of recordings and videos. */
+export const SYSTEM_MEDIA: ReadonlySet<string> = new Set([...SYSTEM, 'mp4', 'mov', 'm4v'])
 
 /** `modelsDir`: where the fetched ffmpeg is kept. It may arrive after this is called; nothing is read before it has. */
 export function defaultAudio(modelsDir?: string): AudioReader {
-  return needsFfmpeg() ? new FfmpegAudio(ffmpegPath(modelsDir)) : new SystemAudio(join(nativeDir(), 'ocr-helper'))
+  if (needsFfmpeg()) return new FfmpegAudio(ffmpegPath(modelsDir))
+  const helper = new SystemAudio(join(nativeDir(), 'ocr-helper'))
+  // It reads files the user did not write, as the document parser does, and is kept from the network the same way.
+  return ffmpegFile() ? new EitherAudio(helper, new FfmpegAudio(ffmpegPath(modelsDir), sandboxed()), SYSTEM_MEDIA) : helper
 }
 
 function wav(samples: Uint8Array): Uint8Array {

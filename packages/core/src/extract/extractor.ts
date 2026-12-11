@@ -1,8 +1,7 @@
 // Text extraction: direct reads for text-like files, Xberg in a supervised child process for documents, and OCR for
 // PDF pages without a text layer.
 import type { Subprocess } from 'bun'
-import { existsSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { addonEnv, COMPILED } from '../paths.ts'
 import { type PageSpan, joinPages } from './chunk.ts'
@@ -13,6 +12,7 @@ import { type OcrEngine, pageNeedsOcr } from './ocr.ts'
 import { soundWindows, SPEECH_SECONDS, type AudioReader, type Piece } from './audio.ts'
 import { videoFrames, type VideoReader } from './video.ts'
 import type { PictureReader } from './picture.ts'
+import { sandboxed } from './sandbox.ts'
 import type { XbergDoc, XbergRequest, XbergResponse } from './xberg-child.ts'
 
 export interface Extracted {
@@ -59,16 +59,7 @@ export interface Extractor {
   close(): Promise<void>
 }
 
-/**
- * macOS sandbox for the extractor child: no network access, and no writing inside the home folder. Xberg links a
- * Hugging Face client and model download code; with this profile they cannot reach the network even if a code
- * path tried, and a parser taken over by a crafted file can neither send what it reads nor change the user's
- * files. It can still read them: reading files is its work. IPC with the daemon runs over an inherited socket
- * pair, which the profile does not affect.
- */
-const SANDBOX_PROFILE = '(version 1)(allow default)(deny network*)(deny file-write* (subpath (param "HOME")))'
-const SANDBOX_EXEC = '/usr/bin/sandbox-exec'
-export const sandboxCommand = () => [SANDBOX_EXEC, '-D', `HOME=${realpathSync(homedir())}`, '-p', SANDBOX_PROFILE]
+export { sandboxCommand } from './sandbox.ts'
 
 /** A file this build cannot read, however often it tries: it ran past the time or memory allowed. Not retried. */
 export class Unreadable extends Error {}
@@ -285,8 +276,7 @@ class XbergProcess {
     // (packages/cli/src/compiled.ts) starts the child when TROVE_EXTRACTOR_CHILD is set.
     const compiled = COMPILED
     const cmd = compiled ? [process.execPath] : [process.execPath, join(import.meta.dir, 'xberg-child.ts')]
-    const sandbox = process.platform === 'darwin' && existsSync(SANDBOX_EXEC) ? sandboxCommand() : []
-    const proc: Subprocess = Bun.spawn([...sandbox, ...cmd], {
+    const proc: Subprocess = Bun.spawn([...sandboxed(), ...cmd], {
       env: { ...process.env, ...OFFLINE_ENV, ...addonEnv(), ...(compiled ? { TROVE_EXTRACTOR_CHILD: '1' } : {}) },
       stdin: 'ignore',
       stdout: 'ignore',

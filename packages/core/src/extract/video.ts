@@ -1,9 +1,12 @@
 // Film: a frame every few seconds, each given to the model's picture encoder; the soundtrack is read as a recording
-// is (audio.ts). macOS: AVFoundation through the native ocr-helper. Elsewhere: the fetched ffmpeg.
+// is (audio.ts). macOS: AVFoundation through the native ocr-helper, and the fetched ffmpeg for what that does not
+// read. Elsewhere: the fetched ffmpeg.
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { ffmpegPath } from '../embed/model.ts'
+import { ffmpegFile, ffmpegPath } from '../embed/model.ts'
 import { nativeDir } from '../paths.ts'
-import { decoded, FFMPEG_FLAGS, needsFfmpeg, type Piece } from './audio.ts'
+import { decoded, extOf, FFMPEG_FLAGS, needsFfmpeg, type Piece } from './audio.ts'
+import { sandboxed } from './sandbox.ts'
 
 export interface VideoReader {
   /** Lowercase extensions this build reads. */
@@ -24,7 +27,7 @@ const FRAME_SIDE = 640
 const SAME_BITS = 4
 const HASH_SIDE = 16
 
-/** What AVFoundation reads. Matroska, WebM, AVI and WMV files are not among them. */
+/** What AVFoundation reads. Matroska, WebM, AVI and WMV files are not among them: on a Mac those go to ffmpeg. */
 const SYSTEM = ['mp4', 'mov', 'm4v']
 const FFMPEG = [...SYSTEM, 'mkv', 'webm', 'avi', 'wmv', 'mpg', 'mpeg', '3gp']
 
@@ -38,17 +41,33 @@ export class SystemVideo implements VideoReader {
 
 export class FfmpegVideo implements VideoReader {
   readonly exts = new Set(FFMPEG)
-  constructor(private ffmpeg: string) {}
+  /** `before`: what the command is run through, such as a sandbox. */
+  constructor(private ffmpeg: string, private before: string[] = []) {}
   command(path: string, from: number, side = FRAME_SIDE): string[] {
     // Only key frames are decoded, which takes a hundredth of the time; each frame given is the key frame before its time.
     // round=up: the frame for a time is the last one before it, not the nearest, and the last seconds get one too.
+    // Run through something else, a missing ffmpeg would look like a file it gave up on, which is not tried again.
+    if (this.before.length && !existsSync(this.ffmpeg)) throw new Error('ffmpeg is not fetched yet')
     const filter = `fps=1/${FRAME_SECONDS}:round=up,scale='min(${side},iw)':'min(${side},ih)':force_original_aspect_ratio=decrease`
-    return [this.ffmpeg, ...FFMPEG_FLAGS, '-skip_frame', 'nokey', ...(from ? ['-ss', String(from)] : []), '-i', path, '-an', '-map', '0:v:0', '-vf', filter, '-c:v', 'bmp', '-pix_fmt', 'bgr24', '-f', 'image2pipe', '-']
+    return [...this.before, this.ffmpeg, ...FFMPEG_FLAGS, '-skip_frame', 'nokey', ...(from ? ['-ss', String(from)] : []), '-i', path, '-an', '-map', '0:v:0', '-vf', filter, '-c:v', 'bmp', '-pix_fmt', 'bgr24', '-f', 'image2pipe', '-']
+  }
+}
+
+/** A Mac with a fetched ffmpeg: the system decodes what it reads, and ffmpeg the rest. */
+export class EitherVideo implements VideoReader {
+  readonly exts: ReadonlySet<string>
+  constructor(private helper: VideoReader, private ffmpeg: VideoReader) {
+    this.exts = new Set([...helper.exts, ...ffmpeg.exts])
+  }
+  command(path: string, from: number, side?: number): string[] {
+    return (this.helper.exts.has(extOf(path)) ? this.helper : this.ffmpeg).command(path, from, side)
   }
 }
 
 export function defaultVideo(modelsDir?: string): VideoReader {
-  return needsFfmpeg() ? new FfmpegVideo(ffmpegPath(modelsDir)) : new SystemVideo(join(nativeDir(), 'ocr-helper'))
+  if (needsFfmpeg()) return new FfmpegVideo(ffmpegPath(modelsDir))
+  const helper = new SystemVideo(join(nativeDir(), 'ocr-helper'))
+  return ffmpegFile() ? new EitherVideo(helper, new FfmpegVideo(ffmpegPath(modelsDir), sandboxed())) : helper
 }
 
 /** An average hash of a BMP: the picture as HASH_SIDE by HASH_SIDE cells, a bit for each that is brighter than the mean. */
