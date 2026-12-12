@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.6
 
 - An update on macOS and Linux waits until the open panel is gone before it puts the new version in place,
   and ends one that does not close in 10 seconds. An update that cannot look for the panel or tell it to
