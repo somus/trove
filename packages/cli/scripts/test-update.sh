@@ -3,10 +3,12 @@
 # installs that the way a user would, and gives it this checkout's own archive as the latest release (through
 # serve-release.ts, which stands in for GitHub). It passes when the daemon runs again as this checkout's version
 # without a command having been given. On macOS a panel opened by hand runs meanwhile and must come back as the new
-# one. On Windows, where an open panel holds an update back, the panel is opened for an update that is asked for after.
+# one. On Windows and Linux, where an open panel holds an update back, the panel is opened for an update that is asked
+# for after.
 #   test-update.sh        after build-linux.sh (x64 or arm64, glibc), build-windows.sh, or `bun run package` on macOS
 # It installs over the Trove of the user it runs as and removes it at the end, so it only runs where CI is set.
 # Linux needs the systemd of a user session: the daemon is its service there, which is what an update has to survive.
+# Where the build has the panel (x64, glibc) it also needs a display, which xvfb-run gives a machine without a desktop.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 [ -n "${CI:-}" ] || { echo "this replaces and then removes the Trove installed for this user: run it in CI, or with CI=1 on a machine without one" >&2; exit 2; }
@@ -75,7 +77,8 @@ linux)
   trove="$HOME/.local/lib/trove/trove"
   data="${XDG_DATA_HOME:-$HOME/.local/share}/trove"
   log() { journalctl --user -u trove.service --no-pager -n 40 2>/dev/null || true; }
-  cleanup() { "$work/old/linux-$arch/install.sh" --remove >/dev/null 2>&1 || true; systemctl --user unset-environment TROVE_RELEASE_URL || true; }
+  server2=
+  cleanup() { [ -z "$server2" ] || { kill "$server2" 2>/dev/null && wait "$server2" 2>/dev/null || true; }; pkill -f "^$HOME/.local/lib/trove/trove-app( |\$)" || true; "$work/old/linux-$arch/install.sh" --remove >/dev/null 2>&1 || true; systemctl --user unset-environment TROVE_RELEASE_URL || true; }
   # The service is given the address: it has the environment of the user's systemd, not of this shell.
   systemctl --user set-environment TROVE_RELEASE_URL="$url"
   tar -xzf "$work/old/$asset" -C "$work/old"
@@ -97,6 +100,32 @@ linux)
   [ "$(systemctl --user is-active trove.service || true)" = active ] && ok "and starts the daemon that ran" || bad "no daemon runs after an install over a service turned off"
   "$trove" config set startAtLogin on >/dev/null
   [ "$(enabled)" = enabled ] && ok "trove config set startAtLogin on turns it on" || bad "the service is $(enabled) after it was turned on"
+  # The panel, where the build has one, is as on Windows a window that is there only while it is on screen, and an
+  # update waits for it to go. So it is opened for an update that is asked for, which closes it and must open the new
+  # one. The same archive is the release again, under a later version, and nothing installs itself meanwhile.
+  panel="$HOME/.local/lib/trove/trove-app"
+  if [ -x "$panel" ]; then
+    [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || bad "no display for the panel: run this under xvfb-run where there is no desktop"
+    panels() { pgrep -f "^$panel( |\$)" || true; }
+    "$trove" update auto off >/dev/null
+    bun "$repo/packages/cli/scripts/serve-release.ts" "$work/new" 99.0.0 > "$work/address2" &
+    server2=$!
+    for _ in $(seq 1 50); do [ -s "$work/address2" ] && break; sleep 0.2; done
+    "$panel" > "$work/panel.log" 2>&1 &
+    before=
+    for _ in $(seq 1 15); do before=$(panels); [ -n "$before" ] && break; sleep 2; done
+    # One that cannot draw its window is gone again within seconds, and there is then no panel to bring back.
+    sleep 5
+    [ -n "$before" ] && [ "$(panels)" = "$before" ] || bad "the panel did not open, or did not stay open: $(tail -5 "$work/panel.log" 2>/dev/null)"
+    TROVE_RELEASE_URL=$(cat "$work/address2") "$trove" update >/dev/null || bad "trove update failed"
+    after=
+    for _ in $(seq 1 60); do after=$(panels); [ -n "$after" ] && [ "$after" != "$before" ] && break; sleep 2; done
+    if [ -z "$after" ]; then bad "no panel runs after the update that was asked for"; elif [ "$after" = "$before" ]; then bad "the panel from before the update is still the one running"; else ok "the panel was opened again"; fi
+    sleep 10
+    [ -n "$after" ] && [ "$(panels)" = "$after" ] && ok "the panel stays open" || bad "the panel that was opened is gone"
+    [ "$(running)" = "$version" ] && ok "the daemon runs again" || bad "no daemon runs after the update that was asked for (it says: $(running))"
+    [ "$(systemctl --user is-active trove.service || true)" = active ] && ok "as the service" || bad "the service is $(systemctl --user is-active trove.service || true) after the update that was asked for"
+  fi
   ;;
 mac)
   export TROVE_DATA_DIR="$data"

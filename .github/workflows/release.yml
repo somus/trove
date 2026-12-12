@@ -132,8 +132,12 @@ jobs:
       - run: bash packages/cli/scripts/test-linux.sh ${{ matrix.arch }} ${{ matrix.libc }}
       # An older build of this code, running as the systemd service, is given this archive as the latest release and
       # must install it by itself. On the runner itself: a container has no systemd.
+      # The x64 build has the panel, which the test opens: a display that is not there, and Vulkan drawn by the
+      # processor.
+      - if: matrix.libc == 'gnu' && matrix.arch == 'x64'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0
       - if: matrix.libc == 'gnu'
-        run: bash packages/cli/scripts/test-update.sh
+        run: ${{ matrix.arch == 'x64' && 'xvfb-run -a ' || '' }}bash packages/cli/scripts/test-update.sh
       # The container wrote them as root.
       - if: steps.models.outputs.cache-hit != 'true'
         run: sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/trove-data"

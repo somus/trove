@@ -47,7 +47,9 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bash packages/cli/scripts/build-linux.sh x64 gnu
-      - run: bash packages/cli/scripts/test-update.sh
+      # The panel is opened in the test: a display that is not there, and Vulkan drawn by the processor.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0
+      - run: xvfb-run -a bash packages/cli/scripts/test-update.sh
 
   windows:
     runs-on: windows-latest
