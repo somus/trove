@@ -2,8 +2,8 @@
 # Does a Trove that learns of a newer release install it by itself? Builds this checkout once more as version 0.0.1,
 # installs that the way a user would, and gives it this checkout's own archive as the latest release (through
 # serve-release.ts, which stands in for GitHub). It passes when the daemon runs again as this checkout's version
-# without a command having been given. On macOS the panel is open meanwhile and must come back as the new one. On
-# Windows, where an open panel holds an update back, the panel is opened for an update that is asked for after.
+# without a command having been given. On macOS a panel opened by hand runs meanwhile and must come back as the new
+# one. On Windows, where an open panel holds an update back, the panel is opened for an update that is asked for after.
 #   test-update.sh        after build-linux.sh (x64 or arm64, glibc), build-windows.sh, or `bun run package` on macOS
 # It installs over the Trove of the user it runs as and removes it at the end, so it only runs where CI is set.
 # Linux needs the systemd of a user session: the daemon is its service there, which is what an update has to survive.
@@ -115,10 +115,15 @@ mac)
   # then have the command's environment, which names the addon of the daemon and not the panel's.
   "$trove" sources >/dev/null
   becomes 0.0.1 30 || bad "the daemon of 0.0.1 did not start"
-  open "$app" --args --hidden
+  # The panel is opened as by hand, and put away after: the installer must find it, close it and open the new one.
+  open "$app"
   for _ in $(seq 1 15); do [ -n "$(panels)" ] && break; sleep 2; done
   before=$(panels)
   [ -n "$before" ] || bad "the panel of 0.0.1 is not running"
+  # Shown, it would hold the update back: the hotkey, which this signal stands in for, puts it away.
+  sleep 3
+  kill -USR1 $before
+  sleep 3
   "$trove" update --check | head -1
   if becomes "$version"; then ok "the daemon runs as $version"; else bad "the daemon does not run as $version (it says: $(running))"; fi
   for _ in $(seq 1 15); do after=$(panels); [ -n "$after" ] && [ "$after" != "$before" ] && break; sleep 2; done
