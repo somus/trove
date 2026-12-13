@@ -3,6 +3,13 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- The small pictures of what a search in the app finds on another device are fetched for all of the results,
+  up to 200, not only for the tiles on screen. A tile scrolled to has its picture at once, and has it
+  still when its device is away. They are fetched once the results have stood for half a second, three at
+  a time, and kept in the index, some 20 KB each.
+
 ## 0.3.6
 
 - An update on macOS and Linux waits until the open panel is gone before it puts the new version in place,

@@ -189,6 +189,59 @@ describe('tiles', () => {
     expect(asked.every((a) => a.device === 'dev-a' && a.second === undefined && a.large === undefined)).toBe(true)
   })
 
+  it('the pictures of what a search found on another device are asked for ahead, a few at a time', async () => {
+    const m = await setup()
+    const search = m.engine.search.bind(m.engine)
+    let total = 0
+    // More than a screen of them: each picture found, twice over.
+    m.engine.search = async (input) => {
+      const res = await search(input)
+      const pictures = res.hits.filter((h) => h.kind === 'image')
+      res.hits = Array.from({ length: 2 }, (_, n) => pictures.map((h) => ({ ...h, itemId: h.itemId + n * 10_000, provenance: { ...h.provenance, absolutePath: null, device: { id: 'dev-a', name: 'Studio Mac' } } }))).flat()
+      total = res.hits.length
+      return res
+    }
+    const asked: number[] = []
+    let running = 0
+    let most = 0
+    m.engine.thumbnail = async (input) => {
+      asked.push(input.itemId)
+      most = Math.max(most, ++running)
+      await sleep(5)
+      running--
+      return null
+    }
+    await m.input.fill('image ')
+    await until(() => m.exists('tile-0'), Boolean)
+    const shown = asked.length
+    expect(shown).toBeLessThan(total)
+    // The ones on screen are asked for at once, as before. The rest come no more than three at a time.
+    await until(async () => running, (n) => n === 0)
+    most = 0
+    await until(async () => asked.length, (n) => n === total)
+    expect(new Set(asked).size).toBe(total)
+    expect(most).toBe(3)
+  })
+
+  it('pictures on this device are made when they are shown, not ahead', async () => {
+    const m = await setup()
+    const search = m.engine.search.bind(m.engine)
+    let total = 0
+    m.engine.search = async (input) => {
+      const res = await search(input)
+      const pictures = res.hits.filter((h) => h.kind === 'image')
+      res.hits = Array.from({ length: 2 }, (_, n) => pictures.map((h) => ({ ...h, itemId: h.itemId + n * 10_000 }))).flat()
+      total = res.hits.length
+      return res
+    }
+    const asked: number[] = []
+    m.engine.thumbnail = async (input) => (asked.push(input.itemId), null)
+    await m.input.fill('image ')
+    await until(() => m.exists('tile-0'), Boolean)
+    await sleep(900)
+    expect(new Set(asked).size).toBeLessThan(total)
+  })
+
   it('a file that is away with no picture kept of it has its name and says where it is', async () => {
     const m = await setup()
     m.engine.keptPictures = false

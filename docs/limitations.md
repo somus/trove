@@ -38,7 +38,7 @@
   it, and ffmpeg for the kinds of video the system does not read, which keep their icon until it is there. A picture or a video
   on an external or removable drive also keeps a small picture in the index (some 20 KB, a video's first frame), shown
   while the drive is unplugged; files on the internal disk keep none. One on another device shows the picture that
-  device sent the last time the result was shown while it was connected, and its icon until then. When a photo was taken is read from the photo on a Mac in every format, elsewhere from
+  device sent the last time a search in the app found it while it was connected, and its icon until then: the pictures of all that a search found there, up to 200 results, are fetched once the results have stood for half a second, and kept in the index, some 20 KB each. When a photo was taken is read from the photo on a Mac in every format, elsewhere from
   JPEG files, and only while `pictures` is on. It makes a photo preferred for a search that names its period; a
   date given as a filter counts it too, beside when the file was made, changed or named.
 - Recordings (`audio` on): MP3, M4A, AAC, WAV, FLAC and AIFF, and Ogg, Opus and WMA. A Mac decodes the last three

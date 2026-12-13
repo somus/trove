@@ -67,8 +67,8 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 On the Pictures and Videos tabs, and when nearly all of what a search found is one of those, the results
 are tiles in place of rows, with the selected one shown at length beside them. What is left:
 
-- A file on another device has its picture once it was shown while that device was connected. The
-  pictures of what a device shares will be fetched ahead, so they are there the first time.
+- A file on another device has its picture once a search in the app found it while that device was connected.
+  Nothing is fetched for files no search has found: that would cost some 20 KB a picture on every device.
 - Tiles are squares, and a picture is cropped to fill one.
 
 ## Planned

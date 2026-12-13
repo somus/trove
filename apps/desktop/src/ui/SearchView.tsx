@@ -26,6 +26,14 @@ const GRID_ROW = TILE + TILE_GAP
 /** The share of the results that pictures and videos must be for all of them to be shown as tiles. */
 const GRID_SHARE = 0.8
 const pictured = (hit: SearchHit) => hit.kind === 'image' || hit.kind === 'video'
+/**
+ * The small pictures of what a search found on other devices are asked for ahead of being shown, so a tile scrolled
+ * to has its picture at once, and has it still when its device is away. Only once the results have stood this long,
+ * so that nothing is fetched for a search still being typed, and this many at a time, so that the ones on screen are
+ * not kept waiting behind them on the device that makes them.
+ */
+const AHEAD_AFTER_MS = 500
+const AHEAD_AT_ONCE = 3
 /** The most of a file read for the passage beside a result. A match further in shows the engine's own snippet. */
 const PREVIEW_MAX_CHARS = 60_000
 
@@ -105,6 +113,20 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
     },
     [engine],
   )
+  useEffect(() => {
+    const ahead = snap.hits.filter((h) => pictured(h) && h.provenance.device)
+    if (!ahead.length) return
+    let live = true
+    let next = 0
+    const one = async () => {
+      while (live && next < ahead.length) await thumbOf(ahead[next++]!)
+    }
+    const timer = setTimeout(() => void Promise.all(Array.from({ length: AHEAD_AT_ONCE }, one)), AHEAD_AFTER_MS)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [snap.hits, thumbOf])
   const textOf = useCallback(
     (hit: SearchHit): Promise<string> => {
       const at = hit.loc?.charStart ?? 0
