@@ -3,7 +3,7 @@
 import { parseQuery } from '../query/index.ts'
 import { narrowFilters, scopedVocabulary } from '../search/filters.ts'
 import { type IndexingSettings, indexingInForce } from '../settings.ts'
-import type { Context, Engine, EngineEvent, EngineStatus, Item, Provenance, SearchHit, Source, SourceStatus, Volume } from '../types.ts'
+import type { Context, Engine, EngineEvent, EngineStatus, Given, Item, Provenance, SearchHit, Source, SourceStatus, Volume } from '../types.ts'
 
 export interface FakeEngine extends Engine {
   /** Every call as [method, input]. */
@@ -11,6 +11,10 @@ export interface FakeEngine extends Engine {
   emit(e: EngineEvent): void
   listenerCount(): number
   shutdownCalled: boolean
+  /** What `given` answers. */
+  givenOut: Given[]
+  /** What the MCP server recorded as given. Not among `calls`, whose last is the call a tool made for its answer. */
+  recorded: unknown[]
   indexing: IndexingSettings
 }
 
@@ -104,6 +108,8 @@ export function createFakeEngine(): FakeEngine {
   const engine: FakeEngine = {
     calls: [],
     shutdownCalled: false,
+    givenOut: [],
+    recorded: [],
     indexing: {},
     emit: (e) => listeners.forEach((l) => l(e)),
     listenerCount: () => listeners.size,
@@ -216,6 +222,13 @@ export function createFakeEngine(): FakeEngine {
     async history(input) {
       engine.calls.push(['history', input])
       return { enabled: input.enabled ?? true, opens: 0 }
+    },
+    async given(input) {
+      engine.calls.push(['given', input])
+      return engine.givenOut
+    },
+    async recordGiven(input) {
+      engine.recorded.push(input)
     },
     async updates(input) {
       engine.calls.push(['updates', input])

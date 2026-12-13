@@ -47,6 +47,31 @@ const newItem = (sourceId: number, path: string, over: Partial<NewItem> = {}): N
 const chunk = (text: string, i = 0) => ({ text, loc: { charStart: i * 100, charEnd: i * 100 + text.length }, vector: hashEmbed(text) })
 const count = (sql: string, ...p: Array<string | number>) => (store.db.query(sql).get(...p) as { n: number }).n
 
+test('what was given out is listed newest first, text read in one go as one entry, and only the last 90 days', () => {
+  const day = 86_400
+  const read = (at: number, what: string, who = 'Server') => store.addGiven({ at, via: 'device', who, act: 'text', what, place: 'Notes', n: 1 }, 60)
+  store.addGiven({ at: 1_000, via: 'mcp', who: 'an agent', act: 'search', what: 'kiln', place: null, n: 3 })
+  read(100 * day, 'a.txt')
+  read(100 * day + 30, 'b.txt')
+  read(100 * day + 80, 'c.txt')
+  // Another device, another act and a later read each start an entry of their own.
+  read(100 * day + 90, 'a.txt', 'Laptop')
+  store.addGiven({ at: 100 * day + 95, via: 'device', who: 'Server', act: 'file', what: 'c.txt', place: 'Notes', n: 1 })
+  read(100 * day + 100, 'd.txt')
+  read(100 * day + 200, 'e.txt')
+  expect(store.listGiven(10).map((g) => [g.who, g.act, g.what, g.n])).toEqual([
+    ['Server', 'text', 'e.txt', 1],
+    ['Server', 'text', 'd.txt', 1],
+    ['Server', 'file', 'c.txt', 1],
+    ['Laptop', 'text', 'a.txt', 1],
+    ['Server', 'text', 'a.txt', 3],
+  ])
+  expect(store.listGiven(10).at(-1)).toEqual({ at: 100 * day + 80, via: 'device', who: 'Server', act: 'text', what: 'a.txt', place: 'Notes', n: 3 })
+  expect(store.listGiven(2)).toHaveLength(2)
+  store.clearGiven()
+  expect(store.listGiven(10)).toEqual([])
+})
+
 describe('migrations', () => {
   test('fresh file gets the full schema and meta', () => {
     expect(store.getMeta('schema_version')).toBe(String(SCHEMA_VERSION))

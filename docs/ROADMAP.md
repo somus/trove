@@ -58,9 +58,9 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 - `trove get` takes a reference, not a query.
   MCP's `get_file` always saves to Downloads.
 - An invite made with relays off is about 590 characters.
-- Nothing shows what was given out. A record kept on the device, read with `trove log` or in Settings,
-  will list which device searched which sources, which files were copied where, and what each agent
-  asked for through MCP and was given. It is never sent anywhere.
+- What was given out is read with `trove log` only: Settings does not show it. The other devices search
+  their own copy of this device's catalog and vectors, so which of them searched for what is not known
+  here, and the small pictures they were sent are not recorded.
 
 ### A grid for pictures and videos
 

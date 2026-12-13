@@ -242,6 +242,12 @@ describe('MCP server', () => {
       expect((await call('get_file', { itemId: 9, device: 'dev-a' })).json()).toMatchObject({ saved: false })
       expect((await call('get_file', { itemId: 1, device: 'dev-b' })).isError).toBe(true)
       expect(engine.calls.filter(([m]) => m === 'getRemoteFile')).toHaveLength(2)
+      // What the agent was given is recorded under the name it gave for itself; what it was refused is not.
+      expect(engine.recorded).toEqual([
+        { agent: 'test', act: 'search', what: 'kiln', n: expect.any(Number) },
+        { agent: 'test', act: 'text', what: 'kiln notes.md', place: 'Studio Mac' },
+        { agent: 'test', act: 'file', what: 'kiln notes.md', place: 'Studio Mac' },
+      ])
     })
 
     test('a local allow-list still applies beside the devices', async () => {

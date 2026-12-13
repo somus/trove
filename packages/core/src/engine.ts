@@ -37,6 +37,7 @@ const PANEL_SHOWN_MS = 150_000
 const STATUS_INTERVAL_MS = 300
 const MAX_HISTORY_QUERY_CHARS = 500
 const MAX_RECENT_OPENS = 50
+const MAX_GIVEN_LISTED = 1000
 const META_MODEL = 'embedding_model_id'
 const IDLE_COLLECT_MS = 60_000
 /** How long after the last change of status the small pictures to keep are looked for. */
@@ -625,6 +626,16 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       }
       if (input.clear) store.clearOpens()
       return { enabled: historyOn, opens: store.openCount() }
+    },
+
+    async given(input) {
+      if (input.clear) store.clearGiven()
+      return store.listGiven(Math.min(Math.max(1, Math.floor(input.limit ?? 50)), MAX_GIVEN_LISTED))
+    },
+
+    async recordGiven(input) {
+      const short = (text: string) => text.slice(0, MAX_HISTORY_QUERY_CHARS)
+      store.addGiven({ at: now(), via: 'mcp', who: short(input.agent) || 'an agent', act: input.act, what: short(input.what), place: input.place ? short(input.place) : null, n: Math.max(0, Math.floor(input.n ?? 1)) })
     },
 
     async updates(input) {

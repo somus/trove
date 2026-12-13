@@ -5,6 +5,7 @@ import type {
   ChunkLoc,
   ChunkInput,
   Context,
+  Given,
   ItemStat,
   ItemState,
   NewItem,
@@ -25,6 +26,8 @@ import { type ItemRow, type SourceRow, type VolumeRow, toItem, toSource, toVolum
 
 /** Opens kept: years of use for one person, and a bound on the table. */
 const MAX_OPENS = 20_000
+const MAX_GIVEN = 10_000
+const GIVEN_KEPT_S = 90 * 86_400
 
 /** The Store plus its connection, which the searcher queries directly. */
 export interface TroveStore extends Store {
@@ -329,6 +332,20 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     },
     clearOpens() {
       db.run('delete from opens')
+    },
+    addGiven(g, joinWithin) {
+      tx(() => {
+        const last = joinWithin ? (db.query('select id, act, at from given where via = ? and who = ? order by id desc limit 1').get(g.via, g.who) as { id: number; act: string; at: number } | null) : null
+        if (last && last.act === g.act && g.at - last.at <= joinWithin!) return void db.query('update given set n = n + ?, at = ? where id = ?').run(g.n, g.at, last.id)
+        db.query('insert into given(at, via, who, act, what, place, n) values (?, ?, ?, ?, ?, ?, ?)').run(g.at, g.via, g.who, g.act, g.what, g.place, g.n)
+        db.query('delete from given where id <= (select max(id) from given) - ? or at < ?').run(MAX_GIVEN, g.at - GIVEN_KEPT_S)
+      })
+    },
+    listGiven(limit) {
+      return db.query('select at, via, who, act, what, place, n from given order by id desc limit ?').all(limit) as Given[]
+    },
+    clearGiven() {
+      db.run('delete from given')
     },
     ...remoteStore(db, tx),
     moveItem(sourceId, from, to) {

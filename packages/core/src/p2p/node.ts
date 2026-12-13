@@ -51,7 +51,7 @@ export interface P2pOptions {
   /** A member has just connected. */
   connected(peer: Peer): void
   /** The file a member asked for, if it may have it. */
-  file(params: unknown, peer: Peer): Promise<{ path: string; name: string }>
+  file(params: unknown, peer: Peer): Promise<{ path: string; name: string; sent(): void }>
   log(line: string): void
 }
 
@@ -310,7 +310,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
               await limited(remote, async (peer) => {
                 const file = await opts.file(params, peer)
                 sending = true
-                await sendFile(stream.send, file.path, file.name, params as object | null)
+                if (await sendFile(stream.send, file.path, file.name, params as object | null)) file.sent()
               })
             } catch (err) {
               // Once the file is on its way there is no telling why it stopped: the stream is cut and the asker,

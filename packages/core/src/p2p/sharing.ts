@@ -9,7 +9,7 @@ import { DEFAULT_LIMIT, PEER_MAX_LIMIT } from '../engine-search.ts'
 import { provenanceOf } from '../search/provenance.ts'
 import { type P2pSettings, readSettings, updateSettings } from '../settings.ts'
 import { isSmallJpeg, MAX_KEPT_BYTES } from '../thumbs.ts'
-import type { Embedder, Engine, Item, SearchHit, Wanted } from '../types.ts'
+import type { Embedder, Engine, Item, Peer, SearchHit, Wanted } from '../types.ts'
 import { createAwayHits } from './away-hits.ts'
 import { cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
 import { type P2pNode, keyFile, startP2p } from './node.ts'
@@ -19,6 +19,8 @@ import { cleanPassages, PASSAGE_SNIPPET_CHARS } from './vectors.ts'
 /** Most text one device in the group may fetch at once: its reply must fit the transport's limit. */
 const PEER_MAX_TEXT_CHARS = 300_000
 const PEER_FETCH_TIMEOUT_MS = 15_000
+/** Text read by one device within this many seconds of its last is one entry in the record of what was given out. */
+const GIVEN_JOIN_S = 60
 /** Passages of one file sent per reply, and the most kept for one file. */
 const VECTOR_PAGE = 400
 const MAX_ITEM_PASSAGES = 5000
@@ -104,10 +106,11 @@ export function createSharing(deps: SharingOptions) {
           void syncCatalog(peer.id).catch((err) => log(`p2p: catalog of ${peer.name}: ${(err as Error).message}`))
           void fetchWanted(peer.id)
         },
-        async file(params) {
-          const path = provenanceOf(store, sharedItem(params)).absolutePath
+        async file(params, peer) {
+          const item = sharedItem(params)
+          const { absolutePath: path, sourceName } = provenanceOf(store, item)
           if (!path) throw new Error('that file is on a drive that is not connected')
-          return { path, name: sharedItem(params).title }
+          return { path, name: item.title, sent: () => gave(peer, 'file', item.title, sourceName) }
         },
         async handle(method, params, peer) {
           // What the device shares has changed: bring the copy of its catalog up to date now, not at the next round.
@@ -120,10 +123,13 @@ export function createSharing(deps: SharingOptions) {
               const id = (params as { itemId?: unknown }).itemId
               const text = of !== peer.id && typeof id === 'number' ? store.remoteText(of, id) : null
               if (text === null) throw new Error('no such file')
-              return { title: store.getRemoteItem(of, id as number)?.title ?? '', text: text.slice(0, max), truncated: text.length > max }
+              const kept = store.getRemoteItem(of, id as number)
+              gave(peer, 'text', kept?.title ?? '', kept?.sourceName ?? null)
+              return { title: kept?.title ?? '', text: text.slice(0, max), truncated: text.length > max }
             }
             const item = sharedItem(params)
             const doc = await deps.getItemText({ itemId: item.id, maxChars: max })
+            gave(peer, 'text', item.title, doc.provenance.sourceName)
             return { title: item.title, text: doc.text, truncated: doc.truncated }
           }
           if (method === 'thumbnail') {
@@ -182,6 +188,10 @@ export function createSharing(deps: SharingOptions) {
       throw err
     }))
   /** The item another device asks for, if it is in a folder this device shares. Otherwise it does not exist. */
+  /** Records what a device of the group was given. A device that keeps text takes that of every file in one go. */
+  function gave(peer: Peer, act: 'text' | 'file', what: string, place: string | null): void {
+    store.addGiven({ at: now(), via: 'device', who: peer.name, act, what, place, n: 1 }, act === 'text' ? GIVEN_JOIN_S : undefined)
+  }
   function sharedItem(params: unknown): Item {
     const id = (params as { itemId?: unknown } | null)?.itemId
     const item = typeof id === 'number' && Number.isInteger(id) ? store.getItem(id) : null

@@ -142,6 +142,11 @@ export class FakeStore implements Store {
     return 0
   }
   clearOpens() {}
+  addGiven() {}
+  listGiven() {
+    return []
+  }
+  clearGiven() {}
   *catalogItems() {}
   catalogStamp() {
     return ''

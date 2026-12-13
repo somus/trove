@@ -46,6 +46,14 @@ with the same controls as `trove peer`: copy an invite, join with one, choose wh
 device, and see or cancel copies. MCP searches stay on the local machine unless you allow devices (see
 [MCP](mcp.md)).
 
+Each device keeps a record of what it gave the others: the files they copied from it and the files
+whose text they read, with the device's name and the time. `trove log` prints it, newest first, and
+`trove log clear` forgets it. The newest 10,000 entries of the last 90 days are kept, in the index, and
+never sent anywhere. Text that a device takes in one go, as one that keeps text does, is one entry
+that names the first file and counts the rest. A shared source's catalog and vectors go to every device
+of the group, which search their own copy: those, and the small pictures a device is sent, are not in
+the record.
+
 Device sharing uses [iroh](https://www.iroh.computer/): devices are identified by a public key and
 connect over QUIC, directly when a path exists. It is off until you run `peer invite` or `peer join`.
 Once on, the daemon contacts hosts run by n0, iroh's maintainers:

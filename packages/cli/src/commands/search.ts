@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { clean, formatSearch, safeJson } from '../format.ts'
+import { clean, formatGiven, formatSearch, safeJson } from '../format.ts'
 import { args, id, UsageError, withEngine } from './shared.ts'
 
 export async function search(rest: string[]): Promise<void> {
@@ -58,6 +58,17 @@ export async function get(rest: string[]): Promise<void> {
       return
     }
     console.log(got.queued ? `${clean(matches[0]!.name)} is not connected, or the copy was cut short. It will be made when the device is next connected.` : got.path)
+  })
+}
+
+export async function log(rest: string[]): Promise<void> {
+  const { values, positionals } = args(rest, { limit: { type: 'string' }, json: { type: 'boolean' } })
+  const clear = positionals[0] === 'clear'
+  if (positionals.length > (clear ? 1 : 0)) throw new UsageError('usage: trove log [--limit N] [--json] | clear')
+  return withEngine(async (e) => {
+    if (clear) return void (await e.given({ clear: true }), console.log('Forgot what was given out'))
+    const given = await e.given({ limit: values.limit === undefined ? 50 : id(values.limit, 'limit') })
+    console.log(values.json ? safeJson(given) : formatGiven(given))
   })
 }
 

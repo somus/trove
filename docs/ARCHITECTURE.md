@@ -86,6 +86,9 @@ background once there is a folder to read or a group to search, and `status().em
 - `index_queue`, coalesced per (source, path), with attempts and backoff.
 - `item_dates`: the dates written in a file's text, with how often and whether they lead the file.
 - `opens`: which file was opened from which search, and at what position (see History).
+- `given`: what was given out, to a device of the group (the text of a file, a file) or to an agent
+  through MCP (a search, the text of a file, a file). Written where the device is served (`sharing.ts`)
+  and by the MCP server through `recordGiven`; the newest 10,000 of the last 90 days are kept.
 - `meta`: schema version, embedding model id.
 
 ## Settings

@@ -5,7 +5,7 @@ import { context } from './commands/context.ts'
 import { runDaemon } from './commands/daemon.ts'
 import { mcp } from './commands/mcp-access.ts'
 import { peer } from './commands/peer.ts'
-import { get, history, search } from './commands/search.ts'
+import { get, history, log, search } from './commands/search.ts'
 import { UsageError } from './commands/shared.ts'
 import { add, exclude, excluded, failed, pauseOrResume, read, removeOrRescan, sources } from './commands/sources.ts'
 import { status, stop } from './commands/status.ts'
@@ -46,6 +46,9 @@ const USAGE = `Usage: trove <command> [options]
                                  Read the pictures, recordings and videos of such a folder anyway, or list them
                                  by name again; the source is scanned again
   history [on | off | clear]     Show, switch or forget the record of results you opened (kept on this Mac)
+  log [--limit N] [--json]       Show what was given out, newest first: the text read and the files copied by the
+                                 other devices of the group, and what agents searched for, read and copied through MCP
+  log clear                      Forget it
   stop                           Ask the daemon to shut down
   update                         Install the latest release in place of this one
   update --check                 Only say whether there is a newer release
@@ -98,6 +101,8 @@ async function main(argv: string[]): Promise<void> {
       return context(rest)
     case 'history':
       return history(rest)
+    case 'log':
+      return log(rest)
     case 'config':
       return config(rest)
     case 'exclude':
