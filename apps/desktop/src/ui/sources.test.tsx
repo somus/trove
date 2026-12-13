@@ -248,6 +248,28 @@ describe('sources view', () => {
     await until(async () => (await m.engine.p2pStatus()).peers.length, (n) => n === 0)
   })
 
+  it('shows the address the group reaches this device on, and stops and starts finding it on Tailscale', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-devices')
+    await click(m, 'devices-invite')
+    await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac ·'))
+    // No address and nothing turned off: no row.
+    expect(await m.exists('devices-address')).toBe(false)
+    m.engine.tailnet = '100.64.0.2:47610'
+    await m.engine.setPeerAddress({ address: 'auto' })
+    await until(() => m.exists('devices-address'), Boolean)
+    expect(await m.text('devices-address')).toBe('Reached at 100.64.0.2:47610')
+    await click(m, 'devices-address-found')
+    await until(() => m.text('devices-address'), (s) => s === 'Tailscale address not used')
+    expect(await m.engine.p2pStatus()).toMatchObject({ address: null, addressOff: true })
+    await click(m, 'devices-address-found')
+    await until(() => m.text('devices-address'), (s) => s === 'Reached at 100.64.0.2:47610')
+    // A typed address is shown and has no switch.
+    await m.engine.setPeerAddress({ address: 'studio.tail1234.ts.net:47610' })
+    await until(() => m.text('devices-address'), (s) => s === 'Reached at studio.tail1234.ts.net:47610')
+    expect(await m.exists('devices-address-found')).toBe(false)
+  })
+
   it('lists what this device gave out, newest first, and forgets it', async () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-devices')

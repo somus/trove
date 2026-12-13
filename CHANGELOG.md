@@ -3,6 +3,17 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- `trove peer address` takes a name as well as an IP, such as a MagicDNS name: the group is told the
+  name, and each device looks it up when it connects.
+- An invite made with the relays off always carries the address the group reaches the device on, found
+  on Tailscale or typed, so a device on the same tailnet joins with the invite alone.
+- The Devices tab shows the address the group reaches this device on, with a switch that stops and
+  starts finding it on Tailscale.
+- A device that changed its address or name twice within a millisecond no longer leaves the group with
+  the first of the two.
+
 ## 0.3.9
 
 - A device on a tailnet finds its Tailscale address by itself, tells the group and follows it when it

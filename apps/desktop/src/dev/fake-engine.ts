@@ -640,7 +640,7 @@ export class FakeEngine implements Engine {
 
   async warm() {}
   /** The device group, as far as the UI needs it: tests and the dev app set these directly. */
-  p2p: P2pStatus = { enabled: false, id: null, name: 'This Mac', relay: true, address: null, addressFound: false, sharedSourceIds: [], keepText: false, recovery: false, waiting: [], transfers: [], peers: [] }
+  p2p: P2pStatus = { enabled: false, id: null, name: 'This Mac', relay: true, address: null, addressFound: false, addressOff: false, sharedSourceIds: [], keepText: false, recovery: false, waiting: [], transfers: [], peers: [] }
   async p2pStatus() {
     return structuredClone(this.p2p)
   }
@@ -664,7 +664,13 @@ export class FakeEngine implements Engine {
   async leaveGroup() {
     Object.assign(this.p2p, { enabled: false, id: null, peers: [], waiting: [], transfers: [] })
   }
-  async setPeerAddress() {}
+  /** The address this device has on a tailnet, which `auto` finds. */
+  tailnet: string | null = null
+  async setPeerAddress(input: { address: string | null }) {
+    const typed = input.address !== null && input.address !== 'auto'
+    const address = typed ? input.address : input.address === 'auto' ? this.tailnet : null
+    Object.assign(this.p2p, { address, addressFound: !typed && address !== null, addressOff: input.address === null })
+  }
   async setShared(input: { sourceIds: number[] }) {
     this.p2p.sharedSourceIds = input.sourceIds
   }

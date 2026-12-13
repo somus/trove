@@ -1,5 +1,5 @@
 // End to end through createEngine: real store, crawl, watcher, parser and searcher; fake embedder and volumes.
-import { afterAll, afterEach, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -809,7 +809,7 @@ describe('engine', () => {
     expect(await ec.p2pStatus()).toMatchObject({ address, enabled: true })
     await until(async () => (await connected(ea)).join() === 'Laptop,Server' && (await connected(eb)).join() === 'Server,Studio Mac')
     expect(await found(ea)).toEqual(['clay-order.md', 'glaze-recipes.md', 'kiln-notes.md'])
-    await expect(ec.setPeerAddress({ address: 'server.local' })).rejects.toThrow(/IPv4/)
+    await expect(ec.setPeerAddress({ address: 'server local' })).rejects.toThrow(/IPv4/)
 
     // Any member can remove: the server takes the laptop out, and the studio Mac drops it too.
     const laptop = (await ec.p2pStatus()).peers.find((p) => p.name === 'Laptop')!.id
@@ -949,12 +949,39 @@ describe('engine', () => {
     await soon(async () => (await seen()) === '')
     expect(await eb.p2pStatus()).toMatchObject({ address: null, addressFound: false })
     expect(readSettings(b.dataDir).p2p?.tailscale).toBe(false)
-    // A typed address wins over one that is found.
+    // A typed address wins over one that is found. The two changes fall in one millisecond here: the group
+    // takes the newer record of a device, so the second must still count as newer.
+    setSystemTime(new Date())
     await eb.setPeerAddress({ address: 'auto' })
     const typed = `127.0.0.1:${(await own())!.split(':')[1]}`
     await eb.setPeerAddress({ address: typed })
+    setSystemTime()
     expect(await eb.p2pStatus()).toMatchObject({ address: typed, addressFound: false })
     await soon(async () => (await seen()) === typed)
+  }, 60_000)
+
+  test('a fixed address can be a name, and an invite made with the relays off carries it', async () => {
+    const [a, b] = [workspace(), workspace()]
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
+    await expect(ea.setPeerAddress({ address: 'not a name' })).rejects.toThrow(/IPv4 address or a name/)
+    const port = 20_000 + Math.floor(Math.random() * 20_000)
+    await ea.setPeerAddress({ address: `LocalHost:${port}` })
+    const { invite } = await ea.peerInvite()
+    expect(await ea.p2pStatus()).toMatchObject({ address: `localhost:${port}`, addressFound: false, addressOff: false })
+    // The endpoint does not list the loopback address among its own: it is in the invite because it is the fixed one.
+    const { EndpointTicket } = await import('@number0/iroh')
+    const { t } = JSON.parse(Buffer.from(invite.slice(invite.indexOf('.') + 1), 'base64url').toString('utf8')) as { t: string }
+    expect(EndpointTicket.fromString(t).endpointAddr().directAddresses()).toContain(`127.0.0.1:${port}`)
+
+    await eb.peerJoin({ invite })
+    await soon(async () => (await ea.p2pStatus()).peers[0]?.connected === true)
+    // The group is told the name, and each device looks it up when it dials.
+    const id = (await ea.p2pStatus()).id
+    expect(readSettings(b.dataDir).p2p?.group?.infos.find((i) => i.id === id)?.addrs).toEqual([`localhost:${port}`])
+    await ea.setPeerAddress({ address: null })
+    expect(await ea.p2pStatus()).toMatchObject({ address: null, addressOff: true })
   }, 60_000)
 
   test('a device keeps a record of the text and the files it gave the others, and of what an agent was given', async () => {

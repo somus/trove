@@ -111,6 +111,30 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
           </>
         )}
       </SettingRow>
+      {(status.address || status.addressOff) && (
+        <SettingRow
+          t={t}
+          title={status.address ? `Reached at ${status.address}` : 'Tailscale address not used'}
+          titleTestId="devices-address"
+          detail={
+            status.addressFound
+              ? `Found on Tailscale and told to your other devices.`
+              : status.address
+                ? 'Set with trove peer address.'
+                : `Turn on to find this ${MACHINE}'s address on a tailnet and tell your other devices.`
+          }
+        >
+          {(status.addressFound || status.addressOff) && (
+            <Switch
+              t={t}
+              checked={status.addressFound}
+              onToggle={() => run(() => engine.setPeerAddress({ address: status.addressOff ? 'auto' : null }))}
+              testId="devices-address-found"
+              label={`Tell your devices this ${MACHINE}'s Tailscale address`}
+            />
+          )}
+        </SettingRow>
+      )}
     </Card>,
 
     ...(sources.length ? [<SectionTitle key="share-title" t={t} title="Shared from here" detail="What your other devices may search and copy. Nothing until you turn it on." />] : []),

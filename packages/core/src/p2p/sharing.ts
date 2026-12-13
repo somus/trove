@@ -12,7 +12,7 @@ import { isSmallJpeg, MAX_KEPT_BYTES } from '../thumbs.ts'
 import type { Embedder, Engine, Item, Peer, SearchHit, Wanted } from '../types.ts'
 import { createAwayHits } from './away-hits.ts'
 import { cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
-import { type P2pNode, keyFile, startP2p } from './node.ts'
+import { type P2pNode, isHostName, keyFile, startP2p } from './node.ts'
 import { TransferRefused, discardPart } from './transfer.ts'
 import { cleanPassages, PASSAGE_SNIPPET_CHARS } from './vectors.ts'
 
@@ -401,6 +401,7 @@ export function createSharing(deps: SharingOptions) {
         relay: p2p.relay !== false,
         address: address() ?? null,
         addressFound: !p2p.address && address() !== undefined,
+        addressOff: !p2p.address && p2p.tailscale === false,
         sharedSourceIds: p2p.sharedSourceIds ?? [],
         keepText: p2p.keepText === true,
         recovery: p2p.group?.recovery !== undefined,
@@ -491,8 +492,11 @@ export function createSharing(deps: SharingOptions) {
       for (const p of node?.peers() ?? []) if (p.connected) void syncCatalog(p.id).catch(() => {})
     },
     async setPeerAddress(input) {
-      const typed = input.address === null || input.address === 'auto' ? null : /:\d+$/.test(input.address) ? input.address : `${input.address}:${P2P_PORT}`
-      if (typed !== null && !/^(\d{1,3}\.){3}\d{1,3}:\d{1,5}$/.test(typed)) throw new Error('the address must be an IPv4 address, with or without a port')
+      const given = input.address === null || input.address === 'auto' ? null : input.address.toLowerCase()
+      const typed = given === null ? null : /:\d+$/.test(given) ? given : `${given}:${P2P_PORT}`
+      if (typed !== null && !/^(\d{1,3}\.){3}\d{1,3}:\d{1,5}$/.test(typed) && !(/:\d{1,5}$/.test(typed) && isHostName(typed.slice(0, typed.lastIndexOf(':'))))) {
+        throw new Error('the address must be an IPv4 address or a name, with or without a port')
+      }
       changeP2p((p) => {
         if (typed) p.address = typed
         else delete p.address

@@ -755,7 +755,7 @@ export interface Engine {
    */
   setKeepText(input: { enabled: boolean }): Promise<void>
   /**
-   * Sets a fixed address, `ip` or `ip:port`, that the group reaches this device on. 'auto' forgets it and announces
+   * Sets a fixed address, an IPv4 address or a name with or without `:port`, that the group reaches this device on. 'auto' forgets it and announces
    * the address found on a tailnet, if any, which is how a device starts; null announces none.
    */
   setPeerAddress(input: { address: string | null }): Promise<void>
@@ -783,7 +783,7 @@ export interface Peer {
   name: string
   /** The address ticket it last announced, used to dial when discovery by id is unavailable. Empty if none. */
   ticket: string
-  /** Fixed `ip:port` addresses it says it can always be reached on. */
+  /** Fixed `ip:port` or `name:port` addresses it says it can always be reached on. */
   addrs: string[]
 }
 
@@ -794,10 +794,12 @@ export interface P2pStatus {
   name: string
   /** False keeps traffic off the public relays and discovery servers (same network only). */
   relay: boolean
-  /** The fixed `ip:port` this device tells the group it can be reached on, or null. */
+  /** The fixed `ip:port` or `name:port` this device tells the group it can be reached on, or null. */
   address: string | null
   /** Whether that address was found on a tailnet, not typed in. */
   addressFound: boolean
+  /** True when it was told to announce no address (`trove peer address off`), so none is looked for on a tailnet. */
+  addressOff: boolean
   /** The sources (folders) the other devices may search and fetch from. Empty shares nothing. */
   sharedSourceIds: number[]
   /** Whether this device keeps the text of what the others share. */

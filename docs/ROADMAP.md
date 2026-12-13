@@ -75,18 +75,6 @@ are tiles in place of rows, with the selected one shown at length beside them. W
 A way to search the group from a phone or a browser, answered by the devices that hold the files. A
 phone would join the group as a device that shares nothing.
 
-### Tailscale
-
-A device on a tailnet finds its Tailscale address itself, announces it to the group and follows it when
-it changes (see [devices.md](devices.md)). What is left:
-
-- An address can be a MagicDNS name, not only an IP.
-- With relays off, an invite made on a tailnet carries the Tailscale address, so joining needs no
-  second step.
-- Identity stays with the group: a device is let in by its invite and its key, not because it is on
-  the tailnet. Tailscale is the path, and a tailnet's other machines see nothing.
-- trove asks the local Tailscale client and no service of Tailscale's, and does not bundle one.
-
 ### Private sources
 
 A source or context marked private stays indexed but is left out of results, recent opens and the
