@@ -939,6 +939,7 @@ describe('engine', () => {
     // Its catalog and its vectors were taken, and a search was made: none of that is in the record.
     expect(await ea.given({})).toEqual([])
 
+    // Read twice, it is still one file.
     await eb.getRemoteText({ device, itemId: hit.itemId })
     await eb.getRemoteText({ device, itemId: hit.itemId })
     await eb.getRemoteFile({ device, itemId: hit.itemId, dir: join(b.corpus, 'fetched') })
@@ -949,7 +950,7 @@ describe('engine', () => {
     expect((await ea.given({})).map(({ at: _, ...g }) => g)).toEqual([
       { via: 'mcp', who: 'an-agent', act: 'search', what: 'kiln', place: null, n: 1 },
       { via: 'device', who: 'Laptop', act: 'file', what: 'kiln-notes.md', place, n: 1 },
-      { via: 'device', who: 'Laptop', act: 'text', what: 'kiln-notes.md', place, n: 2 },
+      { via: 'device', who: 'Laptop', act: 'text', what: 'kiln-notes.md', place, n: 1 },
     ])
     // The device that asked gave nothing.
     expect(await eb.given({})).toEqual([])
