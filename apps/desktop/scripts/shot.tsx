@@ -272,6 +272,24 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
   scenes.push({
+    name: `given-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-devices').click()
+      await until(() => m.exists('devices-state'), Boolean)
+      m.engine.givenOut = [
+        { at: FIXED_NOW - 240, via: 'mcp', who: 'claude-code', act: 'search', what: 'grant budget 2026', place: null, n: 8 },
+        { at: FIXED_NOW - 3_900, via: 'device', who: 'Studio Mac', act: 'file', what: 'Kiln firing schedule.pdf', place: 'Pottery', n: 1 },
+        { at: FIXED_NOW - 4_000, via: 'device', who: 'Studio Mac', act: 'text', what: 'Kiln firing schedule.pdf', place: 'Pottery', n: 1 },
+        { at: FIXED_NOW - 90_000, via: 'device', who: 'Server', act: 'text', what: 'Annual report.docx', place: 'Documents', n: 212 },
+      ]
+      await until(() => m.exists('given-0'), Boolean)
+      for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+    },
+  })
+  scenes.push({
     name: `left-out-${appearance}`,
     appearance,
     view: 'sources',

@@ -10,6 +10,7 @@ import type {
   Engine,
   EngineEvent,
   EngineStatus,
+  Given,
   Item,
   ItemKind,
   MediaProgress,
@@ -569,8 +570,12 @@ export class FakeEngine implements Engine {
     return { check: this.checkUpdates, auto: this.autoUpdate, current: VERSION, ...(this.latest ? { latest: this.latest } : {}), ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}) }
   }
 
-  async given(): Promise<[]> {
-    return []
+  /** What was given out, newest first: empty unless a test or a preview fills it. */
+  givenOut: Given[] = []
+
+  async given(input: { limit?: number; clear?: boolean }): Promise<Given[]> {
+    if (input.clear) this.givenOut = []
+    return this.givenOut.slice(0, input.limit ?? 50)
   }
 
   async recordGiven(): Promise<void> {}

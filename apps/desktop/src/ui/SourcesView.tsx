@@ -262,7 +262,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
 
       {tab === 'devices' && (
         <virtual-list style={list}>
-          {deviceRows({ t, engine, status: devices.status, sources, actions, confirming: confirmDevice, onConfirm: setConfirmDevice, onNotice, refresh: devices.refresh })}
+          {deviceRows({ t, engine, status: devices.status, given: devices.given, sources, actions, confirming: confirmDevice, onConfirm: setConfirmDevice, onNotice, refresh: devices.refresh })}
         </virtual-list>
       )}
 

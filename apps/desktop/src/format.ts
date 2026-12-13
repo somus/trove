@@ -1,6 +1,6 @@
 import { basename, join } from 'node:path'
 import { formatEtaLater } from '@trove/core/eta'
-import type { EngineStatus, Provenance, SearchHit, SourceStatus } from '@trove/core/types'
+import type { EngineStatus, Given, Provenance, SearchHit, SourceStatus } from '@trove/core/types'
 import { clock } from './moments'
 import { MACHINE } from './platform'
 
@@ -139,4 +139,18 @@ export function sourceLocation(s: SourceStatus): string {
   const mount = s.volume.mountPoint
   if (!mount) return `${s.volume.name}/${s.source.root}`
   return join(mount, s.source.root)
+}
+
+const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
+
+/** One entry of what was given out, as a sentence: "Server read the text of a.txt and 211 more". */
+export function givenLine(g: Given): string {
+  const who = g.via === 'mcp' ? `${g.who} (MCP)` : g.who
+  if (g.act === 'search') return `${who} searched for "${g.what}" · ${formatCount(g.n)} ${g.n === 1 ? 'result' : 'results'}`
+  return `${who} ${g.act === 'file' ? 'copied' : 'read the text of'} ${g.what}${g.n > 1 ? ` and ${formatCount(g.n - 1)} more` : ''}`
+}
+
+/** When it was given and from where: "14 Mar 2026, 18:32 · Pottery". */
+export function givenDetail(g: Given): string {
+  return `${formatDate(g.at)}, ${timeFormat.format(new Date(g.at * 1000))}${g.place ? ` · ${g.place}` : ''}`
 }

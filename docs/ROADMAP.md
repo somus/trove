@@ -56,9 +56,8 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 - A file is copied from one member even when a nearer one has it, and the iroh binding caps a copy near
   29 MB/s.
 - An invite made with relays off is about 590 characters.
-- What was given out is read with `trove log` only: Settings does not show it. The other devices search
-  their own copy of this device's catalog and vectors, so which of them searched for what is not known
-  here, and the small pictures they were sent are not recorded.
+- The other devices search their own copy of this device's catalog and vectors, so which of them searched
+  for what is not in the record of what was given out, and the small pictures they were sent are not either.
 
 ### A grid for pictures and videos
 

@@ -248,6 +248,28 @@ describe('sources view', () => {
     await until(async () => (await m.engine.p2pStatus()).peers.length, (n) => n === 0)
   })
 
+  it('lists what this device gave out, newest first, and forgets it', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-state'), Boolean)
+    // Nothing was given: no section. An agent is given things by a device in no group too.
+    expect(await m.exists('given-count')).toBe(false)
+    m.engine.givenOut = [
+      { at: 1_750_000_300, via: 'mcp', who: 'an-agent', act: 'search', what: 'kiln', place: null, n: 3 },
+      { at: 1_750_000_100, via: 'device', who: 'Server', act: 'file', what: 'plan.pdf', place: 'Pottery', n: 1 },
+      { at: 1_750_000_000, via: 'device', who: 'Server', act: 'text', what: 'a.txt', place: 'Pottery', n: 1212 },
+    ]
+    await until(() => m.exists('given-0'), Boolean)
+    expect(await m.text('given-0')).toBe('an-agent (MCP) searched for "kiln" · 3 results')
+    expect(await m.text('given-1')).toBe('Server copied plan.pdf')
+    expect(await m.text('given-2')).toBe('Server read the text of a.txt and 1,211 more')
+    expect(await m.text('given-count')).toBe('Kept on this Mac only')
+    await click(m, 'given-clear')
+    await until(() => m.exists('given-0'), (shown) => !shown)
+    expect(await m.engine.given({})).toEqual([])
+    expect(await m.text('status')).toContain('Forgot what was given out')
+  })
+
   it('removes a device with the recovery code on the clipboard, in a group that has one', async () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-devices')
