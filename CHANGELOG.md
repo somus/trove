@@ -5,6 +5,8 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- The Devices tab lists what this device gave out, under the devices and copies: the newest 20 entries of
+  what `trove log` prints, each with when and from which source, and a Clear button that forgets the record.
 - `trove mcp save-to <folder>` chooses where MCP's `get_file` puts the files it copies from other
   devices, in place of Downloads. The folder is yours to set; an agent cannot name one.
 - `trove get` takes words as well as a reference: `trove get kiln notes --text` searches, takes the best

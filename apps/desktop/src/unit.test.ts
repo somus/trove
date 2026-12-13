@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { usualFolders } from './folders'
-import { excerptOf, formatSize, parseSnippet, splitMoment, statusLine, whereLine } from './format'
+import { excerptOf, formatSize, givenDetail, givenLine, parseSnippet, splitMoment, statusLine, whereLine } from './format'
 import { mergeStable, SearchSession } from './ui/search-session'
 import { FakeEngine } from './dev/fake-engine'
 import { FIXED_NOW, sleep } from './testing/harness'
@@ -57,6 +57,18 @@ describe('format', () => {
     // A snippet that is not in the text as written falls back to where the engine says the passage starts.
     expect(excerptOf('Opening remarks. The budget was approved.', 'not in the text', 17)).toBe('… The budget was approved.')
     expect(excerptOf('  ', 'anything', 0)).toBe('')
+  })
+})
+
+describe('what was given out', () => {
+  it('is a sentence, with when and from where beneath', () => {
+    const read = { at: 1_750_000_000, via: 'device', who: 'Server', act: 'text', what: 'a.txt', place: 'Pottery', n: 1 } as const
+    expect(givenLine(read)).toBe('Server read the text of a.txt')
+    expect(givenLine({ ...read, n: 2 })).toBe('Server read the text of a.txt and 1 more')
+    expect(givenLine({ ...read, via: 'mcp', who: 'an-agent', act: 'search', what: 'kiln', n: 1 })).toBe('an-agent (MCP) searched for "kiln" · 1 result')
+    // The hour is the reader's own.
+    expect(givenDetail(read)).toMatch(/^1[56] Jun 2025, \d\d:\d\d · Pottery$/)
+    expect(givenDetail({ ...read, place: null })).toMatch(/^1[56] Jun 2025, \d\d:\d\d$/)
   })
 })
 

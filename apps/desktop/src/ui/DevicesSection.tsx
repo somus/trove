@@ -1,25 +1,31 @@
-// The device group in the Sources view: this Mac's place in it, what it shares, the other devices, and copies
-// that are running or waiting. The titles and cards of the Devices tab.
+// The device group in the Sources view: this Mac's place in it, what it shares, the other devices, copies that
+// are running or waiting, and what this Mac gave out. The titles and cards of the Devices tab.
 import { MACHINE } from '../platform'
 import { useEffect, useState } from 'react'
-import type { Engine, P2pStatus, SourceStatus } from '@trove/core/types'
+import type { Engine, Given, P2pStatus, SourceStatus } from '@trove/core/types'
 
 import type { Actions } from '../actions'
-import { formatCount, sourceLocation } from '../format'
+import { formatCount, givenDetail, givenLine, sourceLocation } from '../format'
 import type { Theme } from '../theme'
 import type { Notice } from './App'
 import { Button, Card, ProgressBar, SectionTitle, SettingRow, StatusDot, Switch } from './components'
 
 const REFRESH_MS = 1500
+/** How many entries of what was given out are shown: `trove log` lists the rest. */
+const GIVEN_SHOWN = 20
 
 /** The group as the engine reports it, refreshed while the view is open so that copies show their progress. */
-export function useDevices(engine: Engine | null): { status: P2pStatus | null; refresh: () => void } {
+export function useDevices(engine: Engine | null): { status: P2pStatus | null; given: Given[]; refresh: () => void } {
   const [status, setStatus] = useState<P2pStatus | null>(null)
+  const [given, setGiven] = useState<Given[]>([])
   const [tick, setTick] = useState(0)
   useEffect(() => {
     if (!engine) return
     let live = true
-    const read = () => engine.p2pStatus().then((s) => live && setStatus(s), () => {})
+    const read = () => {
+      engine.p2pStatus().then((s) => live && setStatus(s), () => {})
+      engine.given({ limit: GIVEN_SHOWN }).then((g) => live && setGiven(g), () => {})
+    }
     read()
     const timer = setInterval(read, REFRESH_MS)
     return () => {
@@ -27,13 +33,15 @@ export function useDevices(engine: Engine | null): { status: P2pStatus | null; r
       clearInterval(timer)
     }
   }, [engine, tick])
-  return { status, refresh: () => setTick((n) => n + 1) }
+  return { status, given, refresh: () => setTick((n) => n + 1) }
 }
 
-export function deviceRows({ t, engine, status, sources, actions, confirming, onConfirm, onNotice, refresh }: {
+export function deviceRows({ t, engine, status, given, sources, actions, confirming, onConfirm, onNotice, refresh }: {
   t: Theme
   engine: Engine | null
   status: P2pStatus | null
+  /** What this Mac gave out, newest first. */
+  given: Given[]
   sources: SourceStatus[]
   actions: Actions
   /** The row whose destructive button was pressed once: a device id, or 'leave'. */
@@ -57,6 +65,21 @@ export function deviceRows({ t, engine, status, sources, actions, confirming, on
   const join = () => run(async () => engine.peerJoin({ invite: (await actions.paste()).trim() }).then((p) => onNotice({ text: `Joined the group of ${p.name}`, tone: 'info' })))
   const nameOf = (device: string) => status.peers.find((p) => p.id === device)?.name ?? 'a device'
 
+  // An agent is given things through MCP by a device in no group too, so the record shows either way.
+  const givenOut = given.length
+    ? [
+        <SectionTitle key="given-title" t={t} title="Given out" detail={`What your other devices and agents read and copied from this ${MACHINE}.`} />,
+        <Card key="given" t={t}>
+          {given.map((g, i) => (
+            <SettingRow key={`${g.at}-${i}`} t={t} title={givenLine(g)} titleTestId={`given-${i}`} detail={givenDetail(g)} />
+          ))}
+          <SettingRow t={t} title={given.length < GIVEN_SHOWN ? `Kept on this ${MACHINE} only` : `The newest ${GIVEN_SHOWN} · kept on this ${MACHINE} only`} titleTestId="given-count" detail="trove log lists all of it, up to 90 days back.">
+            <Button t={t} testId="given-clear" label="Clear" onClick={() => run(() => engine.given({ clear: true }), 'Forgot what was given out')} />
+          </SettingRow>
+        </Card>,
+      ]
+    : []
+
   if (!status.enabled) {
     return [
       <SectionTitle key="devices-title" t={t} title={`This ${MACHINE}`} detail="Your devices search and copy from each other once they are in one group." />,
@@ -66,6 +89,7 @@ export function deviceRows({ t, engine, status, sources, actions, confirming, on
           <Button t={t} testId="devices-invite" tone="primary" label="Copy Invite" onClick={invite} />
         </SettingRow>
       </Card>,
+      ...givenOut,
     ]
   }
   const shared = new Set(status.sharedSourceIds)
@@ -140,5 +164,6 @@ export function deviceRows({ t, engine, status, sources, actions, confirming, on
         </SettingRow>
       ))}
     </Card>,
+    ...givenOut,
   ]
 }
