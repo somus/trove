@@ -192,6 +192,8 @@ export interface P2pSettings {
   relay?: boolean
   /** A fixed `ip:port` the group reaches this device on (a tailnet address). The endpoint binds its port. */
   address?: string
+  /** false stops looking for this device's address on a tailnet, which is announced when no `address` is set. Default true. */
+  tailscale?: boolean
   /** true keeps the text of what the other devices share, to search it while they are away. For a device that is always on. */
   keepText?: boolean
   /** Sources the other devices in the group may search and fetch from. Absent shares nothing. */
@@ -350,6 +352,7 @@ function parseP2p(raw: unknown): P2pSettings {
   if (p.name !== undefined && typeof p.name !== 'string') throw new Error('settings: p2p.name must be a string')
   if (p.relay !== undefined && typeof p.relay !== 'boolean') throw new Error('settings: p2p.relay must be a boolean')
   if (p.address !== undefined && typeof p.address !== 'string') throw new Error('settings: p2p.address must be a string')
+  if (p.tailscale !== undefined && typeof p.tailscale !== 'boolean') throw new Error('settings: p2p.tailscale must be a boolean')
   if (p.keepText !== undefined && typeof p.keepText !== 'boolean') throw new Error('settings: p2p.keepText must be a boolean')
   // The records inside are signed; the transport checks every one it is handed.
   const g = p.group as Group | undefined
@@ -364,6 +367,7 @@ function parseP2p(raw: unknown): P2pSettings {
     ...(p.name !== undefined ? { name: p.name } : {}),
     ...(p.relay !== undefined ? { relay: p.relay } : {}),
     ...(p.address !== undefined ? { address: p.address } : {}),
+    ...(p.tailscale === false ? { tailscale: false } : {}),
     ...(g !== undefined ? { group: { id: g.id, adds: g.adds, removals: g.removals, infos: g.infos, ...(g.recovery ? { recovery: g.recovery } : {}) } } : {}),
   }
 }

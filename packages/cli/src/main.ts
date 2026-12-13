@@ -64,7 +64,9 @@ const USAGE = `Usage: trove <command> [options]
   peer recovery on               Make a recovery code for the group. Removing a device then needs it, so a
                                  stolen device cannot remove the others. On the device that created the group
   peer leave                     Leave the group and turn device sharing off
-  peer address <ip[:port]|off>   A fixed address the group reaches this device on, such as its Tailscale IP
+  peer address <ip[:port]>       A fixed address the group reaches this device on
+  peer address auto | off        Announce the address found on Tailscale, if this device is on a tailnet (as at
+                                 first), or none
   peer share <sourceId...|none>  Choose the sources the other devices may search and fetch from (none at first)
   peer keep-text on | off        Keep the text of what the others share, so it is searched while they are away
                                  (for a device that is always on)

@@ -19,7 +19,7 @@ export async function peer(rest: string[]): Promise<void> {
     return withEngine(async (e) => {
       const s = await e.p2pStatus()
       if (!s.enabled) return console.log('Device sharing is off. Run `trove peer invite` to add a device.')
-      console.log(`This device: ${clean(s.name)}  ${s.id?.slice(0, 10) ?? 'starting'}  ${s.relay ? 'relays on' : 'same network only'}${s.address ? `  at ${clean(s.address)}` : ''}`)
+      console.log(`This device: ${clean(s.name)}  ${s.id?.slice(0, 10) ?? 'starting'}  ${s.relay ? 'relays on' : 'same network only'}${s.address ? `  at ${clean(s.address)}${s.addressFound ? ' (found on Tailscale)' : ''}` : ''}`)
       const names = new Map((await e.status()).sources.map((x) => [x.source.id, x.source.name]))
       console.log(`Shared with the group: ${s.sharedSourceIds.map((i) => clean(names.get(i) ?? `source ${i}`)).join(', ') || 'nothing (trove peer share <sourceId...>)'}`)
       if (!s.peers.length) console.log('No other devices in the group')
@@ -69,8 +69,11 @@ export async function peer(rest: string[]): Promise<void> {
   if (sub === 'address' && arg) {
     return withEngine(async (e) => {
       await e.setPeerAddress({ address: arg === 'off' ? null : arg })
-      console.log(arg === 'off' ? 'No fixed address' : `The group reaches this device on ${clean((await e.p2pStatus()).address ?? arg)}`)
+      const s = await e.p2pStatus()
+      if (arg === 'off') return console.log('No fixed address')
+      if (arg === 'auto') return console.log(s.address ? `The group reaches this device on ${clean(s.address)}, found on Tailscale` : 'No address was found on Tailscale. One is announced when this device is on a tailnet.')
+      console.log(`The group reaches this device on ${clean(s.address ?? arg)}`)
     })
   }
-  throw new UsageError('usage: trove peer invite | join <invite> | list | remove <id> | recovery on | leave | address <ip[:port]|off> | share <sourceId...|none> | keep-text on|off')
+  throw new UsageError('usage: trove peer invite | join <invite> | list | remove <id> | recovery on | leave | address <ip[:port]|auto|off> | share <sourceId...|none> | keep-text on|off')
 }

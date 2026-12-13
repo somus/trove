@@ -77,10 +77,9 @@ phone would join the group as a device that shares nothing.
 
 ### Tailscale
 
-Devices in a group can already reach each other over a tailnet, with the relays off and each device's
-Tailscale IP typed in by hand (`trove peer address`). trove will find that address itself.
+A device on a tailnet finds its Tailscale address itself, announces it to the group and follows it when
+it changes (see [devices.md](devices.md)). What is left:
 
-- A device on a tailnet announces its Tailscale address to the group, and follows it when it changes.
 - An address can be a MagicDNS name, not only an IP.
 - With relays off, an invite made on a tailnet carries the Tailscale address, so joining needs no
   second step.
