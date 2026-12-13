@@ -47,6 +47,8 @@ async function closePanel(path: string): Promise<boolean> {
   // 1 is none found.
   if (code > 1) throw new Error(`looking for the open panel failed (pgrep exit ${code}): ${err.trim()}`)
   const pids = out.split('\n').map(Number).filter((pid) => pid > 0)
+  // Kept in update.log for an update nobody watched: what was taken for the open panel says why one was left running.
+  console.error(pids.length ? `trove: closing the open panel (pid ${pids.join(', ')})` : `trove: no open panel found (${panelPattern(path)})`)
   for (const pid of pids) {
     try {
       process.kill(pid, 'SIGTERM')
