@@ -3,6 +3,12 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- A device that cannot make small pictures yet, because its ffmpeg has not been fetched, no longer answers
+  another device that it has no picture of a file. The other device kept that answer and showed the file's
+  icon until the file changed; now it asks again the next time the file is shown.
+
 ## 0.3.6
 
 - An update on macOS and Linux waits until the open panel is gone before it puts the new version in place,

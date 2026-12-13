@@ -358,7 +358,8 @@ frame). For a file on an external or removable volume it is in `thumbs`, made by
 the status last changed (`Store.thumbsDue`: mounted such volumes, no row for the file as it is now); a row
 with no data says none could be made. For a file of another device it is asked of that device (`thumbnail`)
 when the result is first shown and kept in `remote_thumbs`, with the time of the file it was made of, and
-asked for again once the catalog has a newer one. The panel is given either as a file in `thumbs/`.
+asked for again once the catalog has a newer one. An answer with no picture is kept too, so a device that could
+not try (no decoder yet, or the file not there) answers with an error, and is asked again. The panel is given either as a file in `thumbs/`.
 
 A file asked for is first written to the `wanted` table. If the device cannot be reached or the transfer is cut
 short, the row stays and the copy is tried again each time that device connects. A refusal (not shared, gone,
