@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.8
 
 - `trove log` shows what this device gave out, newest first: the files the other devices of its group
   copied from it and read the text of, and what each agent searched for, read and copied through MCP.
