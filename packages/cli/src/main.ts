@@ -69,6 +69,7 @@ const USAGE = `Usage: trove <command> [options]
   peer keep-text on | off        Keep the text of what the others share, so it is searched while they are away
                                  (for a device that is always on)
   get <ref> [--to <folder>]      Copy a file from another device (the ref ends its line in search results)
+  get <query...>                 Copy the best match on another device, saying which file it is
   get <ref> --text               Print its extracted text instead
   get <ref> --cancel             Stop a copy that is running or waiting
   mcp                            Run the MCP server on stdio (must be enabled)

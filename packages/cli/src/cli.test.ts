@@ -263,6 +263,32 @@ describe('trove against a running daemon', () => {
     }
   })
 
+  test('get searches for a file when it is not given a reference, and takes the best match on another device', async () => {
+    const real = { search: engine.search, p2pStatus: engine.p2pStatus, getRemoteText: engine.getRemoteText }
+    const device = 'a3c5271bd6'.repeat(4)
+    const asked: unknown[] = []
+    engine.p2pStatus = async () => ({ ...(await real.p2pStatus()), peers: [{ id: device, name: 'Server' }] }) as never
+    engine.getRemoteText = async (input) => (asked.push(input), { title: 'kiln notes.md', text: 'Firing schedule', truncated: false })
+    try {
+      // The first match is on this device, where there is nothing to copy; the next is on another.
+      const local = (await real.search({ query: 'budget', limit: 1 })).hits[0]!
+      engine.search = async (input) => ({
+        ...(await real.search(input)),
+        hits: input.query === 'kiln notes' ? [local, { ...local, itemId: 42, title: 'kiln notes.md', provenance: { ...local.provenance, device: { id: device, name: 'Server' } } }] : [local],
+      })
+      const r = await trove(['get', 'kiln', 'notes', '--text'])
+      expect(r.stdout).toBe('Firing schedule\n')
+      expect(r.stderr).toBe('kiln notes.md on Server\n')
+      expect(asked).toEqual([{ device, itemId: 42 }])
+      const none = await trove(['get', 'budget', '--text'])
+      expect(none.code).toBe(1)
+      expect(none.stderr).toBe('trove: nothing on another device matches: budget\n')
+      expect(asked).toHaveLength(1)
+    } finally {
+      Object.assign(engine, real)
+    }
+  })
+
   test('log lists what was given out, and forgets it', async () => {
     expect((await trove(['log'])).stdout).toBe('Nothing was given to another device or an agent.\n')
     engine.givenOut = [
