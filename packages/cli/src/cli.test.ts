@@ -352,6 +352,9 @@ describe('trove mcp', () => {
 
       expect((await trove(['mcp', 'allow-context', '10', '12'], home)).stdout).toBe('MCP access: enabled\nAllowed contexts: 10, 12\n')
       expect((await trove(['mcp', 'allow-source', '1'], home)).stdout).toContain('Allowed sources: 1')
+      expect((await trove(['mcp', 'save-to', join(home, 'Inbox')], home)).stdout).toContain(`Copies are saved to: ${join(home, 'Inbox')}\n`)
+      expect((await trove(['mcp', 'save-to'], home)).code).not.toBe(0)
+      expect((await trove(['mcp', 'save-to', '--clear'], home)).stdout).not.toContain('Copies are saved to')
       expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ mcp: { enabled: true, allowedContextIds: [10, 12], allowedSourceIds: [1] } })
       await trove(['mcp', 'allow-context', '--clear'], home)
       await trove(['mcp', 'disable'], home)

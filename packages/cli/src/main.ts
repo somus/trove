@@ -78,7 +78,8 @@ const USAGE = `Usage: trove <command> [options]
                                  Limit MCP to these contexts or sources (--clear lifts the limit)
   mcp allow-device <id[:sourceId,...]>... [--clear]
                                  Let MCP also search and fetch from these devices of the group (none at first),
-                                 wholly or only in the listed sources of the device`
+                                 wholly or only in the listed sources of the device
+  mcp save-to <folder> | --clear The folder MCP copies files from other devices into (Downloads at first)`
 
 async function main(argv: string[]): Promise<void> {
   const [command, ...rest] = argv

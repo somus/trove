@@ -55,7 +55,6 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 - The parser process has no sandbox on Linux and Windows, as it has on macOS.
 - A file is copied from one member even when a nearer one has it, and the iroh binding caps a copy near
   29 MB/s.
-- MCP's `get_file` always saves to Downloads.
 - An invite made with relays off is about 590 characters.
 - What was given out is read with `trove log` only: Settings does not show it. The other devices search
   their own copy of this device's catalog and vectors, so which of them searched for what is not known

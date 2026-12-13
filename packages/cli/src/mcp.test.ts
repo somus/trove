@@ -256,6 +256,13 @@ describe('MCP server', () => {
       expect(engine.calls.find(([m]) => m === 'search')).toEqual(['search', { query: 'kiln', limit: 10, devices: [{ id: 'dev-a' }], filters: { sourceIds: [1] }, scopeVocabulary: true }])
     })
 
+    test('get_file copies into the folder the user chose, and takes none from the agent', async () => {
+      const { call, engine } = await connect(enabled({ allowedDevices: [{ id: 'dev-a' }], saveTo: '/Users/me/Inbox' }), grouped())
+      await call('get_file', { itemId: 1, device: 'dev-a', dir: '/Users/me/.ssh' })
+      expect(engine.calls.at(-1)).toEqual(['getRemoteFile', { device: 'dev-a', itemId: 1, dir: '/Users/me/Inbox' }])
+      expect((await call('get_file', { itemId: 9, device: 'dev-a' })).json().note).toBe('Studio Mac is not connected. The file will be copied to /Users/me/Inbox when it is.')
+    })
+
     test('a device can be allowed in some of its sources only', async () => {
       const { call, engine } = await connect(enabled({ allowedDevices: [{ id: 'dev-a', sourceIds: [1] }] }), grouped())
       await call('search', { query: 'kiln' })
