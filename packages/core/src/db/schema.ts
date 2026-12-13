@@ -591,6 +591,9 @@ const MIGRATIONS: Array<string | ((db: Database) => void)> = [
     data      blob not null
   ) strict;
   `,
+  // A device with no decoder yet used to answer that it had no picture of any file, and the answer was kept. Those
+  // cannot be told from the answers for files that have none: all are asked for again, once, when next shown.
+  `delete from remote_thumbs where length(data) = 0;`,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
