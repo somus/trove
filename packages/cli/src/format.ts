@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { formatEtaLater, formatReading } from '@trove/core/eta'
 import { formatChipDate } from '@trove/core/query/index'
-import type { EngineStatus, ParsedQuery, Provenance, SearchResponse, SkipReason } from '@trove/core/types'
+import type { EngineStatus, Given, ParsedQuery, Provenance, SearchResponse, SkipReason } from '@trove/core/types'
 
 const BOLD = '\x1b[1m'
 const UNBOLD = '\x1b[22m'
@@ -23,6 +23,26 @@ export function clean(text: string, keep = ''): string {
 /** JSON whose strings cannot drive a terminal: JSON.stringify escapes C0 controls, this escapes the rest of CONTROL. */
 export function safeJson(value: unknown): string {
   return JSON.stringify(value, null, 2).replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+}
+
+/** What was given out, a line each: when, to whom, and what. */
+export function formatGiven(given: Given[]): string {
+  if (!given.length) return 'Nothing was given to another device or an agent.'
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const who = (g: Given) => (g.via === 'mcp' ? `${clean(g.who)} (MCP)` : clean(g.who))
+  const width = Math.max(...given.map((g) => who(g).length))
+  return given
+    .map((g) => {
+      const d = new Date(g.at * 1000)
+      const at = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+      const place = g.place ? `  (${clean(g.place)})` : ''
+      const what =
+        g.act === 'search'
+          ? `searched for "${clean(g.what)}": ${g.n} ${g.n === 1 ? 'result' : 'results'}`
+          : `${g.act === 'file' ? 'copied' : 'read the text of'} ${clean(g.what)}${g.n > 1 ? ` and ${g.n - 1} more` : ''}${place}`
+      return `${at}  ${who(g).padEnd(width)}  ${what}`
+    })
+    .join('\n')
 }
 
 /** "14 Mar 2026" in the local time zone. */

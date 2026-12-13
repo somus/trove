@@ -258,6 +258,15 @@ export interface Store {
   recentOpens(limit: number): Array<{ itemId: number; at: number }>
   openCount(): number
   clearOpens(): void
+  /**
+   * Records something given out. Keeps the newest 10,000 of the last 90 days. With `joinWithin`, an entry that follows
+   * one of the same act for the same receiver within that many seconds adds to it: a device that keeps text takes
+   * the text of every shared file in one go.
+   */
+  addGiven(given: Given, joinWithin?: number): void
+  /** What was given out, newest first. */
+  listGiven(limit: number): Given[]
+  clearGiven(): void
   /** Catalog rows of the items in these sources, in id order: all of them, or one bucket's. */
   catalogItems(sourceIds: number[], bucket?: number): IterableIterator<CatalogItem>
   /** A value that changes when the catalog of these sources does, cheap enough to ask for often. */
@@ -594,6 +603,21 @@ export interface EngineStatus {
   updated?: { version: string; url: string }
 }
 
+/** Something this device gave out, to a device of its group or to an agent through MCP. */
+export interface Given {
+  at: number
+  via: 'device' | 'mcp'
+  /** The device's name, or the name the agent gave for itself. */
+  who: string
+  act: 'search' | 'text' | 'file'
+  /** The query of a search, or the name of the file whose text was read or that was copied. */
+  what: string
+  /** The source the file is in, or the device it was fetched from for an agent. */
+  place: string | null
+  /** The results a search gave, or the files of this entry: `what` names the first. */
+  n: number
+}
+
 /** The record of files opened from search results. */
 export interface HistoryStatus {
   /** False stops recording and stops ranking by it; what was recorded stays until cleared. */
@@ -652,6 +676,13 @@ export interface Engine {
   recentOpens(input: { limit?: number }): Promise<SearchHit[]>
   /** Reads the history setting; `enabled` changes it and `clear` forgets every recorded open. */
   history(input: { enabled?: boolean; clear?: boolean }): Promise<HistoryStatus>
+  /**
+   * What this device gave out, newest first: the text read and the files copied by the devices of its group, and
+   * what agents searched for, read and copied through MCP. Kept on this device only. `clear` forgets it all.
+   */
+  given(input: { limit?: number; clear?: boolean }): Promise<Given[]>
+  /** The MCP server's: records what it gave the agent that asked. */
+  recordGiven(input: { agent: string; act: Given['act']; what: string; place?: string; n?: number }): Promise<void>
   /**
    * What is known about releases. `check` turns the daily check on or off, `auto` the installing of what it finds,
    * and `now` asks GitHub before answering. `later` puts off the panel's notice of that release, `seen` is the panel

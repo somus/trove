@@ -51,14 +51,15 @@ export const sendError = (send: Send, message: string) => send.writeAll(frame({ 
 
 /**
  * Sends `path`. `have` is what the asking device says it holds, from the request: nothing in it is trusted. Throws
- * only once the file is on its way; a file that cannot be opened is reported to the asker.
+ * only once the file is on its way; a file that cannot be opened is reported to the asker, and the answer is false.
  */
-export async function sendFile(send: Send, path: string, name: string, have: Partial<ResumePoint> | null): Promise<void> {
+export async function sendFile(send: Send, path: string, name: string, have: Partial<ResumePoint> | null): Promise<boolean> {
   const file = await open(path, 'r').catch(() => null)
   const stat = await file?.stat().catch(() => null)
   if (!file || !stat?.isFile()) {
     await file?.close()
-    return sendError(send, 'that file is not there any more')
+    await sendError(send, 'that file is not there any more')
+    return false
   }
   try {
     const [size, mtime] = [stat.size, Math.floor(stat.mtimeMs)]
@@ -76,6 +77,7 @@ export async function sendFile(send: Send, path: string, name: string, have: Par
       pos += bytesRead
     }
     await send.writeAll([...hash.digest()])
+    return true
   } finally {
     await file.close()
   }

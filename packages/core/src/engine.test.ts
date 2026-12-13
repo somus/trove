@@ -923,6 +923,39 @@ describe('engine', () => {
     await until(() => notices.some((n) => n === `kiln-notes (2).md was copied from Studio Mac to ${into}`))
   }, 60_000)
 
+  test('a device keeps a record of the text and the files it gave the others, and of what an agent was given', async () => {
+    const [a, b] = [workspace(), workspace()]
+    a.write(join(a.corpus, 'kiln-notes.md'), 'Firing schedule for the stoneware kiln.')
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
+    const shared = await ea.addFolder({ path: a.corpus })
+    await ea.setShared({ sourceIds: [shared.id] })
+    await settled(ea)
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
+    const hit = (await eb.search({ query: 'kiln notes', limit: 5 })).hits[0]!
+    const device = hit.provenance.device!.id
+    // Its catalog and its vectors were taken, and a search was made: none of that is in the record.
+    expect(await ea.given({})).toEqual([])
+
+    await eb.getRemoteText({ device, itemId: hit.itemId })
+    await eb.getRemoteText({ device, itemId: hit.itemId })
+    await eb.getRemoteFile({ device, itemId: hit.itemId, dir: join(b.corpus, 'fetched') })
+    // A file it does not give is not in the record.
+    await expect(eb.getRemoteFile({ device, itemId: 99_999 })).rejects.toThrow()
+    await ea.recordGiven({ agent: 'an-agent', act: 'search', what: 'kiln', n: 1 })
+    const place = shared.name
+    expect((await ea.given({})).map(({ at: _, ...g }) => g)).toEqual([
+      { via: 'mcp', who: 'an-agent', act: 'search', what: 'kiln', place: null, n: 1 },
+      { via: 'device', who: 'Laptop', act: 'file', what: 'kiln-notes.md', place, n: 1 },
+      { via: 'device', who: 'Laptop', act: 'text', what: 'kiln-notes.md', place, n: 2 },
+    ])
+    // The device that asked gave nothing.
+    expect(await eb.given({})).toEqual([])
+    expect(await ea.given({ clear: true })).toEqual([])
+  }, 60_000)
+
   test('a copy that is waiting can be cancelled', async () => {
     const [a, b] = [workspace(), workspace()]
     a.write(join(a.corpus, 'kiln-notes.md'), 'Firing schedule for the stoneware kiln.')

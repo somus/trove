@@ -263,6 +263,34 @@ describe('trove against a running daemon', () => {
     }
   })
 
+  test('log lists what was given out, and forgets it', async () => {
+    expect((await trove(['log'])).stdout).toBe('Nothing was given to another device or an agent.\n')
+    engine.givenOut = [
+      { at: 1_750_000_300, via: 'mcp', who: 'an-agent', act: 'search', what: 'kiln', place: null, n: 3 },
+      { at: 1_750_000_200, via: 'mcp', who: 'an-agent', act: 'text', what: 'kiln notes.md', place: 'Studio Mac', n: 1 },
+      { at: 1_750_000_100, via: 'device', who: 'Server', act: 'file', what: 'plan\u001b[2J.pdf', place: 'Pottery', n: 1 },
+      { at: 1_750_000_000, via: 'device', who: 'Server', act: 'text', what: 'a.txt', place: 'Pottery', n: 212 },
+    ]
+    try {
+      expect((await trove(['log', '--limit', '20'])).stdout).toBe(
+        [
+          '2025-06-15 15:11  an-agent (MCP)  searched for "kiln": 3 results',
+          '2025-06-15 15:10  an-agent (MCP)  read the text of kiln notes.md  (Studio Mac)',
+          '2025-06-15 15:08  Server          copied plan\ufffd[2J.pdf  (Pottery)',
+          '2025-06-15 15:06  Server          read the text of a.txt and 211 more  (Pottery)',
+          '',
+        ].join('\n'),
+      )
+      expect(lastCall('given')).toEqual({ limit: 20 })
+      expect(JSON.parse((await trove(['log', '--json'])).stdout)).toHaveLength(4)
+      expect((await trove(['log', 'clear'])).stdout).toBe('Forgot what was given out\n')
+      expect(lastCall('given')).toEqual({ clear: true })
+      expect((await trove(['log', 'everything'])).code).not.toBe(0)
+    } finally {
+      engine.givenOut = []
+    }
+  })
+
   test('stop asks the daemon to shut down', async () => {
     expect((await trove(['stop'])).stdout).toBe('trove daemon stopped\n')
     expect(engine.shutdownCalled).toBe(true)

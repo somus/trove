@@ -17,6 +17,7 @@ trove search "grant budget pdf last month"   # --json, --keyword, --limit N
 trove sources | remove <id> | rescan <id>
 trove context save NGO 1 2   # name a group of sources; search "... in NGO"
 trove pause | resume | stop
+trove log               # what other devices and agents were given (--limit N, --json, clear)
 ```
 
 Adding the first folder, or joining a group, starts the download of the embedding model and llama-server

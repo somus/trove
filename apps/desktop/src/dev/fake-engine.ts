@@ -569,6 +569,12 @@ export class FakeEngine implements Engine {
     return { check: this.checkUpdates, auto: this.autoUpdate, current: VERSION, ...(this.latest ? { latest: this.latest } : {}), ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}) }
   }
 
+  async given(): Promise<[]> {
+    return []
+  }
+
+  async recordGiven(): Promise<void> {}
+
   async history(input: { enabled?: boolean; clear?: boolean }): Promise<{ enabled: boolean; opens: number }> {
     if (input.enabled !== undefined) this.historyOn = input.enabled
     if (input.clear) {

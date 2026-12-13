@@ -17,6 +17,10 @@ The first three tools only read. `get_file` copies a file from an allowed device
 folder of the machine the MCP server runs on. With no device allowed it does nothing. A device answers
 MCP as it answers you: from the sources it shares with the group.
 
+What an agent was given is kept in the same record as what the other devices were given, under the
+name the client gives for itself: each search with its query and the number of results, each file
+whose text it read, and each file it copied. `trove log` prints it (see [Devices](devices.md)).
+
 Here `trove` is the installed command, `Trove.app/Contents/MacOS/trove` in the Mac app, or
 `bun packages/cli/src/main.ts` in a checkout. Then configure your client to run `trove mcp` (or `bun /path/to/packages/cli/src/main.ts mcp`).
 Settings are re-read on every call, so `trove mcp disable` takes effect immediately. The allow-list is

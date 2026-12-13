@@ -7,6 +7,7 @@
 // takes effect without a restart. Any settings problem fails closed: the
 // server does not start, and a running one answers every call with an error.
 
+import { basename } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { McpSettings, Settings } from '@trove/core/settings'
@@ -103,6 +104,10 @@ export function createMcpServer(engine: Engine, settings: () => Settings, versio
     return mcp.enabled ? mcp : DISABLED_MESSAGE
   }
 
+  /** Keeps a record of what the agent was given. A daemon from before the record has no such method. */
+  const gave = (act: 'search' | 'text' | 'file', what: string, more: { place?: string; n?: number } = {}) =>
+    engine.recordGiven({ agent: server.server.getClientVersion()?.name ?? '', act, what, ...more }).catch(() => {})
+
   server.registerTool(
     'search',
     {
@@ -136,6 +141,7 @@ export function createMcpServer(engine: Engine, settings: () => Settings, versio
           searchedText = query
         }
       }
+      await gave('search', query, { n: res.hits.length })
       return json({
         filters: chips.map((c) => clean(c.label)),
         searchedText,
@@ -166,6 +172,7 @@ export function createMcpServer(engine: Engine, settings: () => Settings, versio
         if (!from) return notFound
         try {
           const doc = await engine.getRemoteText({ device, itemId, maxChars, ...from.scope })
+          await gave('text', doc.title, { place: from.name })
           const header = [`title: ${clean(doc.title)}`, `device: ${clean(from.name)}`, ...(doc.truncated ? [`truncated: true (first ${maxChars} characters)`] : [])].join('\n')
           return { content: [{ type: 'text' as const, text: `${header}\n\n${clean(doc.text, '\n\t')}` }] }
         } catch (err) {
@@ -180,6 +187,7 @@ export function createMcpServer(engine: Engine, settings: () => Settings, versio
       }
       const allowed = await allowedSources(engine, mcp)
       if (allowed && !allowed.has(doc.item.sourceId)) return notFound
+      await gave('text', doc.item.title, { place: doc.provenance.sourceName })
       // Field values on one line each, so a file name cannot add header lines; the text keeps tabs and newlines.
       const header = [
         `title: ${clean(doc.item.title)}`,
@@ -209,6 +217,7 @@ export function createMcpServer(engine: Engine, settings: () => Settings, versio
       if (!from) return error(`No item ${itemId} is available.`)
       try {
         const got = await engine.getRemoteFile({ device, itemId, ...from.scope })
+        if (!got.queued) await gave('file', basename(got.path), { place: from.name })
         return json(got.queued ? { saved: false, note: `${clean(from.name)} is not connected. The file will be copied to the Downloads folder when it is.` } : { saved: true, path: clean(got.path), size: got.size })
       } catch {
         return error(`No item ${itemId} is available.`)

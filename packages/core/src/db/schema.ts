@@ -594,6 +594,21 @@ const MIGRATIONS: Array<string | ((db: Database) => void)> = [
   // A device with no decoder yet used to answer that it had no picture of any file, and the answer was kept. Those
   // cannot be told from the answers for files that have none: all are asked for again, once, when next shown.
   `delete from remote_thumbs where length(data) = 0;`,
+  // What this device gave out: to a device of the group (via 'device', who is its name) or to an agent through MCP
+  // (via 'mcp', who is the agent). act is 'search', 'text' or 'file'; what is the query or the file's name, place
+  // the source or device it is in, n the results of a search or the files of one entry.
+  `
+  create table given (
+    id    integer primary key,
+    at    integer not null,
+    via   text not null,
+    who   text not null,
+    act   text not null,
+    what  text not null,
+    place text,
+    n     integer not null
+  ) strict;
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

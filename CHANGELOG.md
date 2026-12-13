@@ -5,6 +5,10 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- `trove log` shows what this device gave out, newest first: the files the other devices of its group
+  copied from it and read the text of, and what each agent searched for, read and copied through MCP.
+  The record is kept on the device, the newest 10,000 entries of the last 90 days, and `trove log clear`
+  forgets it.
 - Answers kept from another device that it had no picture of a file are forgotten once, when the index is
   brought up to date, and asked for again when the file is next shown. A device with no ffmpeg yet gave that
   answer for every file until 0.3.7, and such files kept their icon.
