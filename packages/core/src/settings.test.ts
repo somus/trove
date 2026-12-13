@@ -15,8 +15,11 @@ afterEach(() => {
 describe('parseSettings', () => {
   test('rejects unknown keys under mcp, so a typo cannot lift the allow-list', () => {
     expect(() => parseSettings({ mcp: { enabled: true, allowedSourceIDs: [1] } })).toThrow(
-      'settings: unknown key under mcp: allowedSourceIDs (expected enabled, allowedContextIds, allowedSourceIds, allowedDevices)',
+      'settings: unknown key under mcp: allowedSourceIDs (expected enabled, allowedContextIds, allowedSourceIds, allowedDevices, saveTo)',
     )
+    // The folder MCP copies into is a full path: a relative one would depend on where the server was started.
+    expect(parseSettings({ mcp: { enabled: true, saveTo: '/Users/me/Inbox' } }).mcp.saveTo).toBe('/Users/me/Inbox')
+    expect(() => parseSettings({ mcp: { enabled: true, saveTo: 'Inbox' } })).toThrow('mcp.saveTo must be the full path of a folder')
     expect(() => parseSettings({ mcp: { enabled: true, a: 1, b: 2 } })).toThrow('unknown keys under mcp: a, b')
     expect(() => parseSettings({ mcp: [] })).toThrow('mcp must be an object')
     expect(parseSettings({ mcp: { enabled: true, allowedSourceIds: [] } })).toEqual({ mcp: { enabled: true, allowedSourceIds: [] } })

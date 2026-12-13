@@ -10,11 +10,13 @@ trove mcp allow-context 3         # optional: limit it to these contexts
 trove mcp allow-source 1 4        # optional: and these sources (--clear lifts a limit)
 trove mcp allow-device 6ba972551c # optional: also search and fetch from these devices (ids from `trove peer list`)
 trove mcp allow-device 6ba972551c:1,3  # or only from sources 1 and 3 of that device
+trove mcp save-to ~/Inbox         # optional: where get_file puts its copies (--clear: back to Downloads)
 trove mcp status
 ```
 
 The first three tools only read. `get_file` copies a file from an allowed device into the Downloads
-folder of the machine the MCP server runs on. With no device allowed it does nothing. A device answers
+folder of the machine the MCP server runs on, or into the folder you set with `trove mcp save-to`. The
+agent cannot name a folder itself. With no device allowed it does nothing. A device answers
 MCP as it answers you: from the sources it shares with the group.
 
 What an agent was given is kept in the same record as what the other devices were given, under the

@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { readSettings, updateSettings } from '@trove/core/settings'
 import { DISABLED_MESSAGE, runMcp } from '../mcp.ts'
 import { args, engine, id, UsageError, withEngine } from './shared.ts'
@@ -44,8 +45,17 @@ export async function mcp(rest: string[]): Promise<void> {
     })
     return mcpStatus()
   }
+  if (sub === 'save-to') {
+    const { values, positionals } = args(more, { clear: { type: 'boolean' } })
+    if (values.clear ? positionals.length : positionals.length !== 1) throw new UsageError('usage: trove mcp save-to <folder> | --clear')
+    updateSettings((s) => {
+      if (values.clear) delete s.mcp.saveTo
+      else s.mcp.saveTo = resolve(positionals[0]!)
+    })
+    return mcpStatus()
+  }
   if (sub === 'status') return mcpStatus()
-  throw new UsageError('usage: trove mcp [enable | disable | status | allow-context <id...> | allow-source <id...> | allow-device <id...>]')
+  throw new UsageError('usage: trove mcp [enable | disable | status | allow-context <id...> | allow-source <id...> | allow-device <id...> | save-to <folder>]')
 }
 
 export function mcpStatus(): void {
@@ -55,4 +65,5 @@ export function mcpStatus(): void {
   if (mcp.allowedContextIds) console.log(`Allowed contexts: ${mcp.allowedContextIds.join(', ') || 'none'}`)
   if (mcp.allowedSourceIds) console.log(`Allowed sources: ${mcp.allowedSourceIds.join(', ') || 'none'}`)
   if (mcp.allowedDevices) console.log(`Other devices: ${mcp.allowedDevices.map((d) => `${d.id.slice(0, 10)}${d.sourceIds ? ` (sources ${d.sourceIds.join(', ')})` : ''}`).join(', ') || 'none'}`)
+  if (mcp.saveTo) console.log(`Copies are saved to: ${mcp.saveTo}`)
 }

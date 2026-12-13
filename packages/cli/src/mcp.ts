@@ -203,7 +203,7 @@ export function createMcpServer(engine: Engine, settings: () => Settings, versio
     'get_file',
     {
       title: 'Copy a file from another device',
-      description: "Copies the file of a search result that has a device from that device to this machine's Downloads folder, and returns where it was saved. If the device is offline the copy is made when it is next connected. Not for results without a device: those files are already on this machine.",
+      description: "Copies the file of a search result that has a device from that device to this machine, into its Downloads folder unless the user chose another, and returns where it was saved. If the device is offline the copy is made when it is next connected. Not for results without a device: those files are already on this machine.",
       inputSchema: {
         itemId: z.number().int().describe('itemId from a search result'),
         device: z.string().max(200).describe('device from the same search result'),
@@ -216,9 +216,9 @@ export function createMcpServer(engine: Engine, settings: () => Settings, versio
       const from = (await allowedDevices(engine, mcp)).find((d) => d.id === device)
       if (!from) return error(`No item ${itemId} is available.`)
       try {
-        const got = await engine.getRemoteFile({ device, itemId, ...from.scope })
+        const got = await engine.getRemoteFile({ device, itemId, ...from.scope, ...(mcp.saveTo ? { dir: mcp.saveTo } : {}) })
         if (!got.queued) await gave('file', basename(got.path), { place: from.name })
-        return json(got.queued ? { saved: false, note: `${clean(from.name)} is not connected. The file will be copied to the Downloads folder when it is.` } : { saved: true, path: clean(got.path), size: got.size })
+        return json(got.queued ? { saved: false, note: `${clean(from.name)} is not connected. The file will be copied to ${mcp.saveTo ? clean(mcp.saveTo) : 'the Downloads folder'} when it is.` } : { saved: true, path: clean(got.path), size: got.size })
       } catch {
         return error(`No item ${itemId} is available.`)
       }

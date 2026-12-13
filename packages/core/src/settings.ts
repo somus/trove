@@ -1,6 +1,6 @@
 import { totalmem } from 'node:os'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { trovePaths } from './paths.ts'
 import type { Group } from './p2p/group.ts'
 
@@ -16,6 +16,8 @@ export interface McpSettings {
    * shares. Absent: none, MCP stays on this machine.
    */
   allowedDevices?: Array<{ id: string; sourceIds?: number[] }>
+  /** The folder MCP's get_file copies into, as an absolute path. Absent: Downloads. The agent cannot name one. */
+  saveTo?: string
 }
 
 /** User settings in `<dataDir>/settings.json`. Unknown keys are dropped on write. */
@@ -206,7 +208,7 @@ export function settingsFile(dataDir = trovePaths().dataDir): string {
   return join(dataDir, 'settings.json')
 }
 
-const MCP_KEYS = new Set(['enabled', 'allowedContextIds', 'allowedSourceIds', 'allowedDevices'])
+const MCP_KEYS = new Set(['enabled', 'allowedContextIds', 'allowedSourceIds', 'allowedDevices', 'saveTo'])
 
 function idList(v: unknown, field: string): number[] | undefined {
   if (v === undefined) return undefined
@@ -253,6 +255,10 @@ export function parseSettings(raw: unknown): Settings {
     s.mcp.enabled = m.enabled === true
     const contexts = idList(m.allowedContextIds, 'mcp.allowedContextIds')
     const sources = idList(m.allowedSourceIds, 'mcp.allowedSourceIds')
+    if (m.saveTo !== undefined) {
+      if (typeof m.saveTo !== 'string' || !isAbsolute(m.saveTo)) throw new Error('settings: mcp.saveTo must be the full path of a folder')
+      s.mcp.saveTo = m.saveTo
+    }
     if (contexts) s.mcp.allowedContextIds = contexts
     if (sources) s.mcp.allowedSourceIds = sources
     if (m.allowedDevices !== undefined) {
