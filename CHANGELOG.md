@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.9
 
 - A device on a tailnet finds its Tailscale address by itself, tells the group and follows it when it
   changes, so `trove peer address` no longer has to be typed on each device. It asks the Tailscale
