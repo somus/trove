@@ -8,6 +8,8 @@ the index format and settings can change in any release.
 - A device that cannot make small pictures yet, because its ffmpeg has not been fetched, no longer answers
   another device that it has no picture of a file. The other device kept that answer and showed the file's
   icon until the file changed; now it asks again the next time the file is shown.
+- An update says which open panel it closed, or that it found none and what it looked for. For an update
+  that installed by itself this is in `update.log`.
 
 ## 0.3.6
 
