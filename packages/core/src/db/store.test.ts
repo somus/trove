@@ -252,6 +252,21 @@ describe('migrations', () => {
     }
   })
 
+  test('v20 to v21 forgets that another device had no picture of a file, and keeps the pictures it sent', () => {
+    const file = join(dir, 'v20.db')
+    const raw = new Database(file, { create: true })
+    migrate(raw, 20)
+    raw.run(`insert into remote_thumbs(remote_id, mtime, data) values (1, 100, x''), (2, 200, x'ffd8ffd9')`)
+    raw.close()
+
+    const store = openStore(file)
+    try {
+      expect(store.db.query('select remote_id, mtime from remote_thumbs').all()).toEqual([{ remote_id: 2, mtime: 200 }])
+    } finally {
+      store.close()
+    }
+  })
+
   test('v1 to v2 keeps data and foreign keys, stops id reuse and seeds the counters', () => {
     // A populated schema-1 file, written with plain SQL as the v1 store would have.
     const v1File = join(dir, 'v1.db')

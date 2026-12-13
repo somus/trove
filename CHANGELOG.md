@@ -5,6 +5,9 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- Answers kept from another device that it had no picture of a file are forgotten once, when the index is
+  brought up to date, and asked for again when the file is next shown. A device with no ffmpeg yet gave that
+  answer for every file until 0.3.7, and such files kept their icon.
 - `update.log` holds only what the last update that installed by itself said. It was written over from
   its start, so the end of a longer line from an earlier update could be left in it, and be given as
   the reason an update failed.
