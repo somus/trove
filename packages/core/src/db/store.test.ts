@@ -59,6 +59,8 @@ test('what was given out is listed newest first, text read in one go as one entr
   store.addGiven({ at: 100 * day + 95, via: 'device', who: 'Server', act: 'file', what: 'c.txt', place: 'Notes', n: 1 })
   read(100 * day + 100, 'd.txt')
   read(100 * day + 200, 'e.txt')
+  // The file an entry is named after, read again, is not one more file.
+  read(100 * day + 210, 'e.txt')
   expect(store.listGiven(10).map((g) => [g.who, g.act, g.what, g.n])).toEqual([
     ['Server', 'text', 'e.txt', 1],
     ['Server', 'text', 'd.txt', 1],

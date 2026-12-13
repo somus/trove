@@ -3,6 +3,11 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- `trove log` no longer says "and 1 more" when a device read the text of the same file twice within a
+  minute, which a device that keeps text does when a file is then read on it.
+
 ## 0.3.8
 
 - `trove log` shows what this device gave out, newest first: the files the other devices of its group

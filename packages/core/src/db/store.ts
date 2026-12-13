@@ -335,8 +335,10 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     },
     addGiven(g, joinWithin) {
       tx(() => {
-        const last = joinWithin ? (db.query('select id, act, at from given where via = ? and who = ? order by id desc limit 1').get(g.via, g.who) as { id: number; act: string; at: number } | null) : null
-        if (last && last.act === g.act && g.at - last.at <= joinWithin!) return void db.query('update given set n = n + ?, at = ? where id = ?').run(g.n, g.at, last.id)
+        const last = joinWithin ? (db.query('select id, act, at, what, place from given where via = ? and who = ? order by id desc limit 1').get(g.via, g.who) as { id: number; act: string; at: number; what: string; place: string | null } | null) : null
+        // The file the entry is named after, read again, is not one more file.
+        const more = last && last.what === g.what && last.place === g.place ? 0 : g.n
+        if (last && last.act === g.act && g.at - last.at <= joinWithin!) return void db.query('update given set n = n + ?, at = ? where id = ?').run(more, g.at, last.id)
         db.query('insert into given(at, via, who, act, what, place, n) values (?, ?, ?, ?, ?, ?, ?)').run(g.at, g.via, g.who, g.act, g.what, g.place, g.n)
         db.query('delete from given where id <= (select max(id) from given) - ? or at < ?').run(MAX_GIVEN, g.at - GIVEN_KEPT_S)
       })
