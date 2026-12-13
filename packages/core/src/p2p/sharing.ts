@@ -32,6 +32,8 @@ const CATALOG_ANNOUNCE_MS = 30_000
 const STALE_PART_MS = 7 * 24 * 3600 * 1000
 /** The port the endpoint binds when the user gives a fixed address without one. */
 const P2P_PORT = 47610
+/** How often the Tailscale client is asked whether this device's address on the tailnet has changed. */
+const TAILNET_INTERVAL_MS = 60_000
 const PEER_MAX_QUERY_CHARS = 1000
 
 export interface SharingOptions {
@@ -53,6 +55,8 @@ export interface SharingOptions {
   getItemText: Engine['getItemText']
   /** The small picture of one of this device's files as a JPEG, which another device is sent; null when it has none. */
   picture: (item: Item) => Promise<Uint8Array | null>
+  /** This device's address on its tailnet, or null. Absent: it is never looked for. */
+  tailnet?: () => Promise<string | null>
 }
 
 type SharingMethods = Pick<Engine, 'p2pStatus' | 'peerInvite' | 'peerJoin' | 'removePeer' | 'peerRecovery' | 'leaveGroup' | 'setShared' | 'getRemoteText' | 'getRemoteFile' | 'cancelRemoteFile' | 'setKeepText' | 'setPeerAddress'>
@@ -76,6 +80,11 @@ export function createSharing(deps: SharingOptions) {
   const portOf = (address: string) => Number(address.slice(address.lastIndexOf(':') + 1))
   const deviceName = () => p2p.name ?? hostname().replace(/\.local$/, '')
   let node: P2pNode | null = null
+  // The address found on a tailnet stands in for one typed in, on the port the endpoint has.
+  let tailnet: string | null = null
+  const looksForTailnet = () => deps.tailnet !== undefined && !p2p.address && p2p.tailscale !== false
+  const findTailnet = async () => (tailnet = looksForTailnet() ? await deps.tailnet!().catch(() => null) : null)
+  const address = () => p2p.address ?? (tailnet && node ? `${tailnet}:${node.port}` : undefined)
   let starting: Promise<P2pNode> | null = null
   // Closing an endpoint takes seconds, and the key of a device that left is deleted only after it. A start waits
   // for that: a device joining again straight away would otherwise come back under the key that was removed.
@@ -84,12 +93,13 @@ export function createSharing(deps: SharingOptions) {
     (starting ??= (async () => {
       await stopping
       if (!p2p.enabled) changeP2p((p) => (p.enabled = true))
-      node = await startP2p({
+      await findTailnet()
+      const start = (port?: number) => startP2p({
         dataDir: dataDir,
         name: deviceName(),
         relay: p2p.relay !== false,
-        address: () => p2p.address,
-        ...(p2p.address ? { port: portOf(p2p.address) } : {}),
+        address,
+        ...(port ? { port } : {}),
         group: () => p2p.group ?? null,
         setGroup(group) {
           if (group) return changeP2p((p) => (p.group = group))
@@ -182,6 +192,10 @@ export function createSharing(deps: SharingOptions) {
           return { hits, keywordOnly: res.keywordOnly }
         },
       })
+      // A typed address names its port. One found on a tailnet takes the usual port, so the others find the device
+      // there after it starts again, or any port when another program has that one.
+      node = p2p.address ? await start(portOf(p2p.address)) : tailnet ? await start(P2P_PORT).catch(() => start()) : await start()
+      if (tailnet) void node.announce().catch(() => {})
       return node
     })().catch((err) => {
       starting = null
@@ -294,6 +308,13 @@ export function createSharing(deps: SharingOptions) {
     void node.ask('catalogChanged', {}, PEER_FETCH_TIMEOUT_MS)
   }, CATALOG_ANNOUNCE_MS)
   announceTimer.unref?.()
+  // A tailnet address changes rarely, and without a word: the group is told within the minute.
+  const tailnetTimer = setInterval(async () => {
+    if (!node || !deps.tailnet) return
+    const before = tailnet
+    if ((await findTailnet()) !== before) void node?.announce().catch(() => {})
+  }, TAILNET_INTERVAL_MS)
+  tailnetTimer.unref?.()
 
   const awayHits = createAwayHits({ store, keepText: () => p2p.keepText === true, queryModel })
 
@@ -378,7 +399,8 @@ export function createSharing(deps: SharingOptions) {
         id: running?.id ?? null,
         name: deviceName(),
         relay: p2p.relay !== false,
-        address: p2p.address ?? null,
+        address: address() ?? null,
+        addressFound: !p2p.address && address() !== undefined,
         sharedSourceIds: p2p.sharedSourceIds ?? [],
         keepText: p2p.keepText === true,
         recovery: p2p.group?.recovery !== undefined,
@@ -469,15 +491,19 @@ export function createSharing(deps: SharingOptions) {
       for (const p of node?.peers() ?? []) if (p.connected) void syncCatalog(p.id).catch(() => {})
     },
     async setPeerAddress(input) {
-      const address = input.address === null ? null : /:\d+$/.test(input.address) ? input.address : `${input.address}:${P2P_PORT}`
-      if (address !== null && !/^(\d{1,3}\.){3}\d{1,3}:\d{1,5}$/.test(address)) throw new Error('the address must be an IPv4 address, with or without a port')
+      const typed = input.address === null || input.address === 'auto' ? null : /:\d+$/.test(input.address) ? input.address : `${input.address}:${P2P_PORT}`
+      if (typed !== null && !/^(\d{1,3}\.){3}\d{1,3}:\d{1,5}$/.test(typed)) throw new Error('the address must be an IPv4 address, with or without a port')
       changeP2p((p) => {
-        if (address) p.address = address
+        if (typed) p.address = typed
         else delete p.address
+        // Without a typed address the one on a tailnet is looked for, unless that was turned off.
+        if (input.address === null) p.tailscale = false
+        else delete p.tailscale
       })
       if (!node) return
+      await findTailnet()
       // The endpoint listens on the port of the address. On another port, it starts again.
-      if (address && portOf(address) !== node.port) {
+      if (typed && portOf(typed) !== node.port) {
         await stopNode()
         await startNode()
       } else await node.announce()
@@ -505,6 +531,7 @@ export function createSharing(deps: SharingOptions) {
     async close() {
       clearInterval(catalogTimer)
       clearInterval(announceTimer)
+      clearInterval(tailnetTimer)
       await node?.close()
     },
   }

@@ -923,6 +923,40 @@ describe('engine', () => {
     await until(() => notices.some((n) => n === `kiln-notes (2).md was copied from Studio Mac to ${into}`))
   }, 60_000)
 
+  test('a device on a tailnet tells the group its address there, and follows it when it changes', async () => {
+    const [a, b] = [workspace(), workspace()]
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    let tailnet: string | null = '127.0.0.1'
+    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes, undefined, undefined, { tailnet: async () => tailnet })]
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    // What the other device holds of it: the addresses in its signed record of the group.
+    const id = (await eb.p2pStatus()).id
+    const seen = async () => readSettings(a.dataDir).p2p?.group?.infos.find((i) => i.id === id)?.addrs.join()
+    const own = async () => (await eb.p2pStatus()).address
+    await soon(async () => (await own()) !== null && (await seen()) === (await own()))
+    expect(await own()).toMatch(/^127\.0\.0\.1:\d+$/)
+    expect(await eb.p2pStatus()).toMatchObject({ addressFound: true })
+    // The device that was not told how to look has none.
+    expect(await ea.p2pStatus()).toMatchObject({ address: null, addressFound: false })
+
+    // The address changes on the tailnet: the next look tells the group. `auto` looks at once.
+    tailnet = '127.0.0.2'
+    await eb.setPeerAddress({ address: 'auto' })
+    await soon(async () => /^127\.0\.0\.2:/.test((await seen()) ?? ''))
+    // Off, none is announced, and it stays off when the device starts again.
+    await eb.setPeerAddress({ address: null })
+    await soon(async () => (await seen()) === '')
+    expect(await eb.p2pStatus()).toMatchObject({ address: null, addressFound: false })
+    expect(readSettings(b.dataDir).p2p?.tailscale).toBe(false)
+    // A typed address wins over one that is found.
+    await eb.setPeerAddress({ address: 'auto' })
+    const typed = `127.0.0.1:${(await own())!.split(':')[1]}`
+    await eb.setPeerAddress({ address: typed })
+    expect(await eb.p2pStatus()).toMatchObject({ address: typed, addressFound: false })
+    await soon(async () => (await seen()) === typed)
+  })
+
   test('a device keeps a record of the text and the files it gave the others, and of what an agent was given', async () => {
     const [a, b] = [workspace(), workspace()]
     a.write(join(a.corpus, 'kiln-notes.md'), 'Firing schedule for the stoneware kiln.')

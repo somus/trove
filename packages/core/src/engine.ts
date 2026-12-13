@@ -78,6 +78,8 @@ export interface EngineOptions {
    * which stops this daemon when it does. Rejects with why it did not. Absent, a release is never installed by itself.
    */
   installUpdate?: () => Promise<void>
+  /** This device's address on its tailnet, or null: the daemon asks the Tailscale client. Absent, it is never looked for. */
+  tailnet?: () => Promise<string | null>
   /** Log sink for model download and server messages. Default: stderr (the daemon's log file). */
   log?: (line: string) => void
 }
@@ -465,6 +467,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     closing: () => closing !== null,
     search: (input) => engine.search(input),
     getItemText: (input) => engine.getItemText(input),
+    ...(opts.tailnet ? { tailnet: opts.tailnet } : {}),
   })
 
   /**

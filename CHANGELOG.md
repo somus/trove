@@ -5,6 +5,10 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- A device on a tailnet finds its Tailscale address by itself, tells the group and follows it when it
+  changes, so `trove peer address` no longer has to be typed on each device. It asks the Tailscale
+  client on the machine once a minute. A typed address still wins; `trove peer address auto` goes back
+  to the one found and `off` announces none. `trove peer list` says when the address was found.
 - The Devices tab lists what this device gave out, under the devices and copies: the newest 20 entries of
   what `trove log` prints, each with when and from which source, and a Clear button that forgets the record.
 - `trove mcp save-to <folder>` chooses where MCP's `get_file` puts the files it copies from other

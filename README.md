@@ -89,7 +89,8 @@ In progress:
 Planned:
 
 - **A phone and a browser client** that search the group's devices.
-- **Tailscale**: devices on a tailnet find each other without an address typed in by hand.
+- **Tailscale**: a device on a tailnet already tells the group its address there; MagicDNS names and
+  invites that carry the address are next.
 
 [docs/ROADMAP.md](docs/ROADMAP.md) has the detail.
 

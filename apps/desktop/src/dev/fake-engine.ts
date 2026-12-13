@@ -640,7 +640,7 @@ export class FakeEngine implements Engine {
 
   async warm() {}
   /** The device group, as far as the UI needs it: tests and the dev app set these directly. */
-  p2p: P2pStatus = { enabled: false, id: null, name: 'This Mac', relay: true, address: null, sharedSourceIds: [], keepText: false, recovery: false, waiting: [], transfers: [], peers: [] }
+  p2p: P2pStatus = { enabled: false, id: null, name: 'This Mac', relay: true, address: null, addressFound: false, sharedSourceIds: [], keepText: false, recovery: false, waiting: [], transfers: [], peers: [] }
   async p2pStatus() {
     return structuredClone(this.p2p)
   }

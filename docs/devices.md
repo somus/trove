@@ -65,12 +65,22 @@ Once on, the daemon contacts hosts run by n0, iroh's maintainers:
 
 Set `"relay": false` under `p2p` in `settings.json` to use neither. Devices then reach each other only
 at the addresses they last told the group, which in practice means the same network, or a private
-network such as Tailscale. For that, give each device its fixed address:
+network such as Tailscale.
+
+A device on a tailnet finds its address there by itself and tells the group, on port 47610 when that
+port is free. It asks the Tailscale client on the machine (`tailscale status --json`) and no service of
+Tailscale's, looks again every minute, and tells the group within that minute when the address has
+changed. `trove peer list` shows the address it found. Being on the tailnet lets nobody in: a device
+still joins by an invite.
 
 ```bash
-trove peer address 100.64.0.2    # this device's Tailscale IP; port 47610 unless you add :port
-trove peer address off
+trove peer address 100.64.0.2    # a fixed address in place of the one found; port 47610 unless you add :port
+trove peer address auto          # back to the one found on Tailscale, as at first
+trove peer address off           # announce no address
 ```
+
+An invite made with the relays off does not carry the tailnet address yet, and an address is an IP,
+not a MagicDNS name.
 
 A device in the group can search and copy what is in the sources this device shares, and nothing
 else. The device key is stored in

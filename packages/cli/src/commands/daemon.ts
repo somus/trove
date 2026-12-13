@@ -1,5 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { findTailnetAddress } from '@trove/core/p2p/tailscale'
 import { COMPILED, trovePaths } from '@trove/core/paths'
 import { rotateLog, serveEngine } from '@trove/core/rpc/index'
 import { loadCreateEngine } from '../engine-loader.ts'
@@ -35,7 +36,7 @@ export async function runDaemon(): Promise<void> {
     }
     const createEngine = await loadCreateEngine()
     // A build can put a release in its own place; a checkout is updated with git.
-    return createEngine({ dataDir: paths.dataDir, ...(COMPILED ? { installUpdate } : {}) })
+    return createEngine({ dataDir: paths.dataDir, tailnet: findTailnetAddress, ...(COMPILED ? { installUpdate } : {}) })
   })().catch((err) => {
     note(`did not start: ${err instanceof Error ? err.message : String(err)}`)
     process.exit(1)

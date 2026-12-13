@@ -754,7 +754,10 @@ export interface Engine {
    * and by the rest of the group, while they are away. For a device that is always on. Turning it off discards the text.
    */
   setKeepText(input: { enabled: boolean }): Promise<void>
-  /** Sets or clears (null) a fixed address, `ip` or `ip:port`, that the group reaches this device on. */
+  /**
+   * Sets a fixed address, `ip` or `ip:port`, that the group reaches this device on. 'auto' forgets it and announces
+   * the address found on a tailnet, if any, which is how a device starts; null announces none.
+   */
   setPeerAddress(input: { address: string | null }): Promise<void>
   /** Starts the query model if it has stopped for being idle. The panel calls this when it opens, so the restart is over before the first search. */
   warm(): Promise<void>
@@ -793,6 +796,8 @@ export interface P2pStatus {
   relay: boolean
   /** The fixed `ip:port` this device tells the group it can be reached on, or null. */
   address: string | null
+  /** Whether that address was found on a tailnet, not typed in. */
+  addressFound: boolean
   /** The sources (folders) the other devices may search and fetch from. Empty shares nothing. */
   sharedSourceIds: number[]
   /** Whether this device keeps the text of what the others share. */
