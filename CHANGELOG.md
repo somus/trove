@@ -3,6 +3,12 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- `update.log` holds only what the last update that installed by itself said. It was written over from
+  its start, so the end of a longer line from an earlier update could be left in it, and be given as
+  the reason an update failed.
+
 ## 0.3.7
 
 - A device that cannot make small pictures yet, because its ffmpeg has not been fetched, no longer answers

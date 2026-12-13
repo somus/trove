@@ -17,6 +17,8 @@ export async function runDaemon(): Promise<void> {
    */
   const installUpdate = async () => {
     const log = join(paths.dataDir, 'update.log')
+    // Bun writes over a file from its start and leaves the rest: what an earlier update said would stay.
+    writeFileSync(log, '', { mode: 0o600 })
     const scope = process.platform === 'linux' && process.env.INVOCATION_ID && Bun.which('systemd-run') ? ['systemd-run', '--user', '--scope', '--quiet', '--collect'] : []
     const proc = Bun.spawn([...scope, process.execPath, 'update', '--background'], { stdin: 'ignore', stdout: 'ignore', stderr: Bun.file(log), windowsHide: true, detached: true })
     proc.unref()
