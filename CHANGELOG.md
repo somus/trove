@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.7
 
 - A device that cannot make small pictures yet, because its ffmpeg has not been fetched, no longer answers
   another device that it has no picture of a file. The other device kept that answer and showed the file's
