@@ -55,7 +55,7 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 - The parser process has no sandbox on Linux and Windows, as it has on macOS.
 - A file is copied from one member even when a nearer one has it, and the iroh binding caps a copy near
   29 MB/s.
-- `trove get` takes a reference, not a query, and Ctrl-C leaves the copy running (`--cancel` stops it).
+- `trove get` takes a reference, not a query.
   MCP's `get_file` always saves to Downloads.
 - An invite made with relays off is about 590 characters.
 - Nothing shows what was given out. A record kept on the device, read with `trove log` or in Settings,
