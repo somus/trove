@@ -238,6 +238,31 @@ describe('trove against a running daemon', () => {
     expect(r.stderr).toBe('trove: this trove runs from its source: update it with git pull\n')
   })
 
+  test.skipIf(process.platform === 'win32')('Ctrl-C while a file is copied from another device stops the copy', async () => {
+    const real = { p2pStatus: engine.p2pStatus, getRemoteFile: engine.getRemoteFile, cancelRemoteFile: engine.cancelRemoteFile }
+    const device = 'a3c5271bd6'.repeat(4)
+    let cancel!: (input: unknown) => void
+    let started!: () => void
+    const copying = new Promise<void>((go) => (started = go))
+    const cancelled = new Promise<unknown>((go) => (cancel = go))
+    engine.p2pStatus = async () => ({ ...(await real.p2pStatus()), peers: [{ id: device, name: 'Server' }] }) as never
+    // The copy ends only when it is cancelled, as the daemon's does: it refuses with that word.
+    engine.getRemoteFile = async () => (started(), await cancelled, Promise.reject(new Error('cancelled')))
+    engine.cancelRemoteFile = async (input) => cancel(input)
+    try {
+      const proc = Bun.spawn([process.execPath, MAIN, 'get', `${device.slice(0, 10)}:42`], { env: { ...process.env, TROVE_DATA_DIR: dir }, stdout: 'pipe', stderr: 'pipe' })
+      await copying
+      // The signal handler is in place before the copy is asked for.
+      proc.kill('SIGINT')
+      expect(await cancelled).toEqual({ device, itemId: 42 })
+      expect(await proc.exited).toBe(130)
+      expect(await new Response(proc.stderr).text()).toBe('Cancelled\n')
+      expect(await new Response(proc.stdout).text()).toBe('')
+    } finally {
+      Object.assign(engine, real)
+    }
+  })
+
   test('stop asks the daemon to shut down', async () => {
     expect((await trove(['stop'])).stdout).toBe('trove daemon stopped\n')
     expect(engine.shutdownCalled).toBe(true)

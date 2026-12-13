@@ -27,17 +27,36 @@ export async function get(rest: string[]): Promise<void> {
       await e.cancelRemoteFile({ device, itemId })
       return console.log('Cancelled')
     }
-    // On a terminal, show how far the copy is. Ctrl-C leaves it running in the daemon; --cancel stops it.
+    // On a terminal, show how far the copy is.
     const progress = !process.stderr.isTTY
       ? null
       : setInterval(async () => {
           const t = (await e.p2pStatus().catch(() => null))?.transfers.find((x) => x.device === device && x.itemId === itemId)
           if (t?.size) process.stderr.write(`\r${Math.floor((100 * t.received) / t.size)}% of ${(t.size / 1e6).toFixed(1)} MB`)
         }, 500)
-    const got = await e.getRemoteFile({ device, itemId, ...(values.to ? { dir: resolve(values.to) } : {}) }).finally(() => {
-      if (progress) clearInterval(progress)
-      if (progress) process.stderr.write('\r\x1b[K')
-    })
+    // The copy is the daemon's: Ctrl-C stops it there, as --cancel does. A second one ends this command as usual.
+    let stopped = false
+    const stop = () => {
+      stopped = true
+      void e.cancelRemoteFile({ device, itemId }).catch(() => {})
+    }
+    process.once('SIGINT', stop)
+    const got = await e
+      .getRemoteFile({ device, itemId, ...(values.to ? { dir: resolve(values.to) } : {}) })
+      .catch((err) => {
+        if (!stopped) throw err
+        return null
+      })
+      .finally(() => {
+        process.removeListener('SIGINT', stop)
+        if (progress) clearInterval(progress)
+        if (progress) process.stderr.write('\r\x1b[K')
+      })
+    if (!got) {
+      console.error('Cancelled')
+      process.exitCode = 130
+      return
+    }
     console.log(got.queued ? `${clean(matches[0]!.name)} is not connected, or the copy was cut short. It will be made when the device is next connected.` : got.path)
   })
 }

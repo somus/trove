@@ -8,6 +8,7 @@ the index format and settings can change in any release.
 - `update.log` holds only what the last update that installed by itself said. It was written over from
   its start, so the end of a longer line from an earlier update could be left in it, and be given as
   the reason an update failed.
+- Ctrl-C during `trove get` stops the copy. It kept running in the daemon until `trove get <ref> --cancel`.
 
 ## 0.3.7
 
