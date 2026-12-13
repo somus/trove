@@ -85,8 +85,11 @@ linux)
   "$work/old/linux-$arch/install.sh" >/dev/null
   becomes 0.0.1 30 || bad "the daemon of 0.0.1 did not start"
   before=$(systemctl --user show -p MainPID --value trove.service)
+  # More than an update writes while all goes well: a failed update is told of by the last line of this file.
+  { printf 'trove: %0500d\n' 0; echo "trove: what an earlier update said"; } > "$data/update.log"
   "$trove" update --check | head -1
   if becomes "$version"; then ok "the daemon runs as $version"; else bad "the daemon does not run as $version (it says: $(running))"; fi
+  grep -q "an earlier update" "$data/update.log" && bad "update.log still has what an earlier update said" || ok "update.log starts empty"
   [ "$(systemctl --user is-active trove.service)" = active ] && ok "the service is active" || bad "the service is $(systemctl --user is-active trove.service || true)"
   now=$(systemctl --user show -p MainPID --value trove.service)
   [ "$now" != 0 ] && [ "$now" != "$before" ] && ok "it is a new daemon" || bad "the service's daemon is ${now/#0/none}, and was $before"
@@ -153,8 +156,11 @@ mac)
   sleep 3
   kill -USR1 $before
   sleep 3
+  # More than an update writes while all goes well: a failed update is told of by the last line of this file.
+  { printf 'trove: %0500d\n' 0; echo "trove: what an earlier update said"; } > "$data/update.log"
   "$trove" update --check | head -1
   if becomes "$version"; then ok "the daemon runs as $version"; else bad "the daemon does not run as $version (it says: $(running))"; fi
+  grep -q "an earlier update" "$data/update.log" && bad "update.log still has what an earlier update said" || ok "update.log starts empty"
   for _ in $(seq 1 15); do after=$(panels); [ -n "$after" ] && [ "$after" != "$before" ] && break; sleep 2; done
   if [ -z "$after" ]; then bad "no panel runs after the update"; elif [ "$after" = "$before" ]; then bad "the panel of 0.0.1 is still the one running"; else ok "the panel was opened again"; fi
   # A panel that cannot start is gone within a second, and takes with it the daemon it was to start.
