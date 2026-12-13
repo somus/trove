@@ -8,6 +8,7 @@ import { createEngine, type EngineOptions } from './engine.ts'
 import { FakeEmbedder as ScriptedEmbedder, FakeVolumes, fakeVolume } from './testing/fakes.ts'
 import { createExtractor, type Extractor } from './extract/extractor.ts'
 import { FakeEmbedder, hashEmbed } from './testing/fake-embedder.ts'
+import { ffmpegPath } from './embed/model.ts'
 import { nativeDir } from './paths.ts'
 import { readSettings, writeSettings } from './settings.ts'
 import type { Release } from './update.ts'
@@ -242,6 +243,28 @@ describe('engine', () => {
     rmSync(sent!.path)
     const later = await eb.thumbnail({ itemId: scan.itemId, device })
     expect(isJpeg(later!.path)).toBe(true)
+  }, 60_000)
+
+  test.skipIf(process.platform === 'win32' || existsSync(join(nativeDir(), 'ocr-helper')))('a device with no decoder yet is asked for its picture again once it has one', async () => {
+    const [a, b] = [workspace(), workspace()]
+    a.write(join(a.corpus, 'harbour-scan.jpg'), 'x'.repeat(20_000))
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
+    const shared = await ea.addFolder({ path: a.corpus })
+    await settled(ea)
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await ea.setShared({ sourceIds: [shared.id] })
+    await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
+    const scan = (await eb.search({ query: 'harbour', limit: 10 })).hits.find((h) => h.title === 'harbour-scan.jpg')!
+    const device = scan.provenance.device!.id
+
+    expect(await eb.thumbnail({ itemId: scan.itemId, device })).toBeNull()
+    // The decoder arrives: one that answers with a JPEG whatever it is given.
+    const ffmpeg = ffmpegPath(join(a.dataDir, 'models'))
+    mkdirSync(dirname(ffmpeg), { recursive: true })
+    writeFileSync(ffmpeg, "#!/bin/sh\nprintf '\\377\\330\\377\\331'\n", { mode: 0o755 })
+    expect(isJpeg((await eb.thumbnail({ itemId: scan.itemId, device }))!.path)).toBe(true)
   }, 60_000)
 
   test('a kind word keeps its chip when pictures show the rest of the query, and is dropped when a document has it', async () => {

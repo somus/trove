@@ -441,7 +441,15 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     const kept = store.thumb(item.id)
     const path = provenanceOf(store, item).absolutePath
     if (kept && (kept.mtime === item.mtime || !path)) return kept.data.length ? kept.data : null
-    return path ? thumbsOf().jpeg(item, path).catch(() => null) : null
+    if (!path) return null
+    try {
+      return await thumbsOf().jpeg(item, path)
+    } catch (err) {
+      // Only a file that cannot be decoded has no picture. With no decoder here yet, or the file gone, the device
+      // that asked is told nothing: it keeps what it is told, and would not ask again.
+      if (err instanceof Unreadable && existsSync(path)) return null
+      throw err
+    }
   }
   const sharing = createSharing({
     picture: smallPicture,
