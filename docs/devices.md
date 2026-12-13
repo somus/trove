@@ -27,6 +27,7 @@ trove peer share none        # the default: nothing
 trove search <query> --local # this machine only
 trove get <ref>              # copy a file from another device into Downloads (--to <folder> for elsewhere)
 trove get <ref> --text       # print its extracted text
+trove get <query...>         # the same for the best match on another device; it says which file it took
 trove get <ref> --cancel     # stop a copy that is running or waiting, as Ctrl-C does for the one it started
 trove peer keep-text on      # on an always-on device: keep the others' text, to search it while they are away
 ```

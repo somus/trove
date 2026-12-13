@@ -15,10 +15,20 @@ export async function search(rest: string[]): Promise<void> {
 
 export async function get(rest: string[]): Promise<void> {
   const { values, positionals } = args(rest, { to: { type: 'string' }, text: { type: 'boolean' }, cancel: { type: 'boolean' } })
-  const [prefix, item] = (positionals[0] ?? '').split(':')
-  if (positionals.length !== 1 || !prefix || !item) throw new UsageError('usage: trove get <ref> [--to <folder>] [--text] [--cancel]')
-  const itemId = id(item, 'ref')
+  const query = positionals.join(' ').trim()
+  if (!query) throw new UsageError('usage: trove get <ref | query...> [--to <folder>] [--text] [--cancel]')
+  // A reference ends a line of search results; anything else is searched for.
+  const ref = positionals.length === 1 ? /^([0-9a-f]+):(\d+)$/i.exec(query) : null
   return withEngine(async (e) => {
+    let prefix = ref?.[1] ?? ''
+    let itemId = ref ? id(ref[2]!, 'ref') : 0
+    if (!ref) {
+      const hit = (await e.search({ query, limit: 10, mode: 'hybrid', personal: true })).hits.find((h) => h.provenance.device)
+      if (!hit) throw new Error(`nothing on another device matches: ${query}`)
+      prefix = hit.provenance.device!.id
+      itemId = hit.itemId
+      console.error(`${clean(hit.title)} on ${clean(hit.provenance.device!.name)}`)
+    }
     const matches = (await e.p2pStatus()).peers.filter((p) => p.id.startsWith(prefix))
     if (matches.length !== 1) throw new Error(matches.length ? `${prefix} matches more than one device` : `no device in the group with id ${prefix}`)
     const device = matches[0]!.id

@@ -5,6 +5,8 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- `trove get` takes words as well as a reference: `trove get kiln notes --text` searches, takes the best
+  match that is on another device and says which file it is before it prints or copies it.
 - `trove log` no longer says "and 1 more" when a device read the text of the same file twice within a
   minute, which a device that keeps text does when a file is then read on it.
 
