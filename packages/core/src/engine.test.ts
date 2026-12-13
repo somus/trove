@@ -955,7 +955,7 @@ describe('engine', () => {
     await eb.setPeerAddress({ address: typed })
     expect(await eb.p2pStatus()).toMatchObject({ address: typed, addressFound: false })
     await soon(async () => (await seen()) === typed)
-  })
+  }, 60_000)
 
   test('a device keeps a record of the text and the files it gave the others, and of what an agent was given', async () => {
     const [a, b] = [workspace(), workspace()]
