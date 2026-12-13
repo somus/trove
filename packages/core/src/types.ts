@@ -261,7 +261,7 @@ export interface Store {
   /**
    * Records something given out. Keeps the newest 10,000 of the last 90 days. With `joinWithin`, an entry that follows
    * one of the same act for the same receiver within that many seconds adds to it: a device that keeps text takes
-   * the text of every shared file in one go.
+   * the text of every shared file in one go. The file that entry is named after is counted once.
    */
   addGiven(given: Given, joinWithin?: number): void
   /** What was given out, newest first. */
