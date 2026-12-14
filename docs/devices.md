@@ -20,7 +20,7 @@ kept in that device's database; the files stay where they were.
 ```bash
 trove peer invite            # prints a one-time invite (about 75 characters), valid for 10 minutes; the first one creates the group
 trove peer join <invite>     # on the device being added
-trove peer list              # the other devices and whether each is connected directly or by relay
+trove peer list              # the other devices, whether each is connected directly or by relay, and at which address
 trove peer remove <id>       # takes a device out of the group, on every device
 trove peer recovery on       # make a recovery code; removing a device then needs it
 trove peer leave             # this device leaves the group

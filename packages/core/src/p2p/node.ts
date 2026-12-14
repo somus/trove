@@ -574,7 +574,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
     peers() {
       return peers.map((peer) => {
         const path = conns.get(peer.id)?.paths().find((p) => p.isSelected)
-        return { id: peer.id, name: peer.name, connected: conns.has(peer.id), path: path ? (path.isRelay ? 'relay' : 'direct') : null, ...peerVersion(opts.versions.get(peer.id), VERSION) }
+        return { id: peer.id, name: peer.name, connected: conns.has(peer.id), path: path ? (path.isRelay ? 'relay' : 'direct') : null, ...(path ? { at: path.remoteAddr } : {}), ...peerVersion(opts.versions.get(peer.id), VERSION) }
       })
     },
     async remove(peerId, code) {

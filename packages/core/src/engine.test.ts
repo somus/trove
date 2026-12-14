@@ -1002,6 +1002,9 @@ describe('engine', () => {
 
     await eb.peerJoin({ invite })
     await soon(async () => (await ea.p2pStatus()).peers[0]?.connected === true)
+    // The status says where the connection goes: an address of the other device, with relays off.
+    await soon(async () => /:\d+$/.test((await ea.p2pStatus()).peers[0]?.at ?? ''))
+    expect((await ea.p2pStatus()).peers[0]).toMatchObject({ path: 'direct' })
     // The group is told the name, and each device looks it up when it dials.
     const id = (await ea.p2pStatus()).id
     expect(readSettings(b.dataDir).p2p?.group?.infos.find((i) => i.id === id)?.addrs).toEqual([`localhost:${port}`])
