@@ -6,7 +6,9 @@
 // The same runner scores a private set built from your own files, which stays out of the repository:
 //   bun packages/core/evals/run.ts --data <dir> --queries <file.json> --folder <path> [--folder <path> ...]
 // There `expect` holds absolute paths, since a title can come from the document rather than the file name.
-import { rmSync } from 'node:fs'
+// With --frozen and no --folder, `--data` holds a copy of an index made elsewhere (index.db), scored as it is: nothing
+// is indexed.
+import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createEngine } from '../src/engine.ts'
 import type { SearchHit } from '../src/types.ts'
@@ -16,7 +18,7 @@ const here = import.meta.dir
 const args = (flag: string) => process.argv.flatMap((a, i) => (a === flag && process.argv[i + 1] ? [process.argv[i + 1]!] : []))
 const dataDir = args('--data')[0] ?? join(here, '..', '..', '..', '.vendor', 'eval-data')
 const folders = args('--folder').length ? args('--folder') : [join(here, 'corpus')]
-const files = args('--queries').length ? args('--queries') : [join(here, 'queries.json'), join(here, 'queries-gen.json'), join(here, 'queries-dated.json')]
+const files = args('--queries').length ? args('--queries') : [join(here, 'queries.json'), join(here, 'queries-gen.json'), join(here, 'queries-dated.json'), join(here, 'queries-short.json')]
 // Queries without a split are the hand-written ones the ranking was tuned on. The generated ones are halved by a
 // hash of their text: 'dev' to tune on, 'test' to look at rarely, so a gain there is not one that was fitted.
 const split = args('--split')[0] ?? 'dev'
@@ -24,14 +26,17 @@ const queries = (await Promise.all(files.map((f) => Bun.file(f).json() as Promis
 const out = args('--out')[0]
 const verbose = process.argv.includes('--verbose')
 const mode = process.argv.includes('--keyword') ? 'keyword' : 'hybrid'
+const frozen = process.argv.includes('--frozen')
 if (process.argv.includes('--fresh')) rmSync(dataDir, { recursive: true, force: true })
+// Paused before the engine starts, so that not one file is read.
+if (frozen && !existsSync(join(dataDir, 'settings.json'))) writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ paused: true }))
 
 const engine = await createEngine({ dataDir, power: null, log: () => {} })
 try {
-  if (!(await engine.status()).sources.length) for (const path of folders) await engine.addFolder({ path })
+  if (!frozen && !(await engine.status()).sources.length) for (const path of folders) await engine.addFolder({ path })
   for (;;) {
     const s = await engine.status()
-    if (!s.indexing.active && s.stats.queued === 0 && s.stats.pending === 0 && s.embedder.ready) break
+    if ((frozen || (!s.indexing.active && s.stats.queued === 0 && s.stats.pending === 0)) && s.embedder.ready) break
     await Bun.sleep(500)
   }
   // The query model starts by itself and is not part of that status: wait until it answers.

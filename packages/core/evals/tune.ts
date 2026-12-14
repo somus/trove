@@ -26,7 +26,7 @@ for (let i = 0; i < argv.length; i++) {
   while (argv[i + 1] && !argv[i + 1]!.startsWith('--')) set.files.push(argv[++i]!)
   sets.push(set)
 }
-if (!sets.length) sets.push({ data: join(here, '..', '..', '..', '.vendor', 'eval-data'), files: [join(here, 'queries.json'), join(here, 'queries-gen.json'), join(here, 'queries-dated.json')] })
+if (!sets.length) sets.push({ data: join(here, '..', '..', '..', '.vendor', 'eval-data'), files: [join(here, 'queries.json'), join(here, 'queries-gen.json'), join(here, 'queries-dated.json'), join(here, 'queries-short.json')] })
 const split = evalOnly ?? 'dev'
 
 // Query vectors do not depend on the scoring, so each query is embedded once.

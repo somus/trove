@@ -7,7 +7,8 @@ the index format and settings can change in any release.
 
 - A near miss is shown under "weaker matches": a file whose name has most of the words of the search
   and that has nowhere the word that says which ("100 rust mistakes" beside a book named 100 Go
-  Mistakes). A search with no right file more often shows nothing above the fold.
+  Mistakes). A search with no right file more often shows nothing above the fold. A word that is in no
+  file at all does not count as that word.
 - Text kept for devices that are away is searched as a file on the device itself is: a file with most
   of the words is found, and its words are weighed by how rare they are, so it takes its place among
   the local results.

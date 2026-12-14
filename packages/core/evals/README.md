@@ -12,6 +12,8 @@ Tags: `keyword`, `paraphrase` (no distinctive target words), `name` (file name),
 
 `queries-gen.json` holds 160 more queries written by a model from the corpus alone, with no view of the ranking code, including `nearmiss` queries (the right topic with a wrong year, person or place: nothing should be shown). Each has a `split`: `dev` queries may be tuned on, `test` queries are looked at only to check a change (`--split test`). Hand-written queries count as `dev`.
 
+`queries-short.json` holds 24 `short` queries of one to three words that name the file's subject in other words than the file's ("toothache" for notes on a dental treatment, "luggage checklist" for a packing list). A rule that asks for the query's words in the file is paid for here: one that put a file with few of the words and none of the rarest under the fold took 12 of the 22 right files found with it.
+
 `queries-dated.json` holds 36 `dated` queries, written the same way: a kind of document and a period ("electricity bill july 2026", "volunteer meeting q1 2026"), where the period picks one file among similar ones, mostly by a date written in its text. With no date preference 81% of them put the right file first; with it, 92%.
 
 To judge a change, write per-query results before and after with `--out`, then run `compare.ts before.json after.json`: it reports the change per tag with a 95% interval and a permutation p-value. On sets this size a move of one or two queries is noise. `tune.ts` fits the scoring numbers on `dev`.
@@ -25,6 +27,13 @@ The fictional corpus is small and tidy. Real folders have long policies, books, 
     bun packages/core/evals/run.ts --data <dir> --queries <file.json> --folder <path> [--folder <path> ...]
 
 `--data` is where that index is kept (it is separate from the index the app uses), and `expect` holds absolute paths. Keep the data folder and the query file out of the repository: they name your files. `.vendor/` is ignored by git and is a good place.
+
+Indexing a large folder again takes hours. To score the index the app already has, copy it and score the copy as it is:
+
+    sqlite3 "<the app's data folder>/index.db" ".backup '<dir>/index.db'"
+    bun packages/core/evals/run.ts --frozen --data <dir> --queries <file.json> --split all
+
+With `--frozen` indexing is paused before the engine starts, so no file is read and the copy stays as it was made. The model is downloaded to `<dir>` on the first run.
 
 ## Pictures, recordings and videos
 
