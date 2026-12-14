@@ -204,9 +204,8 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
     })
     // The way to a device changes while it is connected: a relay first, then a direct path, or another network.
     let last = ''
-    // Whatever the event, the path now selected is read from the connection: the binding hands the event over as
-    // the second argument, after an error that is null.
-    conn.watchPathEvents(() => {
+    // Whatever the event, the path now selected is read from the connection.
+    const reached = () => {
       if (conns.get(remote) !== conn) return
       const path = conn.paths().find((p) => p.isSelected)
       const peer = findPeer(remote)
@@ -214,7 +213,10 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       if (!path || !peer || now === last) return
       last = now
       opts.log(`p2p: ${peer.name} is reached ${now}`)
-    })
+    }
+    conn.watchPathEvents(reached)
+    // A path chosen before the watch began brings no event.
+    queueMicrotask(reached)
   }
   const inviteOpen = () => pending !== null && pending.expiresAt > Date.now()
   /** The other members, from the stored group. */
