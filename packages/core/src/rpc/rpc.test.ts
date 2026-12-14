@@ -137,6 +137,32 @@ describe('serveEngine and connectEngine', () => {
     expect(failures).toEqual(['search: search exploded: boom', 'removeSource: no source with id 99'])
   })
 
+  test('the socket is taken before the engine is made: a second daemon is refused, and requests wait for the engine', async () => {
+    const made = Promise.withResolvers<FakeEngine>()
+    const server = await serveEngine(made.promise, socketFile)
+    cleanups.push(() => server.close())
+    // One started at the same moment is turned away while the first has yet to open anything.
+    const second = await serveEngine(createFakeEngine(), socketFile).catch((e) => e)
+    expect(second.message).toContain('another trove daemon is already running')
+    const c = await client()
+    let answered = false
+    const version = c.status().then((s) => ((answered = true), s.version))
+    await Bun.sleep(50)
+    expect(answered).toBe(false)
+    made.resolve(createFakeEngine())
+    expect(await version).toBe('0.0.1-test')
+  })
+
+  test('a request that waited for an engine that could not be made is told why', async () => {
+    const made = Promise.withResolvers<FakeEngine>()
+    const server = await serveEngine(made.promise, socketFile)
+    cleanups.push(() => server.close())
+    const c = await client()
+    const asked = c.status().catch((e) => e.message)
+    made.reject(new Error('the index is from a newer trove'))
+    expect(await asked).toBe('the trove daemon did not start: the index is from a newer trove')
+  })
+
   test('concurrent requests resolve to their own results', async () => {
     await serve()
     const c = await client()

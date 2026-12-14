@@ -7,6 +7,8 @@ the index format and settings can change in any release.
 
 - The Devices tab shows the address a device is reached at, when the connection is direct.
 - Making the recovery code says "copied" only when it was.
+- Of two daemons started at the same moment, as could happen after an update, the second is turned
+  away before it opens the index. It used to open it and begin a scan before it found the first.
 - The log goes on saying how a device is reached for as long as it is connected. The first changes were
   said and later ones could be missed.
 
