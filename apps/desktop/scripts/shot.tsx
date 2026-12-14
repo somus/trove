@@ -275,6 +275,25 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
   scenes.push({
+    name: `recovery-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-devices').click()
+      await until(() => m.exists('devices-state'), Boolean)
+      await m.app.getByTestId('devices-invite').click()
+      await until(() => m.exists('devices-recovery-make'), Boolean)
+      // A code with the mix of letters and digits a real one has, so that its width shows.
+      const make = m.engine.peerRecovery.bind(m.engine)
+      m.engine.peerRecovery = async () => (await make(), { code: 'K7QXW-MZ2RT-9HVWE-3NPDA-6YCLB' })
+      await m.app.getByTestId('devices-recovery-make').click()
+      await until(() => m.exists('devices-recovery-confirm'), Boolean)
+      await m.app.getByTestId('devices-recovery-confirm').click()
+      await until(() => m.exists('devices-recovery-done'), Boolean)
+    },
+  })
+  scenes.push({
     name: `given-${appearance}`,
     appearance,
     view: 'sources',

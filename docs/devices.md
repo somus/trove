@@ -53,6 +53,13 @@ with the same controls as `trove peer`: copy an invite, join with one, choose wh
 device, and see or cancel copies. MCP searches stay on the local machine unless you allow devices (see
 [MCP](mcp.md)).
 
+A recovery code keeps a stolen device from removing the others: once the group has one, removing a
+device needs it, typed on any device. Only the device that created the group can make it, once, with
+`trove peer recovery on` or Make Recovery Code in the Devices tab. It cannot be changed or turned off.
+The code is shown once and kept on no device; the app also copies it to the clipboard and forgets it
+when you press Done or leave the tab. The Devices tab then says the recovery code is on, and removes a
+device with the code on the clipboard.
+
 Each device keeps a record of what it gave the others: the files they copied from it and the files
 whose text they read, with the device's name and the time. `trove log` prints it, newest first, and
 `trove log clear` forgets it. The app's Devices tab lists the newest 20 under "Given out", with a Clear

@@ -45,7 +45,6 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 
 - The recovery code cannot be changed, turned off or replaced, and only the device that created the
   group can turn it on. Without one, a stolen device can remove the others before it is removed.
-- The app can use a recovery code but not make one.
 - Text kept for devices that are away is found by keyword only when every word is in it, is scored
   without weighting words by rarity, and is scanned in JavaScript, which holds to about 100,000 passages.
   Only the first 300,000 characters of a file are kept.

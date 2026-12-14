@@ -806,6 +806,8 @@ export interface P2pStatus {
   keepText: boolean
   /** Whether the group has a recovery code, which removing a device then needs. */
   recovery: boolean
+  /** Whether this device created the group it is in, which only that device can make a recovery code for. */
+  founder: boolean
   /** Files waiting to be copied from a device that is not connected. */
   waiting: Wanted[]
   /** Copies in progress. */

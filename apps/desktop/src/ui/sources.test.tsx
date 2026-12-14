@@ -256,6 +256,47 @@ describe('sources view', () => {
     await until(async () => (await m.engine.p2pStatus()).peers.length, (n) => n === 2)
   })
 
+  it('makes the recovery code on the device that created the group and shows it once', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-invite'), Boolean)
+    // In no group: no row.
+    expect(await m.exists('devices-recovery')).toBe(false)
+    await click(m, 'devices-invite')
+    await until(() => m.exists('devices-recovery'), Boolean)
+    expect(await m.text('devices-recovery')).toBe('No recovery code')
+    await click(m, 'devices-recovery-make')
+    await until(() => m.exists('devices-recovery-cancel'), Boolean)
+    await click(m, 'devices-recovery-cancel')
+    await until(() => m.exists('devices-recovery-make'), Boolean)
+    expect((await m.engine.p2pStatus()).recovery).toBe(false)
+
+    // Making it takes a second press; the code is then shown and on the clipboard.
+    await click(m, 'devices-recovery-make')
+    await click(m, 'devices-recovery-confirm')
+    await until(() => m.text('devices-recovery'), (s) => s === 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA')
+    expect(m.calls.copy).toEqual(['trove2.fake-invite', 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA'])
+    await click(m, 'devices-recovery-copy')
+    await until(async () => m.calls.copy.length, (n) => n === 3)
+    await click(m, 'devices-recovery-done')
+    await until(() => m.text('devices-recovery'), (s) => s === 'Recovery code is on')
+    expect(await m.exists('devices-recovery-make')).toBe(false)
+  })
+
+  it('offers no recovery code on a device that joined the group', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-join'), Boolean)
+    m.calls.clipboard = 'trove2.fake-invite'
+    await click(m, 'devices-join')
+    await until(() => m.exists('devices-recovery'), Boolean)
+    expect(await m.text('devices-recovery')).toBe('No recovery code')
+    expect(await m.exists('devices-recovery-make')).toBe(false)
+    // Making a code elsewhere shows it on here.
+    m.engine.p2p.recovery = true
+    await until(() => m.text('devices-recovery'), (s) => s === 'Recovery code is on')
+  })
+
   it('shows the address the group reaches this device on, and stops and starts finding it on Tailscale', async () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-devices')
@@ -307,7 +348,8 @@ describe('sources view', () => {
     m.calls.clipboard = 'trove2.abc'
     await click(m, 'devices-join')
     await until(() => m.exists('device-Studio Mac'), Boolean)
-    await m.engine.peerRecovery()
+    // The device that created the group made the code.
+    m.engine.p2p.recovery = true
     await click(m, 'device-remove-Studio Mac')
     // The view learns of the code at its next refresh.
     await until(async () => ((await m.exists('device-confirm-Studio Mac')) ? m.text('device-confirm-Studio Mac') : ''), (s) => s === 'Remove with Copied Code')

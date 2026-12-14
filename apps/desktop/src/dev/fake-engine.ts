@@ -640,12 +640,13 @@ export class FakeEngine implements Engine {
 
   async warm() {}
   /** The device group, as far as the UI needs it: tests and the dev app set these directly. */
-  p2p: P2pStatus = { enabled: false, id: null, name: 'This Mac', relay: true, address: null, addressFound: false, addressOff: false, sharedSourceIds: [], keepText: false, recovery: false, waiting: [], transfers: [], peers: [] }
+  p2p: P2pStatus = { enabled: false, id: null, name: 'This Mac', relay: true, address: null, addressFound: false, addressOff: false, sharedSourceIds: [], keepText: false, recovery: false, founder: false, waiting: [], transfers: [], peers: [] }
   async p2pStatus() {
     return structuredClone(this.p2p)
   }
   async peerInvite() {
-    Object.assign(this.p2p, { enabled: true, id: 'self' })
+    // The device that makes the first invite creates the group.
+    Object.assign(this.p2p, { enabled: true, id: 'self', founder: this.p2p.founder || !this.p2p.enabled })
     return { invite: 'trove2.fake-invite', expiresAt: Math.floor(Date.now() / 1000) + 600 }
   }
   async peerJoin(input: { invite: string }) {
@@ -658,11 +659,13 @@ export class FakeEngine implements Engine {
     this.p2p.peers = this.p2p.peers.filter((p) => p.id !== input.id)
   }
   async peerRecovery() {
+    if (!this.p2p.founder) throw new Error('only the device that created the group can turn the recovery code on')
+    if (this.p2p.recovery) throw new Error('this group already has a recovery code')
     this.p2p.recovery = true
     return { code: 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA' }
   }
   async leaveGroup() {
-    Object.assign(this.p2p, { enabled: false, id: null, peers: [], waiting: [], transfers: [] })
+    Object.assign(this.p2p, { enabled: false, id: null, founder: false, recovery: false, peers: [], waiting: [], transfers: [] })
   }
   /** The address this device has on a tailnet, which `auto` finds. */
   tailnet: string | null = null

@@ -39,6 +39,11 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   const [tab, setTab] = useState<Tab>(firstTab)
   const devices = useDevices(conn.engine)
   const [confirmDevice, setConfirmDevice] = useState<string | null>(null)
+  /** The recovery code just made, shown until Done or until the tab is left. It is kept nowhere else. */
+  const [recoveryCode, setRecoveryCode] = useState<string | null>(null)
+  useEffect(() => {
+    if (tab !== 'devices') setRecoveryCode(null)
+  }, [tab])
   const indexing = useIndexing(conn.engine)
   const [openList, setOpenList] = useState<string | null>(null)
   /** The source whose left-out files are listed under its row. */
@@ -262,7 +267,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
 
       {tab === 'devices' && (
         <virtual-list style={list}>
-          {deviceRows({ t, engine, status: devices.status, given: devices.given, sources, actions, confirming: confirmDevice, onConfirm: setConfirmDevice, onNotice, refresh: devices.refresh })}
+          {deviceRows({ t, engine, status: devices.status, given: devices.given, sources, actions, confirming: confirmDevice, onConfirm: setConfirmDevice, recoveryCode, onRecoveryCode: setRecoveryCode, onNotice, refresh: devices.refresh })}
         </virtual-list>
       )}
 
