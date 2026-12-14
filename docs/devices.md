@@ -82,6 +82,19 @@ Set `"relay": false` under `p2p` in `settings.json` to use neither. Devices then
 at the addresses they last told the group, which in practice means the same network, or a private
 network such as Tailscale.
 
+Start with the relays on and nothing else: devices find each other from any network, and on most home
+networks they connect directly. Tailscale on both devices is worth adding in three cases:
+
+- You use it already. The address is found by itself, and the direct path no longer depends on getting
+  through two routers.
+- `trove peer list` keeps saying a device is connected by relay. Some routers, mobile networks and
+  office firewalls allow no direct path, and a relayed connection is slower.
+- You want nothing to pass n0's servers. With the relays off, Tailscale is what still connects devices
+  on different networks.
+
+Tailscale's own servers then arrange the connection in place of n0's, unless you run your own
+(Headscale): it is a gain in privacy only if you trust them more.
+
 A device on a tailnet finds its address there by itself and tells the group, on port 47610 when that
 port is free. It asks the Tailscale client on the machine (`tailscale status --json`) and no service of
 Tailscale's, looks again every minute, and tells the group within that minute when the address has
