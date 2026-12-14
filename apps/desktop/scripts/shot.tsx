@@ -269,6 +269,9 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('devices-state'), Boolean)
       await m.app.getByTestId('devices-invite').click()
       await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac'))
+      m.engine.tailnet = '100.64.0.2:47610'
+      await m.engine.setPeerAddress({ address: 'auto' })
+      await until(() => m.exists('devices-address'), Boolean)
     },
   })
   scenes.push({

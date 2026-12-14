@@ -204,7 +204,7 @@ describe('MCP server', () => {
     ]
     function grouped() {
       const engine = createFakeEngine()
-      engine.p2pStatus = async () => ({ enabled: true, id: 'me', name: 'Laptop', relay: true, address: null, addressFound: false, sharedSourceIds: [], keepText: false, recovery: false, waiting: [], transfers: [], peers })
+      engine.p2pStatus = async () => ({ enabled: true, id: 'me', name: 'Laptop', relay: true, address: null, addressFound: false, addressOff: false, sharedSourceIds: [], keepText: false, recovery: false, waiting: [], transfers: [], peers })
       engine.getRemoteText = async (input) => {
         engine.calls.push(['getRemoteText', input])
         if (input.itemId === 404) throw new Error('no such file')

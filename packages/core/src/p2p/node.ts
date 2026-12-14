@@ -6,7 +6,9 @@
 // token of a live invite, or `group`, with the records that show it is a member.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { isIPv4 } from 'node:net'
 import { dirname, join } from 'node:path'
 import type { Connection, Endpoint } from '@number0/iroh'
 import type { P2pStatus, Peer } from '../types.ts'
@@ -19,6 +21,7 @@ const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 const INVITE_TTL_MS = 10 * 60 * 1000
 const REDIAL_MS = 30_000
 const DIAL_TIMEOUT_MS = 15_000
+const LOOKUP_TIMEOUT_MS = 3000
 // Two forms of invite. With relays on, the inviter is found by its id, so the invite is its id, a token and the
 // group's id (about 75 characters, 115 from a device that did not found the group). With relays off it carries
 // the inviter's addresses as a ticket, which is several times as long.
@@ -112,6 +115,25 @@ async function loadIroh(): Promise<typeof import('@number0/iroh')> {
 }
 
 /** The device's identity in its group. A device that leaves or is removed deletes it and joins again under a new one. */
+/** A name in place of an IP in a fixed address, such as a MagicDNS one: labels of letters, digits and hyphens. */
+export const isHostName = (host: string) => host.length <= 253 && /[a-z]/i.test(host) && /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i.test(host)
+
+/**
+ * A fixed `host:port` as the `ip:port` to dial. A name is asked of the system's resolver, which on a tailnet
+ * answers for MagicDNS names; null when it has no answer. Anything else is passed as it is.
+ */
+export async function resolveAddress(address: string): Promise<string | null> {
+  const at = address.lastIndexOf(':')
+  const host = address.slice(0, at)
+  if (isIPv4(host) || !isHostName(host)) return address
+  try {
+    return `${(await lookup(host, { family: 4 })).address}${address.slice(at)}`
+  } catch {
+    return null
+  }
+}
+const resolved = async (addrs: string[]) => (await Promise.all(addrs.map((a) => timeout(resolveAddress(a), LOOKUP_TIMEOUT_MS, 'lookup').catch(() => null)))).filter((a) => a !== null)
+
 export const keyFile = (dataDir: string) => join(dataDir, 'p2p.key')
 
 export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
@@ -209,8 +231,10 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
     for (const [peerId, conn] of conns) if (peerId !== except) void sync(conn).catch(() => {})
   }
 
+  // The group takes the newer record of a device, so one made in the same millisecond as the last is dated after it.
   async function ownInfo() {
-    return signInfo(signer, { name: opts.name, ticket: await ownTicket(), addrs: [opts.address()].filter((a) => a !== undefined) })
+    const last = opts.group()?.infos.find((i) => i.id === id)?.at ?? 0
+    return signInfo(signer, { name: opts.name, ticket: await ownTicket(), addrs: [opts.address()].filter((a) => a !== undefined) }, Math.max(Date.now(), last + 1))
   }
   async function announce(): Promise<void> {
     if (!opts.group()) return
@@ -348,11 +372,12 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       // Discovery by id finds the device's current address. With relays off, the addresses it last announced do:
       // those of its ticket, and the fixed ones it named.
       const addrs = []
+      const fixed = await resolved(peer.addrs)
       try {
         const eid = iroh.EndpointId.fromString(peerId)
         if (opts.relay) addrs.push(new iroh.EndpointAddr(eid))
         const last = peer.ticket ? iroh.EndpointTicket.fromString(peer.ticket).endpointAddr() : null
-        addrs.push(new iroh.EndpointAddr(eid, last?.relayUrl(), [...(last?.directAddresses() ?? []), ...peer.addrs]))
+        addrs.push(new iroh.EndpointAddr(eid, last?.relayUrl(), [...(last?.directAddresses() ?? []), ...fixed]))
       } catch (err) {
         // A stored id or address that does not parse (hand-edited settings) must not take the daemon down.
         opts.log(`p2p: cannot dial ${peer.name}: ${(err as Error).message}`)
@@ -432,7 +457,12 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
         const founder = group === id ? [] : iroh.EndpointId.fromString(group).toBytes()
         return { invite: SHORT_INVITE_PREFIX + Buffer.from([...endpoint.id().toBytes(), ...pending.token, ...founder]).toString('base64url'), expiresAt }
       }
-      const body = JSON.stringify({ t: ticket, s: pending.token.toString('hex'), g: group })
+      // The fixed address goes in whether or not the endpoint lists it among its own, so a device on the same
+      // tailnet joins with the invite alone.
+      const own = endpoint.addr()
+      const [fixed] = await resolved([opts.address()].filter((a) => a !== undefined))
+      const reach = fixed && !own.directAddresses().includes(fixed) ? iroh.EndpointTicket.fromAddr(new iroh.EndpointAddr(endpoint.id(), own.relayUrl(), [fixed, ...own.directAddresses()])).toString() : ticket
+      const body = JSON.stringify({ t: reach, s: pending.token.toString('hex'), g: group })
       return { invite: INVITE_PREFIX + Buffer.from(body).toString('base64url'), expiresAt }
     },
     async join(invite) {

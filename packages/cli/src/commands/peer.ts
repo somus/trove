@@ -75,5 +75,5 @@ export async function peer(rest: string[]): Promise<void> {
       console.log(`The group reaches this device on ${clean(s.address ?? arg)}`)
     })
   }
-  throw new UsageError('usage: trove peer invite | join <invite> | list | remove <id> | recovery on | leave | address <ip[:port]|auto|off> | share <sourceId...|none> | keep-text on|off')
+  throw new UsageError('usage: trove peer invite | join <invite> | list | remove <id> | recovery on | leave | address <ip|name[:port]|auto|off> | share <sourceId...|none> | keep-text on|off')
 }
