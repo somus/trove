@@ -49,11 +49,20 @@ async function claimSocket(socketFile: string): Promise<void> {
 /**
  * Serves an Engine on a Unix socket. Refuses to start when another daemon
  * answers on the path, replaces a stale socket file, and restricts the socket
- * to the owner (mode 0600 inside a 0700 directory). Two daemons starting at
- * the same instant over a stale socket can still race; the loser gets
- * EADDRINUSE or is orphaned, which ensureDaemon's single spawn avoids.
+ * to the owner (mode 0600 inside a 0700 directory).
+ *
+ * The engine may be one still being made: the socket is the daemon's claim to the data directory, so a daemon takes
+ * it before it opens the database, and requests wait for the engine. Of two daemons started at the same instant the
+ * second is refused here, before it has touched the index. Over a stale socket file (a daemon that was killed) the
+ * two can still race; the loser gets EADDRINUSE or is orphaned, which ensureDaemon's single spawn avoids.
  */
-export async function serveEngine(engine: Engine, socketFile: string, opts: ServeOptions = {}): Promise<{ close(): Promise<void> }> {
+export async function serveEngine(made: Engine | Promise<Engine>, socketFile: string, opts: ServeOptions = {}): Promise<{ close(): Promise<void> }> {
+  const ready = Promise.resolve(made)
+  // A daemon whose engine could not be made says so in its log and exits; here each waiting request is told.
+  ready.catch(() => {})
+  // Once it is made, a request is taken up at once, in the order it came.
+  let got: Engine | null = made instanceof Promise ? null : made
+  void ready.then((e) => (got = e), () => {})
   assertSocketPath(socketFile)
   mkdirSync(dirname(socketFile), { recursive: true, mode: 0o700 })
   await claimSocket(socketFile)
@@ -83,6 +92,12 @@ export async function serveEngine(engine: Engine, socketFile: string, opts: Serv
         return fail(id, ErrorCode.invalidRequest, 'invalid request: expected {jsonrpc:"2.0", id, method, params?}')
       }
       const { method, params } = msg
+      let engine: Engine
+      try {
+        engine = got ?? (await ready)
+      } catch (err) {
+        return fail(id, ErrorCode.engine, `the trove daemon did not start: ${err instanceof Error ? err.message : String(err)}`)
+      }
       if (method === 'subscribe') {
         unsubscribe ??= engine.subscribe((event) => send({ jsonrpc: '2.0', method: 'event', params: event }))
         return reply(id, null)
@@ -123,7 +138,8 @@ export async function serveEngine(engine: Engine, socketFile: string, opts: Serv
   })
 
   await new Promise<void>((resolve, reject) => {
-    server.once('error', (err: NodeJS.ErrnoException) => reject(err.code === 'EADDRINUSE' ? new DaemonRunningError(socketFile) : err))
+    server.once('error', (err: NodeJS.ErrnoException) => // Bun says "Failed to listen" with no code when another process took the path between the check and here.
+      reject(err.code === 'EADDRINUSE' || /^Failed to listen/.test(err.message) ? new DaemonRunningError(socketFile) : err))
     server.listen(socketFile, () => resolve())
   })
   chmodSync(socketFile, 0o600)

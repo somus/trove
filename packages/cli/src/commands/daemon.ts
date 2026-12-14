@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { findTailnetAddress } from '@trove/core/p2p/tailscale'
 import { COMPILED, trovePaths } from '@trove/core/paths'
 import { rotateLog, serveEngine } from '@trove/core/rpc/index'
+import type { Engine } from '@trove/core/types'
 import { VERSION } from '@trove/core/version'
 import { loadCreateEngine } from '../engine-loader.ts'
 import { clean } from '../format.ts'
@@ -29,21 +30,49 @@ export async function runDaemon(): Promise<void> {
     if (code !== 0) throw new Error((await Bun.file(log).text().catch(() => '')).trim().split('\n').at(-1)?.replace(/^trove: /, '') || `trove update exited with ${code}`)
   }
   // One that cannot start says so in the same way: the error would otherwise be in the log without its time.
-  const core = await (async () => {
-    // Fail before opening the database if a daemon already owns the socket.
-    const existing = await runningEngine()
-    if (existing) {
-      existing.close()
-      throw new Error(`a trove daemon is already running (${paths.socketFile})`)
+  const stateFile = join(paths.dataDir, 'daemon.state')
+  const didNotStart = (err: unknown): never => {
+    note(`did not start: ${err instanceof Error ? err.message : String(err)}`)
+    process.exit(1)
+  }
+  // The socket first: it is this daemon's claim to the data directory. One started at the same moment is refused
+  // there, before it opens the database. Requests that arrive meanwhile wait for the engine.
+  const made = Promise.withResolvers<Engine>()
+  let stopping = false
+  const stop = async (reason: string, callShutdown: boolean) => {
+    if (stopping) return
+    stopping = true
+    note(`stopping: ${reason}`)
+    try {
+      if (callShutdown) await (await made.promise).shutdown()
+    } finally {
+      await server.close()
+      rmSync(stateFile, { force: true })
+      process.exit(0)
     }
+  }
+  const existing = await runningEngine().catch(didNotStart)
+  if (existing) {
+    existing.close()
+    didNotStart(new Error(`a trove daemon is already running (${paths.socketFile})`))
+  }
+  const server = await serveEngine(made.promise, paths.socketFile, {
+    // A `shutdown` request has already shut the engine down; only close and exit.
+    onShutdown: () => void stop('shutdown request', false),
+    // What was asked for stays out: a search's words are not the log's to keep.
+    onFailure: (method, message) => note(`request ${method} failed: ${clean(message)}`),
+  }).catch(didNotStart)
+  const core = await (async () => {
     const createEngine = await loadCreateEngine()
     // A build can put a release in its own place; a checkout is updated with git.
     return createEngine({ dataDir: paths.dataDir, tailnet: findTailnetAddress, ...(COMPILED ? { installUpdate } : {}) })
-  })().catch((err) => {
-    note(`did not start: ${err instanceof Error ? err.message : String(err)}`)
-    process.exit(1)
+  })().catch(async (err) => {
+    made.reject(err)
+    // Those that asked while it was starting are told before it goes.
+    await server.close()
+    return didNotStart(err)
   })
-  const stateFile = join(paths.dataDir, 'daemon.state')
+  made.resolve(core)
   const startedAt = new Date().toISOString()
   const beat = () => {
     const state = { pid: process.pid, startedAt, seenAt: new Date().toISOString(), memoryMb: Math.round(process.memoryUsage.rss() / 1e6) }
@@ -56,25 +85,6 @@ export async function runDaemon(): Promise<void> {
       if (logFile && rotateLog(logFile)) note(`the log had passed 10 MB: what was in it is now in ${logFile}.1`)
     } catch {}
   }
-  let stopping = false
-  const stop = async (reason: string, callShutdown: boolean) => {
-    if (stopping) return
-    stopping = true
-    note(`stopping: ${reason}`)
-    try {
-      if (callShutdown) await core.shutdown()
-    } finally {
-      await server.close()
-      rmSync(stateFile, { force: true })
-      process.exit(0)
-    }
-  }
-  // A `shutdown` request has already shut the engine down; only close and exit.
-  const server = await serveEngine(core, paths.socketFile, {
-    onShutdown: () => void stop('shutdown request', false),
-    // What was asked for stays out: a search's words are not the log's to keep.
-    onFailure: (method, message) => note(`request ${method} failed: ${clean(message)}`),
-  })
   try {
     const prev = JSON.parse(readFileSync(stateFile, 'utf8')) as { pid: number; startedAt: string; seenAt: string; memoryMb: number }
     note(`the previous daemon (pid ${prev.pid}, started ${prev.startedAt}) ended without shutting down: killed or crashed after ${prev.seenAt}, when it used ${prev.memoryMb} MB`)
