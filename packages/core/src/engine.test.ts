@@ -989,7 +989,8 @@ describe('engine', () => {
     const [a, b] = [workspace(), workspace()]
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
-    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
+    const logs: string[] = []
+    const [ea, eb] = [await start(a.dataDir, a.volumes, undefined, undefined, { log: (l) => logs.push(l) }), await start(b.dataDir, b.volumes)]
     await expect(ea.setPeerAddress({ address: 'not a name' })).rejects.toThrow(/IPv4 address or a name/)
     const port = 20_000 + Math.floor(Math.random() * 20_000)
     await ea.setPeerAddress({ address: `LocalHost:${port}` })
@@ -1005,6 +1006,12 @@ describe('engine', () => {
     // The status says where the connection goes: an address of the other device, with relays off.
     await soon(async () => /:\d+$/.test((await ea.p2pStatus()).peers[0]?.at ?? ''))
     expect((await ea.p2pStatus()).peers[0]).toMatchObject({ path: 'direct' })
+    // The log tells the story of the group: the address, the invite, who joined, who connected and by which way.
+    await soon(() => logs.some((l) => /^p2p: Laptop is reached directly at \S+:\d+$/.test(l)))
+    expect(logs).toContain(`p2p: the address of this device was set to localhost:${port}`)
+    expect(logs).toContain('p2p: an invite was made, good for 10 minutes')
+    expect(logs).toContain('p2p: Laptop joined the group')
+    expect(logs).toContain('p2p: Laptop connected')
     // The group is told the name, and each device looks it up when it dials.
     const id = (await ea.p2pStatus()).id
     expect(readSettings(b.dataDir).p2p?.group?.infos.find((i) => i.id === id)?.addrs).toEqual([`localhost:${port}`])

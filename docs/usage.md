@@ -89,6 +89,21 @@ The directory is created with mode 0700. `TROVE_DATA_DIR` moves all of it; keep 
 because macOS limits a socket path to 103 bytes. Deleting the directory removes every trace of the
 index.
 
+The log is where to look when something did not happen. It says, with the time:
+
+- when the daemon started, on which version, and why it stopped or crashed;
+- each scan and its counts, each file that was not indexed and why, and what indexing waited for;
+- a request from the panel, the CLI or an agent that failed, and why;
+- a source added or removed, and a setting changed;
+- for a group: a device that joined, connected, dropped or left, whether it is reached directly or by
+  relay and at which address, this device's address on a tailnet, an invite made or refused, and what
+  the other devices share when that changes;
+- when searches fell back to words alone because the model did not answer, and a search that took over
+  two seconds.
+
+It names files, folders, sources and devices, and holds addresses. It never holds what was searched
+for, except where an error repeats it.
+
 
 ## Filters in a query
 

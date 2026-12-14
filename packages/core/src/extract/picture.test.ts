@@ -60,7 +60,8 @@ describe('the text kept from a picture', () => {
       // The first is given the longer time, which the slow answer fits in.
       expect(await read('first.jpg')).toBe('read at last')
       expect(await read('one.jpg')).toMatchObject({ message: 'picture not read after 100 ms', inARow: 1 })
-      expect(logged).toEqual(["the system's models for reading text were not made ready ahead of the first file: no text could be read: the reason", 'picture not read after 100 ms (1 in a row): one.jpg'])
+      expect(logged).toEqual(["the system's models for reading text were not made ready ahead of the first file: no text could be read: the reason"])
+      // Read for its text, the file is logged once, by the indexer, as not indexed.
       // Asked again it is given the longer time: it may be the first to need a model the system has yet to make ready.
       expect(await read('one.jpg')).toBe('read at last')
       // One that is read starts the count again.

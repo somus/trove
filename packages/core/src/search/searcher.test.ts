@@ -194,10 +194,20 @@ describe('hybrid search', () => {
     expect(new Set(itemIds(r.hits))).toEqual(new Set([ids.garden!, ids.soup!]))
   })
 
-  test('embedder failure falls back to keyword', async () => {
-    const s = createSearcher({ store, embedder })
+  test('embedder failure falls back to keyword, and the log says so once, and when it is over', async () => {
+    const logs: string[] = []
+    const s = createSearcher({ store, embedder, log: (l) => logs.push(l) })
     embedder.fail = true
     const r = await s.search(req('tomato'))
+    await s.search(req('tomato soup'))
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toStartWith('searches are answered by words alone, the query model did not answer: ')
+    embedder.fail = false
+    await s.search(req('tomato'))
+    await s.search(req('tomato'))
+    expect(logs.slice(1)).toEqual(['searches are answered by meaning again'])
+    // What was searched for is not the log's to keep.
+    expect(logs.join(' ')).not.toContain('tomato')
     expect(r.keywordOnly).toBe(true)
     expect(new Set(itemIds(r.hits))).toEqual(new Set([ids.garden!, ids.soup!]))
   })

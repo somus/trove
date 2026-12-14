@@ -198,7 +198,22 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
     conns.set(remote, conn)
     queueMicrotask(() => {
       const peer = findPeer(remote)
-      if (peer && conns.get(remote) === conn) opts.connected(peer)
+      if (!peer || conns.get(remote) !== conn) return
+      opts.log(`p2p: ${peer.name} connected`)
+      opts.connected(peer)
+    })
+    // The way to a device changes while it is connected: a relay first, then a direct path, or another network.
+    let last = ''
+    // Whatever the event, the path now selected is read from the connection: the binding hands the event over as
+    // the second argument, after an error that is null.
+    conn.watchPathEvents(() => {
+      if (conns.get(remote) !== conn) return
+      const path = conn.paths().find((p) => p.isSelected)
+      const peer = findPeer(remote)
+      const now = path ? `${path.isRelay ? 'by relay' : 'directly'} at ${path.remoteAddr}` : ''
+      if (!path || !peer || now === last) return
+      last = now
+      opts.log(`p2p: ${peer.name} is reached ${now}`)
     })
   }
   const inviteOpen = () => pending !== null && pending.expiresAt > Date.now()
@@ -227,6 +242,12 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
     if (current && JSON.stringify(current) === JSON.stringify(next)) return false
     const out = !members(next).includes(id)
     if (out) opts.log('p2p: this device is no longer in its group')
+    else if (current) {
+      const nameIn = (group: Group, member: string) => group.infos.find((i) => i.id === member)?.name ?? member.slice(0, 10)
+      for (const m of members(next)) if (!members(current).includes(m)) opts.log(`p2p: ${nameIn(next, m)} joined the group`)
+      for (const m of members(current)) if (!members(next).includes(m)) opts.log(`p2p: ${nameIn(current, m)} is no longer in the group`)
+      if (!current.recovery && next.recovery) opts.log('p2p: the group has a recovery code now')
+    } else opts.log(members(next).length === 1 ? 'p2p: this device started a group' : `p2p: this device joined a group of ${members(next).length}`)
     opts.setGroup(out ? null : next)
     readPeers()
     for (const [peerId, conn] of conns) {
@@ -288,6 +309,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       const token = typeof p?.token === 'string' ? Buffer.from(p.token, 'hex') : null
       const group = opts.group()
       if (!group || !inviteOpen() || !token || token.length !== pending!.token.length || !timingSafeEqual(token, pending!.token)) {
+        opts.log('p2p: a device asked to join with an invite that is not valid or has expired')
         throw new Error('invite is not valid or has expired')
       }
       // The info is dialled later: it must be this device's own, and its ticket must parse and name it.
@@ -304,7 +326,6 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       apply(next)
       share(remote)
       opts.versions.set(remote, sentVersion(p.version))
-      opts.log(`p2p: ${info.name} joined the group`)
       return { group: next, ...ownVersion() }
     }
     if (method === 'group') {
@@ -376,7 +397,11 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
         await stream.send.finish()
       })().catch(() => {})
     }
-    if (conns.get(remote) === conn) conns.delete(remote)
+    if (conns.get(remote) === conn) {
+      conns.delete(remote)
+      const peer = findPeer(remote)
+      if (peer && !closed) opts.log(`p2p: ${peer.name} disconnected`)
+    }
     // Idle connections time out; keep members connected so a search never waits on a dial.
     if (!closed && findPeer(remote)) {
       // The device was just reachable, so this is not the retry the throttle is for.
@@ -475,6 +500,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       }
       pending = { token: randomBytes(16), expiresAt: Date.now() + INVITE_TTL_MS }
       const expiresAt = Math.floor(pending.expiresAt / 1000)
+      opts.log(`p2p: an invite was made, good for ${INVITE_TTL_MS / 60_000} minutes`)
       const ticket = await ownTicket()
       const group = opts.group()!.id
       if (opts.relay) {
