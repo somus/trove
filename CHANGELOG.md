@@ -3,6 +3,11 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- `trove peer list` shows the address a connection uses now, so a path over a tailnet can be told from
+  one over the open internet.
+
 ## 0.3.11
 
 - A near miss is shown under "weaker matches": a file whose name has most of the words of the search
