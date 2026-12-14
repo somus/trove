@@ -45,9 +45,9 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 
 - The recovery code cannot be changed, turned off or replaced, and only the device that created the
   group can turn it on. Without one, a stolen device can remove the others before it is removed.
-- Text kept for devices that are away is found by keyword only when every word is in it, is scored
-  without weighting words by rarity, and is scanned in JavaScript, which holds to about 100,000 passages.
-  Only the first 300,000 characters of a file are kept.
+- Text kept for devices that are away is searched by meaning with a scan in JavaScript, which holds to
+  about 100,000 passages. Its words count anywhere in a file rather than within one passage, and no other
+  spellings of them are tried. Only the first 300,000 characters of a file are kept.
 - A device that keeps text holds vectors only from devices on its own model: after a model change on one
   side, search by meaning of the other's files is off until both run the same build.
 - The parser process has no sandbox on Linux and Windows, as it has on macOS.

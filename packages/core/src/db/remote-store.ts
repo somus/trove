@@ -8,7 +8,7 @@ import type { ChunkLoc, Store, Wanted } from '../types.ts'
 
 const REMOTE_COLUMNS = 'r.item_id itemId, r.source_id sourceId, r.source_name sourceName, r.path, r.title, r.ext, r.kind, r.size, r.mtime, r.indexed_at indexedAt'
 
-type RemoteStore = Pick<Store, 'catalogItems' | 'catalogStamp' | 'remoteCatalog' | 'setRemoteBucket' | 'keepRemoteDevices' | 'searchRemote' | 'getRemoteItem' | 'remoteSources' | 'remoteTextDue' | 'setRemoteText' | 'remoteText' | 'searchRemoteText' | 'dropRemoteText' | 'itemVectors' | 'remoteVectorsDue' | 'setRemoteVectors' | 'remoteVectors' | 'remoteVectorStamp' | 'setRemoteThumb' | 'remoteThumb' | 'remotePassages' | 'dropRemoteVectors' | 'addWanted' | 'removeWanted' | 'listWanted'>
+type RemoteStore = Pick<Store, 'catalogItems' | 'catalogStamp' | 'remoteCatalog' | 'setRemoteBucket' | 'keepRemoteDevices' | 'searchRemote' | 'getRemoteItem' | 'remoteSources' | 'remoteTextDue' | 'setRemoteText' | 'remoteText' | 'remoteTextFrequency' | 'searchRemoteText' | 'dropRemoteText' | 'itemVectors' | 'remoteVectorsDue' | 'setRemoteVectors' | 'remoteVectors' | 'remoteVectorStamp' | 'setRemoteThumb' | 'remoteThumb' | 'remotePassages' | 'dropRemoteVectors' | 'addWanted' | 'removeWanted' | 'listWanted'>
 
 export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStore {
   /** Moves with every change to remote_vec: the in-memory copy of it is reloaded when this differs. */
@@ -124,11 +124,19 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
       const row = db.query('select coalesce(t.original, t.text) text from remote_items r join remote_text t on t.rowid = r.id where r.device = ? and r.item_id = ?').get(device, itemId) as { text: string } | null
       return row?.text ?? null
     },
-    searchRemoteText(devices, terms, filters, limit) {
-      if (!devices.length || !terms.length) return []
-      return db
+    remoteTextFrequency(phrases, cap) {
+      const count = db.query('select count(*) n from (select rowid from remote_text where remote_text match ? limit ?)')
+      return {
+        // One row per kept text: counted without reading the texts.
+        files: (db.query('select count(*) n from remote_text_docsize').get() as { n: number }).n,
+        df: phrases.map((p) => (count.get(quote(p), cap) as { n: number }).n),
+      }
+    },
+    searchRemoteText(devices, phrases, every, filters, limit) {
+      if (!devices.length || !phrases.length) return []
+      const rows = db
         .query(
-          `select r.device, ${REMOTE_COLUMNS}, snippet(remote_text, 0, char(1), char(2), '…', 32) snippet
+          `select r.id, r.device, ${REMOTE_COLUMNS}, snippet(remote_text, 0, char(1), char(2), '…', 32) snippet
            from remote_text t join remote_items r on r.id = t.rowid
            where remote_text match ? and r.device in (select value from json_each(?))
              and (? is null or r.kind in (select value from json_each(?)))
@@ -137,13 +145,18 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
            order by t.rank limit ?`,
         )
         .all(
-          terms.map(quote).join(' AND '),
+          phrases.map(quote).join(every ? ' AND ' : ' OR '),
           JSON.stringify(devices),
           ...[filters.kinds, filters.exts].flatMap((list) => (list ? [1, JSON.stringify(list)] : [null, '[]'])),
           filters.modified?.from ?? -Number.MAX_SAFE_INTEGER,
           filters.modified?.to ?? Number.MAX_SAFE_INTEGER,
           limit,
-        ) as Array<CatalogItem & { device: string; snippet: string }>
+        ) as Array<CatalogItem & { id: number; device: string; snippet: string }>
+      // Which of the phrases each file has: all of them when every one was asked for.
+      const ids = JSON.stringify(rows.map((r) => r.id))
+      const within = db.query('select rowid id from remote_text where remote_text match ? and rowid in (select value from json_each(?))')
+      const found = phrases.map((p) => (every ? null : new Set((within.all(quote(p), ids) as Array<{ id: number }>).map((r) => r.id))))
+      return rows.map(({ id, ...r }) => ({ ...r, has: found.map((f) => !f || f.has(id)) }))
     },
     dropRemoteText() {
       tx(() => {

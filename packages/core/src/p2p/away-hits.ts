@@ -1,6 +1,8 @@
 // Search of the devices that did not answer, in what this device holds of them.
 import type { TroveStore } from '../db/store.ts'
-import { ftsTerms, nameWords, queryTokens, STOPWORDS } from '../search/query-text.ts'
+import { inTerms, type Part } from '../search/arms.ts'
+import { ftsTerms, nameWords, queryTokens, quote, STOPWORDS } from '../search/query-text.ts'
+import { COMMON_TERM_DOCS, MAX_QUERY_TOKENS } from '../search/scoring.ts'
 import { SCORING } from '../search/searcher.ts'
 import type { Embedder, ParsedQuery, SearchHit } from '../types.ts'
 import type { CatalogItem } from './catalog.ts'
@@ -35,17 +37,37 @@ export function createAwayHits({ store, keepText, queryModel }: AwayHitsOptions)
     // Words like "the" say nothing of a file, as in the local scoring, unless the query has no others.
     const words = tokens.filter((t) => !STOPWORDS.has(t.toLowerCase()))
     const terms = (words.length ? words : tokens).flatMap(ftsTerms)
-    type Found = { item: CatalogItem & { device: string }; text: boolean; z: number; snippet: string }
+    /** Which of the scored words the kept text has; null for a file not found by its text. */
+    type Found = { item: CatalogItem & { device: string }; inText: boolean[] | null; z: number; snippet: string }
     const found = new Map<string, Found>()
     const at = (item: CatalogItem & { device: string }): Found => {
       const key = `${item.device} ${item.itemId}`
-      if (!found.has(key)) found.set(key, { item, text: false, z: 0, snippet: '' })
+      if (!found.has(key)) found.set(key, { item, inText: null, z: 0, snippet: '' })
       return found.get(key)!
     }
     if (named) for (const item of store.searchRemote(ids, terms, parsed.filters, limit)) at(item)
     let meaning = false
+    let parts: Part[] = []
+    let weights: number[] = []
     if (keepText() && ids.length) {
-      for (const item of store.searchRemoteText(ids, tokens.flatMap(ftsTerms), parsed.filters, limit)) Object.assign(at(item), { text: true, snippet: item.snippet })
+      // The query's words as the local searcher weighs them (search/searcher.ts): a quoted phrase word by word, and
+      // neither a word like "the" nor one in most kept texts. A word few files have counts for more.
+      const asked = tokens.slice(0, MAX_QUERY_TOKENS)
+      const all = asked.flatMap((t) => t.split(' ')).filter((w) => ftsTerms(w).length)
+      const counted = store.remoteTextFrequency(all, COMMON_TERM_DOCS + 1)
+      const scored = all.map((w, i) => ({ w, df: counted.df[i]! })).filter(({ w, df }) => !STOPWORDS.has(w.toLowerCase()) && df <= COMMON_TERM_DOCS)
+      parts = scored.map(({ w, df }) => ({ q: quote(w), df, stopword: false, forms: [ftsTerms(w)], prefix: false }))
+      const idf = (df: number) => Math.log(1 + counted.files / (1 + df))
+      // A word no kept text has weighs what the query's other words do on average.
+      const known = parts.filter((p) => p.df > 0)
+      const average = known.length ? known.reduce((sum, p) => sum + idf(p.df), 0) / known.length : 1
+      weights = parts.map((p) => (p.df > 0 ? idf(p.df) : average))
+      // A file with any of the words; of a query of only common words, the files with every one, as the local
+      // keyword search finds them.
+      const rows = scored.length
+        ? store.searchRemoteText(ids, scored.map(({ w }) => w), false, parsed.filters, Math.max(limit, KEPT_CANDIDATES))
+        : store.searchRemoteText(ids, asked, true, parsed.filters, limit)
+      for (const item of rows) Object.assign(at(item), { inText: item.has, snippet: item.snippet })
       const qvec = keywordOnly || !parsed.text.trim() ? null : await queryModel().embedQuery(parsed.text).catch(() => null)
       if (qvec) {
         meaning = true
@@ -62,16 +84,23 @@ export function createAwayHits({ store, keepText, queryModel }: AwayHitsOptions)
         }
       }
     }
-    const hits = [...found.values()].flatMap(({ item, text, z, snippet }): SearchHit[] => {
+    const total = weights.reduce((sum, w) => sum + w, 0)
+    const hits = [...found.values()].flatMap(({ item, inText, z, snippet }): SearchHit[] => {
       const share = (name: string) => {
         const has = new Set(ftsTerms(name))
         return terms.length ? terms.filter((t) => has.has(t)).length / terms.length : 0
       }
       const title = share(`${item.title} ${nameWords(item.title)}`)
       const name = share(`${item.path} ${nameWords(item.title)}`)
-      // Every word is in the text, or else as many as the name and folders have.
-      const coverage = text ? 1 : name
-      if (z < SCORING.zGate && coverage < SCORING.coverageGate) return []
+      // The weight of the words in the text or the name, of all the query's; a file found by its name alone has the
+      // share of the words its name and folders have.
+      const path = ftsTerms(`${item.path} ${nameWords(item.title)}`)
+      const text = inText !== null
+      const coverage = !inText ? name : total ? parts.reduce((sum, p, i) => sum + (inText[i] || inTerms(path, p) ? weights[i]! : 0), 0) / total : 1
+      // The words are in the kept text, not the name, and the model compared the query with it: as locally, half the
+      // words are not enough.
+      const unrelated = meaning && text && name < SCORING.coverageGate
+      if (z < SCORING.zGate && coverage < (unrelated ? SCORING.coverageGateUnrelated : SCORING.coverageGate)) return []
       const device = devices.find((d) => d.id === item.device)!
       const matched: SearchHit['matched'] = [...(text ? ['keyword' as const] : []), ...(z ? ['semantic' as const] : []), ...(!text && !z ? ['name' as const] : [])]
       return [

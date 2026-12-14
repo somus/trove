@@ -1099,15 +1099,15 @@ describe('engine', () => {
     // On the server itself, by words that are only in the text.
     const kept = (await eb.search({ query: 'slow cool', limit: 5 })).hits
     expect(kept).toMatchObject([{ title: 'kiln-notes.md', matched: ['keyword', 'semantic'], provenance: { online: false, device: { name: 'Studio Mac' } } }])
-    // By meaning, from the Mac's own vectors: not every word is in the text, so the words alone find nothing.
+    // By meaning, from the Mac's own vectors: one word in three is in the text, too few for the words alone.
     expect((await eb.search({ query: 'kiln cooling timetable', limit: 5, mode: 'keyword' })).hits).toEqual([])
     const near = (await eb.search({ query: 'kiln cooling timetable', limit: 5 })).hits
-    expect(near).toMatchObject([{ title: 'kiln-notes.md', matched: ['semantic'], snippet: 'Firing schedule for the stoneware kiln: cone six, slow cool.', provenance: { online: false, device: { name: 'Studio Mac' } } }])
-    expect((await ec.search({ query: 'kiln cooling timetable', limit: 5 })).hits).toMatchObject([{ title: 'kiln-notes.md', matched: ['semantic'] }])
+    expect(near).toMatchObject([{ title: 'kiln-notes.md', matched: ['keyword', 'semantic'], snippet: 'Firing schedule for the stoneware \u0001kiln\u0002: cone six, slow cool.', provenance: { online: false, device: { name: 'Studio Mac' } } }])
+    expect((await ec.search({ query: 'kiln cooling timetable', limit: 5 })).hits).toMatchObject([{ title: 'kiln-notes.md', matched: ['keyword', 'semantic'] }])
     // Scored as a file on this device would be, so they sort among its results: words that are only in the text
     // count for what they do locally, and a file named by the whole query for much more.
     expect((await eb.search({ query: 'slow cool', limit: 5, mode: 'keyword' })).hits).toMatchObject([{ matched: ['keyword'], score: 2 }])
-    expect((await eb.search({ query: 'the kiln notes', limit: 5, mode: 'keyword' })).hits).toMatchObject([{ matched: ['name'], score: 13 }])
+    expect((await eb.search({ query: 'the kiln notes', limit: 5, mode: 'keyword' })).hits).toMatchObject([{ matched: ['keyword'], score: 13 }])
     expect(kept[0]!.snippet).toContain('slow cool')
     expect((await eb.getRemoteText({ device: kept[0]!.provenance.device!.id, itemId: kept[0]!.itemId, maxChars: 6 })).text).toBe('Firing')
     // On the laptop, which keeps nothing: the server answers for the Mac.

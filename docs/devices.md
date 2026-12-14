@@ -10,7 +10,9 @@ you ask for from a device that is away is copied when it is back, and you get a 
 
 A device that is always on, such as a server, can also keep the text of what the others share
 (`trove peer keep-text on`, off by default). Their files are then found by content while they are
-away, on that device and, through it, on every other device of the group. With the text it keeps
+away, on that device and, through it, on every other device of the group. Their words count as they
+do for a file on the device itself: a file with most of the words is found, and a rare word counts for
+more than a common one. With the text it keeps
 the vectors each device made for its own passages, so those files are found by meaning as well as by
 their words; the keeping device runs the embedding model only for the query. The text and vectors are
 kept in that device's database; the files stay where they were.
