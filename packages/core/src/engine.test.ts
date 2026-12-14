@@ -960,6 +960,30 @@ describe('engine', () => {
     await soon(async () => (await seen()) === typed)
   }, 60_000)
 
+  test('devices in a group tell each other their version, and one that tells none counts as older', async () => {
+    const [a, b, c] = [workspace(), workspace(), workspace()]
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, c.dataDir)
+    // The server sends no version, as releases up to 0.3.10 do.
+    const [ea, eb, ec] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes), await start(c.dataDir, c.volumes, undefined, undefined, { peerVersion: null })]
+    const seen = async (e: Engine, name: string) => {
+      const p = (await e.p2pStatus()).peers.find((x) => x.name === name)
+      return p && { version: p.version, older: p.older }
+    }
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await soon(async () => (await seen(ea, 'Laptop'))?.version === VERSION && (await seen(eb, 'Studio Mac'))?.version === VERSION)
+    expect(await seen(ea, 'Laptop')).toEqual({ version: VERSION, older: false })
+    expect(await seen(eb, 'Studio Mac')).toEqual({ version: VERSION, older: false })
+
+    await ec.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await soon(async () => (await seen(ea, 'Server'))?.older === true && (await seen(eb, 'Server'))?.older === true)
+    expect(await seen(ea, 'Server')).toEqual({ version: null, older: true })
+    // The server itself still learns the others' versions.
+    await soon(async () => (await seen(ec, 'Laptop'))?.version === VERSION)
+    expect(await seen(ec, 'Studio Mac')).toEqual({ version: VERSION, older: false })
+  }, 60_000)
+
   test('a fixed address can be a name, and an invite made with the relays off carries it', async () => {
     const [a, b] = [workspace(), workspace()]
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)

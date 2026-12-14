@@ -28,7 +28,7 @@ export async function peer(rest: string[]): Promise<void> {
       if (s.recovery) console.log('Removing a device needs the recovery code')
       for (const t of s.transfers) console.log(`Copying ${clean(t.name)} from ${nameOf(t.device)}: ${t.size ? Math.floor((100 * t.received) / t.size) : 0}%`)
       for (const w of s.waiting) console.log(`Waiting to copy ${clean(w.name)} from ${nameOf(w.device)}  (trove get ${w.device.slice(0, 10)}:${w.itemId} --cancel)`)
-      for (const p of s.peers) console.log(`  ${p.id.slice(0, 10)}  ${clean(p.name)}  ${p.connected ? `connected (${p.path ?? 'path unknown'})` : 'not connected'}  shares ${p.sources.map((x) => `${clean(x.name)} [${x.id}] ${x.files} file${x.files === 1 ? '' : 's'}${x.kept ? `, text of ${x.kept} kept` : ''}`).join('; ') || 'nothing'}`)
+      for (const p of s.peers) console.log(`  ${p.id.slice(0, 10)}  ${clean(p.name)}  ${p.connected ? `connected (${p.path ?? 'path unknown'})` : 'not connected'}  shares ${p.sources.map((x) => `${clean(x.name)} [${x.id}] ${x.files} file${x.files === 1 ? '' : 's'}${x.kept ? `, text of ${x.kept} kept` : ''}`).join('; ') || 'nothing'}${p.older ? `  runs an older trove${p.version ? ` (${clean(p.version)})` : ''}` : ''}`)
     })
   }
   if (sub === 'remove' && arg) {

@@ -3,6 +3,12 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- Devices in a group tell each other their version. `trove peer list` and the Devices tab say which of
+  the others runs an older Trove, with its version when it sent one; a device on 0.3.10 or older sends
+  none and counts as older.
+
 ## 0.3.10
 
 - `trove peer address` takes a name as well as an IP, such as a MagicDNS name: the group is told the

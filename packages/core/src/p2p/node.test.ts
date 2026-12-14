@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { isHostName, resolveAddress } from './node.ts'
+import { isHostName, peerVersion, resolveAddress, sentVersion } from './node.ts'
 
 describe('a fixed address', () => {
   test('a name is one or more labels of letters, digits and hyphens, with a letter somewhere', () => {
@@ -13,5 +13,19 @@ describe('a fixed address', () => {
     expect(await resolveAddress('no-such-device.invalid:47610')).toBeNull()
     // Not a name: left for the dial to refuse.
     expect(await resolveAddress('[::1]:47610')).toBe('[::1]:47610')
+  })
+})
+
+describe('the version of another device', () => {
+  const flag = (sent: unknown) => peerVersion(sentVersion(sent), '0.3.11')
+  test('one on an older release, or one that sent none or something that is not three numbers, is older', () => {
+    expect(flag('0.3.9')).toEqual({ version: '0.3.9', older: true })
+    expect(flag(undefined)).toEqual({ version: null, older: true })
+    for (const sent of ['0.3.11-beta', 'v0.3.11', '1.2', 42, `1.2.${'3'.repeat(30)}`, '<b>9.9.9</b>']) expect(flag(sent)).toEqual({ version: null, older: true })
+  })
+  test('one on the same or a newer release is not, and one not heard from yet is not known', () => {
+    expect(flag('0.3.11')).toEqual({ version: '0.3.11', older: false })
+    expect(flag('0.4.0')).toEqual({ version: '0.4.0', older: false })
+    expect(peerVersion(undefined, '0.3.11')).toEqual({ version: null, older: false })
   })
 })

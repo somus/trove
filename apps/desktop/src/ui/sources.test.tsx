@@ -232,20 +232,28 @@ describe('sources view', () => {
     await until(async () => (await m.engine.p2pStatus()).sharedSourceIds, (ids) => ids.length === 1)
     expect((await m.engine.p2pStatus()).sharedSourceIds).toEqual([1])
 
-    m.engine.p2p.peers = [{ id: 'dev-a', name: 'Studio Mac', connected: false, path: null, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] }]
+    m.engine.p2p.peers = [
+      { id: 'dev-a', name: 'Studio Mac', connected: false, path: null, version: '0.3.10', older: false, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] },
+      { id: 'dev-b', name: 'Server', connected: true, path: 'direct', version: '0.3.9', older: true, files: 0, sources: [] },
+      { id: 'dev-c', name: 'Old Laptop', connected: true, path: 'direct', version: null, older: true, files: 0, sources: [] },
+    ]
     m.engine.p2p.waiting = [{ device: 'dev-a', itemId: 7, name: 'kiln notes.pdf', dir: null, at: 0 }]
     await until(() => m.exists('copy-7'), Boolean)
     expect(await m.text('device-Studio Mac')).toContain('Shares Pottery · 1,204 files')
     expect(await m.text('device-Studio Mac')).toContain('Away')
+    // A device on an older release is named, with its version when it sent one.
+    expect(await m.text('device-Studio Mac')).not.toContain('older')
+    expect(await m.text('device-Server')).toContain('Shares nothing · Runs an older Trove (0.3.9), update it to search everything')
+    expect(await m.text('device-Old Laptop')).toContain('Shares nothing · Runs an older Trove, update it to search everything')
     expect(await m.text('copy-7')).toBe('Waiting for Studio Mac to copy kiln notes.pdf')
     await click(m, 'copy-cancel-7')
     await until(async () => (await m.engine.p2pStatus()).waiting.length, (n) => n === 0)
 
     // Removing a device takes a second press.
     await click(m, 'device-remove-Studio Mac')
-    expect((await m.engine.p2pStatus()).peers).toHaveLength(1)
+    expect((await m.engine.p2pStatus()).peers).toHaveLength(3)
     await click(m, 'device-confirm-Studio Mac')
-    await until(async () => (await m.engine.p2pStatus()).peers.length, (n) => n === 0)
+    await until(async () => (await m.engine.p2pStatus()).peers.length, (n) => n === 2)
   })
 
   it('shows the address the group reaches this device on, and stops and starts finding it on Tailscale', async () => {

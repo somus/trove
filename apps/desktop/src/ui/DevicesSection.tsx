@@ -154,7 +154,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
           t={t}
           testId={`device-${p.name}`}
           title={p.name}
-          detail={p.sources.length ? `Shares ${p.sources.map((s) => s.name).join(', ')} · ${formatCount(p.files)} ${p.files === 1 ? 'file' : 'files'}` : 'Shares nothing'}
+          detail={`${p.sources.length ? `Shares ${p.sources.map((s) => s.name).join(', ')} · ${formatCount(p.files)} ${p.files === 1 ? 'file' : 'files'}` : 'Shares nothing'}${p.older ? ` · Runs an older Trove${p.version ? ` (${p.version})` : ''}, update it to search everything` : ''}`}
         >
           <StatusDot t={t} tone={p.connected ? 'ok' : 'warn'} label={p.connected ? (p.path === 'relay' ? 'Connected by relay' : 'Connected') : 'Away'} />
           {confirming === p.id ? (

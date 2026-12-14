@@ -40,7 +40,6 @@ button are there (see [usage.md](usage.md#updates)); what is left:
   verified against the release's checksums, which come from the same place as the archive.
 - An install from a package manager (Homebrew, `apt`) is left to that manager: trove says a version is
   there and how to get it.
-- In a group, a device says which of the others runs a version too old to search with it.
 
 ### Multi-device hardening
 

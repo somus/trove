@@ -57,6 +57,8 @@ export interface SharingOptions {
   picture: (item: Item) => Promise<Uint8Array | null>
   /** This device's address on its tailnet, or null. Absent: it is never looked for. */
   tailnet?: () => Promise<string | null>
+  /** The version this device tells the others; null tells none. */
+  version: string | null
 }
 
 type SharingMethods = Pick<Engine, 'p2pStatus' | 'peerInvite' | 'peerJoin' | 'removePeer' | 'peerRecovery' | 'leaveGroup' | 'setShared' | 'getRemoteText' | 'getRemoteFile' | 'cancelRemoteFile' | 'setKeepText' | 'setPeerAddress'>
@@ -80,6 +82,8 @@ export function createSharing(deps: SharingOptions) {
   const portOf = (address: string) => Number(address.slice(address.lastIndexOf(':') + 1))
   const deviceName = () => p2p.name ?? hostname().replace(/\.local$/, '')
   let node: P2pNode | null = null
+  // What each device said its version is outlives the endpoint, which starts again when the settings change.
+  const versions = new Map<string, string | null>()
   // The address found on a tailnet stands in for one typed in, on the port the endpoint has.
   let tailnet: string | null = null
   const looksForTailnet = () => deps.tailnet !== undefined && !p2p.address && p2p.tailscale !== false
@@ -100,6 +104,8 @@ export function createSharing(deps: SharingOptions) {
         relay: p2p.relay !== false,
         address,
         ...(port ? { port } : {}),
+        version: deps.version,
+        versions,
         group: () => p2p.group ?? null,
         setGroup(group) {
           if (group) return changeP2p((p) => (p.group = group))

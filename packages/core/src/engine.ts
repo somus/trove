@@ -80,6 +80,8 @@ export interface EngineOptions {
   installUpdate?: () => Promise<void>
   /** This device's address on its tailnet, or null: the daemon asks the Tailscale client. Absent, it is never looked for. */
   tailnet?: () => Promise<string | null>
+  /** Test seam: the version this device tells the others in its group; null tells none. Default: VERSION. */
+  peerVersion?: string | null
   /** Log sink for model download and server messages. Default: stderr (the daemon's log file). */
   log?: (line: string) => void
 }
@@ -468,6 +470,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     search: (input) => engine.search(input),
     getItemText: (input) => engine.getItemText(input),
     ...(opts.tailnet ? { tailnet: opts.tailnet } : {}),
+    version: opts.peerVersion === undefined ? VERSION : opts.peerVersion,
   })
 
   /**
