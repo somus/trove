@@ -5,6 +5,8 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- The Devices tab shows the address a device is reached at, when the connection is direct.
+- Making the recovery code says "copied" only when it was.
 - The log goes on saying how a device is reached for as long as it is connected. The first changes were
   said and later ones could be missed.
 
