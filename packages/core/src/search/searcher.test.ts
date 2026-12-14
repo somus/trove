@@ -605,6 +605,24 @@ describe('pictures', () => {
     expect([weak(good), weak(close), weak(faint)]).toEqual([false, false, true])
   })
 
+  test('a file named with most of the query that lacks the word that says which is a weaker match', async () => {
+    const go = addItem(1, 'books/100 Go Mistakes.txt', 'text', T0, ['One hundred mistakes developers make, and how to avoid each of them.'])
+    const notes = addItem(1, 'notes/ownership.txt', 'text', T0, ['Mistakes I made learning rust: fighting the borrow checker.'])
+    const s = createSearcher({ store, embedder })
+    const weak = async (query: string, id: number, extra: Partial<SearchRequest> = {}) => (await s.search(req(query, {}, extra))).hits.find((h) => h.itemId === id)?.weak
+    // It has "100" and "mistakes" in its name and "rust" nowhere: shown, under the fold.
+    expect(await weak('100 rust mistakes', go)).toBe(true)
+    expect(await weak('100 go mistakes', go)).toBeUndefined()
+    // A file found by its text, with few of the words in its name, is judged as before.
+    expect(await weak('rust mistakes', notes)).toBeUndefined()
+
+    // The file of the month asked for lacks the word "july" and is the right one.
+    const july = 1_783_500_000
+    const bill = addItem(1, 'bills/electricity-bill-2026-07.txt', 'text', july, ['Units consumed and the amount due.'])
+    expect(await weak('electricity bill july 2026', bill, { prefer: { from: july - 10 * DAY, to: july + 10 * DAY } })).toBeUndefined()
+    expect(await weak('electricity bill july 2026', bill)).toBe(true)
+  })
+
   test('a word no text has is what the pictures show, not the start of a longer word or a slip, when they show it well', async () => {
     const claim = addItem(1, 'health/cataract-claim.md', 'text', T0, ['Claim for the surgery of the left eye.'])
     const sweep = addItem(1, 'sounds/sweep.m4a', 'audio', T0, null)

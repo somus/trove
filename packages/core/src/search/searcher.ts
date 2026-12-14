@@ -217,11 +217,12 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
       // A query of only very common words ("the report") is not looked up word by word: each lookup would read a
       // doclist the size of the index. The keyword and name arms already found the files that have all of them.
       const found = meaningful.length
-        ? termMatches(scoringParts, weights, [...accs.keys()], new Set(keyword.rows.slice(0, keyword.all).map((r) => r.item)))
+        ? termMatches(scoringParts, weights, [...accs.keys()], new Set(keyword.rows.slice(0, keyword.all).map((r) => r.item)), new Set(queryTokens(req.guessed ?? '').flatMap(ftsTerms)))
         : {
             text: new Map([...accs].filter(([, a]) => a.rank.keyword !== undefined || a.rank.name !== undefined).map(([id]) => [id, 1])),
             name: new Map([...accs].filter(([, a]) => a.rank.name !== undefined).map(([id]) => [id, 1])),
             title: new Map<number, number>(),
+            missing: new Map<number, number>(),
           }
       const stats = qvec ? queryStats(qvec, VECTOR_KIND.text) : null
       // Files of the period the query prefers: by one of their own dates, or by the dates written in their text.
@@ -256,6 +257,8 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
           opened.set(o.itemId, Math.min(S.openedMax, (opened.get(o.itemId) ?? 0) + fade * S.openedForQuery))
         }
       }
+      /** Files that are a weaker match whatever they score: see SCORING.nearMissName. */
+      const nearMiss = new Set<number>()
       const scored = [...accs].flatMap(([itemId, a]) => {
         const sim = similarity.get(itemId)
         // Too few vectors to judge by: every semantic candidate passes, best first.
@@ -288,6 +291,9 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
           (keywordRank === undefined ? 0 : S.rankWeight / keywordRank)
         // The result shows what decided its place: the words when they carry it, else the closer of what it says
         // and what it shows or sounds like. A frame that matches shows its moment, not the passage said nearby.
+        // A near miss: the name has most of the query's words, and the file nowhere the one that says which. A file
+        // of the period the query names has that word, however its name writes the date.
+        if (nameCoverage >= S.nearMissName && (found.missing.get(itemId) ?? 0) >= S.nearMissGap && !preferred.has(itemId)) nearMiss.add(itemId)
         const byWords = a.keywordChunk !== undefined && coverage >= S.coverageGate
         const said = a.keywordChunk ?? a.semanticChunk
         const shown: Scored['shown'] =
@@ -334,7 +340,7 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
       const bySight = (x: Scored) => x.shown?.in === 'picture' || x.shown?.in === 'sound'
       const topSight = Math.max(0, ...scored.filter(bySight).map((x) => x.score))
       const holds = (h: SearchHit) => (h.matchedIn === 'picture' || h.matchedIn === 'sound') && likeness.get(h.itemId)! >= S.strongLikeness && scoreOf.get(h.itemId)! >= S.weakRatio * topSight
-      for (const h of out) if (scoreOf.get(h.itemId)! < S.weakRatio * top && !holds(h)) h.weak = true
+      for (const h of out) if ((scoreOf.get(h.itemId)! < S.weakRatio * top && !holds(h)) || nearMiss.has(h.itemId)) h.weak = true
       return done(out, qvec === null)
     },
   }

@@ -421,6 +421,11 @@ export interface SearchRequest {
    * no year, and "bear 2025" is further from it than "bear".
    */
   shown?: string
+  /**
+   * Words of `text` first read as a filter that left nothing ("last week", "photos"): they may say when or what
+   * kind and be in no file, so no file is a near miss for lacking them.
+   */
+  guessed?: string
 }
 
 export interface Provenance {

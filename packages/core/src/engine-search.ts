@@ -92,7 +92,7 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     if (guessed && (await noKeywordHits())) {
       // `dropped` tells the client, so "nothing from last week" does not pass for "here is last week".
       parsed = { text: input.query, filters: {}, chips: [], dropped: filtering }
-      res = await searcher.search({ text: parsed.text, filters: narrowFilters({}, input.filters, contexts), limit, ...(input.mode ? { mode: input.mode } : {}) })
+      res = await searcher.search({ text: parsed.text, filters: narrowFilters({}, input.filters, contexts), limit, guessed: filtering.map((c) => c.raw).join(' '), ...(input.mode ? { mode: input.mode } : {}) })
     }
     // "latest minutes": the matches worth showing, in date order. Weaker ones stay below them.
     const inOrder = (hits: SearchHit[]) =>
