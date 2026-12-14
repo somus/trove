@@ -132,8 +132,9 @@ export class VisionPictures implements PictureReader {
       return picture
     } catch (err) {
       if (err instanceof TimedOut) {
-        this.log(`${err.message} (${this.reading.timeouts + 1} in a row): ${path}`)
-        // Without its text a picture is read by other means, which have no models to wait for: it is only counted.
+        // Without its text a picture is read by other means, which have no models to wait for: it is only counted,
+        // and this is the one line on it. With its text, the file is logged as not indexed, with the same words.
+        if (!opts.text) this.log(`${err.message} (${this.reading.timeouts + 1} in a row): ${path}`)
         throw opts.text ? this.reading.failed(path, err.message) : this.reading.timedOut(err.message)
       }
       throw err

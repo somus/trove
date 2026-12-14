@@ -3,7 +3,9 @@ import { join } from 'node:path'
 import { findTailnetAddress } from '@trove/core/p2p/tailscale'
 import { COMPILED, trovePaths } from '@trove/core/paths'
 import { rotateLog, serveEngine } from '@trove/core/rpc/index'
+import { VERSION } from '@trove/core/version'
 import { loadCreateEngine } from '../engine-loader.ts'
+import { clean } from '../format.ts'
 import { runningEngine } from './shared.ts'
 
 export async function runDaemon(): Promise<void> {
@@ -68,7 +70,11 @@ export async function runDaemon(): Promise<void> {
     }
   }
   // A `shutdown` request has already shut the engine down; only close and exit.
-  const server = await serveEngine(core, paths.socketFile, { onShutdown: () => void stop('shutdown request', false) })
+  const server = await serveEngine(core, paths.socketFile, {
+    onShutdown: () => void stop('shutdown request', false),
+    // What was asked for stays out: a search's words are not the log's to keep.
+    onFailure: (method, message) => note(`request ${method} failed: ${clean(message)}`),
+  })
   try {
     const prev = JSON.parse(readFileSync(stateFile, 'utf8')) as { pid: number; startedAt: string; seenAt: string; memoryMb: number }
     note(`the previous daemon (pid ${prev.pid}, started ${prev.startedAt}) ended without shutting down: killed or crashed after ${prev.seenAt}, when it used ${prev.memoryMb} MB`)
@@ -82,6 +88,6 @@ export async function runDaemon(): Promise<void> {
   })
   // One failed promise is not worth the whole daemon; it is recorded and the daemon carries on.
   process.on('unhandledRejection', (err) => note(`unhandled error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`))
-  note(`started (pid ${process.pid})`)
+  note(`started: trove ${VERSION} (pid ${process.pid})`)
   note(`listening on ${paths.socketFile}`)
 }

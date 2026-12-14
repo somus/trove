@@ -22,8 +22,8 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-async function serve(engine: FakeEngine = createFakeEngine()) {
-  const server = await serveEngine(engine, socketFile)
+async function serve(engine: FakeEngine = createFakeEngine(), opts: Parameters<typeof serveEngine>[2] = {}) {
+  const server = await serveEngine(engine, socketFile, opts)
   cleanups.push(() => server.close())
   return { engine, server }
 }
@@ -124,8 +124,9 @@ describe('serveEngine and connectEngine', () => {
     expect(statSync(socketFile).mode & 0o777).toBe(0o600)
   })
 
-  test('engine errors propagate with their message', async () => {
-    await serve()
+  test('engine errors propagate with their message, and the daemon is told of each for its log', async () => {
+    const failures: string[] = []
+    await serve(undefined, { onFailure: (method, message) => void failures.push(`${method}: ${message}`) })
     const c = await client()
     const err = await c.search({ query: 'boom' }).catch((e) => e)
     expect(err).toBeInstanceOf(RpcError)
@@ -133,6 +134,7 @@ describe('serveEngine and connectEngine', () => {
     expect(await c.removeSource({ id: 99 }).catch((e) => e.message)).toBe('no source with id 99')
     // The connection is still usable.
     expect((await c.status()).version).toBe('0.0.1-test')
+    expect(failures).toEqual(['search: search exploded: boom', 'removeSource: no source with id 99'])
   })
 
   test('concurrent requests resolve to their own results', async () => {

@@ -20,10 +20,16 @@ export interface SearcherOptions {
   /** Cosine a semantic hit must reach to count on its own. Default MIN_SEMANTIC_SIMILARITY; tests with a fake embedder lower it. */
   semanticFloor?: number
   scoring?: Partial<Scoring>
+  /** For the log: when the query model stops answering and when it answers again, and a search that was slow. Never what was searched for. */
+  log?: (line: string) => void
 }
 
-export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_DOCS, minSimilarity = 0, scoring, ...rest }: SearcherOptions): Searcher {
+/** A search that takes longer than this is logged. */
+const SLOW_SEARCH_MS = 2000
+
+export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_DOCS, minSimilarity = 0, scoring, log, ...rest }: SearcherOptions): Searcher {
   const S = { ...SCORING, ...scoring }
+  let byWordsAlone = false
   /** The kinds of vector that are judged by a floor of their own. */
   const MEDIA = [
     { kind: VECTOR_KIND.picture, floor: S.pictureFloor, step: S.pictureStep },
@@ -43,11 +49,11 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
       const f = buildFilter(req.filters)
       // A query is a few words; a pasted document would run one index lookup per word.
       const tokens = queryTokens(req.text).slice(0, MAX_QUERY_TOKENS)
-      const done = (hitList: SearchHit[], keywordOnly: boolean): SearchResponse => ({
-        hits: hitList,
-        tookMs: Math.round((performance.now() - t0) * 10) / 10,
-        keywordOnly,
-      })
+      const done = (hitList: SearchHit[], keywordOnly: boolean): SearchResponse => {
+        const tookMs = Math.round((performance.now() - t0) * 10) / 10
+        if (tookMs > SLOW_SEARCH_MS) log?.(`a search of ${tokens.length} words took ${Math.round(tookMs)} ms${keywordOnly ? ', by words alone' : ''}: ${hitList.length} results`)
+        return { hits: hitList, tookMs, keywordOnly }
+      }
 
       // No text: the filtered items, newest first.
       if (!tokens.length) {
@@ -62,8 +68,13 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
         try {
           qvec = await embedder.embedQuery(req.text)
           svec = req.shown ? await embedder.embedQuery(req.shown) : qvec
-        } catch {
+          if (byWordsAlone) log?.('searches are answered by meaning again')
+          byWordsAlone = false
+        } catch (err) {
           qvec = svec = null
+          // Said once, not for every key pressed while the model is away.
+          if (!byWordsAlone) log?.(`searches are answered by words alone, the query model did not answer: ${(err as Error).message}`)
+          byWordsAlone = true
         }
       }
       // What pictures show and recordings sound like, best first over the kinds together, by how many steps each

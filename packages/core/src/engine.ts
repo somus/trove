@@ -317,7 +317,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     onStatus: statusChanged,
     log,
   })
-  const searcher = createSearcher({ store, embedder, ...(opts.scoring ? { scoring: opts.scoring } : {}) })
+  const searcher = createSearcher({ store, embedder, log, ...(opts.scoring ? { scoring: opts.scoring } : {}) })
   // Pictures and recordings are read once they are asked for and what reads them is here; until then they are listed
   // by name. After the indexer is made: the model can be ready, and wake it, while this is waited for.
   await managed?.setMedia(indexingInForce(indexing))
@@ -384,7 +384,10 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   let updated: { version: string; url: string } | undefined
   try {
     const noted = JSON.parse(readFileSync(join(paths.dataDir, UPDATED_FILE), 'utf8')) as { version: string; url: string }
-    if (noted.version === VERSION) updated = { version: noted.version, url: noted.url }
+    if (noted.version === VERSION) {
+      updated = { version: noted.version, url: noted.url }
+      log(`this is trove ${VERSION}, installed by itself`)
+    }
     else rmSync(join(paths.dataDir, UPDATED_FILE), { force: true })
   } catch {}
   /** When the panel last said it was on screen, in ms. It says so every minute, so one that died is not waited for. */
@@ -515,6 +518,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
         includeCode: input.includeCode ?? false,
         excludeGlobs: [...new Set(exclude.map((p) => p.trim()))],
       })
+      log(`source ${source.name} was added: ${input.path}${exclude.length ? `, ${exclude.length} exclusions` : ''}`)
       // Scanning a large folder takes a while; callers follow progress through status.
       modelWanted()
       void indexer.rescan(source.id).catch((err) => log(`scan of ${source.name} failed: ${(err as Error).message}`))
@@ -523,8 +527,10 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     },
 
     async removeSource(input) {
-      if (!store.getSource(input.id)) throw new Error(`no source with id ${input.id}`)
+      const gone = store.getSource(input.id)
+      if (!gone) throw new Error(`no source with id ${input.id}`)
       await indexer.removeSource(input.id)
+      log(`source ${gone.name} was removed`)
       pruneAllowList({ sourceIds: [input.id] })
       statusChanged()
     },
@@ -542,6 +548,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       }, paths.dataDir)
       const ocrTurnedOn = indexingInForce(next).ocr && !indexingInForce(indexing).ocr
       const mediaChanged = MEDIA_KINDS.filter((k) => indexingInForce(next)[k] !== indexingInForce(indexing)[k])
+      log(`the indexing settings were changed: ${JSON.stringify(next)}`)
       indexing = next
       // Turned on without what reads them here, that is fetched first, and the scan follows when it has arrived.
       if (mediaChanged.length) await managed?.setMedia(indexingInForce(next))
@@ -566,6 +573,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       if (!source) throw new Error(`no source with id ${input.id}`)
       if (!Array.isArray(input.patterns) || input.patterns.length > 200 || input.patterns.some((p) => typeof p !== 'string' || !p.trim())) throw new Error('patterns must be a list of up to 200 glob patterns')
       store.updateSource(source.id, { config: { ...source.config, excludeGlobs: [...new Set(input.patterns.map((p) => p.trim()))] } })
+      log(`source ${source.name} has ${new Set(input.patterns.map((p) => p.trim())).size} exclusions now`)
       // As with the shared rules: the walk drops what is now left out and restarts the watcher.
       void indexer.rescan(source.id).catch((err) => log(`rescan of source ${source.id} failed: ${(err as Error).message}`))
       statusChanged()
@@ -577,6 +585,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       const folders = Array.isArray(input.folders) ? [...new Set(input.folders.map((f) => (typeof f === 'string' ? f.trim().replace(/^\.\/|\/+$/g, '') : '')))] : []
       if (!Array.isArray(input.folders) || folders.length > 200 || folders.some((f) => !f || f.startsWith('/'))) throw new Error('folders must be a list of up to 200 folders inside the source, relative to its root')
       store.updateSource(source.id, { config: { ...source.config, readAnyway: folders } })
+      log(`source ${source.name} has ${folders.length} folders read whatever the exclusions say`)
       // The scan judges each folder again: what is now to be read is queued, and what is not goes back to its name.
       void indexer.rescan(source.id).catch((err) => log(`rescan of source ${source.id} failed: ${(err as Error).message}`))
       statusChanged()
@@ -650,6 +659,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
           s.checkUpdates = input.check!
         }, paths.dataDir)
         checkUpdates = input.check
+        log(`looking for new releases was turned ${input.check ? 'on' : 'off'}`)
         scheduleUpdateCheck(UPDATE_CHECK_MS)
       }
       if (input.auto !== undefined) {
@@ -657,6 +667,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
           s.autoUpdate = input.auto!
         }, paths.dataDir)
         autoUpdate = input.auto
+        log(`installing new releases by itself was turned ${input.auto ? 'on' : 'off'}`)
         statusChanged()
         installUpdate()
       }

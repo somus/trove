@@ -87,7 +87,11 @@ export function createSharing(deps: SharingOptions) {
   // The address found on a tailnet stands in for one typed in, on the port the endpoint has.
   let tailnet: string | null = null
   const looksForTailnet = () => deps.tailnet !== undefined && !p2p.address && p2p.tailscale !== false
-  const findTailnet = async () => (tailnet = looksForTailnet() ? await deps.tailnet!().catch(() => null) : null)
+  const findTailnet = async () => {
+    const found = looksForTailnet() ? await deps.tailnet!().catch(() => null) : null
+    if (found !== tailnet) log(found ? `p2p: this device is at ${found} on its tailnet` : 'p2p: this device has no address on a tailnet any more')
+    return (tailnet = found)
+  }
   const address = () => p2p.address ?? (tailnet && node ? `${tailnet}:${node.port}` : undefined)
   let starting: Promise<P2pNode> | null = null
   // Closing an endpoint takes seconds, and the key of a device that left is deleted only after it. A start waits
@@ -236,11 +240,16 @@ export function createSharing(deps: SharingOptions) {
       const n = await connected()
       const theirs = cleanFingerprints(await n.call(device, 'catalog', {}, PEER_FETCH_TIMEOUT_MS))
       const mine = fingerprints(store.remoteCatalog(device))
+      const name = n.peers().find((p) => p.id === device)?.name ?? device.slice(0, 10)
+      let changed = 0
       for (const [bucket, hash] of theirs) {
         if (mine.get(bucket) === hash) continue
         store.setRemoteBucket(device, bucket, cleanItems(await n.call(device, 'catalogPage', { bucket }, PEER_FETCH_TIMEOUT_MS), bucket))
+        changed++
       }
-      for (const bucket of mine.keys()) if (!theirs.has(bucket)) store.setRemoteBucket(device, bucket, [])
+      for (const bucket of mine.keys()) if (!theirs.has(bucket)) (store.setRemoteBucket(device, bucket, []), changed++)
+      if (changed) log(`p2p: what ${name} shares has changed: ${store.remoteSources(device).reduce((sum, s) => sum + s.files, 0)} files now`)
+      let kept = 0
       // A device asked to keep the others' text fetches what is new or changed, one file at a time: the vectors of
       // its passages, to find it by meaning (a device on another model keeps its own), and then the text.
       while (p2p.keepText && !deps.closing()) {
@@ -274,8 +283,10 @@ export function createSharing(deps: SharingOptions) {
             if (!/no such file/.test((err as Error).message)) return
           }
           store.setRemoteText(device, item.itemId, item.indexedAt, text)
+          kept++
         }
       }
+      if (kept) log(`p2p: the text of ${kept} files of ${name} is kept here now`)
     } finally {
       const again = syncing.get(device)
       syncing.delete(device)
@@ -441,6 +452,7 @@ export function createSharing(deps: SharingOptions) {
       return { code: await (await connected()).recovery() }
     },
     async leaveGroup() {
+      log('p2p: this device leaves its group')
       if (node) await node.remove(node.id)
       await stopNode()
     },
@@ -449,6 +461,7 @@ export function createSharing(deps: SharingOptions) {
       const unknown = input.sourceIds.filter((id) => !known.has(id))
       if (unknown.length) throw new Error(`no source with id ${unknown.join(', ')}`)
       changeP2p((p) => (p.sharedSourceIds = [...new Set(input.sourceIds)]))
+      log(`p2p: shared with the group now: ${store.listSources().filter((s) => input.sourceIds.includes(s.id)).map((s) => s.name).join(', ') || 'nothing'}`)
       void node?.ask('catalogChanged', {}, PEER_FETCH_TIMEOUT_MS)
     },
     async getRemoteText(input) {
@@ -494,6 +507,7 @@ export function createSharing(deps: SharingOptions) {
         if (input.enabled) p.keepText = true
         else delete p.keepText
       })
+      log(`p2p: keeping the text of the other devices was turned ${input.enabled ? 'on' : 'off'}`)
       if (!input.enabled) return store.dropRemoteText()
       queryModel().warm?.()
       for (const p of node?.peers() ?? []) if (p.connected) void syncCatalog(p.id).catch(() => {})
@@ -511,6 +525,7 @@ export function createSharing(deps: SharingOptions) {
         if (input.address === null) p.tailscale = false
         else delete p.tailscale
       })
+      log(`p2p: the address of this device was set to ${typed ?? (input.address === null ? 'none' : 'the one found on a tailnet')}`)
       if (!node) return
       await findTailnet()
       // The endpoint listens on the port of the address. On another port, it starts again.

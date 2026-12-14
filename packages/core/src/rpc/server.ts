@@ -17,6 +17,8 @@ export class DaemonRunningError extends Error {
 export interface ServeOptions {
   /** Called after a client's `shutdown` request has been answered. The daemon should close the server and exit. */
   onShutdown?: () => void
+  /** Called with a request the engine refused or failed, for the log: the client is the only other one told. */
+  onFailure?: (method: string, message: string) => void
 }
 
 /** Resolves when nothing answers on the socket path (and removes a stale file); throws if a daemon does. */
@@ -100,7 +102,9 @@ export async function serveEngine(engine: Engine, socketFile: string, opts: Serv
         const result = await fn.call(engine, takesInput ? params : undefined)
         reply(id, result)
       } catch (err) {
-        return fail(id, ErrorCode.engine, err instanceof Error ? err.message : String(err))
+        const message = err instanceof Error ? err.message : String(err)
+        opts.onFailure?.(method, message)
+        return fail(id, ErrorCode.engine, message)
       }
       if (method === 'shutdown') setImmediate(() => opts.onShutdown?.())
     }

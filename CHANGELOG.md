@@ -5,6 +5,10 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- The log says more of what happened: the version a daemon started on, a request that failed and why,
+  devices of the group connecting, dropping, joining and leaving, with the way each is reached, this
+  device's address on a tailnet, sources and settings that were changed, searches that fell back to
+  words alone, and a search that was slow. A picture that could not be read in time is one line, not two.
 - `trove peer list` shows the address a connection uses now, so a path over a tailnet can be told from
   one over the open internet.
 
