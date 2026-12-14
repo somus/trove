@@ -228,7 +228,7 @@ export function createArms({ db, index, commonTermDocs, minSimilarity }: ArmsOpt
    * Items in `full` are known to hold every term in one passage, so the text lookup, which reads each term's whole
    * doclist, covers only the others.
    */
-  function termMatches(parts: Part[], weights: number[], candidates: number[], full: Set<number>) {
+  function termMatches(parts: Part[], weights: number[], candidates: number[], full: Set<number>, excused = new Set<string>()) {
     const total = weights.reduce((s, w) => s + w, 0)
     const rest = candidates.filter((c) => !full.has(c))
     const restIds = JSON.stringify(rest)
@@ -259,9 +259,11 @@ export function createArms({ db, index, commonTermDocs, minSimilarity }: ArmsOpt
     }
     // Per item, per passage: the weight of the words found there that are not already in the name.
     const passages = new Map<number, Map<number, number>>()
+    const textHas = parts.map(() => new Set<number>())
     if (rest.length) {
       parts.forEach((p, i) => {
         for (const r of inText.all(p.q, restIds) as Array<{ item: number; chunk: number }>) {
+          textHas[i]!.add(r.item)
           if (nameHas[i]!.has(r.item)) continue
           let m = passages.get(r.item)
           if (!m) passages.set(r.item, (m = new Map()))
@@ -272,6 +274,7 @@ export function createArms({ db, index, commonTermDocs, minSimilarity }: ArmsOpt
     const text = new Map<number, number>()
     const name = new Map<number, number>()
     const title = new Map<number, number>()
+    const missing = new Map<number, number>()
     for (const item of candidates) {
       const n = named.get(item) ?? 0
       if (n) name.set(item, n / total)
@@ -279,8 +282,17 @@ export function createArms({ db, index, commonTermDocs, minSimilarity }: ArmsOpt
       if (t) title.set(item, t / total)
       const best = full.has(item) ? total : n + Math.max(0, ...(passages.get(item)?.values() ?? []))
       if (best) text.set(item, Math.min(1, best / total))
+      // The heaviest of the query's words that the file has nowhere, in its name or its text. A word in `excused`
+      // is not counted: see SearchRequest.guessed.
+      if (!full.has(item)) {
+        let gap = 0
+        parts.forEach((p, i) => {
+          if (!nameHas[i]!.has(item) && !textHas[i]!.has(item) && !excused.has(p.forms[0]!.join(' '))) gap = Math.max(gap, weights[i]! / total)
+        })
+        if (gap) missing.set(item, gap)
+      }
     }
-    return { text, name, title }
+    return { text, name, title, missing }
   }
 
   function semanticArm(qvec: Float32Array, f: Filter, kind: number) {

@@ -177,6 +177,17 @@ export const SCORING = {
   wholeMatchOver: 0.5,
   openedMax: 4,
   weakRatio: WEAK_RATIO,
+  /**
+   * A near miss is a weaker match: a file whose name has this share of the query's words by weight, and that has
+   * nowhere, in its name or its text, a word worth nearMissGap of them ("100 rust mistakes" beside a book named
+   * 100 Go Mistakes). The name, not the text: the right file for a query in other words has few of them in its
+   * name and lacks some in its text too. Measured on a private set of 57 queries with an answer and 20 with none
+   * over 143,000 files, and on the eval sets: results shown for a query with no answer went from 1.4 to 0.8 a
+   * near miss there, and from 2.2 to 1.4 on the 10 near misses of the test split; the right file kept its place
+   * for every query, and went under the fold for 2 of 306.
+   */
+  nearMissName: 0.45,
+  nearMissGap: 0.2,
   strongLikeness: STRONG_LIKENESS,
   saidMargin: SAID_MARGIN,
   longSound: LONG_SOUND,

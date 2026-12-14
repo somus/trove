@@ -95,6 +95,8 @@ const GRID: Partial<Record<keyof Scoring, number[]>> = {
   boostWeight: [2, 4, 6],
   rankWeight: [0, 0.25, 0.5, 1],
   weakRatio: [0.4, 0.5, 0.6, 0.7],
+  nearMissName: [0.35, 0.45, 0.55, 0.65],
+  nearMissGap: [0.15, 0.2, 0.25, 0.3],
 }
 
 try {
