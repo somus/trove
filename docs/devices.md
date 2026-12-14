@@ -37,6 +37,12 @@ what `trove get` takes. Every copy is checked against a SHA-256 of the file befo
 If the device is not connected, or the copy is cut short, it is made, or continues from where it
 stopped, when the device is next connected; `trove peer list` shows what is waiting.
 
+Devices in a group tell each other the version of Trove they run each time they connect. `trove peer
+list` and the Devices tab say which of the others runs an older one, with its version, so you know to
+update it: an older device may not answer everything a newer one asks. A device on a release up to 0.3.10
+sends no version and is flagged without one. A device that has not connected since the daemon started
+is not flagged, since its version is not known yet.
+
 Any device in the group can invite another or remove one; the others learn of it the next time they
 connect. A removed device stays out: to come back it joins again, as a new device. A device is in one
 group at a time.

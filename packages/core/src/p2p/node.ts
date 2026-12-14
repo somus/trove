@@ -12,6 +12,8 @@ import { isIPv4 } from 'node:net'
 import { dirname, join } from 'node:path'
 import type { Connection, Endpoint } from '@number0/iroh'
 import type { P2pStatus, Peer } from '../types.ts'
+import { newerThan } from '../update.ts'
+import { VERSION } from '../version.ts'
 import { type FileHeader, receiveFile, resumePoint, sendError, sendFile } from './transfer.ts'
 import { type Group, type Signer, checkInfo, createGroup, isRemoved, members, merge, signAdd, signInfo, signRecovery, signRemoval } from './group.ts'
 
@@ -55,6 +57,10 @@ export interface P2pOptions {
   connected(peer: Peer): void
   /** The file a member asked for, if it may have it. */
   file(params: unknown, peer: Peer): Promise<{ path: string; name: string; sent(): void }>
+  /** The version this device tells the others. null tells none, as releases up to 0.3.10 do. */
+  version: string | null
+  /** What each member said its version is, by id, kept for the life of the daemon. null: it said none. */
+  versions: Map<string, string | null>
   log(line: string): void
 }
 
@@ -112,6 +118,18 @@ async function loadIroh(): Promise<typeof import('@number0/iroh')> {
     if (saved !== undefined) process.env.NAPI_RS_NATIVE_LIBRARY_PATH = saved
     else delete process.env.NAPI_RS_NATIVE_LIBRARY_PATH
   }
+}
+
+/** A version another device sent: three numbers, or null when it sent none or anything else. */
+export const sentVersion = (sent: unknown): string | null => (typeof sent === 'string' && sent.length <= 20 && /^\d+\.\d+\.\d+$/.test(sent) ? sent : null)
+
+/**
+ * A member's version as the status shows it, from what it sent (undefined: no exchange with it yet). One that sent
+ * none runs a release from before devices said theirs, so it counts as older. One on a newer release is not flagged.
+ */
+export function peerVersion(sent: string | null | undefined, own: string): { version: string | null; older: boolean } {
+  if (sent === undefined) return { version: null, older: false }
+  return { version: sent, older: sent === null || newerThan(own, sent) }
 }
 
 /** The device's identity in its group. A device that leaves or is removed deletes it and joins again under a new one. */
@@ -199,6 +217,8 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
   }
   readPeers()
   const findPeer = (peerId: string) => peers.find((p) => p.id === peerId)
+  // Devices on releases up to 0.3.10 take only the fields they know, so the version is one they pass over.
+  const ownVersion = () => (opts.version === null ? {} : { version: opts.version })
   const records = (part: Partial<Group>, group: Group): Group => ({ id: group.id, adds: [], removals: [], infos: [], ...part })
 
   /** Takes `next` as the group. False if it is what this device already has. */
@@ -222,7 +242,8 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
   async function sync(conn: Connection): Promise<void> {
     const mine = opts.group()
     if (!mine) return
-    const res = (await timeout(request(conn, 'group', { group: mine }), GROUP_TIMEOUT_MS, 'group')) as { group?: unknown } | null
+    const res = (await timeout(request(conn, 'group', { group: mine, ...ownVersion() }), GROUP_TIMEOUT_MS, 'group')) as { group?: unknown; version?: unknown } | null
+    opts.versions.set(conn.remoteId().toString(), sentVersion(res?.version))
     const now = opts.group()
     if (now && apply(merge(now, res?.group, signer))) share()
   }
@@ -263,7 +284,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
   async function dispatch(conn: Connection, method: string, params: unknown): Promise<unknown> {
     const remote = conn.remoteId().toString()
     if (method === 'join') {
-      const p = params as { token?: unknown; info?: unknown }
+      const p = params as { token?: unknown; info?: unknown; version?: unknown }
       const token = typeof p?.token === 'string' ? Buffer.from(p.token, 'hex') : null
       const group = opts.group()
       if (!group || !inviteOpen() || !token || token.length !== pending!.token.length || !timingSafeEqual(token, pending!.token)) {
@@ -282,19 +303,22 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       if (previous && previous !== conn) previous.close(0n, [])
       apply(next)
       share(remote)
+      opts.versions.set(remote, sentVersion(p.version))
       opts.log(`p2p: ${info.name} joined the group`)
-      return { group: next }
+      return { group: next, ...ownVersion() }
     }
     if (method === 'group') {
       // Records are signed, so it does not matter who carries them: a device this one has not heard of yet may
       // bring the ones that make it a member. That is how a new device reaches members its inviter never told.
       const group = opts.group()
-      const merged = group && merge(group, (params as { group?: unknown } | null)?.group, signer)
+      const p = params as { group?: unknown; version?: unknown } | null
+      const merged = group && merge(group, p?.group, signer)
       // A member is heard out even when what it brings is its own leaving.
       if (!merged || (!findPeer(remote) && !members(merged).includes(remote))) throw new Error('not in a group with this device')
       if (apply(merged)) share(remote)
       if (!conns.has(remote) && findPeer(remote)) hold(remote, conn)
-      return { group: merged }
+      if (findPeer(remote)) opts.versions.set(remote, sentVersion(p?.version))
+      return { group: merged, ...ownVersion() }
     }
     return limited(remote, (peer) => opts.handle(method, params, peer))
   }
@@ -492,7 +516,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       try {
         if (remote === id) throw new Error('that invite is from this device')
         void serve(conn)
-        const res = (await timeout(request(conn, 'join', { token: parsed.s, info: await ownInfo() }), GROUP_TIMEOUT_MS, 'joining')) as { group?: unknown } | null
+        const res = (await timeout(request(conn, 'join', { token: parsed.s, info: await ownInfo(), ...ownVersion() }), GROUP_TIMEOUT_MS, 'joining')) as { group?: unknown; version?: unknown } | null
         // The invite names the group; what the other device sends must lead from its founder to both of us.
         const group = merge({ id: parsed.g, adds: [], removals: [], infos: [] }, res?.group, signer)
         const now = members(group)
@@ -500,6 +524,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
         const old = conns.get(remote)
         hold(remote, conn)
         if (old && old !== conn) old.close(0n, [])
+        opts.versions.set(remote, sentVersion(res?.version))
         apply(group)
         return findPeer(remote)!
       } catch (err) {
@@ -549,7 +574,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
     peers() {
       return peers.map((peer) => {
         const path = conns.get(peer.id)?.paths().find((p) => p.isSelected)
-        return { id: peer.id, name: peer.name, connected: conns.has(peer.id), path: path ? (path.isRelay ? 'relay' : 'direct') : null }
+        return { id: peer.id, name: peer.name, connected: conns.has(peer.id), path: path ? (path.isRelay ? 'relay' : 'direct') : null, ...peerVersion(opts.versions.get(peer.id), VERSION) }
       })
     },
     async remove(peerId, code) {

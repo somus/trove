@@ -263,6 +263,27 @@ describe('trove against a running daemon', () => {
     }
   })
 
+  test('peer list says which devices run an older trove', async () => {
+    const real = { p2pStatus: engine.p2pStatus }
+    const peer = (id: string, name: string, version: string | null, older: boolean) => ({ id: id.repeat(8), name, connected: true, path: 'direct' as const, version, older, files: 0, sources: [] })
+    engine.p2pStatus = async () => ({
+      ...(await real.p2pStatus()),
+      enabled: true,
+      id: 'me',
+      peers: [peer('aaaaa', 'Studio Mac', '0.3.10', false), peer('bbbbb', 'Server', '0.3.9', true), peer('ccccc', 'Old Laptop', null, true)],
+    })
+    try {
+      const lines = (await trove(['peer', 'list'])).stdout.split('\n').filter((l) => l.startsWith('  '))
+      expect(lines).toEqual([
+        '  aaaaaaaaaa  Studio Mac  connected (direct)  shares nothing',
+        '  bbbbbbbbbb  Server  connected (direct)  shares nothing  runs an older trove (0.3.9)',
+        '  cccccccccc  Old Laptop  connected (direct)  shares nothing  runs an older trove',
+      ])
+    } finally {
+      Object.assign(engine, real)
+    }
+  })
+
   test('get searches for a file when it is not given a reference, and takes the best match on another device', async () => {
     const real = { search: engine.search, p2pStatus: engine.p2pStatus, getRemoteText: engine.getRemoteText }
     const device = 'a3c5271bd6'.repeat(4)

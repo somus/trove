@@ -650,7 +650,7 @@ export class FakeEngine implements Engine {
   }
   async peerJoin(input: { invite: string }) {
     if (!input.invite.startsWith('trove')) throw new Error('that is not a trove invite')
-    Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', files: 0, sources: [] }] })
+    Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', version: '0.3.10', older: false, files: 0, sources: [] }] })
     return { id: 'dev-a', name: 'Studio Mac' }
   }
   async removePeer(input: { id: string; code?: string }) {

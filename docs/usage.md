@@ -57,7 +57,8 @@ restarts, indexing carries on where it stopped, and the next time the panel is s
 With that turned off, in Settings or with `trove update auto off`, a row above the results says that the
 release is available, with What's New, Later and Install. Later puts the row away for that release and leaves
 "Update to" with its version in the footer. `trove status` says that a release is out either way, and Settings
-has What's New and Install.
+has What's New and Install. In a group, each device is told which of the others runs an older release
+([devices](devices.md)).
 
 ```sh
 trove update            # download the latest release, check it and install it in place of this one
