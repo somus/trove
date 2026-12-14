@@ -199,7 +199,7 @@ copies on the hit (`copies`). Files with no text indexed have no hash and are ne
 Results below 0.6 of the best score are marked `weak`; clients fold them as weaker matches. So is a near
 miss, whatever it scores: a file whose name has 0.45 of the query's words by weight and that has nowhere,
 in its name or its text, a word worth 0.2 of them. A file of the period the query names is exempt, and
-so are words first read as a filter that left nothing ("last week"). Filters
+so are words no file has and words first read as a filter that left nothing ("last week"). Filters
 apply inside every arm. If the embedder is not ready or fails, the semantic part is skipped and the
 response says `keywordOnly`. Queries use a model server of their own, so they never wait behind an
 indexing batch.

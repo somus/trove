@@ -1,0 +1,194 @@
+[
+ {
+  "q": "precipitation diary",
+  "expect": [
+   "misc/weather-notes-july.txt"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "toothache",
+  "expect": [
+   "home/health/dentist-appointment.md"
+  ],
+  "tag": "short",
+  "split": "test"
+ },
+ {
+  "q": "wifi not working",
+  "expect": [
+   "home/bills/broadband-complaint.md"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "luggage checklist",
+  "expect": [
+   "travel/packing-list.md"
+  ],
+  "tag": "short",
+  "split": "test"
+ },
+ {
+  "q": "performance review",
+  "expect": [
+   "personal/job/appraisal-notes-2026.md"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "laundry appliance guarantee",
+  "expect": [
+   "home/purchases/washing-machine-warranty.md"
+  ],
+  "tag": "short",
+  "split": "test"
+ },
+ {
+  "q": "two wheeler policy",
+  "expect": [
+   "home/vehicle/scooter-insurance-renewal.md"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "groceries",
+  "expect": [
+   "misc/shopping-list.txt"
+  ],
+  "tag": "short",
+  "split": "test"
+ },
+ {
+  "q": "tenancy contract",
+  "expect": [
+   "home/rent/rental-agreement-2025.md"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "eye operation",
+  "expect": [
+   "home/health/cataract-claim-papa.md"
+  ],
+  "tag": "short",
+  "split": "test"
+ },
+ {
+  "q": "song i wrote",
+  "expect": [
+   "misc/song-lyrics-monsoon.md"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "museum outing",
+  "expect": [
+   "ngo/science-park-trip-report.md"
+  ],
+  "tag": "short",
+  "split": "test"
+ },
+ {
+  "q": "writing topics",
+  "expect": [
+   "projects/blog-ideas.md"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "craft class",
+  "expect": [
+   "ngo/lessons/art-leaf-printing.md"
+  ],
+  "tag": "short",
+  "split": "test"
+ },
+ {
+  "q": "water shortage",
+  "expect": [
+   "home/society-water-tanker-notice.md"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "new joiner steps",
+  "expect": [
+   "ngo/volunteer-onboarding-checklist.md"
+  ],
+  "tag": "short",
+  "split": "test"
+ },
+ {
+  "q": "chat etiquette",
+  "expect": [
+   "ngo/whatsapp-group-rules.txt"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "programming language study",
+  "expect": [
+   "personal/learning/rust-notes.md"
+  ],
+  "tag": "short",
+  "split": "test"
+ },
+ {
+  "q": "vacation with parents",
+  "expect": [
+   "travel/kerala-trip-plan.md"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "ngo yearly roundup",
+  "expect": [
+   "ngo/reports/annual-report-2025-26.md"
+  ],
+  "tag": "short",
+  "split": "test"
+ },
+ {
+  "q": "lab equipment instructions",
+  "expect": [
+   "electronics/manuals/bench-power-supply-manual.md"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "buying a scope",
+  "expect": [
+   "electronics/oscilloscope-purchase-notes.md"
+  ],
+  "tag": "short",
+  "split": "test"
+ },
+ {
+  "q": "wall timepiece",
+  "expect": [
+   "electronics/led-matrix-clock.md"
+  ],
+  "tag": "short",
+  "split": "dev"
+ },
+ {
+  "q": "ups for home",
+  "expect": [
+   "home/purchases/inverter-battery-quote.md"
+  ],
+  "tag": "short",
+  "split": "test"
+ }
+]

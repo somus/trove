@@ -184,7 +184,9 @@ export const SCORING = {
    * name and lacks some in its text too. Measured on a private set of 57 queries with an answer and 20 with none
    * over 143,000 files, and on the eval sets: results shown for a query with no answer went from 1.4 to 0.8 a
    * near miss there, and from 2.2 to 1.4 on the 10 near misses of the test split; the right file kept its place
-   * for every query, and went under the fold for 2 of 306.
+   * for every query, and went under the fold for 2 of 306. A word no file has is not such a word: counting it put
+   * the right file under the fold for 2 of 24 short queries in other words ("water shortage"), and not counting it
+   * left the near misses as they were on the private set and at 1.5 and 1.4 on the eval sets.
    */
   nearMissName: 0.45,
   nearMissGap: 0.2,

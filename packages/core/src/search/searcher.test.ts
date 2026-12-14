@@ -615,10 +615,13 @@ describe('pictures', () => {
     expect(await weak('100 go mistakes', go)).toBeUndefined()
     // A file found by its text, with few of the words in its name, is judged as before.
     expect(await weak('rust mistakes', notes)).toBeUndefined()
+    // A word no file has says nothing about which file: it may be another word for what this one says.
+    expect(await weak('100 blunders mistakes', go)).toBeUndefined()
 
     // The file of the month asked for lacks the word "july" and is the right one.
     const july = 1_783_500_000
     const bill = addItem(1, 'bills/electricity-bill-2026-07.txt', 'text', july, ['Units consumed and the amount due.'])
+    addItem(1, 'diary.txt', 'text', T0, ['In july the rains came late.'])
     expect(await weak('electricity bill july 2026', bill, { prefer: { from: july - 10 * DAY, to: july + 10 * DAY } })).toBeUndefined()
     expect(await weak('electricity bill july 2026', bill)).toBe(true)
   })

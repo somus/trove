@@ -282,12 +282,14 @@ export function createArms({ db, index, commonTermDocs, minSimilarity }: ArmsOpt
       if (t) title.set(item, t / total)
       const best = full.has(item) ? total : n + Math.max(0, ...(passages.get(item)?.values() ?? []))
       if (best) text.set(item, Math.min(1, best / total))
-      // The heaviest of the query's words that the file has nowhere, in its name or its text. A word in `excused`
-      // is not counted: see SearchRequest.guessed.
+      // The heaviest of the query's words that the file has nowhere, in its name or its text. A word no file has
+      // is not counted: it tells no file from another, and is as likely another word for what this one says
+      // ("water shortage" and a notice about the water tanker). Nor is a word in `excused`: see
+      // SearchRequest.guessed.
       if (!full.has(item)) {
         let gap = 0
         parts.forEach((p, i) => {
-          if (!nameHas[i]!.has(item) && !textHas[i]!.has(item) && !excused.has(p.forms[0]!.join(' '))) gap = Math.max(gap, weights[i]! / total)
+          if (!nameHas[i]!.has(item) && !textHas[i]!.has(item) && !excused.has(p.forms[0]!.join(' ')) && p.df > 0) gap = Math.max(gap, weights[i]! / total)
         })
         if (gap) missing.set(item, gap)
       }
