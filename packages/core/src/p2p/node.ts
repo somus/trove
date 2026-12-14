@@ -193,6 +193,8 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
   let closed = false
   let strangers = 0
 
+  /** The watch on the paths of each connection held. */
+  const watches = new Map<Connection, { stop(): Promise<void> }>()
   /** Keeps `conn` as the connection to a device, and says so once the device is known as a member. */
   function hold(remote: string, conn: Connection): void {
     conns.set(remote, conn)
@@ -214,7 +216,9 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       last = now
       opts.log(`p2p: ${peer.name} is reached ${now}`)
     }
-    conn.watchPathEvents(reached)
+    // The watch is kept for as long as the connection: one let go of may be stopped when memory is tidied, and
+    // the changes after that would go unsaid.
+    watches.set(conn, conn.watchPathEvents(reached))
     // A path chosen before the watch began brings no event.
     queueMicrotask(reached)
   }
@@ -399,6 +403,8 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
         await stream.send.finish()
       })().catch(() => {})
     }
+    void watches.get(conn)?.stop().catch(() => {})
+    watches.delete(conn)
     if (conns.get(remote) === conn) {
       conns.delete(remote)
       const peer = findPeer(remote)

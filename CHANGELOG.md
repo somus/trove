@@ -3,6 +3,11 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- The log goes on saying how a device is reached for as long as it is connected. The first changes were
+  said and later ones could be missed.
+
 ## 0.3.12
 
 - The log says more of what happened: the version a daemon started on, a request that failed and why,
