@@ -36,7 +36,7 @@ export function useDevices(engine: Engine | null): { status: P2pStatus | null; g
   return { status, given, refresh: () => setTick((n) => n + 1) }
 }
 
-export function deviceRows({ t, engine, status, given, sources, actions, confirming, onConfirm, onNotice, refresh }: {
+export function deviceRows({ t, engine, status, given, sources, actions, confirming, onConfirm, recoveryCode, onRecoveryCode, onNotice, refresh }: {
   t: Theme
   engine: Engine | null
   status: P2pStatus | null
@@ -44,9 +44,12 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
   given: Given[]
   sources: SourceStatus[]
   actions: Actions
-  /** The row whose destructive button was pressed once: a device id, or 'leave'. */
+  /** The row whose destructive button was pressed once: a device id, 'leave' or 'recovery'. */
   confirming: string | null
   onConfirm: (what: string | null) => void
+  /** The recovery code just made, shown once. */
+  recoveryCode: string | null
+  onRecoveryCode: (code: string | null) => void
   onNotice: (notice: Notice | null) => void
   refresh: () => void
 }) {
@@ -63,6 +66,13 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
   }
   const invite = () => run(async () => actions.copy((await engine.peerInvite()).invite), 'Invite copied. Paste it on the other device within 10 minutes.')
   const join = () => run(async () => engine.peerJoin({ invite: (await actions.paste()).trim() }).then((p) => onNotice({ text: `Joined the group of ${p.name}`, tone: 'info' })))
+  // The code is shown before it is copied, so that it is not lost if the clipboard fails: it is made only once.
+  const makeRecovery = () =>
+    run(async () => {
+      const { code } = await engine.peerRecovery()
+      onRecoveryCode(code)
+      await actions.copy(code)
+    })
   const nameOf = (device: string) => status.peers.find((p) => p.id === device)?.name ?? 'a device'
 
   // An agent is given things through MCP by a device in no group too, so the record shows either way.
@@ -134,6 +144,27 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
             />
           )}
         </SettingRow>
+      )}
+      {recoveryCode ? (
+        <SettingRow t={t} title={recoveryCode} titleTestId="devices-recovery" detail="Copied. Write it down or keep it in a password manager: it is shown once and kept on no device.">
+          <Button t={t} testId="devices-recovery-copy" label="Copy Again" onClick={() => run(() => actions.copy(recoveryCode), 'Recovery code copied')} />
+          <Button t={t} testId="devices-recovery-done" tone="primary" label="Done" onClick={() => onRecoveryCode(null)} />
+        </SettingRow>
+      ) : status.recovery ? (
+        <SettingRow t={t} title="Recovery code is on" titleTestId="devices-recovery" detail="Removing a device from the group needs it." />
+      ) : status.founder ? (
+        <SettingRow t={t} title="No recovery code" titleTestId="devices-recovery" detail="With one, removing a device needs the code, so a stolen device cannot remove the others. It cannot be changed or turned off.">
+          {confirming === 'recovery' ? (
+            <>
+              <Button t={t} testId="devices-recovery-cancel" label="Cancel" onClick={() => onConfirm(null)} />
+              <Button t={t} testId="devices-recovery-confirm" tone="primary" label="Make Code" onClick={makeRecovery} />
+            </>
+          ) : (
+            <Button t={t} testId="devices-recovery-make" label={'Make Recovery Code…'} onClick={() => onConfirm('recovery')} />
+          )}
+        </SettingRow>
+      ) : (
+        <SettingRow t={t} title="No recovery code" titleTestId="devices-recovery" detail="The device that created the group can make one." />
       )}
     </Card>,
 

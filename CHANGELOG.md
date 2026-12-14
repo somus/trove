@@ -5,6 +5,8 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- The Devices tab can make the group's recovery code, on the device that created the group. It copies
+  the code and shows it once, and says whether the group has one.
 - Devices in a group tell each other their version. `trove peer list` and the Devices tab say which of
   the others runs an older Trove, with its version when it sent one; a device on 0.3.10 or older sends
   none and counts as older.

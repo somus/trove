@@ -826,6 +826,7 @@ describe('engine', () => {
 
     // A recovery code, made by the device that created the group. After it a member removes nobody: a stolen
     // laptop cannot take the others out, and the code takes it out, typed on any device and in any case.
+    expect([(await ea.p2pStatus()).founder, (await eb.p2pStatus()).founder, (await ec.p2pStatus()).founder]).toEqual([true, false, false])
     await expect(eb.peerRecovery()).rejects.toThrow(/created the group/)
     const { code } = await ea.peerRecovery()
     expect(code).toMatch(/^([2-9A-Z]{5}-){4}[2-9A-Z]{5}$/)

@@ -411,6 +411,7 @@ export function createSharing(deps: SharingOptions) {
         sharedSourceIds: p2p.sharedSourceIds ?? [],
         keepText: p2p.keepText === true,
         recovery: p2p.group?.recovery !== undefined,
+        founder: running !== null && p2p.group?.id === running.id,
         waiting: store.listWanted().filter((w) => !fetching.has(`${w.device} ${w.itemId}`)),
         transfers: [...fetching.values()].map((t) => ({ device: t.want.device, itemId: t.want.itemId, name: t.want.name, received: t.received, size: t.size })),
         peers: (running?.peers() ?? []).map((p) => {
