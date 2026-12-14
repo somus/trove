@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.13
 
 - The Devices tab shows the address a device is reached at, when the connection is direct.
 - Making the recovery code says "copied" only when it was.
