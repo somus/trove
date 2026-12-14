@@ -170,6 +170,9 @@ export class FakeStore implements Store {
   remoteText() {
     return null
   }
+  remoteTextFrequency(phrases: string[]) {
+    return { files: 0, df: phrases.map(() => 0) }
+  }
   searchRemoteText() {
     return []
   }

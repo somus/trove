@@ -5,6 +5,9 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- Text kept for devices that are away is searched as a file on the device itself is: a file with most
+  of the words is found, and its words are weighed by how rare they are, so it takes its place among
+  the local results.
 - The Devices tab can make the group's recovery code, on the device that created the group. It copies
   the code and shows it once, and says whether the group has one.
 - Devices in a group tell each other their version. `trove peer list` and the Devices tab say which of

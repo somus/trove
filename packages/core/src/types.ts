@@ -290,8 +290,13 @@ export interface Store {
   /** Keeps the text of another device's item, as of `indexedAt`. */
   setRemoteText(device: string, itemId: number, indexedAt: number, text: string): void
   remoteText(device: string, itemId: number): string | null
-  /** Items of `devices` whose kept text has every one of `terms`, best first, with the passage that matched. */
-  searchRemoteText(devices: string[], terms: string[], filters: Pick<SearchFilters, 'kinds' | 'exts' | 'modified'>, limit: number): Array<CatalogItem & { device: string; snippet: string }>
+  /** How many files have text kept here, and how many of them have each of `phrases`, counted up to `cap`. */
+  remoteTextFrequency(phrases: string[], cap: number): { files: number; df: number[] }
+  /**
+   * Items of `devices` whose kept text has every one of `phrases`, or with `every` false any of them, best first,
+   * with the passage that matched and which of the phrases each has.
+   */
+  searchRemoteText(devices: string[], phrases: string[], every: boolean, filters: Pick<SearchFilters, 'kinds' | 'exts' | 'modified'>, limit: number): Array<CatalogItem & { device: string; snippet: string; has: boolean[] }>
   /** Forgets all text and vectors kept for other devices. */
   dropRemoteText(): void
   /**
