@@ -234,7 +234,7 @@ describe('sources view', () => {
 
     m.engine.p2p.peers = [
       { id: 'dev-a', name: 'Studio Mac', connected: false, path: null, version: '0.3.10', older: false, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] },
-      { id: 'dev-b', name: 'Server', connected: true, path: 'direct', version: '0.3.9', older: true, files: 0, sources: [] },
+      { id: 'dev-b', name: 'Server', connected: true, path: 'direct', at: '100.64.0.2:47610', version: '0.3.9', older: true, files: 0, sources: [] },
       { id: 'dev-c', name: 'Old Laptop', connected: true, path: 'direct', version: null, older: true, files: 0, sources: [] },
     ]
     m.engine.p2p.waiting = [{ device: 'dev-a', itemId: 7, name: 'kiln notes.pdf', dir: null, at: 0 }]
@@ -243,7 +243,8 @@ describe('sources view', () => {
     expect(await m.text('device-Studio Mac')).toContain('Away')
     // A device on an older release is named, with its version when it sent one.
     expect(await m.text('device-Studio Mac')).not.toContain('older')
-    expect(await m.text('device-Server')).toContain('Shares nothing · Runs an older Trove (0.3.9), update it to search everything')
+    // A device reached directly says at which address.
+    expect(await m.text('device-Server')).toContain('Shares nothing · Runs an older Trove (0.3.9), update it to search everything · At 100.64.0.2:47610')
     expect(await m.text('device-Old Laptop')).toContain('Shares nothing · Runs an older Trove, update it to search everything')
     expect(await m.text('copy-7')).toBe('Waiting for Studio Mac to copy kiln notes.pdf')
     await click(m, 'copy-cancel-7')

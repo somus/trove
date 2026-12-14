@@ -72,7 +72,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
       const { code } = await engine.peerRecovery()
       onRecoveryCode(code)
       await actions.copy(code)
-    })
+    }, 'Recovery code copied')
   const nameOf = (device: string) => status.peers.find((p) => p.id === device)?.name ?? 'a device'
 
   // An agent is given things through MCP by a device in no group too, so the record shows either way.
@@ -146,7 +146,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
         </SettingRow>
       )}
       {recoveryCode ? (
-        <SettingRow t={t} title={recoveryCode} titleTestId="devices-recovery" detail="Copied. Write it down or keep it in a password manager: it is shown once and kept on no device.">
+        <SettingRow t={t} title={recoveryCode} titleTestId="devices-recovery" detail="Write it down or keep it in a password manager: it is shown once and kept on no device.">
           <Button t={t} testId="devices-recovery-copy" label="Copy Again" onClick={() => run(() => actions.copy(recoveryCode), 'Recovery code copied')} />
           <Button t={t} testId="devices-recovery-done" tone="primary" label="Done" onClick={() => onRecoveryCode(null)} />
         </SettingRow>
@@ -185,7 +185,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
           t={t}
           testId={`device-${p.name}`}
           title={p.name}
-          detail={`${p.sources.length ? `Shares ${p.sources.map((s) => s.name).join(', ')} · ${formatCount(p.files)} ${p.files === 1 ? 'file' : 'files'}` : 'Shares nothing'}${p.older ? ` · Runs an older Trove${p.version ? ` (${p.version})` : ''}, update it to search everything` : ''}`}
+          detail={`${p.sources.length ? `Shares ${p.sources.map((s) => s.name).join(', ')} · ${formatCount(p.files)} ${p.files === 1 ? 'file' : 'files'}` : 'Shares nothing'}${p.older ? ` · Runs an older Trove${p.version ? ` (${p.version})` : ''}, update it to search everything` : ''}${p.connected && p.path === 'direct' && p.at ? ` · At ${p.at}` : ''}`}
         >
           <StatusDot t={t} tone={p.connected ? 'ok' : 'warn'} label={p.connected ? (p.path === 'relay' ? 'Connected by relay' : 'Connected') : 'Away'} />
           {confirming === p.id ? (
