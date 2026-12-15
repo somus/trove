@@ -529,14 +529,15 @@ describe('sources view', () => {
     expect(await m.exists('sources-view')).toBe(true)
   })
 
-  it('is worked by the keys alone: arrows through the panes, Tab to a control, Enter to press it', async () => {
+  it('is worked by the keys alone: arrows through the panes, Tab to a control, Enter or Space to press it', async () => {
     const m = await setup({ view: 'sources' })
     await until(() => m.exists('source-1'), Boolean)
     // Tab leaves the field for the first control of the pane, and Enter presses it.
     await m.key('tab')
     await m.key('enter')
     await until(() => m.text('pause'), (s) => s === 'Resume Indexing')
-    await m.key('enter')
+    // Space presses it too, as it is let go.
+    await m.tap('pause', 'space')
     await until(() => m.text('pause'), (s) => s === 'Pause Indexing')
     // The keys of the view work from a control as they do from the field.
     await m.key('cmd-6')

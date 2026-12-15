@@ -8,6 +8,7 @@
  *   TROVE_THEME=light|dark             force an appearance
  *   TROVE_BENCH=20                     toggle 20 times, print summon latency and memory, exit
  *   kill -USR1 <pid>                   toggle through the same path as the hotkey
+ *   kill -USR2 <pid>                   open Settings through the menu bar item's own entry
  */
 import { useSyncExternalStore } from 'react'
 import { render } from '@gpuix/react'
@@ -293,6 +294,8 @@ PanelWindow.setAccessoryPolicy(true) // no Dock icon, no menu bar; can float ove
 panel.configureAsPanel()
 // Dev affordance: `kill -USR1 <pid>` goes through the same path as the hotkey.
 process.on('SIGUSR1', () => helper.send({ cmd: 'simulateHotkey' }))
+// And USR2 through the same path as Settings… in the menu bar, the second entry of its menu.
+process.on('SIGUSR2', () => helper.send({ cmd: 'simulateMenu', index: 1 }))
 process.on('SIGTERM', quit)
 process.on('SIGINT', quit)
 process.on('exit', () => (helper.kill(), settingsWindow?.kill()))

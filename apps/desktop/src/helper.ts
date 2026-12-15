@@ -32,6 +32,7 @@ export type HelperCommand =
   | { cmd: 'chooseFolder'; requestId: number }
   | { cmd: 'icon'; requestId: number; ext: string; dir: string }
   | { cmd: 'simulateHotkey' }
+  | { cmd: 'simulateMenu'; index: number }
   | { cmd: 'screen' }
 
 export function helperExecutable(): string {

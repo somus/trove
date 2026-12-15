@@ -32,8 +32,14 @@ const until = async (ok: () => Promise<boolean> | boolean, ms = 10_000) => {
   return false
 }
 /** The settings windows of this run: the one the panel starts is not a child of this script. */
-const settingsPids = () =>
-  Bun.spawnSync(['pgrep', '-f', settingsCommand.join(' ')]).stdout.toString().split('\n').filter(Boolean).map(Number)
+const settingsPids = () => {
+  // Windows has no pgrep: its own list of processes, by the last word every settings window is started with.
+  if (process.platform === 'win32') {
+    const ask = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*--settings*' -and $_.Name -ne 'powershell.exe' -and $_.ProcessId -ne ${process.pid} } | ForEach-Object { $_.ProcessId }`
+    return Bun.spawnSync(['powershell', '-NoProfile', '-Command', ask]).stdout.toString().split(/\r?\n/).filter(Boolean).map(Number)
+  }
+  return Bun.spawnSync(['pgrep', '-f', settingsCommand.join(' ')]).stdout.toString().split('\n').filter(Boolean).map(Number)
+}
 let failed = 0
 const check = (name: string, ok: boolean, detail = '') => {
   if (!ok) failed++
@@ -55,6 +61,14 @@ await panel.getByTestId('query').press(`${MOD}-,`)
 check(`${MOD}-, opens Settings, a process of their own`, await until(() => tell(settingsSocket(), 'show indexing')), `${settingsPids().length} running`)
 for (const pid of settingsPids()) process.kill(pid)
 check('that window closes', await until(() => settingsPids().length === 0 && !existsSync(settingsSocket())), `${settingsPids().length} running, socket ${existsSync(settingsSocket()) ? 'left' : 'gone'}`)
+if (MAC) {
+  // The menu bar's Settings entry, run through the item itself: USR2 asks the panel's helper for that.
+  const panelPid = Number(Bun.spawnSync(['pgrep', '-f', `${panelCommand.join(' ')}$`]).stdout.toString().split('\n')[0])
+  process.kill(panelPid, 'SIGUSR2')
+  check("the menu bar's Settings entry opens them", await until(() => tell(settingsSocket(), 'show general')), `${settingsPids().length} running`)
+  for (const pid of settingsPids()) process.kill(pid)
+  check('and that window closes', await until(() => settingsPids().length === 0 && !existsSync(settingsSocket())))
+}
 await panel.close().catch(() => {})
 
 // ---------- Settings ----------
