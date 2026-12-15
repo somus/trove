@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.14
 
 - A shared file whose extension was longer than 20 characters, or whose name or path was longer than a copy
   keeps, made the device holding a copy of the catalog fetch that part of it again every ten minutes and log
