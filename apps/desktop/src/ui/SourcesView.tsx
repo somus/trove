@@ -200,6 +200,15 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     }, `Created context ${name}. Search it with @${name.split(/\s+/)[0]}`)
   }
 
+  /** In the field above the panes the arrows go through them, as they would through a list. Tab goes on to the pane's own controls. */
+  const onFindKey = (event: KeyEvent) => {
+    const by = event.key === 'down' ? 1 : event.key === 'up' ? -1 : 0
+    if (!by || find) return
+    setTab(PANES[Math.max(0, Math.min(PANES.length - 1, PANES.indexOf(tab) + by))]!)
+    event.preventDefault()
+  }
+
+  /** The keys of the whole view, whichever control has them. */
   const onKeyDown = (event: KeyEvent) => {
     const cmd = mod(event)
     if (event.key === 'escape') {
@@ -386,7 +395,6 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                     placeholder="A name, such as NGO"
                     onChange={(e) => setContextName(e.value ?? '')}
                     onSubmit={createContext}
-                    onKeyDown={onKeyDown}
                     theme={{ caret: t.accent }}
                     style={{ flexGrow: 1, minWidth: 0, fontSize: TYPE.small, height: 18, lineHeight: 18, color: t.text }}
                   />
@@ -532,10 +540,10 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   }
 
   return (
-    <div testId="sources-view" style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    <div testId="sources-view" onKeyDown={onKeyDown} style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'row' }}>
         <div style={{ width: SIDEBAR_WIDTH, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: SPACE.hair, paddingTop: SPACE.medium, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRightWidth: 1, borderColor: t.separator }}>
-          {/* The field has the keys while no other does: what is typed finds a setting, and the keys of the view work from it. */}
+          {/* The field has the keys as a pane opens: what is typed finds a setting, the arrows go through the panes, and Tab goes on to the pane's controls. */}
           <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.tight + 2, height: 28, marginBottom: SPACE.small, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.raised, borderWidth: 1, borderColor: t.border, flexShrink: 0 }}>
             <svg source={FIND_SVG} style={{ width: 13, height: 13, color: t.tertiary, flexShrink: 0 }} />
             <input
@@ -546,7 +554,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               placeholder="Search"
               onChange={(e) => setFind(e.value ?? '')}
               onSubmit={() => foundSettings[0] && setTab(foundSettings[0].pane)}
-              onKeyDown={onKeyDown}
+              onKeyDown={onFindKey}
               theme={{ caret: t.accent }}
               style={{ flexGrow: 1, minWidth: 0, fontSize: TYPE.small, height: 18, lineHeight: 18, color: t.text }}
             />

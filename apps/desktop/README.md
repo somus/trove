@@ -59,7 +59,7 @@ through the same path as the hotkey.
 | Cmd+. | Show or hide the weaker matches |
 | Backspace in an empty field | Remove the last chip |
 | Escape | Clear the query, then hide |
-| Cmd+, | Settings, in a window of their own (also from the menu bar); there Cmd+1 to Cmd+6 switch the panes, and typing finds a setting by its name |
+| Cmd+, | Settings, in a window of their own (also from the menu bar); there Cmd+1 to Cmd+6 or the arrows switch the panes, typing finds a setting by its name, and Tab goes through the controls of a pane |
 
 Layout: the results are a list on the left, and the selected one is shown at length on the right:
 what it is, where it is, and the passage that found it with more of the file after it
