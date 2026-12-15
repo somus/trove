@@ -589,6 +589,11 @@ describe('the actions menu', () => {
     expect(m.calls.copy).toEqual([hits[0]!.provenance.absolutePath!])
     expect(m.calls.open).toEqual([])
     expect(await m.exists('action-copy')).toBe(false)
+    // The footer says so with a mark, and then gives the status its place back.
+    expect(await until(() => m.text('status'), (t) => t === 'Copied path')).toBe('Copied path')
+    expect(await m.exists('notice-info')).toBe(true)
+    await until(() => m.text('status'), (t) => t !== 'Copied path', 6000)
+    expect(await m.exists('notice-info')).toBe(false)
 
     // By click too, and Escape closes it before it clears the query.
     await m.app.getByTestId('actions').click()

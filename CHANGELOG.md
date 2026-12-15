@@ -3,6 +3,15 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- A message in the footer goes after a few seconds and the status comes back; it stayed until the next
+  search. It carries a mark for what it is: done, a warning, or a failure.
+- Buttons, switches, checkboxes and menu items show that they are pressed, a switch's knob slides, a menu's
+  items and a footer message fade in, and a progress bar moves instead of jumping. The panel still appears
+  at once.
+- The "…" button of a row says what it opens when the pointer rests on it.
+
 ## 0.3.14
 
 - A shared file whose extension was longer than 20 characters, or whose name or path was longer than a copy

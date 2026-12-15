@@ -347,7 +347,7 @@ for (const scene of scenes) {
     connect: scene.name.startsWith('unreachable') ? () => Promise.reject(new Error('not wired')) : undefined,
   })
   await scene.run(m)
-  await sleep(120)
+  await sleep(320)
   const file = path.join(out, `${scene.name}.png`)
   await m.app.screenshot({ path: file })
   console.log('wrote', file)
