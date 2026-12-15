@@ -3,6 +3,14 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- A shared file whose extension was longer than 20 characters, or whose name or path was longer than a copy
+  keeps, made the device holding a copy of the catalog fetch that part of it again every ten minutes and log
+  that what was shared had changed. Fixed by updating the device that shares the file.
+- The log says how a device is reached only when that changes between a direct path and a relay. It said
+  every change of address, which for a device with several was hundreds of lines a day.
+
 ## 0.3.13
 
 - The Devices tab shows the address a device is reached at, when the connection is direct.

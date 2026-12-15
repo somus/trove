@@ -21,3 +21,10 @@ test('what another device sends is rebuilt, and items of another bucket are left
   expect(cleanItems(null, 0)).toEqual([])
   expect(cleanFingerprints({ buckets: [[1, 'abc'], [-1, 'x'], ['2', 'y'], [3]] })).toEqual(new Map([[1, 'abc']]))
 })
+
+test('an item longer than a copy keeps is hashed as its copy, so its bucket is not sent again', () => {
+  const held = [item(1), { ...item(2), ext: 'pushnotificationmessages', title: 'x'.repeat(600), path: 'p'.repeat(2100) }]
+  const copy = cleanItems(JSON.parse(JSON.stringify({ items: held })), 0)
+  expect(copy[1]?.ext).toHaveLength(20)
+  expect(fingerprints(copy)).toEqual(fingerprints(held))
+})
