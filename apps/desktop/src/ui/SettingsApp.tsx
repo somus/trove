@@ -4,6 +4,7 @@ import type { Engine } from '@trove/core/types'
 import type { Actions } from '../actions'
 import { FONT, themeOf, type Appearance } from '../theme'
 import type { HotkeyInfo } from './App'
+import { TabStops } from './components'
 import { SourcesView, type Pane } from './SourcesView'
 import { DEFAULT_RETRY, useEngineConnection, type RetryPolicy } from './use-engine'
 import { footerOf, useAddFolder, useNotice, useSaysShown, useSetPaused } from './use-shell'
@@ -45,6 +46,7 @@ export function SettingsApp(props: SettingsAppProps) {
   const fail = (e: unknown) => setNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
   return (
     <div testId="settings-root" style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', backgroundColor: t.surface, fontFamily: FONT }}>
+      <TabStops.Provider value>
       <SourcesView
         key={props.asked ?? 0}
         t={t}
@@ -60,6 +62,7 @@ export function SettingsApp(props: SettingsAppProps) {
         pane={props.pane}
         onPane={props.onPane}
       />
+      </TabStops.Provider>
     </div>
   )
 }

@@ -1,5 +1,6 @@
-import { Children, Fragment, type ReactNode } from 'react'
+import { Children, createContext, Fragment, useContext, type ReactNode } from 'react'
 import { motion } from '@gpuix/react'
+import { buttonProps } from '@gpuix/react/button'
 import { FloatingLayer } from '@gpuix/react/floating'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@gpuix/react/tooltip'
 import type { ItemKind } from '@trove/core/types'
@@ -17,6 +18,23 @@ export function Tip({ t, label, children }: { t: Theme; label: string; children:
   )
 }
 
+/**
+ * Whether the controls are stops for Tab, as in the settings window, which is an ordinary one: Tab goes from one to
+ * the next, Enter or Space presses it, and the one that has the keys wears a ring. In the panel the field keeps the
+ * keys, and a click on a control must not take them from it.
+ */
+export const TabStops = createContext(false)
+
+/** What makes an element a control that is pressed: by the pointer, and by the keys where controls are stops for Tab. */
+function press(stops: boolean, onClick: () => void, disabled = false) {
+  if (!stops) return { onClick: disabled ? undefined : onClick }
+  const { onClick: click, onKeyDown, onKeyUp } = buttonProps({ disabled, onClick })
+  return { tabIndex: disabled ? -1 : 0, onClick: click, onKeyDown, onKeyUp }
+}
+
+/** The ring of the control that has the keys. Nothing else dims for it. */
+const ring = (stops: boolean, t: Theme) => (stops ? ({ keyboardFocusDim: false, focusVisible: { outlineWidth: 2, outlineColor: t.accent, outlineOffset: 1 } } as const) : {})
+
 /** Text button. `tone` picks the fill; every variant keeps the same height so rows line up. */
 export function Button({ t, label, onClick, tone = 'plain', disabled = false, testId }: {
   t: Theme
@@ -30,13 +48,15 @@ export function Button({ t, label, onClick, tone = 'plain', disabled = false, te
   const hover = tone === 'primary' ? t.accentHover : tone === 'danger' ? t.danger : t.buttonHover
   const pressed = tone === 'primary' ? t.accentActive : tone === 'danger' ? t.danger : t.buttonActive
   const color = tone === 'plain' ? t.text : t.onAccent
+  const stops = useContext(TabStops)
   return (
     <div
       testId={testId}
       role="button"
       aria-label={label}
-      onClick={disabled ? undefined : onClick}
+      {...press(stops, onClick, disabled)}
       style={{
+        ...ring(stops, t),
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -198,14 +218,16 @@ export function Checkbox({ t, checked, onToggle, testId, label }: {
   testId: string
   label: string
 }) {
+  const stops = useContext(TabStops)
   return (
     <div
       testId={testId}
       role="checkbox"
       aria-label={label}
       aria-selected={checked}
-      onClick={onToggle}
+      {...press(stops, onToggle)}
       style={{
+        ...ring(stops, t),
         width: 16,
         height: 16,
         borderRadius: RADIUS.badge,
@@ -228,14 +250,15 @@ export function Checkbox({ t, checked, onToggle, testId, label }: {
 
 /** On or off, for a setting that takes effect at once. */
 export function Switch({ t, checked, onToggle, testId, label }: { t: Theme; checked: boolean; onToggle: () => void; testId: string; label: string }) {
+  const stops = useContext(TabStops)
   return (
     <div
       testId={testId}
       role="checkbox"
       aria-label={label}
       aria-selected={checked}
-      onClick={onToggle}
-      style={{ position: 'relative', width: 32, height: 20, borderRadius: 10, flexShrink: 0, backgroundColor: checked ? t.accent : t.track, cursor: 'pointer', hover: { backgroundColor: checked ? t.accentHover : t.buttonActive }, active: { backgroundColor: checked ? t.accentActive : t.buttonActive } }}
+      {...press(stops, onToggle)}
+      style={{ ...ring(stops, t), position: 'relative', width: 32, height: 20, borderRadius: 10, flexShrink: 0, backgroundColor: checked ? t.accent : t.track, cursor: 'pointer', hover: { backgroundColor: checked ? t.accentHover : t.buttonActive }, active: { backgroundColor: checked ? t.accentActive : t.buttonActive } }}
     >
       {/* The knob slides: where it stops is the state, and the slide says that the click was taken. */}
       <motion.div initial={false} animate={{ left: checked ? 14 : 2 }} transition={{ duration: MOTION.quick, ease: 'easeOut' }} style={{ position: 'absolute', top: 2, left: checked ? 14 : 2, width: 16, height: 16, borderRadius: 8, backgroundColor: t.knob, pointerEvents: 'none', boxShadow: { offsetX: 0, offsetY: 1, blurRadius: 2, spreadRadius: 0, color: '#00000033' } }} />
@@ -252,6 +275,7 @@ export function Segmented<V extends string>({ t, value, options, onChange, testI
   /** Each choice is `${testId}-${value}`. */
   testId: string
 }) {
+  const stops = useContext(TabStops)
   return (
     <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 2, height: 26, padding: 2, borderRadius: RADIUS.control + 1, backgroundColor: t.chip, flexShrink: 0 }}>
       {options.map((o) => (
@@ -261,8 +285,8 @@ export function Segmented<V extends string>({ t, value, options, onChange, testI
           role="button"
           aria-label={o.label}
           aria-selected={o.value === value}
-          onClick={() => o.value !== value && onChange(o.value)}
-          style={{ display: 'flex', alignItems: 'center', height: 22, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control - 1, cursor: 'pointer', backgroundColor: o.value === value ? t.buttonHover : undefined, hover: o.value === value ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+          {...press(stops, () => o.value !== value && onChange(o.value))}
+          style={{ ...ring(stops, t), display: 'flex', alignItems: 'center', height: 22, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control - 1, cursor: 'pointer', backgroundColor: o.value === value ? t.buttonHover : undefined, hover: o.value === value ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
         >
           <text style={{ color: o.value === value ? t.text : t.secondary, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{o.label}</text>
         </div>
@@ -349,6 +373,7 @@ export const menuSurface = (t: Theme) =>
 
 /** The items of a menu, for a floating layer with `menuSurface`. `active` is the one the arrow keys are on, where the keys move it. */
 export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuItem[]; active?: number; onDone: () => void }) {
+  const stops = useContext(TabStops)
   return (
     // The items fade in on the surface: a menu that is simply there reads as a jump of the page.
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: MOTION.quick, ease: 'easeOut' }} style={{ display: 'flex', flexDirection: 'column' }}>
@@ -360,15 +385,8 @@ export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuI
           role="button"
           aria-label={item.label}
           aria-selected={i === active}
-          onClick={
-            item.disabled
-              ? undefined
-              : () => {
-                  onDone()
-                  item.run()
-                }
-          }
-          style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.large, height: 28, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, opacity: item.disabled ? 0.45 : 1, cursor: item.disabled ? 'default' : 'pointer', backgroundColor: i === active ? t.selectedRow : undefined, hover: item.disabled ? undefined : { backgroundColor: t.selectedRow }, active: item.disabled ? undefined : { backgroundColor: t.buttonActive } }}
+          {...press(stops, () => (onDone(), item.run()), item.disabled)}
+          style={{ ...ring(stops, t), display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.large, height: 28, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, opacity: item.disabled ? 0.45 : 1, cursor: item.disabled ? 'default' : 'pointer', backgroundColor: i === active ? t.selectedRow : undefined, hover: item.disabled ? undefined : { backgroundColor: t.selectedRow }, active: item.disabled ? undefined : { backgroundColor: t.buttonActive } }}
         >
           <text style={{ color: item.tone === 'danger' ? t.danger : t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{item.label}</text>
           {item.keys && <Keys t={t} keys={item.keys} />}
@@ -381,6 +399,7 @@ export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuI
 
 /** The "…" of a row: a button that opens the actions the row does not show. */
 export function MoreMenu({ t, testId, label, items, open, onOpenChange }: { t: Theme; testId: string; label: string; items: MenuItem[]; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const stops = useContext(TabStops)
   return (
     <div style={{ flexShrink: 0 }}>
       <Tip t={t} label={label}>
@@ -388,8 +407,8 @@ export function MoreMenu({ t, testId, label, items, open, onOpenChange }: { t: T
           testId={testId}
           role="button"
           aria-label={label}
-          onClick={() => onOpenChange(!open)}
-          style={{ width: 26, height: 26, borderRadius: RADIUS.control, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', keyboardFocusDim: false, backgroundColor: open ? t.buttonHover : undefined, hover: { backgroundColor: t.buttonHover }, active: { backgroundColor: t.buttonActive } }}
+          {...press(stops, () => onOpenChange(!open))}
+          style={{ ...ring(stops, t), width: 26, height: 26, borderRadius: RADIUS.control, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', keyboardFocusDim: false, backgroundColor: open ? t.buttonHover : undefined, hover: { backgroundColor: t.buttonHover }, active: { backgroundColor: t.buttonActive } }}
         >
           <svg source={MORE_SVG} style={{ width: 16, height: 16, color: t.secondary }} />
         </div>

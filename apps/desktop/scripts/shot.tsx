@@ -270,6 +270,20 @@ scenes.push({
     await until(() => m.exists('found-0'), Boolean)
   },
 })
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `keys-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.key('cmd-3')
+      await until(() => m.text('pane-title'), (s) => s === 'Indexing')
+      // Tab from the field: the control that has the keys wears the ring.
+      for (let i = 0; i < 3; i++) await m.key('tab')
+    },
+  })
+}
 scenes.push({
   name: 'no-results-dark',
   appearance: 'dark',
