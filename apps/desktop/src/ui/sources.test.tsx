@@ -508,10 +508,6 @@ describe('sources view', () => {
     await until(() => m.exists('source-1'), Boolean)
     // The pane chosen is said each time, to be the one opened on next.
     expect(m.calls.panes).toEqual(['devices', 'general', 'sources'])
-    await click(m, 'tab-devices')
-    await until(() => m.exists('devices-state'), Boolean)
-    await m.app.getByTestId('find-setting').press('escape')
-    await until(() => m.exists('sources-view'), (there) => !there)
   })
 
   it('finds a setting by a word for it and goes to its pane, and opens on the pane it was left on', async () => {

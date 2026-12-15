@@ -34,7 +34,8 @@ through the same path as the hotkey.
 | `src/entry.ts` | `bun build --compile` entry that embeds the GPUIX addon |
 | `src/engine-client.ts` | **The seam**: `getEngine()`. Fake under `TROVE_FAKE`, otherwise `ensureDaemon()` over the core socket |
 | `src/ui/search-session.ts` | Query state, two-phase search, stale dropping, stable merge |
-| `src/ui/App.tsx`, `SearchView.tsx`, `SourcesView.tsx` | The single window's two views, footer and notices |
+| `src/ui/App.tsx`, `SearchView.tsx` | The panel: search, footer and notices |
+| `src/main-settings.tsx`, `src/ui/SettingsApp.tsx`, `SourcesView.tsx` | Settings, an ordinary window of their own. The toolkit gives a process one window, so they are a second run of the program (`--settings`), one at a time (`src/single.ts`) |
 | `src/ui/use-engine.ts` | Connect with backoff, follow `subscribe` events |
 | `src/actions.ts` | `open`, `open -R`, `pbcopy`, `qlmanage -p`; injected so tests never open files |
 | `src/dev/fake-engine.ts`, `fake-corpus.ts`, `fake-parser.ts` | In-memory Engine with 3,200 items, 5 sources, 3 volumes (one offline) |
@@ -58,7 +59,7 @@ through the same path as the hotkey.
 | Cmd+. | Show or hide the weaker matches |
 | Backspace in an empty field | Remove the last chip |
 | Escape | Clear the query, then hide |
-| Cmd+, | Sources view (also from the menu bar); Cmd+1 to Cmd+6 switch its panes, and typing finds a setting by its name |
+| Cmd+, | Settings, in a window of their own (also from the menu bar); there Cmd+1 to Cmd+6 switch the panes, and typing finds a setting by its name |
 
 Layout: the results are a list on the left, and the selected one is shown at length on the right:
 what it is, where it is, and the passage that found it with more of the file after it

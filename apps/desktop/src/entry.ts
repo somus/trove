@@ -10,4 +10,6 @@ import addon from '@gpuix/native-darwin-arm64/gpuix-native.darwin-arm64.node' wi
 
 // Always set, not ??=: a panel that an update opens inherits the daemon's value, which names another addon.
 process.env.NAPI_RS_NATIVE_LIBRARY_PATH = addon
-await import('./main')
+// Settings are a second run of this program: a process has one window.
+if (process.argv.includes('--settings')) await import('./main-settings')
+else await import('./main')

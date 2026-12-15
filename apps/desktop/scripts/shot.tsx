@@ -150,8 +150,7 @@ for (const appearance of ['dark', 'light'] as const) {
         const { hits } = await m.engine.search({ query, limit: 3 })
         for (const [i, hit] of hits.entries()) await m.engine.recordOpen({ query, itemId: hit.itemId, rank: i + 1 })
       }
-      await m.setView('sources')
-      await m.setView('search')
+      m.summon()
       await until(() => m.exists('recent'), Boolean)
       await m.input.press('down')
     },

@@ -20,9 +20,6 @@ type Props = {
   paused: boolean
   onSetPaused: (paused: boolean) => void
   onAddFolder: () => void
-  onBack: () => void
-  /** Sources or contexts changed; re-run the search. */
-  onChanged: () => void
   onNotice: (notice: Notice | null) => void
   hotkey: HotkeyInfo | null
   onChangeHotkey?: () => void
@@ -70,7 +67,7 @@ const FINDABLE: Array<{ pane: Pane; title: string; words?: string }> = [
   { pane: 'general', title: 'Updates', words: 'release version install new' },
 ]
 
-export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, onBack, onChanged, onNotice, hotkey, onChangeHotkey, actions, pane: firstPane = 'sources', onPane }: Props) {
+export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, onNotice, hotkey, onChangeHotkey, actions, pane: firstPane = 'sources', onPane }: Props) {
   const [tab, setTabState] = useState<Pane>(firstPane)
   /** What is typed into the field above the panes. */
   const [find, setFind] = useState('')
@@ -158,7 +155,6 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       await work()
       if (done) onNotice({ text: done, tone: 'info' })
       await Promise.all([conn.refreshStatus(), conn.refreshContexts()])
-      onChanged()
     } catch (e) {
       onNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
     }
@@ -210,9 +206,8 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       if (menuFor !== null) setMenuFor(null)
       else if (confirmRemove !== null) setConfirmRemove(null)
       else if (find) setFind('')
-      else onBack()
-    } else if (event.key === ',' && cmd) onBack()
-    else if (cmd && PANES[Number(event.key) - 1]) setTab(PANES[Number(event.key) - 1]!)
+      else return
+    } else if (cmd && PANES[Number(event.key) - 1]) setTab(PANES[Number(event.key) - 1]!)
     else return
     event.preventDefault()
   }
@@ -459,7 +454,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
             <>
               <SectionTitle t={t} title="Startup" />
               <Card t={t}>
-                <SettingRow t={t} title={`Start Trove ${AT_LOGIN}`} detail={MAC ? 'It waits in the menu bar without showing this panel, and indexing carries on.' : 'Its daemon starts, so indexing carries on and a search answers at once.'}>
+                <SettingRow t={t} title={`Start Trove ${AT_LOGIN}`} detail={MAC ? 'It waits in the menu bar without showing its panel, and indexing carries on.' : 'Its daemon starts, so indexing carries on and a search answers at once.'}>
                   <Switch t={t} testId="login-toggle" label={`Start Trove ${AT_LOGIN}`} checked={startsAtLogin} onToggle={toggleLogin} />
                 </SettingRow>
               </Card>
@@ -468,7 +463,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
 
           <SectionTitle t={t} title="Shortcut" />
           <Card t={t}>
-            <SettingRow t={t} title={hotkey?.label ?? 'Not set'} detail="Summons this panel from any app.">
+            <SettingRow t={t} title={hotkey?.label ?? 'Not set'} detail="Summons the search panel from any app.">
               {hotkey && !hotkey.registered && <Badge t={t} tone="warn" label="Taken by another app" />}
               {onChangeHotkey && <Button t={t} testId="change-hotkey" label="Change" onClick={onChangeHotkey} />}
             </SettingRow>
@@ -498,7 +493,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                 t={t}
                 titleTestId="update-state"
                 title={updates.latest ? `Trove ${updates.latest.version} is available` : `Trove ${updates.current}`}
-                detail={updates.latest ? (updates.auto && !updates.autoError ? `This is ${updates.current}. It is installed once this panel is closed; indexing carries on where it stopped.` : `This is ${updates.current}. Installing it restarts Trove; indexing carries on where it stopped.`) : updates.checkedAt ? 'This is the latest release.' : undefined}
+                detail={updates.latest ? (updates.auto && !updates.autoError ? `This is ${updates.current}. It is installed once this window and the search panel are closed; indexing carries on where it stopped.` : `This is ${updates.current}. Installing it restarts Trove; indexing carries on where it stopped.`) : updates.checkedAt ? 'This is the latest release.' : undefined}
               >
                 {updates.latest && <Button t={t} testId="update-notes" label="What's New" onClick={() => actions.browse(updates.latest!.url).catch(fail)} />}
                 {updates.latest ? (
@@ -520,7 +515,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               </SettingRow>
             )}
             {updates && (
-              <SettingRow t={t} indent dim={!updates.check} title="Install new releases automatically" detail={updates.auto ? 'While this panel is closed. Trove restarts, and indexing carries on where it stopped.' : 'Off: Trove says when a release is out and leaves installing it to you.'}>
+              <SettingRow t={t} indent dim={!updates.check} title="Install new releases automatically" detail={updates.auto ? 'While no window of Trove is open. Trove restarts, and indexing carries on where it stopped.' : 'Off: Trove says when a release is out and leaves installing it to you.'}>
                 <Checkbox
                   t={t}
                   testId="update-auto"
@@ -591,10 +586,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       </div>
 
       <Footer t={t} {...footer}>
-        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 14, flexShrink: 0 }}>
-          <Hint t={t} keys={keys('1-6')} label="Panes" />
-          <Hint t={t} keys="esc" label="Back to search" />
-        </div>
+        <Hint t={t} keys={keys('1-6')} label="Panes" />
       </Footer>
     </div>
   )

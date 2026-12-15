@@ -4,20 +4,16 @@ import type { Engine, SearchHit } from '@trove/core/types'
 
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
-import { statusLine } from '../format'
-import { FONT, NOTICE_MS, themeOf, type Appearance } from '../theme'
+import { FONT, themeOf, type Appearance } from '../theme'
 import { SearchSession } from './search-session'
 import { SearchView } from './SearchView'
 import { SetupView } from './SetupView'
-import { SourcesView, type Pane } from './SourcesView'
+import type { Pane } from './SourcesView'
 import { DEFAULT_RETRY, useEngineConnection, type RetryPolicy } from './use-engine'
+import { footerOf, useAddFolder, useNotice, useSaysShown, useSetPaused } from './use-shell'
 
 export const PANEL_WIDTH = 760
 export const PANEL_HEIGHT = 500
-/** How often the panel tells the daemon that it is on screen. */
-const PANEL_SHOWN_EVERY_MS = 60_000
-
-export type View = 'search' | 'sources'
 /** `working`: something is under way, and the message stays until its outcome replaces it. */
 export type Notice = { text: string; tone: 'info' | 'warn' | 'error'; working?: boolean }
 export type HotkeyInfo = { label: string; registered: boolean }
@@ -35,8 +31,8 @@ export type AppProps = {
   summon: number
   /** Whether the panel is on screen. Absent: for as long as this process runs. */
   shown?: boolean
-  view: View
-  onViewChange: (view: View) => void
+  /** Opens Settings, which is a window of its own: on the pane it was left on, or on the one named. */
+  onOpenSettings: (pane?: Pane) => void
   /** Hide the panel. */
   onDismiss: () => void
   /** Ask the helper for a folder; null when cancelled. */
@@ -46,9 +42,6 @@ export type AppProps = {
   /** How many tiles stand on a line of the grid as the panel opens, and what to do when the user chooses another number. */
   tiles?: number
   onTiles?: (tiles: number) => void
-  /** The pane of Settings that was open last, and what to do when another is chosen. */
-  pane?: Pane
-  onPane?: (pane: Pane) => void
   /** Increments when the menu bar asks to toggle pause. */
   pauseToggle?: number
   onPausedChange?: (paused: boolean) => void
@@ -72,11 +65,9 @@ const OFFLINE_VERB: Record<FileAction, string> = {
 }
 
 export function App(props: AppProps) {
-  const { actions, appearance, summon, view, onViewChange, onDismiss, chooseFolder, iconOf } = props
+  const { actions, appearance, summon, onOpenSettings, onDismiss, chooseFolder, iconOf } = props
   const t = useMemo(() => themeOf(appearance, props.glass), [appearance, props.glass])
-  const [notice, setNotice] = useState<Notice | null>(null)
-  /** The pane Settings opens on: the one it was left on, or General when the update notice was clicked. */
-  const [firstPane, setFirstPane] = useState<Pane>(props.pane ?? 'sources')
+  const [notice, setNotice] = useNotice()
   const reconnectRef = useRef<() => void>(() => {})
   const session = useMemo(() => new SearchSession({ onError: () => reconnectRef.current() }), [])
   useEffect(() => () => session.dispose(), [session])
@@ -87,15 +78,16 @@ export function App(props: AppProps) {
   useEffect(() => session.setEngine(conn.engine), [session, conn.engine])
   // The query model stops after ten idle minutes; start it while the user is still typing.
   useEffect(() => void conn.engine?.warm().catch(() => {}), [conn.engine, summon])
+  // Sources and contexts are changed in the settings window, which is another process: they are read again each
+  // time the panel comes up.
+  useEffect(() => {
+    if (!summon) return
+    void conn.refreshContexts().catch(() => {})
+    session.refresh()
+  }, [summon]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Any edit clears a message about the previous result.
   useEffect(() => setNotice(null), [snap.query])
-  // A message is read and then it goes: what the engine is doing comes back to the footer.
-  useEffect(() => {
-    if (!notice || notice.working) return
-    const timer = setTimeout(() => setNotice((now) => (now === notice ? null : now)), notice.tone === 'info' ? NOTICE_MS.info : NOTICE_MS.problem)
-    return () => clearTimeout(timer)
-  }, [notice])
 
   // Enter says where it will open the selected recording or video, when the app that opens it can be told.
   const chosen = snap.hits[snap.selected]
@@ -120,18 +112,8 @@ export function App(props: AppProps) {
     if (props.setup && conn.status.sources.length === 0) setSetupOpen(true)
   }, [conn.status, props.setup])
 
-  // The daemon installs a new release only while the panel is off the screen: it is told when it is on, and told
-  // again every minute, so a panel that died is not waited for.
   const shown = props.shown ?? true
-  useEffect(() => {
-    const engine = conn.engine
-    if (!engine) return
-    const say = () => void engine.updates({ panel: shown }).catch(() => {})
-    say()
-    if (!shown) return
-    const timer = setInterval(say, PANEL_SHOWN_EVERY_MS)
-    return () => clearInterval(timer)
-  }, [conn.engine, shown])
+  useSaysShown(conn.engine, shown)
 
   // A release that is left to the user, and the starting of its install from the row that offers it.
   const found = conn.status?.update
@@ -165,14 +147,7 @@ export function App(props: AppProps) {
   const onPausedChange = props.onPausedChange
   useEffect(() => onPausedChange?.(paused), [paused, onPausedChange])
 
-  const setPaused = useCallback(
-    async (next: boolean) => {
-      if (!conn.engine) return
-      await conn.engine.setPaused({ paused: next })
-      await conn.refreshStatus()
-    },
-    [conn.engine, conn.refreshStatus],
-  )
+  const setPaused = useSetPaused(conn)
 
   // The menu bar's Pause/Resume item.
   const pauseToggle = props.pauseToggle ?? 0
@@ -232,32 +207,11 @@ export function App(props: AppProps) {
     [actions, conn.engine, onDismiss, session],
   )
 
-  const addFolder = useCallback(async () => {
-    if (!conn.engine) return
-    const path = await chooseFolder()
-    if (!path) return
-    try {
-      const source = await conn.engine.addFolder({ path })
-      setNotice({ text: `Added ${source.name}. Indexing starts now.`, tone: 'info' })
-      await conn.refreshStatus()
-    } catch (e) {
-      setNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
-    }
-  }, [conn.engine, conn.refreshStatus, chooseFolder])
+  const addFolder = useAddFolder(conn, chooseFolder, setNotice)
 
-  const connectionNotice: Notice | null = conn.engine
-    ? null
-    : conn.error
-      ? { text: `Can't reach the Trove indexer. Retrying in ${conn.retryInSec ?? 1} s.`, tone: 'warn' }
-      : null
   const searchNotice: Notice | null = snap.error ? { text: `Search failed: ${snap.error}`, tone: 'error' } : null
   const hotkeyTaken = props.hotkey && !props.hotkey.registered
-  const shownNotice: Notice | null =
-    connectionNotice ?? notice ?? searchNotice ?? (hotkeyTaken ? { text: `${props.hotkey!.label} is taken by another app. Choose another shortcut in Settings.`, tone: 'warn' } : null)
-  const strip = conn.status ? statusLine(conn.status) : conn.engine ? '' : 'Connecting'
-  const footer: FooterInfo = shownNotice
-    ? { text: shownNotice.text, tone: shownNotice.tone, busy: shownNotice.working ?? false }
-    : { text: strip, tone: 'status', busy: conn.status?.indexing.active ?? false }
+  const footer = footerOf(conn, notice ?? searchNotice ?? (hotkeyTaken ? { text: `${props.hotkey!.label} is taken by another app. Choose another shortcut in Settings.`, tone: 'warn' } : null))
 
   return (
     <div
@@ -271,7 +225,7 @@ export function App(props: AppProps) {
         fontFamily: FONT,
       }}
     >
-      {view === 'search' && setupOpen ? (
+      {setupOpen ? (
         <SetupView
           t={t}
           conn={conn}
@@ -287,7 +241,7 @@ export function App(props: AppProps) {
             session.refresh()
           }}
         />
-      ) : view === 'search' ? (
+      ) : (
         <SearchView
           t={t}
           session={session}
@@ -302,38 +256,15 @@ export function App(props: AppProps) {
           onAction={act}
           onAddFolder={addFolder}
           onEscapeEmpty={onDismiss}
-          onOpenSources={() => onViewChange('sources')}
+          onOpenSources={() => onOpenSettings()}
           update={found && !found.auto ? { version: found.version, later: found.later ?? false, installing } : null}
           updated={updatedNote?.version ?? null}
-          onOpenUpdate={() => {
-            setFirstPane('general')
-            onViewChange('sources')
-          }}
+          onOpenUpdate={() => onOpenSettings('general')}
           onInstallUpdate={installUpdate}
           onUpdateLater={() => found && void conn.engine?.updates({ later: found.version }).catch(fail)}
           onUpdateNotes={() => {
             const url = found && !found.auto ? found.url : updatedNote?.url
             if (url) actions.browse(url).catch(fail)
-          }}
-        />
-      ) : (
-        <SourcesView
-          t={t}
-          conn={conn}
-          footer={footer}
-          paused={paused}
-          onSetPaused={(p) => setPaused(p).catch((e) => setNotice({ text: String(e.message ?? e), tone: 'error' }))}
-          onAddFolder={addFolder}
-          actions={actions}
-          onBack={() => onViewChange('search')}
-          onChanged={() => session.refresh()}
-          onNotice={setNotice}
-          hotkey={props.hotkey ?? null}
-          onChangeHotkey={props.onChangeHotkey}
-          pane={firstPane}
-          onPane={(pane) => {
-            setFirstPane(pane)
-            props.onPane?.(pane)
           }}
         />
       )}

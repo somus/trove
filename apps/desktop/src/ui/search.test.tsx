@@ -451,13 +451,12 @@ describe('keyboard navigation and actions', () => {
     expect(m.calls.dismiss).toBe(0)
   })
 
-  it('Cmd+, opens Sources and Escape returns to search', async () => {
+  it('Cmd+, asks for Settings, which are a window of their own, on the pane they were left on', async () => {
     const m = await setup()
     await m.input.press('cmd-,')
-    await until(() => m.exists('sources-view'), Boolean)
-    await m.app.getByTestId('find-setting').press('escape')
-    await until(() => m.exists('query'), Boolean)
-    expect(m.calls.dismiss).toBe(0)
+    await until(async () => m.calls.settings.length, (n) => n === 1)
+    expect(m.calls.settings).toEqual([undefined])
+    expect(await m.exists('query')).toBe(true)
   })
 })
 
@@ -700,7 +699,7 @@ describe('the actions menu', () => {
     expect(await m.text('meta')).toContain('results')
     await m.app.getByTestId('actions').click()
     await m.app.getByTestId('action-sources').click()
-    await until(() => m.exists('sources-view'), Boolean)
+    await until(async () => m.calls.settings.length, (n) => n === 1)
   })
 })
 
@@ -726,8 +725,8 @@ describe('a newer release', () => {
     expect(await m.exists('update-banner')).toBe(false)
     expect(await m.text('update-available')).toBe('Update to 0.2.0')
     await m.app.getByTestId('update-available').click()
-    await until(() => m.exists('update-state'), Boolean)
-    expect(await m.text('update-state')).toBe('Trove 0.2.0 is available')
+    await until(async () => m.calls.settings.length, (n) => n === 1)
+    expect(m.calls.settings).toEqual(['general'])
   })
 
   it('is not said where it installs by itself', async () => {
