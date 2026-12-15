@@ -1,4 +1,4 @@
-import { Children, type ReactNode } from 'react'
+import { Children, Fragment, type ReactNode } from 'react'
 import { motion } from '@gpuix/react'
 import { FloatingLayer } from '@gpuix/react/floating'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@gpuix/react/tooltip'
@@ -340,7 +340,8 @@ export function SectionTitle({ t, title, detail }: { t: Theme; title: string; de
   )
 }
 
-export type MenuItem = { id: string; label: string; keys?: string; tone?: 'danger'; disabled?: boolean; run: () => void }
+/** `separated`: the first of a group, with a line above it. */
+export type MenuItem = { id: string; label: string; keys?: string; tone?: 'danger'; disabled?: boolean; separated?: boolean; run: () => void }
 
 /** The surface a menu floats on: the style of its floating layer. */
 export const menuSurface = (t: Theme) =>
@@ -352,8 +353,9 @@ export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuI
     // The items fade in on the surface: a menu that is simply there reads as a jump of the page.
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: MOTION.quick, ease: 'easeOut' }} style={{ display: 'flex', flexDirection: 'column' }}>
       {items.map((item, i) => (
+        <Fragment key={item.id}>
+        {item.separated && i > 0 && <div style={{ height: 1, marginTop: SPACE.tight, marginBottom: SPACE.tight, marginLeft: SPACE.small, marginRight: SPACE.small, backgroundColor: t.separator, flexShrink: 0 }} />}
         <div
-          key={item.id}
           testId={item.id}
           role="button"
           aria-label={item.label}
@@ -371,6 +373,7 @@ export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuI
           <text style={{ color: item.tone === 'danger' ? t.danger : t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{item.label}</text>
           {item.keys && <Keys t={t} keys={item.keys} />}
         </div>
+        </Fragment>
       ))}
     </motion.div>
   )
@@ -386,7 +389,7 @@ export function MoreMenu({ t, testId, label, items, open, onOpenChange }: { t: T
           role="button"
           aria-label={label}
           onClick={() => onOpenChange(!open)}
-          style={{ width: 26, height: 26, borderRadius: RADIUS.control, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', backgroundColor: open ? t.buttonHover : undefined, hover: { backgroundColor: t.buttonHover }, active: { backgroundColor: t.buttonActive } }}
+          style={{ width: 26, height: 26, borderRadius: RADIUS.control, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', keyboardFocusDim: false, backgroundColor: open ? t.buttonHover : undefined, hover: { backgroundColor: t.buttonHover }, active: { backgroundColor: t.buttonActive } }}
         >
           <svg source={MORE_SVG} style={{ width: 16, height: 16, color: t.secondary }} />
         </div>

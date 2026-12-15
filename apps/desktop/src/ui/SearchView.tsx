@@ -1,14 +1,14 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { FloatingLayer } from '@gpuix/react/floating'
 import { FILE_MANAGER, keys, MAC, MACHINE, mod } from '../platform'
-import { useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
+import { motion, useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
 import type { Chip, ItemKind, SearchHit } from '@trove/core/types'
 
-import { excerptOf, formatCount, formatDate, formatSize, hitKey, matchedBy, parseSnippet, splitMoment, whereLine } from '../format'
+import { excerptOf, formatCount, formatDate, formatSize, hitKey, matchedBy, otherMatches, parseSnippet, shortWhere, splitMoment, whereLine } from '../format'
 import { clock } from '../moments'
-import { RADIUS, TYPE, type Theme } from '../theme'
+import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { FileAction, FooterInfo } from './App'
-import { Badge, Button, ChipView, EmptyState, Footer, Hint, Keys, KindIcon, MenuItems, menuSurface, SearchGlyph, type MenuItem } from './components'
+import { Badge, Button, ChipView, EmptyState, Footer, Hint, Keys, KindIcon, MenuItems, menuSurface, SearchGlyph, Tip, type MenuItem } from './components'
 import type { SearchSession, SearchSnapshot } from './search-session'
 import type { Connection } from './use-engine'
 
@@ -20,11 +20,15 @@ const LIST_WIDTH = 330
 export const GRID_COLUMNS = 4
 const TILE = 100
 const TILE_GAP = 6
+/** The line under a tile with the file's name. */
+const TILE_NAME = 18
 const GRID_PADDING = 11
 const GRID_WIDTH = GRID_COLUMNS * TILE + (GRID_COLUMNS - 1) * TILE_GAP + 2 * GRID_PADDING
-const GRID_ROW = TILE + TILE_GAP
+const GRID_ROW = TILE + TILE_NAME + TILE_GAP
 /** The share of the results that pictures and videos must be for all of them to be shown as tiles. */
 const GRID_SHARE = 0.8
+/** How far the line under the field fills while a search is being answered: most of the panel, never all of it. */
+const SEARCHING_WIDTH = 530
 const pictured = (hit: SearchHit) => hit.kind === 'image' || hit.kind === 'video'
 /** The most of a file read for the passage beside a result. A match further in shows the engine's own snippet. */
 const PREVIEW_MAX_CHARS = 60_000
@@ -199,10 +203,10 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
   const actions: MenuItem[] = [
     { id: 'action-open', label: openAt === null ? 'Open' : `Open at ${clock(openAt)}`, keys: '↵', disabled: !chosen, run: () => onAction('open', session.selectedHit()) },
     { id: 'action-reveal', label: `Show in ${FILE_MANAGER}`, keys: keys('↵'), disabled: !chosen, run: () => onAction('reveal', session.selectedHit()) },
-    { id: 'action-copy', label: 'Copy path', keys: keys('⇧', 'C'), disabled: !chosen, run: () => onAction('copy', session.selectedHit()) },
+    { id: 'action-copy', label: 'Copy Path', keys: keys('⇧', 'C'), disabled: !chosen, run: () => onAction('copy', session.selectedHit()) },
     ...(MAC ? [{ id: 'action-quicklook', label: 'Quick Look', keys: keys('Y'), disabled: !chosen, run: () => onAction('quickLook', session.selectedHit()) }] : []),
-    ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', label: snap.showWeak ? 'Hide weaker matches' : `Show ${formatCount(snap.weaker)} weaker`, keys: keys('.'), run: () => session.toggleWeak() }] : []),
-    { id: 'action-sources', label: 'Sources and settings', keys: keys(','), run: onOpenSources },
+    ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', label: snap.showWeak ? 'Hide Weaker Matches' : `Show ${formatCount(snap.weaker)} Weaker`, keys: keys('.'), separated: true, run: () => session.toggleWeak() }] : []),
+    { id: 'action-sources', label: 'Sources and Settings', keys: keys(','), separated: true, run: onOpenSources },
   ]
   const moveMenu = (delta: number) => {
     let next = menu ?? 0
@@ -224,11 +228,12 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
       else moveMenu(key === 'down' ? 1 : -1)
     } else if (key === 'k' && cmd) setMenu(menu === null ? firstEnabled : null)
     else if (cmd && /^[1-9]$/.test(key)) {
-      // With nothing found the numbers widen the search; otherwise they open the nth result in view.
+      // With nothing found the numbers widen the search; otherwise they pick a kind, All being the first.
       const relax = relaxations[Number(key) - 1]
-      const hit = session.getSnapshot().hits[visible.current.start * per + Number(key) - 1]
+      const n = Number(key) - 1
       if (relax) relax.run()
-      else if (hit) onAction('open', hit)
+      else if (n === 0) session.setKind(null, '')
+      else if (KIND_TABS[n - 1]) session.setKind(KIND_TABS[n - 1]!.raw, KIND_TABS[n - 1]!.label)
     }
     // The field has the left and right keys for its caret, and they never come here. So among tiles down hands the
     // keys to the tiles, where the arrows go four ways (onTilesKey); the tile that is selected stays so.
@@ -286,7 +291,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
     <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'row' }}>
       <div ref={tilesRef} testId="tiles" tabIndex={grid ? 0 : undefined} onKeyDown={grid ? onTilesKey : undefined} style={{ width: grid ? GRID_WIDTH : LIST_WIDTH, flexShrink: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {idle && (
-          <div style={{ display: 'flex', alignItems: 'flex-end', height: 28, paddingLeft: 18, paddingBottom: 2, flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'flex-end', height: 28, paddingLeft: SPACE.large, paddingBottom: SPACE.hair, flexShrink: 0 }}>
             <text testId="recent" style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500 }}>Recently opened</text>
           </div>
         )}
@@ -308,7 +313,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
         >
           {grid
             ? Array.from({ length: Math.max(0, Math.min(WINDOW, lines - start)) }, (_, i) => (
-                <div key={start + i} testId={`tiles-${start + i}`} style={{ display: 'flex', flexDirection: 'row', gap: TILE_GAP, height: GRID_ROW, paddingLeft: GRID_PADDING, paddingRight: GRID_PADDING }}>
+                <div key={start + i} testId={`tiles-${start + i}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: TILE_GAP, height: GRID_ROW, paddingLeft: GRID_PADDING, paddingRight: GRID_PADDING }}>
                   {hits.slice((start + i) * per, (start + i + 1) * per).map((hit, j) => (
                     <Tile
                       key={hitKey(hit)}
@@ -443,7 +448,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
           testId="query"
           autoFocus
           value={snap.inputValue}
-          placeholder={chips.length ? '' : 'Search files, folders and drives'}
+          placeholder={chips.length ? '' : 'Search your files'}
           onChange={(e) => {
             // Typed into after a click on it: the keys are the field's again.
             if (tilesHaveKeys.current) setInTiles(false)
@@ -459,17 +464,28 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
       {/* Kinds and result meta. */}
       <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12, height: 34, paddingLeft: 12, paddingRight: 18, paddingBottom: 8, flexShrink: 0 }}>
         <div testId="kinds" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-          <KindTab t={t} id="all" label="All" active={!kindTab} onPick={() => pickKind(null)} />
-          {KIND_TABS.map((k) => (
-            <KindTab key={k.id} t={t} id={k.id} label={k.label} active={kindTab?.id === k.id} onPick={() => pickKind(k)} />
+          <KindTab t={t} id="all" label="All" keys={keys('1')} active={!kindTab} onPick={() => pickKind(null)} />
+          {KIND_TABS.map((k, i) => (
+            <KindTab key={k.id} t={t} id={k.id} label={k.label} keys={keys(String(i + 2))} active={kindTab?.id === k.id} onPick={() => pickKind(k)} />
           ))}
         </div>
-        <text testId="meta" style={{ color: t.tertiary, fontSize: TYPE.caption, flexGrow: 1, minWidth: 0, textAlign: 'right', whiteSpace: 'nowrap', textOverflow: 'ellipsis-start' }}>
-          {resultMeta(snap, conn.status?.embedder.ready ?? true)}
+        <text testId="count" style={{ color: t.tertiary, fontSize: TYPE.caption, flexGrow: 1, minWidth: 0, textAlign: 'right', whiteSpace: 'nowrap', textOverflow: 'ellipsis-start' }}>
+          {resultCount(snap, conn.status?.embedder.ready ?? true)}
         </text>
+        {/* How the search was answered and how long it took, for the checks that watch a search settle. Not on screen. */}
+        <div style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
+          <text testId="meta" style={{ color: 'transparent', fontSize: 1 }}>{resultMeta(snap, conn.status?.embedder.ready ?? true)}</text>
+        </div>
       </div>
 
-      <div style={{ height: 1, backgroundColor: t.separator, flexShrink: 0 }} />
+      {/* The line under the field is also where a search that is still being answered shows: it fills while results by meaning are on their way. */}
+      <div style={{ height: 1, backgroundColor: t.separator, flexShrink: 0 }}>
+        {!idle && (snap.loading || snap.hybridPending) && (
+          <div testId="searching" style={{ height: 1 }}>
+            <motion.div key={snap.query} initial={{ width: 0 }} animate={{ width: SEARCHING_WIDTH }} transition={{ duration: 0.9, ease: 'easeOut' }} style={{ width: 0, height: 1, backgroundColor: t.accent }} />
+          </div>
+        )}
+      </div>
       {update && !update.later && (
         <div testId="update-banner" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingLeft: 18, paddingRight: 12, flexShrink: 0, backgroundColor: t.button, borderBottomWidth: 1, borderColor: t.separator }}>
           <text testId="update-banner-text" style={{ color: t.text, fontSize: TYPE.body, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{`Trove ${update.version} is available`}</text>
@@ -508,22 +524,37 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
   )
 }
 
-function KindTab({ t, id, label, active, onPick }: { t: Theme; id: string; label: string; active: boolean; onPick: () => void }) {
+function KindTab({ t, id, label, keys: shortcut, active, onPick }: { t: Theme; id: string; label: string; keys: string; active: boolean; onPick: () => void }) {
   return (
-    <div
-      testId={`kind-${id}`}
-      role="button"
-      aria-label={label}
-      aria-selected={active}
-      onClick={onPick}
-      style={{ display: 'flex', alignItems: 'center', height: 24, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', backgroundColor: active ? t.button : undefined, hover: active ? undefined : { backgroundColor: t.hoverRow } }}
-    >
-      <text style={{ color: active ? t.text : t.secondary, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{label}</text>
-    </div>
+    <Tip t={t} label={`${label}  ${shortcut}`}>
+      <div
+        testId={`kind-${id}`}
+        role="button"
+        aria-label={label}
+        aria-selected={active}
+        onClick={onPick}
+        style={{ display: 'flex', alignItems: 'center', height: 24, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', keyboardFocusDim: false, backgroundColor: active ? t.button : undefined, hover: active ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+      >
+        <text style={{ color: active ? t.text : t.secondary, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{label}</text>
+      </div>
+    </Tip>
   )
 }
 
-/** "48 results · 12 ms · keyword + semantic". */
+/**
+ * What the panel says about a search: how many were found, and what a person would want to know about them. That
+ * results by meaning are not in yet, or could not be had, is said in plain words; how long it took is not said.
+ */
+export function resultCount(snap: SearchSnapshot, embedderReady: boolean): string {
+  if (!snap.query.trim() || snap.phase === 'none') return ''
+  const count = `${formatCount(snap.hits.length)}${snap.hits.length >= 200 ? '+' : ''} ${snap.hits.length === 1 ? 'result' : 'results'}`
+  const weaker = snap.weaker ? ` · ${formatCount(snap.weaker)} weaker (${keys('.')})` : ''
+  const dropped = snap.dropped.length ? `Nothing for ${snap.dropped.join(', ')}, searched as words · ` : ''
+  const byWords = !embedderReady ? ' · by name and words, until search by meaning is ready' : snap.phase === 'hybrid' && snap.keywordOnly ? ' · by name and words only' : ''
+  return `${dropped}${count}${weaker}${byWords}`
+}
+
+/** "48 results · 12 ms · keyword + semantic": how a search was answered, for the checks that watch one settle. */
 export function resultMeta(snap: SearchSnapshot, embedderReady: boolean): string {
   if (!snap.query.trim() || snap.phase === 'none') return snap.loading ? 'Searching' : ''
   const count = `${formatCount(snap.hits.length)}${snap.hits.length >= 200 ? '+' : ''} ${snap.hits.length === 1 ? 'result' : 'results'}`
@@ -578,45 +609,46 @@ const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen,
   const { moment } = splitMoment(hit, parseSnippet(hit.snippet).text)
   const away = !p.online ? p.volumeName : p.device?.name
   return (
-    <div
-      testId={`tile-${index}`}
-      role="option"
-      aria-selected={selected}
-      aria-label={hit.title}
-      onClick={(e) => (e.clickCount === 2 ? onOpen(hit) : onPick(index))}
-      style={{
-        position: 'relative',
-        width: TILE,
-        height: TILE,
-        flexShrink: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-        overflow: 'hidden',
-        borderRadius: RADIUS.card,
-        borderWidth: 2,
-        borderColor: selected ? (keys ? t.accent : t.tertiary) : 'transparent',
-        backgroundColor: selected ? t.selectedRow : t.button,
-        cursor: 'pointer',
-        hover: selected ? undefined : { backgroundColor: t.hoverRow },
-      }}
-    >
-      {thumb ? (
-        <img testId={`tile-picture-${index}`} src={thumb} objectFit="cover" style={{ position: 'absolute', left: 0, top: 0, width: TILE - 4, height: TILE - 4, borderRadius: RADIUS.card - 2 }} />
-      ) : (
-        <>
-          <KindIcon t={t} kind={hit.kind} dim={!p.online} />
-          <text testId={`tile-name-${index}`} style={{ color: p.online ? t.secondary : t.tertiary, fontSize: TYPE.caption, lineHeight: 14, lineClamp: 2, textAlign: 'center', paddingLeft: 6, paddingRight: 6 }}>{hit.title}</text>
-        </>
-      )}
-      {(moment || away) && (
-        <div style={{ position: 'absolute', left: 4, bottom: 4, right: 4, display: 'flex', flexDirection: 'row', gap: 4, overflow: 'hidden' }}>
-          {moment && <Badge t={t} tone="over" testId={`tile-moment-${index}`} label={moment} />}
-          {away && <Badge t={t} tone={p.online || thumb ? 'over' : 'warn'} testId={`tile-away-${index}`} label={away} />}
-        </div>
-      )}
+    <div style={{ width: TILE, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
+      <div
+        testId={`tile-${index}`}
+        role="option"
+        aria-selected={selected}
+        aria-label={hit.title}
+        onClick={(e) => (e.clickCount === 2 ? onOpen(hit) : onPick(index))}
+        style={{
+          position: 'relative',
+          width: TILE,
+          height: TILE,
+          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          borderRadius: RADIUS.card,
+          borderWidth: 2,
+          borderColor: selected ? (keys ? t.accent : t.tertiary) : 'transparent',
+          backgroundColor: selected ? t.selectedRow : t.button,
+          cursor: 'pointer',
+          hover: selected ? undefined : { backgroundColor: t.hoverRow },
+        }}
+      >
+        {thumb ? (
+          <img testId={`tile-picture-${index}`} src={thumb} objectFit="cover" style={{ position: 'absolute', left: 0, top: 0, width: TILE - 4, height: TILE - 4, borderRadius: RADIUS.card - 2 }} />
+        ) : (
+          <KindIcon t={t} kind={hit.kind} dim={!p.online} size={40} />
+        )}
+        {(moment || away) && (
+          <div style={{ position: 'absolute', left: SPACE.tight, bottom: SPACE.tight, right: SPACE.tight, display: 'flex', flexDirection: 'row', gap: SPACE.tight, overflow: 'hidden' }}>
+            {moment && <Badge t={t} tone="over" testId={`tile-moment-${index}`} label={moment} />}
+            {away && <Badge t={t} tone={p.online || thumb ? 'over' : 'warn'} testId={`tile-away-${index}`} label={away} />}
+          </div>
+        )}
+      </div>
+      {/* Every tile is named: two pictures that look alike are told apart by what they are called. */}
+      <div style={{ display: 'flex', alignItems: 'center', height: TILE_NAME, paddingLeft: SPACE.hair, paddingRight: SPACE.hair }}>
+        <text testId={`tile-name-${index}`} style={{ color: selected ? t.text : p.online ? t.secondary : t.tertiary, fontSize: TYPE.caption, minWidth: 0, flexGrow: 1, textAlign: 'center', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{hit.title}</text>
+      </div>
     </div>
   )
 })
@@ -638,7 +670,7 @@ const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf
   const { moment, words: snippet } = splitMoment(hit, text)
   const how = snippet ? null : matchedBy(hit)
   return (
-    <div style={{ height: ROW_HEIGHT, paddingTop: 1, paddingBottom: 1, paddingLeft: 8, paddingRight: 8 }}>
+    <div style={{ height: ROW_HEIGHT, paddingTop: 1, paddingBottom: 1, paddingLeft: SPACE.small, paddingRight: SPACE.small }}>
       <div
         testId={`row-${index}`}
         role="option"
@@ -649,24 +681,24 @@ const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf
           display: 'flex',
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 10,
+          gap: SPACE.medium,
           height: ROW_HEIGHT - 2,
           overflow: 'hidden',
-          paddingRight: 10,
+          paddingLeft: SPACE.small,
+          paddingRight: SPACE.medium,
           borderRadius: RADIUS.row,
+          // The row Enter acts on is said once, by its fill.
           backgroundColor: selected ? t.selectedRow : 'transparent',
           hover: selected ? undefined : { backgroundColor: t.hoverRow },
         }}
       >
-        {/* The one accent of the list: which row Enter acts on. */}
-        <div style={{ width: 3, height: 22, borderRadius: 2, flexShrink: 0, backgroundColor: selected ? t.accent : 'transparent' }} />
         {thumb ? (
           <img testId={`thumb-${index}`} src={thumb} objectFit="cover" style={{ width: 32, height: 32, borderRadius: RADIUS.row, flexShrink: 0, opacity: offline ? 0.55 : 1 }} />
         ) : (
           <KindIcon t={t} kind={hit.kind} dim={offline} />
         )}
-        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', flexGrow: 1, minWidth: 0, gap: 3 }}>
-          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', flexGrow: 1, minWidth: 0, gap: SPACE.hair + 1 }}>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.tight + 2, minWidth: 0 }}>
             <Runs text={hit.title} terms={terms} color={offline ? t.secondary : t.text} wash={t.matchWash} size={TYPE.body} weight={500} />
             {hit.loc?.page !== undefined && <Badge t={t} label={`p. ${hit.loc.page}`} />}
             {moment && <Badge t={t} testId={`moment-${index}`} label={moment} />}
@@ -678,7 +710,7 @@ const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf
           ) : how ? (
             <text testId={`how-${index}`} style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{how}</text>
           ) : (
-            <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{whereLine(hit.provenance)}</text>
+            <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{shortWhere(hit.provenance)}</text>
           )}
         </div>
       </div>
@@ -713,56 +745,74 @@ function Preview({ t, hit, whole, thumbOf, textOf }: {
   const thumb = useThumb(hit, thumbOf, true)
   const { text, terms } = parseSnippet(hit.snippet)
   const { moment, words: snippet } = splitMoment(hit, text)
-  const [more, setMore] = useState('')
+  /** The file's text, once read. */
+  const [full, setFull] = useState('')
+  const more = excerptOf(full, snippet, hit.loc?.charStart ?? 0)
   useEffect(() => {
     let live = true
     // Not for every row the selection passes on its way down the list.
-    const timer = setTimeout(() => void textOf(hit).then((full) => live && setMore(excerptOf(full, snippet, hit.loc?.charStart ?? 0))), 120)
+    const timer = setTimeout(() => void textOf(hit).then((text) => live && setFull(text)), 120)
     return () => {
       live = false
       clearTimeout(timer)
     }
   }, [hit, textOf, snippet])
   const passage = more || snippet
+  // The other places the words stand in the file, once its text is read: the file folded down to its matches.
+  const also = whole || thumb ? [] : otherMatches(full, terms, passage)
   const how = matchedBy(hit)
   const found =
     hit.loc?.page !== undefined ? `On page ${hit.loc.page}` : moment ? `At ${moment}` : passage ? (hit.snippet ? 'Matching text' : 'From the file') : null
-  const kind = hit.ext && hit.ext.length <= 5 ? hit.ext.toUpperCase() : KIND_NAME[hit.kind]
+  const kind = hit.ext && hit.ext.length <= 5 ? `${hit.ext.toUpperCase()} · ${KIND_NAME[hit.kind]}` : KIND_NAME[hit.kind]
   const where = !p.online
     ? { text: `On ${p.volumeName}, which is not connected. Connect it to open this file.`, color: t.warn }
     : p.device
       ? { text: `On ${p.device.name}. Opening it copies it to Downloads on this ${MACHINE}.`, color: t.secondary }
       : null
+  const facts: Array<{ id: string; label: string; value: string; lines?: number }> = [
+    { id: 'kind', label: 'Kind', value: `${hit.ext && hit.ext.length <= 5 && hit.ext.toUpperCase() === KIND_NAME[hit.kind] ? KIND_NAME[hit.kind] : kind} · ${formatSize(hit.size)}` },
+    { id: 'modified', label: 'Modified', value: formatDate(hit.mtime) },
+    { id: 'where', label: 'Where', value: whereLine(p), lines: 2 },
+    ...(hit.copies ? [{ id: 'copies', label: 'Copies', value: `${hit.copies} elsewhere` }] : []),
+  ]
+  const marks = terms.map((query) => ({ query, color: t.matchWash, radius: 3 }))
   return (
-    <div testId="preview" style={{ flexGrow: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 16, paddingBottom: 14, paddingLeft: 20, paddingRight: 20, overflow: 'hidden' }}>
-      {thumb && <img testId="preview-picture" src={thumb} objectFit={whole ? 'contain' : 'cover'} style={{ width: '100%', height: whole ? 170 : 150, borderRadius: RADIUS.card, flexShrink: 0, backgroundColor: whole ? t.button : undefined }} />}
-      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: 12, flexShrink: 0 }}>
-        {!thumb && <KindIcon t={t} kind={hit.kind} dim={!p.online} size={44} />}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flexGrow: 1, minWidth: 0 }}>
-          <text testId="preview-title" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, lineHeight: 20, lineClamp: 2 }}>{hit.title}</text>
-          <text style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-            {[kind, formatSize(hit.size), `modified ${formatDate(hit.mtime)}`, ...(hit.copies ? [`${hit.copies} ${hit.copies === 1 ? 'copy' : 'copies'} elsewhere`] : [])].join(' · ')}
-          </text>
-        </div>
+    <div testId="preview" style={{ flexGrow: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: SPACE.medium, paddingTop: SPACE.large, paddingBottom: SPACE.medium, paddingLeft: SPACE.large + SPACE.tight, paddingRight: SPACE.large + SPACE.tight, overflow: 'hidden' }}>
+      {thumb && <img testId="preview-picture" src={thumb} objectFit={whole ? 'contain' : 'cover'} style={{ width: '100%', height: whole ? 150 : 132, borderRadius: RADIUS.card, flexShrink: 0, backgroundColor: whole ? t.button : undefined }} />}
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, flexShrink: 0 }}>
+        {!thumb && <KindIcon t={t} kind={hit.kind} dim={!p.online} size={40} />}
+        <text testId="preview-title" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, lineHeight: 20, lineClamp: 2, flexGrow: 1, minWidth: 0 }}>{hit.title}</text>
       </div>
 
       {(found || how) && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flexGrow: 1, minHeight: 0, overflow: 'hidden' }}>
-          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight + 2, flexGrow: 1, minHeight: 0, overflow: 'hidden' }}>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0 }}>
             {found && <text style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{found}</text>}
             {how && <text style={{ color: t.tertiary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{found ? `· ${how}` : how}</text>}
           </div>
           {passage && (
-            <div testId="preview-text" highlight={terms.map((query) => ({ query, color: t.matchWash, radius: 3 }))} style={{ minWidth: 0 }}>
-              <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 19, lineClamp: thumb ? (whole ? 2 : 4) : 11 }}>{passage}</text>
+            <div testId="preview-text" highlight={marks} style={{ minWidth: 0, flexShrink: 0 }}>
+              <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 19, lineClamp: thumb ? (whole ? 1 : 3) : also.length ? 4 : 9 }}>{passage}</text>
             </div>
           )}
+          {also.length > 0 && <text style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0, marginTop: SPACE.hair }}>Also in this file</text>}
+          {also.map((text, i) => (
+            <div key={i} testId={`preview-also-${i}`} highlight={marks} style={{ minWidth: 0, flexShrink: 0 }}>
+              <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 19, lineClamp: 2 }}>{text}</text>
+            </div>
+          ))}
         </div>
       )}
       {!found && !how && <div style={{ flexGrow: 1 }} />}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flexShrink: 0, borderTopWidth: 1, borderColor: t.separator, paddingTop: 10 }}>
-        <text testId="preview-where" style={{ color: t.tertiary, fontSize: TYPE.caption, lineHeight: 16, lineClamp: 2 }}>{whereLine(p)}</text>
+      {/* What the file is, as a label and its value to a line: the same places for the same facts, whatever is selected. */}
+      <div testId="preview-facts" style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, flexShrink: 0, borderTopWidth: 1, borderColor: t.separator, paddingTop: SPACE.small + 2 }}>
+        {facts.map((f) => (
+          <div key={f.id} style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: SPACE.medium }}>
+            <text style={{ color: t.tertiary, fontSize: TYPE.caption, lineHeight: 16, width: 58, flexShrink: 0 }}>{f.label}</text>
+            <text testId={`preview-${f.id}`} style={{ color: t.secondary, fontSize: TYPE.caption, lineHeight: 16, flexGrow: 1, minWidth: 0, ...(f.lines ? { lineClamp: f.lines } : { whiteSpace: 'nowrap' as const, textOverflow: 'ellipsis' as const }) }}>{f.value}</text>
+          </div>
+        ))}
         {where && <text style={{ color: where.color, fontSize: TYPE.caption, lineHeight: 16 }}>{where.text}</text>}
       </div>
     </div>

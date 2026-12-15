@@ -11,6 +11,18 @@ the index format and settings can change in any release.
   items and a footer message fade in, and a progress bar moves instead of jumping. The panel still appears
   at once.
 - The "…" button of a row says what it opens when the pointer rests on it.
+- The pane beside the results lists what the selected file is, a label and its value to a line: kind and
+  size, when it was modified, where it is. Under the passage that found a file it shows the other places
+  the words stand in it.
+- A long place is shortened from the middle, so the drive and the folder the file is in both stay.
+- The line by the kinds says how many were found, and in plain words when results by meaning are not in.
+  How long the search took and how it was answered are no longer shown. A search still being answered
+  shows on the line under the field.
+- Cmd and a number picks a kind, Cmd+1 being All, and a kind says its keys when the pointer rests on it.
+  The numbers used to open the nth result.
+- The selected row is marked by its fill alone, matched words are washed more lightly, every tile has its
+  name under it, and the actions menu is in groups.
+- On Linux and Windows nothing dims while the field has the keys, as on a Mac.
 
 ## 0.3.14
 

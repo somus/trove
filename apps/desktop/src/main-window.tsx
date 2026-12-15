@@ -139,6 +139,7 @@ function Root() {
   )
 }
 
-render(<Root />, { title: 'Trove', appName: 'Trove', appId: 'trove', width: PANEL_WIDTH, height: PANEL_HEIGHT, resizable: false })
+// The same keys and the same look as on a Mac: Tab goes through the kinds, and nothing dims while the field has the keys.
+render(<Root />, { title: 'Trove', appName: 'Trove', appId: 'trove', width: PANEL_WIDTH, height: PANEL_HEIGHT, resizable: false, keyboardFocusDim: false, tabNavigation: false })
 process.on('SIGTERM', quit)
 process.on('SIGINT', quit)

@@ -351,15 +351,30 @@ describe('keyboard navigation and actions', () => {
     expect(m.calls.quickLook).toEqual([all[0]!.provenance.absolutePath!, all.at(-1)!.provenance.absolutePath!])
   })
 
-  it('opens the nth visible result with Cmd+digit', async () => {
+  it('Cmd and a number picks a kind, the first being All', async () => {
     const m = await setup()
-    const all = await expected(m.engine, 'contract')
-    await m.input.fill('contract')
+    const last = async () => m.engine.calls.at(-1)?.query ?? ''
+    await m.input.fill('budget')
     await until(() => m.text('meta'), settled)
-    const n = all.findIndex((h, i) => i < 9 && h.provenance.online)
-    await m.input.press(`cmd-${n + 1}`)
-    await until(async () => m.calls.open.length, (c) => c === 1)
-    expect(m.calls.open).toEqual([all[n]!.provenance.absolutePath!])
+    await m.input.press('cmd-2')
+    await until(last, (q) => q === 'pdf budget')
+    await m.input.press('cmd-4')
+    await until(last, (q) => q === 'image budget')
+    await m.input.press('cmd-1')
+    await until(last, (q) => q === 'budget')
+    expect(m.calls.open).toEqual([])
+  })
+
+  it('says how many were found in plain words, and shows a search that is still being answered', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 600 } })
+    const m = await setup({ engine })
+    await m.input.fill('invoice')
+    await until(() => m.exists('searching'), Boolean)
+    await until(() => m.text('meta'), (s) => s.includes('keyword + semantic'))
+    expect(await m.exists('searching')).toBe(false)
+    const count = await m.text('count')
+    expect(count).toMatch(/^\d+\+? results?/)
+    expect(count).not.toMatch(/ ms|keyword|semantic/)
   })
 
   it('Escape clears the query first, then hides the panel', async () => {
@@ -523,6 +538,8 @@ describe('the selected result at length', () => {
     await m.input.press('down')
     await until(() => m.text('preview-title'), (s) => s === hits[1]!.title)
     expect(await m.text('preview-where')).toContain('Macintosh HD › Documents')
+    expect(await m.text('preview-kind')).toMatch(/· [\d.,]+ (bytes|KB|MB|GB)$/)
+    expect(await m.text('preview-modified')).toMatch(/\d{4}$/)
     const { text } = await m.engine.getItemText({ itemId: hits[1]!.itemId })
     await until(() => m.text('preview-text'), (s) => s.includes(text.slice(0, 40).trim()))
   })
