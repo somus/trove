@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { usualFolders } from './folders'
-import { excerptOf, formatSize, givenDetail, givenLine, parseSnippet, splitMoment, statusLine, whereLine } from './format'
+import { excerptOf, formatSize, givenDetail, givenLine, otherMatches, parseSnippet, shortWhere, splitMoment, statusLine, whereLine } from './format'
 import { mergeStable, SearchSession } from './ui/search-session'
 import { FakeEngine } from './dev/fake-engine'
 import { FIXED_NOW, sleep } from './testing/harness'
@@ -57,6 +57,27 @@ describe('format', () => {
     // A snippet that is not in the text as written falls back to where the engine says the passage starts.
     expect(excerptOf('Opening remarks. The budget was approved.', 'not in the text', 17)).toBe('… The budget was approved.')
     expect(excerptOf('  ', 'anything', 0)).toBe('')
+  })
+
+  it('shortens a long place from the middle, and folds a file down to the other places its words stand', () => {
+    const p = { sourceId: 1, sourceName: 'Projects', volumeUuid: 'v', volumeName: 'Work SSD', online: true, folder: 'Acme/Contracts', absolutePath: '/x' }
+    expect(shortWhere(p)).toBe('Work SSD › Projects › Acme › Contracts')
+    const deep = { ...p, folder: 'Clients/Acme Holdings/2026/Legal/Contracts/Signed' }
+    expect(shortWhere(deep)).toBe('Work SSD › … › Legal › Contracts › Signed')
+    expect(shortWhere(deep).length).toBeLessThanOrEqual(44)
+    // What cannot fit keeps where it starts and the folder the file is in.
+    expect(shortWhere({ ...p, folder: `a/b/${'x'.repeat(60)}` })).toBe(`Work SSD › … › ${'x'.repeat(60)}`)
+
+    const filler = 'Nothing of note is said in this stretch of the file. '.repeat(12)
+    const text = `The budget was approved in March. ${filler}A second budget followed in June. ${filler}The last budget closed the year.`
+    const first = excerptOf(text, 'The budget was approved', 0).slice(0, 60)
+    const also = otherMatches(text, ['budget'], first)
+    expect(also).toHaveLength(2)
+    expect(also[0]).toContain('A second budget followed in June.')
+    expect(also[1]).toContain('The last budget closed the year.')
+    expect(also.every((a) => !a.includes('approved in March'))).toBe(true)
+    expect(otherMatches(text, [], first)).toEqual([])
+    expect(otherMatches('The budget was approved.', ['budget'], 'The budget was approved.')).toEqual([])
   })
 })
 

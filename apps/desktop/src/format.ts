@@ -68,6 +68,20 @@ export function whereLine(p: Provenance): string {
   return parts.join(' › ')
 }
 
+/**
+ * The same, kept to about `max` characters by leaving out the middle: where it starts and the folder the file is in
+ * are what tell two places apart, and the folders between them are what can go.
+ */
+export function shortWhere(p: Provenance, max = 44): string {
+  const parts = whereLine(p).split(' › ')
+  if (parts.join(' › ').length <= max || parts.length < 4) return parts.join(' › ')
+  for (let keep = parts.length - 2; keep >= 1; keep--) {
+    const short = [parts[0]!, '…', ...parts.slice(parts.length - keep)].join(' › ')
+    if (short.length <= max || keep === 1) return short
+  }
+  return parts.join(' › ')
+}
+
 /** "2.4 MB". */
 export function formatSize(bytes: number): string {
   const units = ['bytes', 'KB', 'MB', 'GB', 'TB']
@@ -95,6 +109,42 @@ export function excerptOf(text: string, snippet: string, charStart: number): str
   while (from > 0 && from < text.length && /\S/.test(text[from - 1]!) && found < 0) from++
   const cut = text.slice(from, from + EXCERPT_CHARS).replace(/\s+/g, ' ').trim()
   return `${from > 0 ? '… ' : ''}${cut}${from + EXCERPT_CHARS < text.length ? ' …' : ''}`
+}
+
+const ALSO_CHARS = 200
+/**
+ * The other places in a file's `text` where the words of the query stand, as short passages: the file folded down
+ * to its matches. `first` is the passage already shown, which these do not repeat. At most `max`, in the order of
+ * the file.
+ */
+export function otherMatches(text: string, terms: string[], first: string, max = 2): string[] {
+  const words = terms.map((w) => w.toLowerCase()).filter((w) => w.length > 1)
+  if (!words.length || !text.trim()) return []
+  const low = text.toLowerCase()
+  const shown = first.replace(/^[…\s]+|[…\s]+$/g, '')
+  const at = shown ? text.replace(/\s+/g, ' ').indexOf(shown.slice(0, 32)) : -1
+  // Where the first passage lies, as near as a text with its spaces folded can say: matches inside it are skipped.
+  const taken: Array<[number, number]> = at >= 0 ? [[at - ALSO_CHARS, at + first.length + ALSO_CHARS]] : []
+  const out: string[] = []
+  for (let from = 0; out.length < max; ) {
+    let next = -1
+    for (const w of words) {
+      const i = low.indexOf(w, from)
+      if (i >= 0 && (next < 0 || i < next)) next = i
+    }
+    if (next < 0) break
+    from = next + 1
+    if (taken.some(([a, b]) => next >= a && next < b)) continue
+    let start = Math.max(0, next - 60)
+    let end = Math.min(text.length, next + ALSO_CHARS - 60)
+    // Not from the middle of a word, at either end.
+    while (start > 0 && /\S/.test(text[start - 1]!)) start++
+    while (end < text.length && end > next && /\S/.test(text[end]!)) end--
+    out.push(`${start > 0 ? '… ' : ''}${text.slice(start, end).replace(/\s+/g, ' ').trim()}${end < text.length ? ' …' : ''}`)
+    taken.push([next - ALSO_CHARS, next + ALSO_CHARS])
+    from = next + ALSO_CHARS
+  }
+  return out
 }
 
 /** One line for the status strip, from the latest status event. */
