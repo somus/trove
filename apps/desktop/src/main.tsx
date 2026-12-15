@@ -155,6 +155,10 @@ function onHelperEvent(e: HelperEvent) {
 }
 
 const iconOf = (ext: string) => helper.icon(ext)
+const onTiles = (tiles: number) => {
+  settings.tiles = tiles
+  saveSettings(settings)
+}
 
 async function chooseFolder(): Promise<string | null> {
   // runModal puts the open panel below the status window level, so step aside.
@@ -246,6 +250,8 @@ function Root() {
       onDismiss={hide}
       chooseFolder={chooseFolder}
       iconOf={iconOf}
+      tiles={settings.tiles}
+      onTiles={onTiles}
       pauseToggle={s.pauseToggle}
       onPausedChange={onPausedChange}
       hotkey={s.hotkey}

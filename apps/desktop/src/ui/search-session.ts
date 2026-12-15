@@ -21,6 +21,8 @@ const KEYWORD_DELAY_MS = 30
 export const HYBRID_DELAY_MS = 220
 const RESULT_LIMIT = 200
 const RECENT_LIMIT = 12
+/** More than a line of the panel holds: the line is cut where it ends. */
+const SEARCHES_LIMIT = 6
 
 /**
  * Stand-in value for an empty field while chips exist. GPUIX's <input> consumes
@@ -41,6 +43,8 @@ export type SearchSnapshot = {
   inputValue: string
   /** The results of the query, or the files opened most recently while there is no query. */
   hits: SearchHit[]
+  /** The searches a result was opened from most recently, newest first: offered while there is no query. */
+  searches: string[]
   /** Results well below the best one, hidden until showWeak. */
   weaker: number
   showWeak: boolean
@@ -118,6 +122,7 @@ export class SearchSession {
     query: '',
     inputValue: '',
     hits: [],
+    searches: [],
     weaker: 0,
     showWeak: false,
     selected: 0,
@@ -162,9 +167,10 @@ export class SearchSession {
     this.loadRecent()
   }
 
-  /** Reads the files opened most recently again: when the panel is summoned, and after one is opened. */
+  /** Reads the files opened most recently again, and the searches they were opened from: when the panel is summoned, and after one is opened. */
   loadRecent() {
     const engine = this.engine
+    engine?.recentSearches({ limit: SEARCHES_LIMIT }).then((searches) => engine === this.engine && this.set({ searches }), () => {})
     engine?.recentOpens({ limit: RECENT_LIMIT }).then(
       (recent) => {
         if (engine !== this.engine) return
@@ -173,6 +179,12 @@ export class SearchSession {
       },
       () => {},
     )
+  }
+
+  /** Forgets what was opened and the searches it was opened from. */
+  forget() {
+    const engine = this.engine
+    engine?.history({ clear: true }).then(() => engine === this.engine && this.loadRecent(), () => {})
   }
 
   /** Replaces the whole query, as typing it would: an example the user picked. */

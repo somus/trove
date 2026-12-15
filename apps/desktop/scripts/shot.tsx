@@ -179,6 +179,29 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
 }
+// Larger tiles, three to a line, and the actions that choose their size.
+scenes.push({
+  name: 'grid-large-dark',
+  appearance: 'dark',
+  run: async (m) => {
+    await typeAndSettle(m, 'image ')
+    await until(() => m.exists('tile-0'), Boolean)
+    await m.input.press('cmd-=')
+    await m.input.press('cmd-k')
+    await until(() => m.exists('action-larger'), Boolean)
+    await sleep(300)
+  },
+})
+scenes.push({
+  name: 'grid-small-light',
+  appearance: 'light',
+  run: async (m) => {
+    await typeAndSettle(m, 'image ')
+    await until(() => m.exists('tile-0'), Boolean)
+    await m.input.press('cmd--')
+    await sleep(300)
+  },
+})
 scenes.push({
   name: 'grid-videos-dark',
   appearance: 'dark',

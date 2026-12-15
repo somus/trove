@@ -167,6 +167,23 @@ describe('tiles', () => {
     await shown(1)
   })
 
+  it('Cmd and plus makes the tiles larger, fewer to a line, and the number chosen is kept', async () => {
+    const m = await setup({ tiles: 5 })
+    await m.input.fill('image ')
+    await until(() => m.exists('tile-0'), Boolean)
+    // Five to a line, as was chosen before.
+    expect(await m.app.getByTestId('tiles-0').getByTestId('tile-4').count()).toBe(1)
+    await m.input.press('cmd-=')
+    await until(() => m.app.getByTestId('tiles-1').getByTestId('tile-4').count(), (n) => n === 1)
+    await m.input.press('cmd-=')
+    await until(() => m.app.getByTestId('tiles-1').getByTestId('tile-3').count(), (n) => n === 1)
+    // Three is the fewest: once more changes nothing.
+    await m.input.press('cmd-=')
+    await m.input.press('cmd--')
+    await until(() => m.app.getByTestId('tiles-1').getByTestId('tile-4').count(), (n) => n === 1)
+    expect(m.calls.tiles).toEqual([4, 3, 4])
+  })
+
   it('among tiles one far down is brought into view and opened, and what is typed goes on in the field', async () => {
     const m = await setup()
     const hits = await expected(m.engine, 'image ')
@@ -595,6 +612,37 @@ describe('with nothing typed', () => {
     await until(async () => m.calls.open.length, (n) => n === 1)
     expect(m.calls.open).toEqual([hits[2]!.provenance.absolutePath!])
     expect((await m.engine.history({})).opens).toBe(2)
+  })
+
+  it('offers the searches results were opened from, goes back through them with the up key, and forgets them', async () => {
+    const m = await setup()
+    const hits = await expected(m.engine, 'budget in Documents')
+    await m.engine.recordOpen({ query: 'harbour', itemId: hits[1]!.itemId, rank: 2 })
+    await m.engine.recordOpen({ query: 'budget', itemId: hits[0]!.itemId, rank: 1 })
+    await m.setView('sources')
+    await m.setView('search')
+    await m.input.fill('b')
+    await m.input.fill('')
+    await until(() => m.exists('search-1'), Boolean)
+    expect([await m.text('search-0'), await m.text('search-1')]).toEqual(['budget', 'harbour'])
+    // A click searches for it.
+    await m.app.getByTestId('search-1').click()
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'harbour')
+    // With nothing typed, up puts the last search into the field, and up again the one before it.
+    await m.input.fill('')
+    await until(() => m.exists('recent'), Boolean)
+    await m.input.press('up')
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'budget')
+    await until(() => m.text('meta'), settled)
+    await m.input.press('up')
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'harbour')
+    // Clear forgets the searches and the files.
+    await m.input.fill('')
+    await until(() => m.exists('recent-clear'), Boolean)
+    await m.app.getByTestId('recent-clear').click()
+    await until(() => m.exists('idle'), Boolean)
+    expect(await m.exists('searches')).toBe(false)
+    expect((await m.engine.history({})).opens).toBe(0)
   })
 
   it('offers searches to try while nothing was opened yet', async () => {

@@ -16,16 +16,18 @@ describe('desktop settings', () => {
   it('writes desktop.json 0600 in a 0700 data dir, also when the dir already existed with a looser mode', () => {
     const fresh = join(base, 'fresh')
     process.env.TROVE_DATA_DIR = fresh
-    saveSettings({ hotkey: 2, setupDone: true })
+    saveSettings({ hotkey: 2, setupDone: true, tiles: 5 })
     expect(statSync(fresh).mode & 0o777).toBe(0o700)
     expect(statSync(join(fresh, 'desktop.json')).mode & 0o777).toBe(0o600)
-    expect(loadSettings()).toEqual({ hotkey: 2, setupDone: true })
+    expect(loadSettings()).toEqual({ hotkey: 2, setupDone: true, tiles: 5 })
 
     const loose = join(base, 'loose')
     mkdirSync(loose)
     chmodSync(loose, 0o755)
     process.env.TROVE_DATA_DIR = loose
-    saveSettings({ hotkey: 1, setupDone: false })
+    saveSettings({ hotkey: 1, setupDone: false, tiles: 9 })
+    // A number of tiles the grid cannot show is read as the usual one.
+    expect(loadSettings().tiles).toBe(4)
     expect(statSync(loose).mode & 0o777).toBe(0o700)
     expect(statSync(join(loose, 'desktop.json')).mode & 0o777).toBe(0o600)
   })

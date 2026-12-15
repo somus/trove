@@ -50,6 +50,8 @@ through the same path as the hotkey.
 | Cmd+Shift+C | Copy the path. Cmd+C stays with the text field: GPUIX's input consumes it |
 | Cmd+Y | Quick Look (`qlmanage -p`) |
 | Up, Down, Page Up, Page Down | Move the selection. Among tiles, Down is the next one and Up the one before, and a page is three lines |
+| Up, at the top of the list | With nothing typed, the last search a result was opened from; again, the one before it |
+| Cmd+Plus, Cmd+Minus | Among tiles: larger tiles, three to a line at the fewest, or smaller, five at the most. The number is kept |
 | Cmd+1 to Cmd+6 | Pick a kind: All, PDFs, Documents, Pictures, Recordings, Videos; with nothing found, Cmd+1 to Cmd+9 run the nth way to widen the search |
 | Tab, Shift+Tab | Go through the kinds under the field: All, PDFs, Documents, Pictures, Recordings, Videos |
 | Cmd+K | The actions menu for the selected result; arrows move in it, Enter runs, Escape closes |

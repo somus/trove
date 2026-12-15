@@ -327,6 +327,11 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     recentOpens(limit) {
       return db.query('select item_id itemId, max(at) at from opens group by item_id order by at desc, itemId desc limit ?').all(limit) as Array<{ itemId: number; at: number }>
     },
+    recentQueries(limit) {
+      // With max() beside it, a bare column is taken from the row that holds the maximum: the query as last typed.
+      const rows = db.query("select trim(query) query, max(id) last from opens where trim(query) <> '' group by lower(trim(query)) order by last desc limit ?").all(limit) as Array<{ query: string }>
+      return rows.map((r) => r.query)
+    },
     openCount() {
       return (db.query('select count(*) n from opens').get() as { n: number }).n
     },

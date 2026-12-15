@@ -695,12 +695,18 @@ describe('engine', () => {
     const recent = await engine.recentOpens({})
     expect(recent.map((h) => h.itemId).sort()).toEqual([before[0]!.itemId, last.itemId].sort())
     expect(recent[0]).toMatchObject({ title: expect.any(String), snippet: '', provenance: { online: true } })
+    // So are the searches they were opened from, each once whatever its case, as it was last typed.
+    await engine.recordOpen({ query: ' Rental ', itemId: before[0]!.itemId, rank: 2 })
+    expect(await engine.recentSearches({})).toEqual(['Rental', 'rental agreement'])
+    expect(await engine.recentSearches({ limit: 1 })).toEqual(['Rental'])
     await engine.history({ clear: true })
+    expect(await engine.recentSearches({})).toEqual([])
     await engine.recordOpen({ query: 'rental agreement', itemId: last.itemId, rank: 3 })
 
     // Off: nothing is recorded, listed or ranked by it; clear forgets what was.
     expect(await engine.history({ enabled: false })).toEqual({ enabled: false, opens: 1 })
     expect(await engine.recentOpens({})).toEqual([])
+    expect(await engine.recentSearches({})).toEqual([])
     await engine.recordOpen({ query: 'rental agreement', itemId: before[0]!.itemId, rank: 1 })
     expect((await find('rental agreement', true)).map((h) => h.itemId)).toEqual(before.map((h) => h.itemId))
     expect(await engine.history({ enabled: true, clear: true })).toEqual({ enabled: true, opens: 0 })

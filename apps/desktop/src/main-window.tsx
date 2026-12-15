@@ -109,7 +109,19 @@ async function chooseFolder(): Promise<string | null> {
 
 const settings = loadSettings()
 /** Absent once setup was finished or skipped. */
-const setup = settings.setupDone ? undefined : { folders: usualFolders(), onDone: () => saveSettings({ ...settings, setupDone: true }) }
+const setup = settings.setupDone
+  ? undefined
+  : {
+      folders: usualFolders(),
+      onDone: () => {
+        settings.setupDone = true
+        saveSettings(settings)
+      },
+    }
+const onTiles = (tiles: number) => {
+  settings.tiles = tiles
+  saveSettings(settings)
+}
 
 let view: View = 'search'
 const listeners = new Set<() => void>()
@@ -133,6 +145,8 @@ function Root() {
       onViewChange={setView}
       onDismiss={quit}
       chooseFolder={chooseFolder}
+      tiles={settings.tiles}
+      onTiles={onTiles}
       setup={setup}
       hotkey={{ label: WINDOWS ? 'Ctrl+Shift+Space, set in the properties of the Trove shortcut in the Start menu' : 'Bind a key to "trove-app --toggle" in your keyboard settings', registered: true }}
     />
