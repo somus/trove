@@ -110,7 +110,7 @@ export function ChipView({ t, label, onRemove, testId }: { t: Theme; label: stri
 /** The keys of a shortcut, as a key cap. */
 export function Keys({ t, keys }: { t: Theme; keys: string }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 18, minWidth: 18, paddingLeft: 5, paddingRight: 5, borderRadius: RADIUS.badge, backgroundColor: t.chip, flexShrink: 0 }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 18, minWidth: 18, paddingLeft: SPACE.tight, paddingRight: SPACE.tight, borderRadius: RADIUS.badge, backgroundColor: t.chip, flexShrink: 0 }}>
       <text style={{ color: t.secondary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{keys}</text>
     </div>
   )
@@ -124,7 +124,7 @@ export function Hint({ t, keys, label, onClick, testId }: { t: Theme; keys: stri
       role={onClick ? 'button' : undefined}
       aria-label={onClick ? label : undefined}
       onClick={onClick}
-      style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.tight + 2, flexShrink: 0, cursor: onClick ? 'pointer' : 'default', active: onClick ? { opacity: 0.6 } : undefined }}
+      style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0, cursor: onClick ? 'pointer' : 'default', active: onClick ? { opacity: 0.6 } : undefined }}
     >
       <text style={{ color: t.secondary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{label}</text>
       <Keys t={t} keys={keys} />
@@ -141,8 +141,8 @@ export function Badge({ t, label, tone = 'neutral', testId }: { t: Theme; label:
         display: 'flex',
         alignItems: 'center',
         height: 17,
-        paddingLeft: 5,
-        paddingRight: 5,
+        paddingLeft: SPACE.tight,
+        paddingRight: SPACE.tight,
         borderRadius: RADIUS.badge,
         flexShrink: 0,
         backgroundColor: tone === 'warn' ? t.warnWash : tone === 'over' ? 'rgba(0, 0, 0, 0.6)' : t.chip,
@@ -277,7 +277,7 @@ export function Segmented<V extends string>({ t, value, options, onChange, testI
 }) {
   const stops = useContext(TabStops)
   return (
-    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 2, height: 26, padding: 2, borderRadius: RADIUS.control + 1, backgroundColor: t.chip, flexShrink: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.hair, height: 26, padding: SPACE.hair, borderRadius: RADIUS.control + 1, backgroundColor: t.chip, flexShrink: 0 }}>
       {options.map((o) => (
         <div
           key={o.value}
@@ -286,7 +286,7 @@ export function Segmented<V extends string>({ t, value, options, onChange, testI
           aria-label={o.label}
           aria-selected={o.value === value}
           {...press(stops, () => o.value !== value && onChange(o.value))}
-          style={{ ...ring(stops, t), display: 'flex', alignItems: 'center', height: 22, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control - 1, cursor: 'pointer', backgroundColor: o.value === value ? t.buttonHover : undefined, hover: o.value === value ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+          style={{ ...ring(stops, t), display: 'flex', alignItems: 'center', height: 22, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control - 1, cursor: 'pointer', backgroundColor: o.value === value ? t.buttonHover : undefined, hover: o.value === value ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
         >
           <text style={{ color: o.value === value ? t.text : t.secondary, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{o.label}</text>
         </div>
@@ -299,7 +299,7 @@ export function Segmented<V extends string>({ t, value, options, onChange, testI
 export function StatusDot({ t, tone, label, testId }: { t: Theme; tone: 'ok' | 'busy' | 'warn' | 'error' | 'idle'; label: string; testId?: string }) {
   const color = { ok: t.ok, busy: t.accent, warn: t.warn, error: t.danger, idle: t.tertiary }[tone]
   return (
-    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0 }}>
       <div style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color, flexShrink: 0 }} />
       <text testId={testId} style={{ color: tone === 'warn' ? t.warn : tone === 'error' ? t.danger : t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{label}</text>
     </div>
@@ -323,7 +323,7 @@ export function Card({ t, children, testId }: { t: Theme; children: ReactNode; t
   return (
     <div style={{ width: '100%', paddingLeft: SPACE.small, paddingRight: SPACE.small }}>
       <div testId={testId} style={{ display: 'flex', flexDirection: 'column' }}>
-        {rows.flatMap((row, i) => (i ? [<div key={`line-${i}`} style={{ height: 1, marginLeft: 14, backgroundColor: t.separator, flexShrink: 0 }} />, row] : [row]))}
+        {rows.flatMap((row, i) => (i ? [<div key={`line-${i}`} style={{ height: 1, marginLeft: SPACE.medium, backgroundColor: t.separator, flexShrink: 0 }} />, row] : [row]))}
       </div>
     </div>
   )
@@ -344,8 +344,8 @@ export function SettingRow({ t, title, detail, detailTestId, titleTestId, testId
   children?: ReactNode
 }) {
   return (
-    <div testId={testId} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingTop: 8, paddingBottom: 8, paddingLeft: indent ? 34 : 14, paddingRight: 12 }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flexGrow: 1, minWidth: 0 }}>
+    <div testId={testId} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 44, paddingTop: SPACE.small, paddingBottom: SPACE.small, paddingLeft: indent ? SPACE.wide + SPACE.medium : SPACE.medium, paddingRight: SPACE.medium }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.hair, flexGrow: 1, minWidth: 0 }}>
         <text testId={titleTestId} style={{ color: dim ? t.secondary : t.text, fontSize: TYPE.body, fontWeight: 500 }}>{title}</text>
         {detail && <text testId={detailTestId} style={{ color: dim ? t.tertiary : t.secondary, fontSize: TYPE.small, lineHeight: 17 }}>{detail}</text>}
       </div>
@@ -357,7 +357,7 @@ export function SettingRow({ t, title, detail, detailTestId, titleTestId, testId
 /** What a card or a group of rows is, above it: a name, and a sentence where the name is not enough. */
 export function SectionTitle({ t, title, detail }: { t: Theme; title: string; detail?: string }) {
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: 40, paddingBottom: 6, paddingLeft: SPACE.small + 14, paddingRight: 20 }}>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: SPACE.small, height: 40, paddingBottom: SPACE.small, paddingLeft: SPACE.small + SPACE.medium, paddingRight: SPACE.large }}>
       <text style={{ color: t.secondary, fontSize: TYPE.small, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>{title}</text>
       {detail && <text style={{ color: t.tertiary, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{detail}</text>}
     </div>
@@ -440,7 +440,7 @@ export function Footer({ t, text, tone, busy, children }: { t: Theme; text: stri
   const mark = busy ? null : tone === 'info' ? { svg: DONE_SVG, color: t.ok } : tone === 'warn' ? { svg: ALERT_SVG, color: t.warn } : tone === 'error' ? { svg: FAILED_SVG, color: t.danger } : null
   return (
     <div style={{ borderTopWidth: 1, borderColor: t.separator, display: 'flex', flexDirection: 'row', alignItems: 'center', height: 36, paddingLeft: SPACE.large, paddingRight: SPACE.medium, gap: SPACE.large, flexShrink: 0 }}>
-      <motion.div key={tone === 'status' ? 'status' : text} initial={tone === 'status' ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: MOTION.settle, ease: 'easeOut' }} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small - 1, flexGrow: 1, minWidth: 0 }}>
+      <motion.div key={tone === 'status' ? 'status' : text} initial={tone === 'status' ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: MOTION.settle, ease: 'easeOut' }} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexGrow: 1, minWidth: 0 }}>
         {busy && <div style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.accent, flexShrink: 0 }} />}
         {mark && <svg testId={`notice-${tone}`} source={mark.svg} style={{ width: 13, height: 13, color: mark.color, flexShrink: 0 }} />}
         <text testId="status" style={{ color, fontSize: TYPE.caption, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
@@ -462,11 +462,11 @@ export function EmptyState({ t, title, body, action, testId, children }: {
   children?: ReactNode
 }) {
   return (
-    <div testId={testId} style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, paddingLeft: 40, paddingRight: 40 }}>
+    <div testId={testId} style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: SPACE.small, paddingLeft: SPACE.wide + SPACE.large, paddingRight: SPACE.wide + SPACE.large }}>
       <text style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600 }}>{title}</text>
       {body && <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 18, textAlign: 'center' }}>{body}</text>}
       {action && (
-        <div style={{ marginTop: 10 }}>
+        <div style={{ marginTop: SPACE.medium }}>
           <Button t={t} tone="primary" label={action.label} onClick={action.onClick} testId="empty-action" />
         </div>
       )}

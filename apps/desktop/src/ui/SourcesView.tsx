@@ -30,6 +30,8 @@ type Props = {
   onPane?: (pane: Pane) => void
 }
 
+/** How far a pane's words stand from its sides: where a row of a card puts them, so the heading lines up with the rows. */
+const EDGE = SPACE.small + SPACE.medium
 export const PANES = ['sources', 'contexts', 'indexing', 'exclusions', 'devices', 'general'] as const
 export type Pane = (typeof PANES)[number]
 const PANE_LABEL = { sources: 'Sources', contexts: 'Contexts', indexing: 'Indexing', exclusions: 'Exclusions', devices: 'Devices', general: 'General' } as const
@@ -234,10 +236,10 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
 
   const sourceName = (id: number) => sources.find((s) => s.source.id === id)?.source.name ?? 'Removed source'
 
-  const list = { flexGrow: 1, minHeight: 0, paddingTop: 2, paddingBottom: 14, scrollbarColor: t.scrollbar, scrollbarWidth: 5 } as const
+  const list = { flexGrow: 1, minHeight: 0, paddingTop: SPACE.hair, paddingBottom: SPACE.medium, scrollbarColor: t.scrollbar, scrollbarWidth: 5 } as const
   const sub = { color: t.secondary, fontSize: TYPE.small, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' } as const
   const why = { color: t.tertiary, fontSize: TYPE.caption, whiteSpace: 'nowrap', flexShrink: 0 } as const
-  const subRow = { display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 30, paddingLeft: 42, paddingRight: 12 } as const
+  const subRow = { display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 30, paddingLeft: SPACE.wide + SPACE.large, paddingRight: SPACE.medium } as const
 
   /** What is listed under a source: the files it could not read, then what it leaves out and its own exclusions. */
   const under = (s: SourceStatus) => {
@@ -264,7 +266,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
         <Button t={t} testId={`own-add-${id}`} label="Add Copied" onClick={() => void addOwnPatterns(s)} />
       </div>,
       ...own.map((p) => (
-        <div key={`own-${p}`} style={{ ...subRow, minHeight: 32, paddingLeft: 56 }}>
+        <div key={`own-${p}`} style={{ ...subRow, minHeight: 32, paddingLeft: SPACE.wide + SPACE.large + SPACE.medium }}>
           <text style={sub}>{p}</text>
           <Button t={t} testId={`own-remove-${id}-${p}`} label="Remove" onClick={() => setOwnPatterns(s, own.filter((x) => x !== p), `Removed ${p}.`)} />
         </div>
@@ -290,7 +292,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
 
   /** What a pane is, above it, with what it offers to do. */
   const heading = (title: string, detail?: string, actions?: ReactNode) => (
-    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 54, paddingTop: 6, paddingLeft: SPACE.wide - 4, paddingRight: SPACE.large, flexShrink: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 54, paddingTop: SPACE.small, paddingLeft: EDGE, paddingRight: EDGE, flexShrink: 0 }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.hair, flexGrow: 1, minWidth: 0 }}>
         <text testId="pane-title" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, whiteSpace: 'nowrap' }}>{title}</text>
         {detail && <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{detail}</text>}
@@ -315,9 +317,9 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
           <virtual-list style={list}>
           {/* Each is asked once, pictures first: answering either way writes the setting, and the question is not put again. */}
           {engine && indexing.settings && offer && (
-            <div style={{ width: '100%', paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>
-              <div testId={`${offer.key}-offer`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 10, paddingBottom: 10, paddingLeft: 14, paddingRight: 12, borderRadius: RADIUS.card, backgroundColor: t.accentWash }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flexGrow: 1, minWidth: 0 }}>
+            <div style={{ width: '100%', paddingLeft: EDGE, paddingRight: EDGE, paddingBottom: SPACE.medium }}>
+              <div testId={`${offer.key}-offer`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, paddingTop: SPACE.medium, paddingBottom: SPACE.medium, paddingLeft: SPACE.medium, paddingRight: SPACE.medium, borderRadius: RADIUS.card, backgroundColor: t.accentWash }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, flexGrow: 1, minWidth: 0 }}>
                   <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 600 }}>{offer.title}</text>
                   <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 17 }}>{`${offer.body} Nothing leaves this ${MACHINE}. You can change this in Settings.`}</text>
                 </div>
@@ -387,7 +389,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
           <SectionTitle t={t} title="New context" detail={sources.length ? undefined : 'Add a source first.'} />
           {sources.length > 0 && (
             <Card t={t}>
-              <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minHeight: 44, paddingLeft: 14, paddingRight: 12 }}>
+              <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minHeight: 44, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
                 <div style={{ flexGrow: 1, minWidth: 0, height: 26, borderRadius: RADIUS.control, backgroundColor: t.raised, borderWidth: 1, borderColor: t.border, display: 'flex', alignItems: 'center', paddingLeft: SPACE.small, paddingRight: SPACE.small }}>
                   <input
                     testId="context-name"
@@ -402,7 +404,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                 <Button t={t} testId="create-context" tone={picked.length && contextName.trim() ? 'primary' : 'plain'} label="Create" onClick={createContext} disabled={!picked.length || !contextName.trim()} />
               </div>
               {sources.map((s) => (
-                <div key={s.source.id} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 36, paddingLeft: 14, paddingRight: 12 }}>
+                <div key={s.source.id} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 36, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
                   <Checkbox t={t} checked={picked.includes(s.source.id)} onToggle={() => setPicked((ids) => (ids.includes(s.source.id) ? ids.filter((x) => x !== s.source.id) : [...ids, s.source.id]))} testId={`pick-${s.source.id}`} label={`Include ${s.source.name} in the new context`} />
                   <text style={{ color: t.text, fontSize: TYPE.body, whiteSpace: 'nowrap', flexShrink: 0 }}>{s.source.name}</text>
                   <text style={{ color: t.tertiary, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{sourceLocation(s)}</text>
@@ -411,7 +413,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
             </Card>
           )}
           {sources.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', minHeight: 30, paddingLeft: SPACE.wide + 6, paddingRight: SPACE.wide }}>
+            <div style={{ display: 'flex', alignItems: 'center', minHeight: 30, paddingLeft: SPACE.wide, paddingRight: SPACE.wide }}>
               <text testId="context-hint" style={{ color: t.tertiary, fontSize: TYPE.small }}>
                 {picked.length ? `${picked.length} ${picked.length === 1 ? 'source' : 'sources'} ticked. Name the group and create it.` : 'Tick the sources the context groups.'}
               </text>
@@ -544,7 +546,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'row' }}>
         <div style={{ width: SIDEBAR_WIDTH, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: SPACE.hair, paddingTop: SPACE.medium, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRightWidth: 1, borderColor: t.separator }}>
           {/* The field has the keys as a pane opens: what is typed finds a setting, the arrows go through the panes, and Tab goes on to the pane's controls. */}
-          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.tight + 2, height: 28, marginBottom: SPACE.small, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.raised, borderWidth: 1, borderColor: t.border, flexShrink: 0 }}>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 28, marginBottom: SPACE.small, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.raised, borderWidth: 1, borderColor: t.border, flexShrink: 0 }}>
             <svg source={FIND_SVG} style={{ width: 13, height: 13, color: t.tertiary, flexShrink: 0 }} />
             <input
               key={tab}
@@ -568,7 +570,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                 aria-label={PANE_LABEL[id]}
                 aria-selected={tab === id}
                 onClick={() => setTab(id)}
-                style={{ display: 'flex', alignItems: 'center', height: 30, paddingLeft: SPACE.small + 2, paddingRight: SPACE.small, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', keyboardFocusDim: false, backgroundColor: tab === id ? t.button : undefined, hover: tab === id ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+                style={{ display: 'flex', alignItems: 'center', height: 30, paddingLeft: SPACE.medium, paddingRight: SPACE.small, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', keyboardFocusDim: false, backgroundColor: tab === id ? t.button : undefined, hover: tab === id ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
               >
                 <text style={{ color: tab === id ? t.text : t.secondary, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap' }}>{PANE_LABEL[id]}</text>
               </div>
@@ -580,14 +582,14 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               role="button"
               aria-label={`${f.title}, in ${PANE_LABEL[f.pane]}`}
               onClick={() => setTab(f.pane)}
-              style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 1, paddingTop: SPACE.tight + 1, paddingBottom: SPACE.tight + 1, paddingLeft: SPACE.small + 2, paddingRight: SPACE.small, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', keyboardFocusDim: false, backgroundColor: i === 0 ? t.button : undefined, hover: i === 0 ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+              style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 1, paddingTop: SPACE.tight, paddingBottom: SPACE.tight, paddingLeft: SPACE.medium, paddingRight: SPACE.small, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', keyboardFocusDim: false, backgroundColor: i === 0 ? t.button : undefined, hover: i === 0 ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
             >
               <text style={{ color: t.text, fontSize: TYPE.small, fontWeight: 500, lineHeight: 16, lineClamp: 2 }}>{f.title}</text>
               <text style={{ color: t.tertiary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{PANE_LABEL[f.pane]}</text>
             </div>
           ))}
           {wanted.length > 0 && foundSettings.length === 0 && (
-            <text testId="found-none" style={{ color: t.tertiary, fontSize: TYPE.small, paddingLeft: SPACE.small + 2, paddingTop: SPACE.tight }}>No setting by that name</text>
+            <text testId="found-none" style={{ color: t.tertiary, fontSize: TYPE.small, paddingLeft: SPACE.medium, paddingTop: SPACE.tight }}>No setting by that name</text>
           )}
         </div>
         <div style={{ flexGrow: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{pane}</div>
@@ -636,9 +638,9 @@ function SourceRow({ t, s, confirming, onCancelRemove, onRemove, menu, menuOpen,
   const datasets = dataset ? `${formatCount(dataset.folders)} dataset ${dataset.folders === 1 ? 'folder' : 'folders'}` : null
   const detail = [s.volume.name, counts, s.errors ? `${formatCount(s.errors)} could not be read` : null, out ? `${formatCount(out)} excluded` : null, datasets].filter(Boolean).join(' · ')
   return (
-    <div testId={`source-${id}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12, height: 54, paddingLeft: 14, paddingRight: 10 }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flexGrow: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}>
+    <div testId={`source-${id}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 54, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, flexGrow: 1, minWidth: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minWidth: 0 }}>
           <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>{s.source.name}</text>
           <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{sourceLocation(s)}</text>
         </div>
@@ -647,13 +649,13 @@ function SourceRow({ t, s, confirming, onCancelRemove, onRemove, menu, menuOpen,
         </text>
       </div>
       {confirming ? (
-        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0 }}>
           <text style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>Remove from Trove? Files are not touched.</text>
           <Button t={t} testId={`cancel-remove-${id}`} label="Cancel" onClick={onCancelRemove} />
           <Button t={t} testId={`confirm-remove-${id}`} tone="danger" label="Remove" onClick={onRemove} />
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, flexShrink: 0 }}>
           {s.state === 'indexing' && s.items > 0 && <ProgressBar t={t} testId={`progress-${id}`} value={s.indexed / s.items} />}
           <StatusDot t={t} testId={`state-${id}`} tone={STATE_TONE[s.state]} label={SOURCE_STATE_LABEL[s.state]} />
           <MoreMenu t={t} testId={`more-${id}`} label={`Actions for ${s.source.name}`} items={menu} open={menuOpen} onOpenChange={onMenu} />
@@ -665,7 +667,7 @@ function SourceRow({ t, s, confirming, onCancelRemove, onRemove, menu, menuOpen,
 
 function Muted({ t, text }: { t: Theme; text: string }) {
   return (
-    <div style={{ minHeight: 26, paddingLeft: 42, paddingRight: 12, display: 'flex', alignItems: 'center' }}>
+    <div style={{ minHeight: 26, paddingLeft: SPACE.wide + SPACE.large, paddingRight: SPACE.medium, display: 'flex', alignItems: 'center' }}>
       <text style={{ color: t.tertiary, fontSize: TYPE.small }}>{text}</text>
     </div>
   )

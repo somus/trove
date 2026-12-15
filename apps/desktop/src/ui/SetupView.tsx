@@ -12,7 +12,7 @@ import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
 import { formatSize } from '../format'
 import { AT_LOGIN, MAC, MACHINE } from '../platform'
-import { TYPE, type Theme } from '../theme'
+import { SPACE, TYPE, type Theme } from '../theme'
 import type { HotkeyInfo } from './App'
 import { Badge, Button, Card, Checkbox, ProgressBar, SettingRow, StatusDot, Switch } from './components'
 import { MEDIA_DOWNLOAD, useIndexing } from './IndexingSection'
@@ -22,7 +22,7 @@ const STEPS = ['Choose the folders to search', 'Choose what Trove reads', 'Show 
 /** Where a Mac lists the folders each app may read. */
 const PRIVACY_SETTINGS = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
 /** A card keeps this much to its sides; the sentences around it line up with it. */
-const INSET = { paddingLeft: 16, paddingRight: 16 }
+const INSET = { paddingLeft: SPACE.small + SPACE.medium, paddingRight: SPACE.small + SPACE.medium }
 
 /** `excluded`: the folders inside it that are not searched, as paths from it. */
 type Row = UsualFolder & { on: boolean; excluded: string[] }
@@ -287,19 +287,19 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
 
   return (
     <div testId="setup" tabIndex={0} autoFocus onKeyDown={onKeyDown} style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 26, paddingBottom: 14, paddingLeft: 30, paddingRight: 30, flexShrink: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, paddingTop: SPACE.wide, paddingBottom: SPACE.medium, paddingLeft: SPACE.wide, paddingRight: SPACE.wide, flexShrink: 0 }}>
         <text testId="setup-title" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, flexGrow: 1 }}>{STEPS[step]}</text>
         <text testId="setup-step" style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{`Step ${step + 1} of ${STEPS.length}`}</text>
         <ProgressBar t={t} value={(step + 1) / STEPS.length} />
       </div>
-      <virtual-list key={step} style={{ flexGrow: 1, minHeight: 0, paddingLeft: 14, paddingRight: 14, scrollbarColor: t.scrollbar, scrollbarWidth: 5 }}>
+      <virtual-list key={step} style={{ flexGrow: 1, minHeight: 0, paddingLeft: SPACE.tight, paddingRight: SPACE.tight, scrollbarColor: t.scrollbar, scrollbarWidth: 5 }}>
         {body.map((part, i) => (
-          <div key={i} style={{ width: '100%', display: 'flex', flexDirection: 'column', paddingBottom: 14 }}>{part}</div>
+          <div key={i} style={{ width: '100%', display: 'flex', flexDirection: 'column', paddingBottom: SPACE.medium }}>{part}</div>
         ))}
       </virtual-list>
-      <div style={{ borderTopWidth: 1, borderColor: t.separator, display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, height: 48, paddingLeft: 30, paddingRight: 30, flexShrink: 0 }}>
+      <div style={{ borderTopWidth: 1, borderColor: t.separator, display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 48, paddingLeft: SPACE.wide, paddingRight: SPACE.wide, flexShrink: 0 }}>
         <Button t={t} testId="setup-skip" label="Skip Setup" onClick={onDone} />
-        <div style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10, paddingLeft: 8, paddingRight: 8 }}>{foot}</div>
+        <div style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: SPACE.medium, paddingLeft: SPACE.small, paddingRight: SPACE.small }}>{foot}</div>
         {step > 0 && <Button t={t} testId="setup-back" label="Back" onClick={() => setStep(step - 1)} disabled={busy} />}
         <Button t={t} testId="setup-next" tone="primary" disabled={busy} onClick={next} label={step === 0 ? (chosen ? `Add ${chosen === 1 ? 'Folder' : `${chosen} Folders`}` : 'Continue') : step === 1 ? 'Continue' : 'Start Searching'} />
       </div>

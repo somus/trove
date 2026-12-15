@@ -7,7 +7,7 @@ import type { Engine, EngineStatus, MediaStatus } from '@trove/core/types'
 import { AUDIO_PACE, SPEECH_PACE, VIDEO_PACE, type IndexingSettings } from '@trove/core/settings'
 
 import type { Actions } from '../actions'
-import { TYPE, type Theme } from '../theme'
+import { SPACE, TYPE, type Theme } from '../theme'
 import type { Notice } from './App'
 import { Button, Checkbox, ProgressBar, Segmented, SettingRow, StatusDot, Switch } from './components'
 
@@ -124,7 +124,7 @@ export function indexingRows({ t, engine, settings, pictures, audio, video, tran
     return (
       <SettingRow key={`ix-${key}`} t={t} title={title} detail={detail} detailTestId={`indexing-${key}-state`} dim={idle} indent={under}>
         {now?.state === 'downloading' && !now.error && (
-          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0 }}>
             <ProgressBar t={t} value={percent(now) / 100} width={56} />
             <text testId={`indexing-${key}-progress`} style={{ color: t.secondary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{`${percent(now)}%`}</text>
           </div>
@@ -185,7 +185,7 @@ export function indexingRows({ t, engine, settings, pictures, audio, video, tran
       detail: inForce.audio || inForce.video ? TRANSCRIPTS_COST : 'Does nothing while recordings and videos are off: it writes down what is said in those that are read.',
       toggle: () => change((n) => (n.transcripts = !inForce.transcripts), inForce.transcripts ? 'What is said is no longer written down. What was written stays.' : inForce.audio || inForce.video ? 'What is said is written down once its model is here.' : 'What is said is written down once recordings or videos are read.'),
     }),
-    ...(downloading ? [<text key="ix-media-download" testId="media-download" style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 17, paddingTop: 9, paddingBottom: 9, paddingLeft: 14, paddingRight: 12 }}>{downloading}</text>] : []),
+    ...(downloading ? [<text key="ix-media-download" testId="media-download" style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 17, paddingTop: SPACE.small, paddingBottom: SPACE.small, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>{downloading}</text>] : []),
   ]
   const exclusions = [
     <SettingRow key="ix-hidden" t={t} title="Skip hidden files and folders" detail="Those whose names start with a dot.">
@@ -206,8 +206,8 @@ export function indexingRows({ t, engine, settings, pictures, audio, video, tran
     }
     ;(l.group === 'unread' ? unread : exclusions).push(
       <div key={`ix-${key}`} style={{ display: 'flex', flexDirection: 'column' }}>
-        <div testId={`list-${key}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingLeft: 14, paddingRight: 12 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flexGrow: 1, minWidth: 0 }}>
+        <div testId={`list-${key}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minHeight: 48, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.hair, flexGrow: 1, minWidth: 0 }}>
             <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap' }}>{`${l.title}${changed ? ' · changed' : ''}`}</text>
             <text testId={`list-value-${key}`} style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
               {now.length ? `${now.length}: ${now.join(', ')}` : `None (${l.hint})`}
@@ -219,7 +219,7 @@ export function indexingRows({ t, engine, settings, pictures, audio, video, tran
         </div>
         {open === key &&
           now.map((entry) => (
-            <div key={entry} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10, height: 32, paddingLeft: 28, paddingRight: 12 }}>
+            <div key={entry} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 32, paddingLeft: SPACE.wide, paddingRight: SPACE.medium }}>
               <text style={{ color: t.secondary, fontSize: TYPE.small, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{entry}</text>
               <Button t={t} testId={`list-remove-${key}-${entry}`} label="Remove" onClick={() => put(now.filter((x) => x !== entry), `Removed ${entry}.`)} />
             </div>

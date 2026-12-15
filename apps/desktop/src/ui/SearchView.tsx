@@ -14,16 +14,16 @@ import type { Connection } from './use-engine'
 
 export const ROW_HEIGHT = 54
 const WINDOW = 40
-const LIST_PADDING = 6
+const LIST_PADDING = SPACE.small
 const LIST_WIDTH = 330
 /** Pictures and videos are judged by eye: where results are those, they are tiles, this many to a line. */
 export const GRID_COLUMNS = TILES.usual
-const TILE_GAP = 6
+const TILE_GAP = SPACE.small
 /** The line under a tile with the file's name. */
 const TILE_NAME = 18
-const GRID_PADDING = 11
+const GRID_PADDING = SPACE.medium
 /** The room the tiles of a line share, whatever their number: four of 100 points and the gaps between them. */
-const GRID_INNER = 418
+const GRID_INNER = 4 * 100 + 3 * TILE_GAP
 const GRID_WIDTH = GRID_INNER + 2 * GRID_PADDING
 /** The share of the results that pictures and videos must be for all of them to be shown as tiles. */
 const GRID_SHARE = 0.8
@@ -390,7 +390,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
               <text style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500 }}>Recent searches</text>
               {clearRecent}
             </div>
-            <div testId="searches" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.tight + 2, height: 34, paddingLeft: SPACE.large, paddingRight: SPACE.medium, overflow: 'hidden', flexShrink: 0 }}>
+            <div testId="searches" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 34, paddingLeft: SPACE.large, paddingRight: SPACE.medium, overflow: 'hidden', flexShrink: 0 }}>
               {snap.searches.map((q, i) => (
                 <div
                   key={q}
@@ -398,7 +398,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
                   role="button"
                   aria-label={`Search ${q}`}
                   onClick={() => session.setQuery(q)}
-                  style={{ display: 'flex', alignItems: 'center', height: 24, maxWidth: 150, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control, backgroundColor: t.chip, flexShrink: 0, cursor: 'pointer', hover: { backgroundColor: t.chipHover }, active: { backgroundColor: t.buttonActive } }}
+                  style={{ display: 'flex', alignItems: 'center', height: 24, maxWidth: 150, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.chip, flexShrink: 0, cursor: 'pointer', hover: { backgroundColor: t.chipHover }, active: { backgroundColor: t.buttonActive } }}
                 >
                   <text style={{ color: t.text, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{q}</text>
                 </div>
@@ -498,15 +498,15 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
         title={status ? `Search ${formatCount(status.stats.items)} items in ${status.sources.length} ${status.sources.length === 1 ? 'source' : 'sources'}` : 'Search your files'}
         body={status?.indexing.active ? 'Trove is still reading your folders. What it has read so far is found already.' : 'By name, by the words inside, or by what a file is about. Filters work as you type.'}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 14 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.small, marginTop: SPACE.medium }}>
           {examples.map((e, i) => (
-            <div key={e.query} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <div key={e.query} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium }}>
               <div
                 testId={`example-${i}`}
                 role="button"
                 aria-label={`Search ${e.query}`}
                 onClick={() => session.setQuery(e.query)}
-                style={{ display: 'flex', alignItems: 'center', height: 24, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control, backgroundColor: t.chip, cursor: 'pointer', hover: { backgroundColor: t.chipHover } }}
+                style={{ display: 'flex', alignItems: 'center', height: 24, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.chip, cursor: 'pointer', hover: { backgroundColor: t.chipHover } }}
               >
                 <text style={{ color: t.text, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{e.query}</text>
               </div>
@@ -525,7 +525,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
         body={relaxations.length ? 'Nothing matches all of that. Widen the search:' : 'Try fewer or different words. Words in "quotes" must appear exactly as typed.'}
       >
         {relaxations.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10, alignItems: 'stretch' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.small, marginTop: SPACE.medium, alignItems: 'stretch' }}>
             {relaxations.map((r, i) => (
               <div
                 key={r.label}
@@ -533,7 +533,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
                 role="button"
                 aria-label={r.label}
                 onClick={r.run}
-                style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 14, height: 30, paddingLeft: 10, paddingRight: 6, borderRadius: RADIUS.control, backgroundColor: t.button, cursor: 'pointer', hover: { backgroundColor: t.buttonHover } }}
+                style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 30, paddingLeft: SPACE.medium, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.button, cursor: 'pointer', hover: { backgroundColor: t.buttonHover } }}
               >
                 <text style={{ color: t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{r.label}</text>
                 <Keys t={t} keys={keys(String(i + 1))} />
@@ -550,9 +550,9 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
   return (
     <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {/* Search field: the filters lifted out of the text stand before it, as tokens. The top padding clears the hidden titlebar strip. */}
-      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10, height: 54, paddingTop: 6, paddingLeft: 18, paddingRight: 18, flexShrink: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 54, paddingTop: SPACE.small, paddingLeft: SPACE.large, paddingRight: SPACE.large, flexShrink: 0 }}>
         <SearchGlyph color={t.tertiary} />
-        <div testId="chips" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0, marginRight: chips.some((c) => !tabOf(c)) ? 0 : -10 }}>
+        <div testId="chips" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0, marginRight: chips.some((c) => !tabOf(c)) ? 0 : -SPACE.medium }}>
           {/* A kind its tab already shows is not said twice. */}
           {chips.map((chip, i) => (tabOf(chip) ? null : <ChipView key={`${chip.kind}:${chip.raw}:${i}`} t={t} label={chip.label} testId={`chip-${i}`} onRemove={() => session.removeChipAt(i)} />))}
         </div>
@@ -575,8 +575,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
       </div>
 
       {/* Kinds and result meta. */}
-      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12, height: 34, paddingLeft: 12, paddingRight: 18, paddingBottom: 8, flexShrink: 0 }}>
-        <div testId="kinds" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 34, paddingLeft: SPACE.medium, paddingRight: SPACE.large, paddingBottom: SPACE.small, flexShrink: 0 }}>
+        <div testId="kinds" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.hair, flexShrink: 0 }}>
           <KindTab t={t} id="all" label="All" keys={keys('1')} active={!kindTab} onPick={() => pickKind(null)} />
           {KIND_TABS.map((k, i) => (
             <KindTab key={k.id} t={t} id={k.id} label={k.label} keys={keys(String(i + 2))} active={kindTab?.id === k.id} onPick={() => pickKind(k)} />
@@ -600,7 +600,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
         )}
       </div>
       {update && !update.later && (
-        <div testId="update-banner" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingLeft: 18, paddingRight: 12, flexShrink: 0, backgroundColor: t.button, borderBottomWidth: 1, borderColor: t.separator }}>
+        <div testId="update-banner" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 44, paddingLeft: SPACE.large, paddingRight: SPACE.medium, flexShrink: 0, backgroundColor: t.button, borderBottomWidth: 1, borderColor: t.separator }}>
           <text testId="update-banner-text" style={{ color: t.text, fontSize: TYPE.body, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{`Trove ${update.version} is available`}</text>
           <Button t={t} testId="update-banner-notes" label="What's New" onClick={onUpdateNotes} />
           <Button t={t} testId="update-banner-later" label="Later" onClick={onUpdateLater} />
@@ -620,7 +620,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
             <text style={{ color: t.accent, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{`Updated to ${updated} · What's New`}</text>
           </div>
         )}
-        <div testId="hints" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 14, flexShrink: 0 }}>
+        <div testId="hints" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, flexShrink: 0 }}>
           {chosen && <Hint t={t} keys={'↵'} label={openAt === null ? 'Open' : `Open at ${clock(openAt)}`} />}
           {chosen && <Hint t={t} keys={keys('↵')} label="Reveal" />}
           <div style={{ flexShrink: 0 }}>
@@ -836,8 +836,8 @@ const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf
         ) : (
           <FileIcon t={t} hit={hit} icons={icons} dim={offline} testId={`icon-${index}`} />
         )}
-        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', flexGrow: 1, minWidth: 0, gap: SPACE.hair + 1 }}>
-          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.tight + 2, minWidth: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', flexGrow: 1, minWidth: 0, gap: SPACE.tight }}>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minWidth: 0 }}>
             <Runs text={hit.title} terms={terms} color={offline ? t.secondary : t.text} wash={t.matchWash} size={TYPE.body} weight={500} />
             {hit.loc?.page !== undefined && <Badge t={t} label={`p. ${hit.loc.page}`} />}
             {moment && <Badge t={t} testId={`moment-${index}`} label={moment} />}
@@ -929,7 +929,7 @@ function Preview({ t, hit, whole, thumbOf, icons, textOf }: {
       </div>
 
       {(found || how) && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight + 2, flexGrow: 1, minHeight: 0, overflow: 'hidden' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.small, flexGrow: 1, minHeight: 0, overflow: 'hidden' }}>
           <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0 }}>
             {found && <text style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{found}</text>}
             {how && <text style={{ color: t.tertiary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{found ? `· ${how}` : how}</text>}
@@ -950,7 +950,7 @@ function Preview({ t, hit, whole, thumbOf, icons, textOf }: {
       {!found && !how && <div style={{ flexGrow: 1 }} />}
 
       {/* What the file is, as a label and its value to a line: the same places for the same facts, whatever is selected. */}
-      <div testId="preview-facts" style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, flexShrink: 0, borderTopWidth: 1, borderColor: t.separator, paddingTop: SPACE.small + 2 }}>
+      <div testId="preview-facts" style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, flexShrink: 0, borderTopWidth: 1, borderColor: t.separator, paddingTop: SPACE.medium }}>
         {facts.map((f) => (
           <div key={f.id} style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: SPACE.medium }}>
             <text style={{ color: t.tertiary, fontSize: TYPE.caption, lineHeight: 16, width: 58, flexShrink: 0 }}>{f.label}</text>
