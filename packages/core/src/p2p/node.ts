@@ -204,17 +204,18 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       opts.log(`p2p: ${peer.name} connected`)
       opts.connected(peer)
     })
-    // The way to a device changes while it is connected: a relay first, then a direct path, or another network.
-    let last = ''
+    // The way to a device changes while it is connected: a relay first, then a direct path. Only that change is
+    // said. A device with several addresses moves between them many times an hour, and the address in use is
+    // shown by `peers`.
+    let last: boolean | null = null
     // Whatever the event, the path now selected is read from the connection.
     const reached = () => {
       if (conns.get(remote) !== conn) return
       const path = conn.paths().find((p) => p.isSelected)
       const peer = findPeer(remote)
-      const now = path ? `${path.isRelay ? 'by relay' : 'directly'} at ${path.remoteAddr}` : ''
-      if (!path || !peer || now === last) return
-      last = now
-      opts.log(`p2p: ${peer.name} is reached ${now}`)
+      if (!path || !peer || path.isRelay === last) return
+      last = path.isRelay
+      opts.log(`p2p: ${peer.name} is reached ${path.isRelay ? 'by relay' : 'directly'} at ${path.remoteAddr}`)
     }
     // The watch is kept for as long as the connection: one let go of may be stopped when memory is tidied, and
     // the changes after that would go unsaid.

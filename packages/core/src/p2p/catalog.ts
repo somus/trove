@@ -29,6 +29,28 @@ export interface CatalogItem {
 }
 
 const bucketOf = (itemId: number) => Math.floor(itemId / BUCKET)
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
+const int = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : 0)
+
+/**
+ * An item within the bounds a copy of it is kept to. The device that holds the file hashes it in this form too:
+ * hashed as it is, a file whose extension or path is longer than a copy keeps would never match its copy, and its
+ * bucket would be sent again at every round.
+ */
+function bounded(i: CatalogItem): CatalogItem {
+  return {
+    itemId: i.itemId,
+    sourceId: int(i.sourceId),
+    sourceName: str(i.sourceName, 200),
+    path: str(i.path, 2000),
+    title: str(i.title, 500),
+    ext: str(i.ext, 20),
+    kind: (KINDS.has(i.kind) ? i.kind : 'other') as ItemKind,
+    size: Math.max(0, int(i.size)),
+    mtime: int(i.mtime),
+    indexedAt: Math.max(0, int(i.indexedAt)),
+  }
+}
 
 /** One hash per bucket of `items`, which must be in id order. Both sides compute it from their own rows. */
 export function fingerprints(items: Iterable<CatalogItem>): Map<number, string> {
@@ -38,7 +60,8 @@ export function fingerprints(items: Iterable<CatalogItem>): Map<number, string> 
   const close = () => {
     if (bucket >= 0) out.set(bucket, hash.digest('hex').slice(0, 16))
   }
-  for (const i of items) {
+  for (const raw of items) {
+    const i = bounded(raw)
     if (bucketOf(i.itemId) !== bucket) {
       close()
       bucket = bucketOf(i.itemId)
@@ -61,8 +84,6 @@ export function cleanFingerprints(raw: unknown): Map<number, string> {
   return out
 }
 
-const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
-const int = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : 0)
 
 /** The items of one bucket as a device sent them, rebuilt field by field. Items of another bucket are left out. */
 export function cleanItems(raw: unknown, bucket: number): CatalogItem[] {
@@ -73,19 +94,6 @@ export function cleanItems(raw: unknown, bucket: number): CatalogItem[] {
     const i = x as Record<string, unknown> | null
     if (typeof i !== 'object' || i === null || !Number.isInteger(i.itemId) || bucketOf(i.itemId as number) !== bucket || seen.has(i.itemId as number)) return []
     seen.add(i.itemId as number)
-    return [
-      {
-        itemId: i.itemId as number,
-        sourceId: int(i.sourceId),
-        sourceName: str(i.sourceName, 200),
-        path: str(i.path, 2000),
-        title: str(i.title, 500),
-        ext: str(i.ext, 20),
-        kind: (KINDS.has(i.kind as string) ? i.kind : 'other') as ItemKind,
-        size: Math.max(0, int(i.size)),
-        mtime: int(i.mtime),
-        indexedAt: Math.max(0, int(i.indexedAt)),
-      },
-    ]
+    return [bounded(i as unknown as CatalogItem)]
   })
 }
