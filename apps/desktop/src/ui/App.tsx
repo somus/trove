@@ -5,7 +5,7 @@ import type { Engine, SearchHit } from '@trove/core/types'
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
 import { statusLine } from '../format'
-import { FONT, themeOf, type Appearance } from '../theme'
+import { FONT, NOTICE_MS, themeOf, type Appearance } from '../theme'
 import { SearchSession } from './search-session'
 import { SearchView } from './SearchView'
 import { SetupView } from './SetupView'
@@ -18,7 +18,8 @@ export const PANEL_HEIGHT = 500
 const PANEL_SHOWN_EVERY_MS = 60_000
 
 export type View = 'search' | 'sources'
-export type Notice = { text: string; tone: 'info' | 'warn' | 'error' }
+/** `working`: something is under way, and the message stays until its outcome replaces it. */
+export type Notice = { text: string; tone: 'info' | 'warn' | 'error'; working?: boolean }
 export type HotkeyInfo = { label: string; registered: boolean }
 /** The left of the footer: a message, or what the engine is doing. */
 export type FooterInfo = { text: string; tone: 'status' | 'info' | 'warn' | 'error'; busy: boolean }
@@ -81,6 +82,12 @@ export function App(props: AppProps) {
 
   // Any edit clears a message about the previous result.
   useEffect(() => setNotice(null), [snap.query])
+  // A message is read and then it goes: what the engine is doing comes back to the footer.
+  useEffect(() => {
+    if (!notice || notice.working) return
+    const timer = setTimeout(() => setNotice((now) => (now === notice ? null : now)), notice.tone === 'info' ? NOTICE_MS.info : NOTICE_MS.problem)
+    return () => clearTimeout(timer)
+  }, [notice])
 
   // Enter says where it will open the selected recording or video, when the app that opens it can be told.
   const chosen = snap.hits[snap.selected]
@@ -124,7 +131,7 @@ export function App(props: AppProps) {
   const fail = (e: unknown) => setNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
   const installUpdate = () => {
     setInstalling(true)
-    setNotice({ text: 'Downloading the new version. Trove opens again when it is installed.', tone: 'info' })
+    setNotice({ text: 'Downloading the new version. Trove opens again when it is installed.', tone: 'info', working: true })
     actions.update().catch((e) => {
       setInstalling(false)
       fail(e)
@@ -180,7 +187,7 @@ export function App(props: AppProps) {
           setNotice({ text: `This file is on ${from.name}. Open it to copy it to this ${MACHINE}.`, tone: 'warn' })
           return
         }
-        setNotice({ text: `Copying from ${from.name}…`, tone: 'info' })
+        setNotice({ text: `Copying from ${from.name}…`, tone: 'info', working: true })
         conn.engine.getRemoteFile({ device: from.id, itemId: hit.itemId }).then((got) => {
           if (got.queued) return setNotice({ text: `${from.name} isn't connected. The file will be copied to Downloads when it is.`, tone: 'warn' })
           setNotice({ text: 'Saved to Downloads', tone: 'info' })
@@ -241,7 +248,7 @@ export function App(props: AppProps) {
     connectionNotice ?? notice ?? searchNotice ?? (hotkeyTaken ? { text: `${props.hotkey!.label} is taken by another app. Choose another shortcut in Settings.`, tone: 'warn' } : null)
   const strip = conn.status ? statusLine(conn.status) : conn.engine ? '' : 'Connecting'
   const footer: FooterInfo = shownNotice
-    ? { text: shownNotice.text, tone: shownNotice.tone, busy: false }
+    ? { text: shownNotice.text, tone: shownNotice.tone, busy: shownNotice.working ?? false }
     : { text: strip, tone: 'status', busy: conn.status?.indexing.active ?? false }
 
   return (

@@ -1,7 +1,21 @@
 import { Children, type ReactNode } from 'react'
+import { motion } from '@gpuix/react'
 import { FloatingLayer } from '@gpuix/react/floating'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@gpuix/react/tooltip'
 import type { ItemKind } from '@trove/core/types'
-import { RADIUS, TYPE, type Theme } from '../theme'
+import { MOTION, RADIUS, SPACE, TYPE, type Theme } from '../theme'
+
+/** What a control with no words on it does, said after the pointer has rested on it. */
+export function Tip({ t, label, children }: { t: Theme; label: string; children: ReactNode }) {
+  return (
+    <Tooltip delayDuration={600} disableHoverableContent style={{ flexShrink: 0 }}>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="top" sideOffset={6} style={{ display: 'flex', alignItems: 'center', height: 22, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.tooltip, boxShadow: { offsetX: 0, offsetY: 4, blurRadius: 12, spreadRadius: 0, color: t.shadow } }}>
+        <text style={{ color: '#FFFFFF', fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{label}</text>
+      </TooltipContent>
+    </Tooltip>
+  )
+}
 
 /** Text button. `tone` picks the fill; every variant keeps the same height so rows line up. */
 export function Button({ t, label, onClick, tone = 'plain', disabled = false, testId }: {
@@ -14,6 +28,7 @@ export function Button({ t, label, onClick, tone = 'plain', disabled = false, te
 }) {
   const bg = tone === 'primary' ? t.accent : tone === 'danger' ? t.danger : t.button
   const hover = tone === 'primary' ? t.accentHover : tone === 'danger' ? t.danger : t.buttonHover
+  const pressed = tone === 'primary' ? t.accentActive : tone === 'danger' ? t.danger : t.buttonActive
   const color = tone === 'plain' ? t.text : t.onAccent
   return (
     <div
@@ -26,14 +41,15 @@ export function Button({ t, label, onClick, tone = 'plain', disabled = false, te
         alignItems: 'center',
         justifyContent: 'center',
         height: 26,
-        paddingLeft: 10,
-        paddingRight: 10,
+        paddingLeft: SPACE.medium,
+        paddingRight: SPACE.medium,
         borderRadius: RADIUS.control,
         flexShrink: 0,
         backgroundColor: bg,
         opacity: disabled ? 0.45 : 1,
         cursor: disabled ? 'default' : 'pointer',
         hover: disabled ? undefined : { backgroundColor: hover },
+        active: disabled ? undefined : { backgroundColor: pressed, opacity: tone === 'danger' ? 0.8 : 1 },
       }}
     >
       <text style={{ color, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{label}</text>
@@ -53,15 +69,16 @@ export function ChipView({ t, label, onRemove, testId }: { t: Theme; label: stri
         display: 'flex',
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 5,
+        gap: SPACE.tight,
         height: 24,
-        paddingLeft: 9,
-        paddingRight: 7,
+        paddingLeft: SPACE.small,
+        paddingRight: SPACE.small,
         borderRadius: RADIUS.control,
         backgroundColor: t.accentWash,
         flexShrink: 0,
         cursor: 'pointer',
         hover: { backgroundColor: t.chipHover },
+        active: { backgroundColor: t.buttonActive },
       }}
     >
       <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap' }}>{label}</text>
@@ -87,7 +104,7 @@ export function Hint({ t, keys, label, onClick, testId }: { t: Theme; keys: stri
       role={onClick ? 'button' : undefined}
       aria-label={onClick ? label : undefined}
       onClick={onClick}
-      style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0, cursor: onClick ? 'pointer' : 'default' }}
+      style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.tight + 2, flexShrink: 0, cursor: onClick ? 'pointer' : 'default', active: onClick ? { opacity: 0.6 } : undefined }}
     >
       <text style={{ color: t.secondary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{label}</text>
       <Keys t={t} keys={keys} />
@@ -200,6 +217,8 @@ export function Checkbox({ t, checked, onToggle, testId, label }: {
         borderColor: t.border,
         backgroundColor: checked ? t.accent : t.raised,
         cursor: 'pointer',
+        hover: checked ? { backgroundColor: t.accentHover } : { borderColor: t.tertiary },
+        active: { backgroundColor: checked ? t.accentActive : t.buttonActive },
       }}
     >
       {checked && <svg source={CHECK_SVG} style={{ width: 10, height: 10, color: t.onAccent }} />}
@@ -216,9 +235,10 @@ export function Switch({ t, checked, onToggle, testId, label }: { t: Theme; chec
       aria-label={label}
       aria-selected={checked}
       onClick={onToggle}
-      style={{ width: 32, height: 20, borderRadius: 10, flexShrink: 0, display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: checked ? 'flex-end' : 'flex-start', paddingLeft: 2, paddingRight: 2, backgroundColor: checked ? t.accent : t.track, cursor: 'pointer' }}
+      style={{ position: 'relative', width: 32, height: 20, borderRadius: 10, flexShrink: 0, backgroundColor: checked ? t.accent : t.track, cursor: 'pointer', hover: { backgroundColor: checked ? t.accentHover : t.buttonActive }, active: { backgroundColor: checked ? t.accentActive : t.buttonActive } }}
     >
-      <div style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: t.knob, pointerEvents: 'none' }} />
+      {/* The knob slides: where it stops is the state, and the slide says that the click was taken. */}
+      <motion.div initial={false} animate={{ left: checked ? 14 : 2 }} transition={{ duration: MOTION.quick, ease: 'easeOut' }} style={{ position: 'absolute', top: 2, left: checked ? 14 : 2, width: 16, height: 16, borderRadius: 8, backgroundColor: t.knob, pointerEvents: 'none', boxShadow: { offsetX: 0, offsetY: 1, blurRadius: 2, spreadRadius: 0, color: '#00000033' } }} />
     </div>
   )
 }
@@ -242,7 +262,7 @@ export function Segmented<V extends string>({ t, value, options, onChange, testI
           aria-label={o.label}
           aria-selected={o.value === value}
           onClick={() => o.value !== value && onChange(o.value)}
-          style={{ display: 'flex', alignItems: 'center', height: 22, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control - 1, cursor: 'pointer', backgroundColor: o.value === value ? t.buttonHover : undefined }}
+          style={{ display: 'flex', alignItems: 'center', height: 22, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control - 1, cursor: 'pointer', backgroundColor: o.value === value ? t.buttonHover : undefined, hover: o.value === value ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
         >
           <text style={{ color: o.value === value ? t.text : t.secondary, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{o.label}</text>
         </div>
@@ -267,7 +287,7 @@ export function ProgressBar({ t, value, width = 72, testId }: { t: Theme; value:
   const done = Math.round(width * Math.max(0, Math.min(1, value)))
   return (
     <div testId={testId} style={{ width, height: 4, borderRadius: 2, backgroundColor: t.track, flexShrink: 0, overflow: 'hidden' }}>
-      <div style={{ width: done, height: 4, borderRadius: 2, backgroundColor: t.accent }} />
+      <motion.div initial={false} animate={{ width: done }} transition={{ duration: MOTION.settle, ease: 'easeOut' }} style={{ width: done, height: 4, borderRadius: 2, backgroundColor: t.accent }} />
     </div>
   )
 }
@@ -324,12 +344,13 @@ export type MenuItem = { id: string; label: string; keys?: string; tone?: 'dange
 
 /** The surface a menu floats on: the style of its floating layer. */
 export const menuSurface = (t: Theme) =>
-  ({ display: 'flex', flexDirection: 'column', minWidth: 170, padding: 4, borderRadius: RADIUS.card, borderWidth: 1, borderColor: t.border, backgroundColor: t.menu, boxShadow: { offsetX: 0, offsetY: 8, blurRadius: 24, spreadRadius: 0, color: t.shadow } }) as const
+  ({ display: 'flex', flexDirection: 'column', minWidth: 170, padding: SPACE.tight, borderRadius: RADIUS.card, borderWidth: 1, borderColor: t.border, backgroundColor: t.menu, boxShadow: { offsetX: 0, offsetY: 8, blurRadius: 24, spreadRadius: 0, color: t.shadow } }) as const
 
 /** The items of a menu, for a floating layer with `menuSurface`. `active` is the one the arrow keys are on, where the keys move it. */
 export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuItem[]; active?: number; onDone: () => void }) {
   return (
-    <>
+    // The items fade in on the surface: a menu that is simply there reads as a jump of the page.
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: MOTION.quick, ease: 'easeOut' }} style={{ display: 'flex', flexDirection: 'column' }}>
       {items.map((item, i) => (
         <div
           key={item.id}
@@ -345,13 +366,13 @@ export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuI
                   item.run()
                 }
           }
-          style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 16, height: 28, paddingLeft: 9, paddingRight: 7, borderRadius: RADIUS.control, opacity: item.disabled ? 0.45 : 1, cursor: item.disabled ? 'default' : 'pointer', backgroundColor: i === active ? t.selectedRow : undefined, hover: item.disabled ? undefined : { backgroundColor: t.selectedRow } }}
+          style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.large, height: 28, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, opacity: item.disabled ? 0.45 : 1, cursor: item.disabled ? 'default' : 'pointer', backgroundColor: i === active ? t.selectedRow : undefined, hover: item.disabled ? undefined : { backgroundColor: t.selectedRow }, active: item.disabled ? undefined : { backgroundColor: t.buttonActive } }}
         >
           <text style={{ color: item.tone === 'danger' ? t.danger : t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{item.label}</text>
           {item.keys && <Keys t={t} keys={item.keys} />}
         </div>
       ))}
-    </>
+    </motion.div>
   )
 }
 
@@ -359,15 +380,17 @@ export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuI
 export function MoreMenu({ t, testId, label, items, open, onOpenChange }: { t: Theme; testId: string; label: string; items: MenuItem[]; open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <div style={{ flexShrink: 0 }}>
-      <div
-        testId={testId}
-        role="button"
-        aria-label={label}
-        onClick={() => onOpenChange(!open)}
-        style={{ width: 26, height: 26, borderRadius: RADIUS.control, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', backgroundColor: open ? t.buttonHover : undefined, hover: { backgroundColor: t.buttonHover } }}
-      >
-        <svg source={MORE_SVG} style={{ width: 16, height: 16, color: t.secondary }} />
-      </div>
+      <Tip t={t} label={label}>
+        <div
+          testId={testId}
+          role="button"
+          aria-label={label}
+          onClick={() => onOpenChange(!open)}
+          style={{ width: 26, height: 26, borderRadius: RADIUS.control, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', backgroundColor: open ? t.buttonHover : undefined, hover: { backgroundColor: t.buttonHover }, active: { backgroundColor: t.buttonActive } }}
+        >
+          <svg source={MORE_SVG} style={{ width: 16, height: 16, color: t.secondary }} />
+        </div>
+      </Tip>
       {open && (
         <FloatingLayer side="bottom" align="end" sideOffset={4} onMouseDownOutside={() => onOpenChange(false)} style={menuSurface(t)}>
           <MenuItems t={t} items={items} onDone={() => onOpenChange(false)} />
@@ -378,16 +401,30 @@ export function MoreMenu({ t, testId, label, items, open, onOpenChange }: { t: T
 }
 
 /** The strip at the foot of the panel: what the engine is doing or a message on the left, the keys of the view on the right. */
+const DONE_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="5.6"/><path d="M4.6 7.2l1.7 1.7 3.2-3.6"/></svg>'
+const ALERT_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.8 12.6 11.6H1.4z"/><path d="M7 5.6v2.6M7 10v.1"/></svg>'
+const FAILED_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="5.6"/><path d="M5 5l4 4M9 5l-4 4"/></svg>'
+
+/**
+ * The strip at the foot of the panel: what the engine is doing or a message on the left, the keys of the view on the
+ * right. A message carries a mark for what it is (done, a warning, a failure), so it is not told from the status by
+ * its colour alone, and it fades in, so that it is seen to have arrived.
+ */
 export function Footer({ t, text, tone, busy, children }: { t: Theme; text: string; tone: 'status' | 'info' | 'warn' | 'error'; busy: boolean; children: ReactNode }) {
   const color = { status: t.tertiary, info: t.secondary, warn: t.warn, error: t.danger }[tone]
+  const mark = busy ? null : tone === 'info' ? { svg: DONE_SVG, color: t.ok } : tone === 'warn' ? { svg: ALERT_SVG, color: t.warn } : tone === 'error' ? { svg: FAILED_SVG, color: t.danger } : null
   return (
-    <div style={{ borderTopWidth: 1, borderColor: t.separator, display: 'flex', flexDirection: 'row', alignItems: 'center', height: 36, paddingLeft: 16, paddingRight: 12, gap: 14, flexShrink: 0 }}>
-      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 7, flexGrow: 1, minWidth: 0 }}>
+    <div style={{ borderTopWidth: 1, borderColor: t.separator, display: 'flex', flexDirection: 'row', alignItems: 'center', height: 36, paddingLeft: SPACE.large, paddingRight: SPACE.medium, gap: SPACE.large, flexShrink: 0 }}>
+      <motion.div key={tone === 'status' ? 'status' : text} initial={tone === 'status' ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: MOTION.settle, ease: 'easeOut' }} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small - 1, flexGrow: 1, minWidth: 0 }}>
         {busy && <div style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.accent, flexShrink: 0 }} />}
+        {mark && <svg testId={`notice-${tone}`} source={mark.svg} style={{ width: 13, height: 13, color: mark.color, flexShrink: 0 }} />}
         <text testId="status" style={{ color, fontSize: TYPE.caption, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
           {text}
         </text>
-      </div>
+      </motion.div>
       {children}
     </div>
   )
