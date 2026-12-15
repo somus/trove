@@ -25,6 +25,14 @@ the index format and settings can change in any release.
 - On Linux and Windows nothing dims while the field has the keys, as on a Mac.
 - On a Mac a file with no picture of its own shows the system's icon for its type, in the list, among tiles
   and beside the results. On Linux and Windows it keeps the glyph of its kind.
+- Settings has a list of panes down its side in place of three tabs: Sources, Contexts, Indexing, Exclusions,
+  Devices and General. Cmd+1 to Cmd+6 pick one, and it opens on the pane it was left on.
+- The field above the panes finds a setting by its name or by a word for it ("fan" finds the three that keep
+  the machine cool), and Enter goes to its pane.
+- Contexts have a pane of their own: the ones there are, each with its sources and a Delete, and a new one made
+  from a name and the sources ticked there. The list of sources no longer has a checkbox to a row.
+- Groups of settings lie on the pane with a line between their rows and no box around them. A setting that
+  belongs to the one above it is a checkbox; one that stands by itself is still a switch.
 - With nothing typed the panel offers the searches a result was last opened from, above the files that were
   opened. A click searches again, and so does the up key at the top of the list, which goes back through them
   one at a time. Clear forgets both lists; they are the history that Settings turns off and clears.

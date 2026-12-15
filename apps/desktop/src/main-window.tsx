@@ -20,6 +20,7 @@ import { getEngine } from './engine-client'
 import { usualFolders } from './folders'
 import { loadSettings, saveSettings } from './settings'
 import type { Appearance } from './theme'
+import { PANES } from './ui/SourcesView'
 import { App, PANEL_HEIGHT, PANEL_WIDTH, type View } from './ui/App'
 
 const dataDir = trovePaths().dataDir
@@ -122,6 +123,10 @@ const onTiles = (tiles: number) => {
   settings.tiles = tiles
   saveSettings(settings)
 }
+const onPane = (pane: string) => {
+  settings.pane = pane
+  saveSettings(settings)
+}
 
 let view: View = 'search'
 const listeners = new Set<() => void>()
@@ -147,6 +152,8 @@ function Root() {
       chooseFolder={chooseFolder}
       tiles={settings.tiles}
       onTiles={onTiles}
+      pane={PANES.find((p) => p === settings.pane)}
+      onPane={onPane}
       setup={setup}
       hotkey={{ label: WINDOWS ? 'Ctrl+Shift+Space, set in the properties of the Trove shortcut in the Start menu' : 'Bind a key to "trove-app --toggle" in your keyboard settings', registered: true }}
     />

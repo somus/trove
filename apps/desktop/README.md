@@ -58,7 +58,7 @@ through the same path as the hotkey.
 | Cmd+. | Show or hide the weaker matches |
 | Backspace in an empty field | Remove the last chip |
 | Escape | Clear the query, then hide |
-| Cmd+, | Sources view (also from the menu bar); Cmd+1 to Cmd+3 switch its tabs |
+| Cmd+, | Sources view (also from the menu bar); Cmd+1 to Cmd+6 switch its panes, and typing finds a setting by its name |
 
 Layout: the results are a list on the left, and the selected one is shown at length on the right:
 what it is, where it is, and the passage that found it with more of the file after it

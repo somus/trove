@@ -38,7 +38,6 @@ for (const appearance of ['dark', 'light'] as const) {
     view: 'sources',
     run: async (m) => {
       await until(() => m.exists('source-1'), Boolean)
-      await m.app.getByTestId('pick-4').click()
       await m.app.getByTestId('more-2').click()
       await until(() => m.exists('rescan-2'), Boolean)
       await sleep(100)
@@ -257,12 +256,21 @@ for (const appearance of ['dark', 'light'] as const) {
     view: 'sources',
     engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, update: '0.2.0' }),
     run: async (m) => {
-      await m.app.getByTestId('tab-settings').click()
+      await m.app.getByTestId('tab-general').click()
       await until(() => m.exists('update-state'), Boolean)
-      for (let i = 0; i < 3; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
     },
   })
 }
+scenes.push({
+  name: 'find-setting-dark',
+  appearance: 'dark',
+  view: 'sources',
+  run: async (m) => {
+    await until(() => m.exists('source-1'), Boolean)
+    await m.app.getByTestId('find-setting').fill('fan')
+    await until(() => m.exists('found-0'), Boolean)
+  },
+})
 scenes.push({
   name: 'no-results-dark',
   appearance: 'dark',
@@ -278,8 +286,29 @@ for (const appearance of ['dark', 'light'] as const) {
     view: 'sources',
     run: async (m) => {
       await until(() => m.exists('source-1'), Boolean)
-      await m.app.getByTestId('tab-settings').click()
+      await m.app.getByTestId('tab-indexing').click()
+      await until(() => m.exists('indexing-battery'), Boolean)
+    },
+  })
+  scenes.push({
+    name: `exclusions-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-exclusions').click()
       await until(() => m.exists('list-edit-exclude.projectFolders'), Boolean)
+    },
+  })
+  scenes.push({
+    name: `contexts-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-contexts').click()
+      await until(() => m.exists('context-name'), Boolean)
+      await m.app.getByTestId('pick-1').click()
     },
   })
   scenes.push({

@@ -292,13 +292,13 @@ export function ProgressBar({ t, value, width = 72, testId }: { t: Theme; value:
   )
 }
 
-/** A group of settings: its rows on one raised surface, a hairline between them. A row of the list it is in. */
+/** A group of settings: its rows on the pane itself, a hairline between them and no box around them. A row of the list it is in. */
 export function Card({ t, children, testId }: { t: Theme; children: ReactNode; testId?: string }) {
   const rows = Children.toArray(children)
   if (!rows.length) return null
   return (
-    <div style={{ width: '100%', paddingLeft: 16, paddingRight: 16 }}>
-      <div testId={testId} style={{ display: 'flex', flexDirection: 'column', borderRadius: RADIUS.card, borderWidth: 1, borderColor: t.separator, backgroundColor: t.raised, overflow: 'hidden' }}>
+    <div style={{ width: '100%', paddingLeft: SPACE.small, paddingRight: SPACE.small }}>
+      <div testId={testId} style={{ display: 'flex', flexDirection: 'column' }}>
         {rows.flatMap((row, i) => (i ? [<div key={`line-${i}`} style={{ height: 1, marginLeft: 14, backgroundColor: t.separator, flexShrink: 0 }} />, row] : [row]))}
       </div>
     </div>
@@ -333,8 +333,8 @@ export function SettingRow({ t, title, detail, detailTestId, titleTestId, testId
 /** What a card or a group of rows is, above it: a name, and a sentence where the name is not enough. */
 export function SectionTitle({ t, title, detail }: { t: Theme; title: string; detail?: string }) {
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: 38, paddingBottom: 7, paddingLeft: 30, paddingRight: 20 }}>
-      <text style={{ color: t.text, fontSize: TYPE.small, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>{title}</text>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: 40, paddingBottom: 6, paddingLeft: SPACE.small + 14, paddingRight: 20 }}>
+      <text style={{ color: t.secondary, fontSize: TYPE.small, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>{title}</text>
       {detail && <text style={{ color: t.tertiary, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{detail}</text>}
     </div>
   )

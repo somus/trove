@@ -20,6 +20,7 @@ import { PanelWindow, type ScreenFrame } from './macos-window'
 import { HOTKEY_PRESETS, loadSettings, saveSettings } from './settings'
 import { MAC } from './platform'
 import type { Appearance } from './theme'
+import { PANES } from './ui/SourcesView'
 import { App, PANEL_HEIGHT, PANEL_WIDTH, type HotkeyInfo, type View } from './ui/App'
 
 const wallMs = () => performance.timeOrigin + performance.now()
@@ -159,6 +160,10 @@ const onTiles = (tiles: number) => {
   settings.tiles = tiles
   saveSettings(settings)
 }
+const onPane = (pane: string) => {
+  settings.pane = pane
+  saveSettings(settings)
+}
 
 async function chooseFolder(): Promise<string | null> {
   // runModal puts the open panel below the status window level, so step aside.
@@ -252,6 +257,8 @@ function Root() {
       iconOf={iconOf}
       tiles={settings.tiles}
       onTiles={onTiles}
+      pane={PANES.find((p) => p === settings.pane)}
+      onPane={onPane}
       pauseToggle={s.pauseToggle}
       onPausedChange={onPausedChange}
       hotkey={s.hotkey}
