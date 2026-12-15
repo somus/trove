@@ -138,6 +138,13 @@ export async function mount(opts: {
       renderer.simulateKeystrokes(keys)
       await renderer.flush?.()
     },
+    /** A key pressed and let go on one element: what Space needs, which presses a control as it is let go. */
+    tap: async (testId: string, keystroke: string) => {
+      const { id } = await app.getByTestId(testId).element()
+      renderer.nativeSimulateKeyDown(id, keystroke)
+      renderer.nativeSimulateKeyUp(id, keystroke)
+      await renderer.flush?.()
+    },
     setView: (v: View) => setViewOutside(v),
     /** The panel is shown again, as by its shortcut. */
     summon: () => summonOutside(),

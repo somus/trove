@@ -11,7 +11,7 @@
 //
 // Events:   ready, hotkey, showSearch, showSources, togglePause, toggleLogin, menu, quit,
 //           hotkeyRegistered, folderChosen, icon, appActivated, appearance, screen
-// Commands: setHotkey, setPaused, setLogin, chooseFolder, icon, simulateHotkey, screen
+// Commands: setHotkey, setPaused, setLogin, chooseFolder, icon, simulateHotkey, simulateMenu, screen
 
 import AppKit
 import Carbon.HIToolbox
@@ -179,7 +179,7 @@ final class Helper: NSObject, NSApplicationDelegate, NSMenuDelegate {
     showItem = NSMenuItem(title: "Show Search", action: #selector(showSearch), keyEquivalent: "")
     showItem.target = self
     menu.addItem(showItem)
-    let sources = NSMenuItem(title: "Sources\u{2026}", action: #selector(showSources), keyEquivalent: "")
+    let sources = NSMenuItem(title: "Settings\u{2026}", action: #selector(showSources), keyEquivalent: "")
     sources.target = self
     menu.addItem(sources)
     menu.addItem(.separator())
@@ -297,6 +297,9 @@ final class Helper: NSObject, NSApplicationDelegate, NSMenuDelegate {
     case "simulateHotkey":
       // Same code as a real key press, minus Carbon delivery. Used for latency checks.
       emitShow("hotkey")
+    case "simulateMenu":
+      // What a click on the menu bar item's nth entry does, through the item itself. Used by checks of the windows.
+      if let menu = statusItem.menu, let index = cmd["index"] as? Int, index < menu.numberOfItems { menu.performActionForItem(at: index) }
     case "screen":
       emit(["type": "screen", "screen": mouseScreenFrame()])
     default:

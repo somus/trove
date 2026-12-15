@@ -13,7 +13,8 @@ afterAll(() => {
 })
 
 describe('desktop settings', () => {
-  it('writes desktop.json 0600 in a 0700 data dir, also when the dir already existed with a looser mode', () => {
+  // Windows has no such modes: a folder there reads as 0666 whatever it was made with.
+  it.skipIf(process.platform === 'win32')('writes desktop.json 0600 in a 0700 data dir, also when the dir already existed with a looser mode', () => {
     const fresh = join(base, 'fresh')
     process.env.TROVE_DATA_DIR = fresh
     saveSettings({ hotkey: 2, setupDone: true, tiles: 5 })

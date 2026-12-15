@@ -16,6 +16,7 @@ Run from `apps/desktop` (after `bun install` at the repo root):
 | `bun run dev` | Builds the helper if missing, runs with the fake engine and shows the panel |
 | `bun run start` | Runs against the real engine (`src/engine-client.ts`) |
 | `bun run test` | The tests beside the sources (`src/**/*.test.ts*`), most on the offscreen test renderer: keyboard, actions, two-phase search, chips, sources, edge states |
+| `bun scripts/window-check.ts [trove-app]` | Drives the real windows of this system against the fake engine, from source or a compiled app: the panel searches and opens Settings, and Settings are one window at a time. On Linux under `xvfb-run -a`, where the tests above cannot run: the offscreen renderer is for macOS and Windows |
 | `bun run typecheck` | `tsc --noEmit -p .` |
 | `bun run shot` | Writes `screenshots/*.png` from the offscreen test renderer |
 | `bun run live-check` | Drives the real app (helper and window) with GPUIX automation |

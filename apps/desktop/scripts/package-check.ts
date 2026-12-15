@@ -2,7 +2,7 @@
 // the UI starts `trove daemon` from its bundle, a folder is added over the socket, and a query typed into
 // the panel shows results. First run downloads the model and llama-server into the data directory.
 //   TROVE_DATA_DIR=$(mktemp -d) bun scripts/package-check.ts <folder> <query> <expected title>
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launch } from '@gpuix/react/automation'
 
@@ -19,6 +19,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const env = { TROVE_DATA_DIR: dataDir, GPUIX_BACKGROUND: '1', TROVE_VENDOR_DIR: '' }
 
 mkdirSync(dataDir, { recursive: true, mode: 0o700 })
+// Past first-run setup, which an install with no folders opens on: this check adds its folder over the socket.
+writeFileSync(join(dataDir, 'desktop.json'), JSON.stringify({ setupDone: true }))
 const t0 = performance.now()
 const app = await launch({ command: join(macos, 'trove-app'), args: [], cwd: dataDir, env })
 await app.getByTestId('query').waitFor({ timeoutMs: 30_000 })
