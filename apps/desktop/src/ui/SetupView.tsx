@@ -207,7 +207,11 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
     const failed = embedder?.error ?? arriving.map((d) => ('error' in d ? d.error : undefined)).find(Boolean)
     const kind = (key: 'pictures' | 'audio' | 'video' | 'transcripts', title: string, detail: string, opts: { indent?: boolean; dim?: boolean } = {}) => (
       <SettingRow key={key} t={t} title={title} detail={detail} indent={opts.indent} dim={opts.dim}>
-        <Switch t={t} testId={`setup-read-${key}`} label={title} checked={on?.[key] ?? false} onToggle={() => read(key)} />
+        {opts.indent ? (
+          <Checkbox t={t} testId={`setup-read-${key}`} label={title} checked={on?.[key] ?? false} onToggle={() => read(key)} />
+        ) : (
+          <Switch t={t} testId={`setup-read-${key}`} label={title} checked={on?.[key] ?? false} onToggle={() => read(key)} />
+        )}
       </SettingRow>
     )
     const model = embedder?.ready

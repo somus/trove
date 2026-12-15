@@ -137,16 +137,21 @@ describe('sources view', () => {
   it('creates a context from ticked sources and deletes it', async () => {
     const m = await setup({ view: 'sources' })
     await until(() => m.exists('source-1'), Boolean)
+    // A source is ticked for a context in the pane of contexts, not in the list of sources.
+    expect(await m.exists('pick-1')).toBe(false)
+    await click(m, 'tab-contexts')
+    await until(() => m.exists('context-name'), Boolean)
+    expect(await m.text('context-hint')).toBe('Tick the sources the context groups.')
     await click(m, 'pick-1')
     await click(m, 'pick-3')
+    await until(() => m.text('context-hint'), (s) => s.startsWith('2 sources ticked'))
     const name = m.app.getByTestId('context-name')
     await name.fill('Mixed')
     await name.press('enter')
     await until(() => m.exists('context-3'), Boolean)
     expect(await m.engine.listContexts()).toContainEqual({ id: 3, name: 'Mixed', sourceIds: [1, 3] })
+    expect(await m.text('context-3')).toContain('@Mixed')
 
-    // The last row of the list: a row half under the bar below it has bounds, and a click on it lands on the bar.
-    await m.app.getByTestId('sources-view').wheel(0, -20000)
     await click(m, 'delete-context-3')
     await until(async () => !(await m.exists('context-3')), Boolean)
     expect((await m.engine.listContexts()).map((c) => c.name)).toEqual(['NGO', 'Work'])
@@ -154,7 +159,7 @@ describe('sources view', () => {
 
   it('offers a newer release, with what changed, and installs it when asked', async () => {
     const m = await setup({ view: 'sources', engineOptions: { update: '0.2.0' } })
-    await click(m, 'tab-settings')
+    await click(m, 'tab-general')
     await until(() => m.exists('update-state'), Boolean)
     expect(await m.text('update-state')).toBe('Trove 0.2.0 is available')
     for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
@@ -168,7 +173,7 @@ describe('sources view', () => {
 
   it('says it is the latest after a check that finds nothing, and stops looking when told', async () => {
     const m = await setup({ view: 'sources' })
-    await click(m, 'tab-settings')
+    await click(m, 'tab-general')
     await until(() => m.exists('update-state'), Boolean)
     expect(await m.text('update-state')).toBe('Trove 0.1.0-fake')
     expect(await m.exists('update-install')).toBe(false)
@@ -185,7 +190,7 @@ describe('sources view', () => {
 
   it('starting at sign-in is a switch in Settings that shows what is so, and is not there for a run that cannot be started', async () => {
     const m = await setup({ view: 'sources', login: true })
-    await click(m, 'tab-settings')
+    await click(m, 'tab-general')
     await until(() => m.exists('history-state'), Boolean)
     for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
     await click(m, 'login-toggle')
@@ -195,7 +200,7 @@ describe('sources view', () => {
     await m.close()
 
     const source = await setup({ view: 'sources', login: null })
-    await click(source, 'tab-settings')
+    await click(source, 'tab-general')
     await until(() => source.exists('history-state'), Boolean)
     for (let i = 0; i < 2; i++) await source.app.getByTestId('sources-view').wheel(0, -20000)
     expect(await source.exists('history-toggle')).toBe(true)
@@ -204,7 +209,7 @@ describe('sources view', () => {
 
   it('shows the history, turns it off and clears it', async () => {
     const m = await setup({ view: 'sources' })
-    await click(m, 'tab-settings')
+    await click(m, 'tab-general')
     await until(() => m.exists('history-state'), Boolean)
     await m.engine.recordOpen({ query: 'budget', itemId: 1, rank: 1 })
     expect(await m.text('history-state')).toBe('On · 0 opened results recorded')
@@ -412,7 +417,7 @@ describe('sources view', () => {
   it('changes when indexing runs and what is left out, list entries included', async () => {
     const m = await setup({ view: 'sources' })
     await until(() => m.exists('source-1'), Boolean)
-    await click(m, 'tab-settings')
+    await click(m, 'tab-indexing')
     expect(await m.exists('source-1')).toBe(false)
     // The settings are fetched when the view opens: their rows can be a frame behind the tab.
     await until(() => m.exists('indexing-battery'), Boolean)
@@ -427,8 +432,10 @@ describe('sources view', () => {
 
     // A pattern from the clipboard, then an entry taken out of a default list, then that list put back.
     m.calls.clipboard = 'Archive/**, *.log\n'
-    // The lists start at the lower edge of the window, where a row is half under the bar: bring them up first.
-    await m.app.getByTestId('sources-view').wheel(0, -20000)
+    // The lists have a pane of their own.
+    expect(await m.exists('list-add-exclude.patterns')).toBe(false)
+    await click(m, 'tab-exclusions')
+    await until(() => m.exists('list-add-exclude.patterns'), Boolean)
     await click(m, 'list-add-exclude.patterns')
     await until(() => m.text('list-value-exclude.patterns'), (s) => s === '2: Archive/**, *.log')
     await click(m, 'list-edit-exclude.projectFolders')
@@ -449,7 +456,7 @@ describe('sources view', () => {
     engine.indexing = { pictures: false, audio: false, video: false, transcripts: true }
     const m = await setup({ view: 'sources', engine })
     await until(() => m.exists('source-1'), Boolean)
-    await click(m, 'tab-settings')
+    await click(m, 'tab-indexing')
     await until(() => m.exists('indexing-transcripts-state'), Boolean)
     // On with nothing to write down from: said, not silent.
     expect(await m.text('indexing-transcripts-state')).toContain('Does nothing while recordings and videos are off')
@@ -485,7 +492,7 @@ describe('sources view', () => {
     await until(() => m.exists('device-Studio Mac'), Boolean)
   })
 
-  it('keeps each tab to its own rows, and takes keys on a tab with no field', async () => {
+  it('keeps each pane to its own rows, and takes keys in every one', async () => {
     const m = await setup({ view: 'sources' })
     await until(() => m.exists('source-1'), Boolean)
     expect(await m.exists('devices-state')).toBe(false)
@@ -493,15 +500,37 @@ describe('sources view', () => {
     await until(() => m.exists('devices-state'), Boolean)
     expect(await m.exists('source-1')).toBe(false)
     expect(await m.exists('add-folder')).toBe(false)
-    // Cmd-3 is the third tab, Cmd-1 the first again.
-    await m.app.getByTestId('tab-devices').press('cmd-3')
+    // Cmd-6 is the sixth pane, Cmd-1 the first again. The field above the panes has the keys.
+    await m.app.getByTestId('find-setting').press('cmd-6')
     await until(() => m.exists('history-state'), Boolean)
-    await m.app.getByTestId('tab-settings').press('cmd-1')
+    expect(await m.text('pane-title')).toBe('General')
+    await m.app.getByTestId('find-setting').press('cmd-1')
     await until(() => m.exists('source-1'), Boolean)
+    // The pane chosen is said each time, to be the one opened on next.
+    expect(m.calls.panes).toEqual(['devices', 'general', 'sources'])
     await click(m, 'tab-devices')
     await until(() => m.exists('devices-state'), Boolean)
-    await m.app.getByTestId('tab-devices').press('escape')
+    await m.app.getByTestId('find-setting').press('escape')
     await until(() => m.exists('sources-view'), (there) => !there)
+  })
+
+  it('finds a setting by a word for it and goes to its pane, and opens on the pane it was left on', async () => {
+    const m = await setup({ view: 'sources', pane: 'devices' })
+    await until(() => m.exists('devices-state'), Boolean)
+    const find = m.app.getByTestId('find-setting')
+    await find.fill('hotkey')
+    await until(() => m.exists('found-0'), Boolean)
+    expect(await m.text('found-0')).toContain('Shortcut')
+    expect(await m.exists('tab-sources')).toBe(false)
+    await m.app.getByTestId('find-setting').press('enter')
+    await until(() => m.exists('change-hotkey'), Boolean)
+    expect(await m.exists('tab-sources')).toBe(true)
+    await m.app.getByTestId('find-setting').fill('zzzz')
+    await until(() => m.exists('found-none'), Boolean)
+    // Escape empties the field before it leaves the view.
+    await m.app.getByTestId('find-setting').press('escape')
+    await until(() => m.exists('tab-sources'), Boolean)
+    expect(await m.exists('sources-view')).toBe(true)
   })
 
   it('pauses and resumes indexing', async () => {

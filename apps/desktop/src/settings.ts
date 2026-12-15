@@ -15,8 +15,8 @@ export const HOTKEY_PRESETS: HotkeyPreset[] = [
   { key: 'k', modifiers: ['cmd', 'option'], label: '\u2325\u2318 K' },
 ]
 
-/** `setupDone`: first-run setup was finished or skipped, and is not shown again. `tiles`: how many stand on a line of the grid. */
-type Settings = { hotkey: number; setupDone: boolean; tiles: number }
+/** `setupDone`: first-run setup was finished or skipped, and is not shown again. `tiles`: how many stand on a line of the grid. `pane`: the pane of Settings that was open last. */
+type Settings = { hotkey: number; setupDone: boolean; tiles: number; pane?: string }
 
 const file = () => join(trovePaths().dataDir, 'desktop.json')
 
@@ -25,7 +25,7 @@ export function loadSettings(): Settings {
     const parsed = JSON.parse(readFileSync(file(), 'utf8')) as Partial<Settings>
     const hotkey = Number(parsed.hotkey)
     const tiles = Number(parsed.tiles)
-    return { hotkey: hotkey >= 0 && hotkey < HOTKEY_PRESETS.length ? hotkey : 0, setupDone: parsed.setupDone === true, tiles: Number.isInteger(tiles) && tiles >= TILES.fewest && tiles <= TILES.most ? tiles : TILES.usual }
+    return { hotkey: hotkey >= 0 && hotkey < HOTKEY_PRESETS.length ? hotkey : 0, setupDone: parsed.setupDone === true, tiles: Number.isInteger(tiles) && tiles >= TILES.fewest && tiles <= TILES.most ? tiles : TILES.usual, ...(typeof parsed.pane === 'string' ? { pane: parsed.pane } : {}) }
   } catch {
     return { hotkey: 0, setupDone: false, tiles: TILES.usual }
   }

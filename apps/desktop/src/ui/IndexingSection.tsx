@@ -9,7 +9,7 @@ import { AUDIO_PACE, SPEECH_PACE, VIDEO_PACE, type IndexingSettings } from '@tro
 import type { Actions } from '../actions'
 import { TYPE, type Theme } from '../theme'
 import type { Notice } from './App'
-import { Button, ProgressBar, Segmented, SettingRow, StatusDot, Switch } from './components'
+import { Button, Checkbox, ProgressBar, Segmented, SettingRow, StatusDot, Switch } from './components'
 
 type InForce = Awaited<ReturnType<Engine['getIndexing']>>
 
@@ -130,7 +130,7 @@ export function indexingRows({ t, engine, settings, pictures, audio, video, tran
           </div>
         )}
         {now?.state === 'ready' && <StatusDot t={t} tone="ok" label="Ready" />}
-        <Switch t={t} checked={checked} onToggle={toggle} testId={`indexing-${key}`} label={title} />
+        {under ? <Checkbox t={t} checked={checked} onToggle={toggle} testId={`indexing-${key}`} label={title} /> : <Switch t={t} checked={checked} onToggle={toggle} testId={`indexing-${key}`} label={title} />}
       </SettingRow>
     )
   }

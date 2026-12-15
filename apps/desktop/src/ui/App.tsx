@@ -9,7 +9,7 @@ import { FONT, NOTICE_MS, themeOf, type Appearance } from '../theme'
 import { SearchSession } from './search-session'
 import { SearchView } from './SearchView'
 import { SetupView } from './SetupView'
-import { SourcesView, type Tab } from './SourcesView'
+import { SourcesView, type Pane } from './SourcesView'
 import { DEFAULT_RETRY, useEngineConnection, type RetryPolicy } from './use-engine'
 
 export const PANEL_WIDTH = 760
@@ -46,6 +46,9 @@ export type AppProps = {
   /** How many tiles stand on a line of the grid as the panel opens, and what to do when the user chooses another number. */
   tiles?: number
   onTiles?: (tiles: number) => void
+  /** The pane of Settings that was open last, and what to do when another is chosen. */
+  pane?: Pane
+  onPane?: (pane: Pane) => void
   /** Increments when the menu bar asks to toggle pause. */
   pauseToggle?: number
   onPausedChange?: (paused: boolean) => void
@@ -72,8 +75,8 @@ export function App(props: AppProps) {
   const { actions, appearance, summon, view, onViewChange, onDismiss, chooseFolder, iconOf } = props
   const t = useMemo(() => themeOf(appearance, props.glass), [appearance, props.glass])
   const [notice, setNotice] = useState<Notice | null>(null)
-  /** The tab Settings opens on: its own first, or Settings when the footer's update notice was clicked. */
-  const [firstTab, setFirstTab] = useState<Tab>('sources')
+  /** The pane Settings opens on: the one it was left on, or General when the update notice was clicked. */
+  const [firstPane, setFirstPane] = useState<Pane>(props.pane ?? 'sources')
   const reconnectRef = useRef<() => void>(() => {})
   const session = useMemo(() => new SearchSession({ onError: () => reconnectRef.current() }), [])
   useEffect(() => () => session.dispose(), [session])
@@ -299,14 +302,11 @@ export function App(props: AppProps) {
           onAction={act}
           onAddFolder={addFolder}
           onEscapeEmpty={onDismiss}
-          onOpenSources={() => {
-            setFirstTab('sources')
-            onViewChange('sources')
-          }}
+          onOpenSources={() => onViewChange('sources')}
           update={found && !found.auto ? { version: found.version, later: found.later ?? false, installing } : null}
           updated={updatedNote?.version ?? null}
           onOpenUpdate={() => {
-            setFirstTab('settings')
+            setFirstPane('general')
             onViewChange('sources')
           }}
           onInstallUpdate={installUpdate}
@@ -330,7 +330,11 @@ export function App(props: AppProps) {
           onNotice={setNotice}
           hotkey={props.hotkey ?? null}
           onChangeHotkey={props.onChangeHotkey}
-          tab={firstTab}
+          pane={firstPane}
+          onPane={(pane) => {
+            setFirstPane(pane)
+            props.onPane?.(pane)
+          }}
         />
       )}
 

@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { AT_LOGIN, keys, MAC, MACHINE, mod } from '../platform'
 import type { KeyEvent } from '@gpuix/react'
 import type { Context, HistoryStatus, SourceStatus } from '@trove/core/types'
 import type { UpdateStatus } from '@trove/core/update'
 
 import { formatCount, SOURCE_STATE_LABEL, sourceLocation } from '../format'
-import { RADIUS, TYPE, type Theme } from '../theme'
+import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { FooterInfo, HotkeyInfo, Notice } from './App'
 import { Badge, Button, Card, Checkbox, EmptyState, Footer, Hint, MoreMenu, ProgressBar, SectionTitle, SettingRow, StatusDot, Switch, type MenuItem } from './components'
 import type { Connection } from './use-engine'
@@ -27,16 +27,60 @@ type Props = {
   hotkey: HotkeyInfo | null
   onChangeHotkey?: () => void
   actions: Actions
-  /** The tab shown first. Default: the sources. */
-  tab?: Tab
+  /** The pane shown first. Default: the sources. */
+  pane?: Pane
+  /** Another pane was chosen: it is the one to open on next time. */
+  onPane?: (pane: Pane) => void
 }
 
-export const TABS = ['sources', 'devices', 'settings'] as const
-export type Tab = (typeof TABS)[number]
-const TAB_LABEL = { sources: 'Sources', devices: 'Devices', settings: 'Settings' } as const
+export const PANES = ['sources', 'contexts', 'indexing', 'exclusions', 'devices', 'general'] as const
+export type Pane = (typeof PANES)[number]
+const PANE_LABEL = { sources: 'Sources', contexts: 'Contexts', indexing: 'Indexing', exclusions: 'Exclusions', devices: 'Devices', general: 'General' } as const
+const SIDEBAR_WIDTH = 172
 
-export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, onBack, onChanged, onNotice, hotkey, onChangeHotkey, actions, tab: firstTab = 'sources' }: Props) {
-  const [tab, setTab] = useState<Tab>(firstTab)
+/** What the field above the panes finds: a setting by its name or by a word for it, and the pane it is in. */
+const FINDABLE: Array<{ pane: Pane; title: string; words?: string }> = [
+  { pane: 'sources', title: 'Add a folder', words: 'source index new' },
+  { pane: 'sources', title: 'Pause indexing', words: 'resume stop' },
+  { pane: 'sources', title: 'Rescan a source', words: 'again refresh' },
+  { pane: 'sources', title: 'Remove a source', words: 'delete forget' },
+  { pane: 'sources', title: 'Files that could not be read', words: 'errors failed' },
+  { pane: 'sources', title: 'Exclusions for one source', words: 'ignore skip left out' },
+  { pane: 'contexts', title: 'Group sources into a context', words: '@ name' },
+  { pane: 'indexing', title: 'On battery', words: 'power' },
+  { pane: 'indexing', title: 'Time of day', words: 'nights hours schedule' },
+  { pane: 'indexing', title: `Wait while the ${MACHINE} is hot`, words: 'heat temperature fan' },
+  { pane: 'indexing', title: 'Gentle pace', words: 'slow speed fan' },
+  { pane: 'indexing', title: `Slow down while the ${MACHINE} is warm`, words: 'heat temperature fan' },
+  { pane: 'indexing', title: 'Read scanned pages and the text in pictures', words: 'ocr scans' },
+  { pane: 'indexing', title: 'Find pictures by what they show', words: 'photos images screenshots' },
+  { pane: 'indexing', title: 'Find recordings by how they sound', words: 'audio voice memos' },
+  { pane: 'indexing', title: 'Find videos by what they show and how they sound', words: 'films clips movies' },
+  { pane: 'indexing', title: 'Write down what is said', words: 'transcripts speech' },
+  { pane: 'exclusions', title: 'Skip hidden files and folders', words: 'dot' },
+  { pane: 'exclusions', title: 'Exclusions for every source', words: 'ignore skip folders names left out' },
+  { pane: 'exclusions', title: 'Never read', words: 'keys passwords secrets private' },
+  { pane: 'devices', title: 'Your devices', words: 'group invite join pair phone laptop' },
+  { pane: 'devices', title: 'Shared from here', words: 'share sources' },
+  { pane: 'devices', title: 'Recovery code', words: 'lost device' },
+  { pane: 'devices', title: 'Given out', words: 'read copied agents mcp' },
+  { pane: 'general', title: `Start Trove ${AT_LOGIN}`, words: 'startup launch boot' },
+  { pane: 'general', title: 'Shortcut', words: 'hotkey key summon' },
+  { pane: 'general', title: 'History', words: 'learn opened recent searches clear' },
+  { pane: 'general', title: 'Updates', words: 'release version install new' },
+]
+
+export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, onBack, onChanged, onNotice, hotkey, onChangeHotkey, actions, pane: firstPane = 'sources', onPane }: Props) {
+  const [tab, setTabState] = useState<Pane>(firstPane)
+  /** What is typed into the field above the panes. */
+  const [find, setFind] = useState('')
+  const setTab = (pane: Pane) => {
+    setTabState(pane)
+    setFind('')
+    if (pane !== tab) onPane?.(pane)
+  }
+  const wanted = find.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const foundSettings = wanted.length ? FINDABLE.filter((f) => wanted.every((w) => `${f.title} ${f.words ?? ''} ${PANE_LABEL[f.pane]}`.toLowerCase().includes(w))) : []
   const devices = useDevices(conn.engine)
   const [confirmDevice, setConfirmDevice] = useState<string | null>(null)
   /** The recovery code just made, shown until Done or until the tab is left. It is kept nowhere else. */
@@ -76,7 +120,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   /** Whether Trove starts at sign-in, read when Settings opens: the menu or a command may have changed it. Null where this run cannot be. */
   const [startsAtLogin, setStartsAtLogin] = useState<boolean | null>(null)
   useEffect(() => {
-    if (tab === 'settings') setStartsAtLogin(actions.login.state())
+    if (tab === 'general') setStartsAtLogin(actions.login.state())
   }, [tab, actions])
   const toggleLogin = () => {
     try {
@@ -165,15 +209,14 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     if (event.key === 'escape') {
       if (menuFor !== null) setMenuFor(null)
       else if (confirmRemove !== null) setConfirmRemove(null)
+      else if (find) setFind('')
       else onBack()
     } else if (event.key === ',' && cmd) onBack()
-    else if (cmd && TABS[Number(event.key) - 1]) setTab(TABS[Number(event.key) - 1]!)
+    else if (cmd && PANES[Number(event.key) - 1]) setTab(PANES[Number(event.key) - 1]!)
     else return
     event.preventDefault()
   }
 
-  // The context name has the focus on the Sources tab; with no such field, the tab row takes the keys.
-  const keysHere = tab !== 'sources' || sources.length === 0
   const set = indexing.settings?.set
   /** What has not been asked yet. Writing down what is said is asked only once recordings or videos are read. */
   const offer =
@@ -183,7 +226,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     : set.video === undefined ? { key: 'video', title: 'Find videos by what they show and how they sound?', body: `Trove can watch and listen to videos, so a scene or what is heard finds the video and the moment. ${videoCost(set.pictures, set.audio)}`, done: 'Videos are read once what reads them is here.' }
     : set.transcripts === undefined && (set.audio || set.video) ? { key: 'transcripts', title: 'Write down what is said in them?', body: `Trove can write down what is said in your recordings and videos, so the words find them and show beside the result. ${TRANSCRIPTS_COST}`, done: 'What is said is written down once its model is here.' }
     : null
-  const ix = tab !== 'settings' ? null : indexingRows({ t, engine, settings: indexing.settings, pictures: conn.status?.pictures, audio: conn.status?.audio, video: conn.status?.video, transcripts: conn.status?.transcripts, actions, open: openList, onOpen: setOpenList, onNotice, refresh: () => (indexing.refresh(), void conn.refreshStatus()) })
+  const ix = tab !== 'indexing' && tab !== 'exclusions' ? null : indexingRows({ t, engine, settings: indexing.settings, pictures: conn.status?.pictures, audio: conn.status?.audio, video: conn.status?.video, transcripts: conn.status?.transcripts, actions, open: openList, onOpen: setOpenList, onNotice, refresh: () => (indexing.refresh(), void conn.refreshStatus()) })
 
   const sourceName = (id: number) => sources.find((s) => s.source.id === id)?.source.name ?? 'Removed source'
 
@@ -236,55 +279,182 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
           <Button t={t} testId={`read-undo-${f}`} label="Undo" onClick={() => setReadAnyway(s, readAnyway.filter((x) => x !== f), `${f} will be listed by name again.`)} />
         </div>
       )),
-      <Muted key="left-note" t={t} text={`${leftOut.rows.length >= LEFT_OUT_SHOWN ? `The first ${LEFT_OUT_SHOWN}. ` : ''}${leftOut.rows.length ? 'A folder is listed once, not what is inside it. ' : 'Nothing is excluded. '}The rules for every source are in the Settings tab.`} />,
+      <Muted key="left-note" t={t} text={`${leftOut.rows.length >= LEFT_OUT_SHOWN ? `The first ${LEFT_OUT_SHOWN}. ` : ''}${leftOut.rows.length ? 'A folder is listed once, not what is inside it. ' : 'Nothing is excluded. '}The rules for every source are in Exclusions.`} />,
       ...(datasets ? [<Muted key="dataset-note" t={t} text="A dataset holds hundreds of numbered pictures, recordings or videos. They are found by name, not read." />] : []),
     ]
   }
 
-  return (
-    <div testId="sources-view" style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, height: 54, paddingTop: 6, paddingLeft: 14, paddingRight: 16, flexShrink: 0 }}>
-        {/* Keys go to whatever has the focus: the context name on the Sources tab, this row on a tab with no field. */}
-        <div key={keysHere ? tab : 'idle'} tabIndex={keysHere ? 0 : undefined} autoFocus={keysHere} onKeyDown={onKeyDown} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 2, flexGrow: 1, minWidth: 0 }}>
-          {TABS.map((id) => (
-            <div
-              key={id}
-              testId={`tab-${id}`}
-              role="button"
-              aria-label={TAB_LABEL[id]}
-              aria-selected={tab === id}
-              onClick={() => setTab(id)}
-              style={{ display: 'flex', alignItems: 'center', height: 28, paddingLeft: 11, paddingRight: 11, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', backgroundColor: tab === id ? t.button : undefined, hover: tab === id ? undefined : { backgroundColor: t.hoverRow } }}
-            >
-              <text style={{ color: tab === id ? t.text : t.secondary, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap' }}>{TAB_LABEL[id]}</text>
-            </div>
-          ))}
-        </div>
-        {tab === 'sources' && <Button t={t} testId="pause" label={paused ? 'Resume Indexing' : 'Pause Indexing'} onClick={() => onSetPaused(!paused)} disabled={!engine} />}
-        {tab === 'sources' && <Button t={t} testId="add-folder" tone="primary" label={'Add Folder…'} onClick={onAddFolder} disabled={!engine} />}
+  /** What a pane is, above it, with what it offers to do. */
+  const heading = (title: string, detail?: string, actions?: ReactNode) => (
+    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 54, paddingTop: 6, paddingLeft: SPACE.wide - 4, paddingRight: SPACE.large, flexShrink: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.hair, flexGrow: 1, minWidth: 0 }}>
+        <text testId="pane-title" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, whiteSpace: 'nowrap' }}>{title}</text>
+        {detail && <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{detail}</text>}
       </div>
-      <div style={{ height: 1, backgroundColor: t.separator, flexShrink: 0 }} />
+      {actions}
+    </div>
+  )
 
-      {tab === 'devices' && (
+  let pane: ReactNode
+  if (tab === 'sources') {
+    pane = (
+      <>
+        {heading('Sources', 'The folders Trove reads. Files stay where they are.', (
+          <>
+            <Button t={t} testId="pause" label={paused ? 'Resume Indexing' : 'Pause Indexing'} onClick={() => onSetPaused(!paused)} disabled={!engine} />
+            <Button t={t} testId="add-folder" tone="primary" label={'Add Folder…'} onClick={onAddFolder} disabled={!engine} />
+          </>
+        ))}
+        {sources.length === 0 ? (
+          <EmptyState t={t} title="No sources yet" body={`Add a folder to start indexing. Everything stays on this ${MACHINE}.`} />
+        ) : (
+          <virtual-list style={list}>
+          {/* Each is asked once, pictures first: answering either way writes the setting, and the question is not put again. */}
+          {engine && indexing.settings && offer && (
+            <div style={{ width: '100%', paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>
+              <div testId={`${offer.key}-offer`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 10, paddingBottom: 10, paddingLeft: 14, paddingRight: 12, borderRadius: RADIUS.card, backgroundColor: t.accentWash }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flexGrow: 1, minWidth: 0 }}>
+                  <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 600 }}>{offer.title}</text>
+                  <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 17 }}>{`${offer.body} Nothing leaves this ${MACHINE}. You can change this in Settings.`}</text>
+                </div>
+                {(['Not Now', 'Turn On'] as const).map((label) => (
+                  <Button
+                    key={label}
+                    t={t}
+                    testId={`${offer.key}-${label === 'Turn On' ? 'on' : 'later'}`}
+                    tone={label === 'Turn On' ? 'primary' : 'plain'}
+                    label={label}
+                    onClick={() =>
+                      run(async () => {
+                        await engine.setIndexing({ ...indexing.settings!.set, [offer.key]: label === 'Turn On' })
+                        indexing.refresh()
+                      }, label === 'Turn On' ? offer.done : undefined)
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+          <Card t={t}>
+            {sources.map((s) => {
+              const id = s.source.id
+              const rows = under(s)
+              return (
+                <div key={id} style={{ display: 'flex', flexDirection: 'column' }}>
+                  <SourceRow
+                    t={t}
+                    s={s}
+                    confirming={confirmRemove === id}
+                    onCancelRemove={() => setConfirmRemove(null)}
+                    onRemove={() => remove(s)}
+                    menuOpen={menuFor === id}
+                    onMenu={(open) => setMenuFor(open ? id : null)}
+                    menu={[
+                      { id: `rescan-${id}`, label: 'Rescan', disabled: !s.volume.online, run: () => engine && run(() => engine.rescanSource({ id }), `Rescanning ${s.source.name}`) },
+                      { id: `left-out-${id}`, label: leftOut?.id === id ? 'Hide Exclusions' : 'Exclusions', run: () => (leftOut?.id === id ? setLeftOut(null) : void showLeftOut(id)) },
+                      ...(s.errors > 0 ? [{ id: `failed-${id}`, label: failed?.id === id ? 'Hide Not Read' : 'Not Read', run: () => (failed?.id === id ? setFailed(null) : void showFailed(id)) }] : []),
+                      { id: `remove-${id}`, label: 'Remove…', tone: 'danger' as const, run: () => setConfirmRemove(id) },
+                    ]}
+                  />
+                  {rows}
+                  {rows.length > 0 && <div style={{ height: 6 }} />}
+                </div>
+              )
+            })}
+          </Card>
+          </virtual-list>
+        )}
+      </>
+    )
+  } else if (tab === 'contexts') {
+    pane = (
+      <>
+        {heading('Contexts', 'Named groups of sources. Search one with @name.')}
+        <virtual-list style={list}>
+          {conn.contexts.length > 0 && (
+            <Card t={t} testId="contexts">
+              {conn.contexts.map((c) => (
+                <SettingRow key={c.id} t={t} testId={`context-${c.id}`} title={`@${c.name}`} detail={c.sourceIds.length ? c.sourceIds.map(sourceName).join(', ') : 'No sources'}>
+                  <Button t={t} testId={`delete-context-${c.id}`} label="Delete" onClick={() => engine && run(() => engine.removeContext({ id: c.id }), `Deleted context ${c.name}`)} />
+                </SettingRow>
+              ))}
+            </Card>
+          )}
+          <SectionTitle t={t} title="New context" detail={sources.length ? undefined : 'Add a source first.'} />
+          {sources.length > 0 && (
+            <Card t={t}>
+              <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minHeight: 44, paddingLeft: 14, paddingRight: 12 }}>
+                <div style={{ flexGrow: 1, minWidth: 0, height: 26, borderRadius: RADIUS.control, backgroundColor: t.raised, borderWidth: 1, borderColor: t.border, display: 'flex', alignItems: 'center', paddingLeft: SPACE.small, paddingRight: SPACE.small }}>
+                  <input
+                    testId="context-name"
+                    value={contextName}
+                    placeholder="A name, such as NGO"
+                    onChange={(e) => setContextName(e.value ?? '')}
+                    onSubmit={createContext}
+                    onKeyDown={onKeyDown}
+                    theme={{ caret: t.accent }}
+                    style={{ flexGrow: 1, minWidth: 0, fontSize: TYPE.small, height: 18, lineHeight: 18, color: t.text }}
+                  />
+                </div>
+                <Button t={t} testId="create-context" tone={picked.length && contextName.trim() ? 'primary' : 'plain'} label="Create" onClick={createContext} disabled={!picked.length || !contextName.trim()} />
+              </div>
+              {sources.map((s) => (
+                <div key={s.source.id} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 36, paddingLeft: 14, paddingRight: 12 }}>
+                  <Checkbox t={t} checked={picked.includes(s.source.id)} onToggle={() => setPicked((ids) => (ids.includes(s.source.id) ? ids.filter((x) => x !== s.source.id) : [...ids, s.source.id]))} testId={`pick-${s.source.id}`} label={`Include ${s.source.name} in the new context`} />
+                  <text style={{ color: t.text, fontSize: TYPE.body, whiteSpace: 'nowrap', flexShrink: 0 }}>{s.source.name}</text>
+                  <text style={{ color: t.tertiary, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{sourceLocation(s)}</text>
+                </div>
+              ))}
+            </Card>
+          )}
+          {sources.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', minHeight: 30, paddingLeft: SPACE.wide + 6, paddingRight: SPACE.wide }}>
+              <text testId="context-hint" style={{ color: t.tertiary, fontSize: TYPE.small }}>
+                {picked.length ? `${picked.length} ${picked.length === 1 ? 'source' : 'sources'} ticked. Name the group and create it.` : 'Tick the sources the context groups.'}
+              </text>
+            </div>
+          )}
+        </virtual-list>
+      </>
+    )
+  } else if (tab === 'indexing') {
+    pane = (
+      <>
+        {heading('Indexing', 'When Trove reads files, and what it reads in them.')}
+        <virtual-list style={list}>
+          <SectionTitle t={t} title="When" />
+          <Card t={t}>{ix?.when}</Card>
+          <SectionTitle t={t} title="Pictures, recordings and videos" detail={`Found by what is in them. Nothing leaves this ${MACHINE}.`} />
+          <Card t={t}>{ix?.what}</Card>
+        </virtual-list>
+      </>
+    )
+  } else if (tab === 'exclusions') {
+    pane = (
+      <>
+        {heading('Exclusions', 'What no source reads or lists. Every list is yours to change.')}
+        <virtual-list style={list}>
+          <SectionTitle t={t} title="Left out" />
+          <Card t={t}>{ix?.exclusions}</Card>
+          <SectionTitle t={t} title="Never read" detail="Listed by name, their contents closed: keys, password exports." />
+          <Card t={t}>{ix?.unread}</Card>
+        </virtual-list>
+      </>
+    )
+  } else if (tab === 'devices') {
+    pane = (
+      <>
+        {heading('Devices', 'Your devices search and copy from each other once they are in one group.')}
         <virtual-list style={list}>
           {deviceRows({ t, engine, status: devices.status, given: devices.given, sources, actions, confirming: confirmDevice, onConfirm: setConfirmDevice, recoveryCode, onRecoveryCode: setRecoveryCode, onNotice, refresh: devices.refresh })}
         </virtual-list>
-      )}
-
-      {tab === 'settings' && (
+      </>
+    )
+  } else {
+    pane = (
+      <>
+        {heading('General')}
         <virtual-list style={list}>
-          <SectionTitle t={t} title="Indexing" detail="When Trove reads files." />
-          <Card t={t}>{ix?.when}</Card>
-
-          <SectionTitle t={t} title="Pictures, recordings and videos" detail={`Found by what is in them. Nothing leaves this ${MACHINE}.`} />
-          <Card t={t}>{ix?.what}</Card>
-
-          <SectionTitle t={t} title="Exclusions" detail="What no source reads or lists. Every list is yours to change." />
-          <Card t={t}>{ix?.exclusions}</Card>
-
-          <SectionTitle t={t} title="Never read" detail="Files listed by name whose contents stay closed, such as keys and password exports." />
-          <Card t={t}>{ix?.unread}</Card>
-
           {startsAtLogin !== null && (
             <>
               <SectionTitle t={t} title="Startup" />
@@ -351,7 +521,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
             )}
             {updates && (
               <SettingRow t={t} indent dim={!updates.check} title="Install new releases automatically" detail={updates.auto ? 'While this panel is closed. Trove restarts, and indexing carries on where it stopped.' : 'Off: Trove says when a release is out and leaves installing it to you.'}>
-                <Switch
+                <Checkbox
                   t={t}
                   testId="update-auto"
                   label="Install new releases automatically"
@@ -362,111 +532,75 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
             )}
           </Card>
         </virtual-list>
-      )}
+      </>
+    )
+  }
 
-      {tab !== 'sources' ? null : sources.length === 0 ? (
-        <EmptyState t={t} title="No sources yet" body={`Add a folder to start indexing. Everything stays on this ${MACHINE}.`} />
-      ) : (
-        <virtual-list style={{ ...list, paddingTop: 12 }}>
-          {/* Each is asked once, pictures first: answering either way writes the setting, and the question is not put again. */}
-          {engine && indexing.settings && offer && (
-            <div style={{ width: '100%', paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>
-              <div testId={`${offer.key}-offer`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 10, paddingBottom: 10, paddingLeft: 14, paddingRight: 12, borderRadius: RADIUS.card, backgroundColor: t.accentWash }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flexGrow: 1, minWidth: 0 }}>
-                  <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 600 }}>{offer.title}</text>
-                  <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 17 }}>{`${offer.body} Nothing leaves this ${MACHINE}. You can change this in Settings.`}</text>
-                </div>
-                {(['Not Now', 'Turn On'] as const).map((label) => (
-                  <Button
-                    key={label}
-                    t={t}
-                    testId={`${offer.key}-${label === 'Turn On' ? 'on' : 'later'}`}
-                    tone={label === 'Turn On' ? 'primary' : 'plain'}
-                    label={label}
-                    onClick={() =>
-                      run(async () => {
-                        await engine.setIndexing({ ...indexing.settings!.set, [offer.key]: label === 'Turn On' })
-                        indexing.refresh()
-                      }, label === 'Turn On' ? offer.done : undefined)
-                    }
-                  />
-                ))}
+  return (
+    <div testId="sources-view" style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'row' }}>
+        <div style={{ width: SIDEBAR_WIDTH, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: SPACE.hair, paddingTop: SPACE.medium, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRightWidth: 1, borderColor: t.separator }}>
+          {/* The field has the keys while no other does: what is typed finds a setting, and the keys of the view work from it. */}
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.tight + 2, height: 28, marginBottom: SPACE.small, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.raised, borderWidth: 1, borderColor: t.border, flexShrink: 0 }}>
+            <svg source={FIND_SVG} style={{ width: 13, height: 13, color: t.tertiary, flexShrink: 0 }} />
+            <input
+              key={tab}
+              testId="find-setting"
+              autoFocus
+              value={find}
+              placeholder="Search"
+              onChange={(e) => setFind(e.value ?? '')}
+              onSubmit={() => foundSettings[0] && setTab(foundSettings[0].pane)}
+              onKeyDown={onKeyDown}
+              theme={{ caret: t.accent }}
+              style={{ flexGrow: 1, minWidth: 0, fontSize: TYPE.small, height: 18, lineHeight: 18, color: t.text }}
+            />
+          </div>
+          {wanted.length === 0 &&
+            PANES.map((id) => (
+              <div
+                key={id}
+                testId={`tab-${id}`}
+                role="button"
+                aria-label={PANE_LABEL[id]}
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                style={{ display: 'flex', alignItems: 'center', height: 30, paddingLeft: SPACE.small + 2, paddingRight: SPACE.small, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', keyboardFocusDim: false, backgroundColor: tab === id ? t.button : undefined, hover: tab === id ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+              >
+                <text style={{ color: tab === id ? t.text : t.secondary, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap' }}>{PANE_LABEL[id]}</text>
               </div>
-            </div>
-          )}
-          <Card t={t}>
-            {sources.map((s) => {
-              const id = s.source.id
-              const rows = under(s)
-              return (
-                <div key={id} style={{ display: 'flex', flexDirection: 'column' }}>
-                  <SourceRow
-                    t={t}
-                    s={s}
-                    picked={picked.includes(id)}
-                    confirming={confirmRemove === id}
-                    onPick={() => setPicked((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))}
-                    onCancelRemove={() => setConfirmRemove(null)}
-                    onRemove={() => remove(s)}
-                    menuOpen={menuFor === id}
-                    onMenu={(open) => setMenuFor(open ? id : null)}
-                    menu={[
-                      { id: `rescan-${id}`, label: 'Rescan', disabled: !s.volume.online, run: () => engine && run(() => engine.rescanSource({ id }), `Rescanning ${s.source.name}`) },
-                      { id: `left-out-${id}`, label: leftOut?.id === id ? 'Hide Exclusions' : 'Exclusions', run: () => (leftOut?.id === id ? setLeftOut(null) : void showLeftOut(id)) },
-                      ...(s.errors > 0 ? [{ id: `failed-${id}`, label: failed?.id === id ? 'Hide Not Read' : 'Not Read', run: () => (failed?.id === id ? setFailed(null) : void showFailed(id)) }] : []),
-                      { id: `remove-${id}`, label: 'Remove…', tone: 'danger' as const, run: () => setConfirmRemove(id) },
-                    ]}
-                  />
-                  {rows}
-                  {rows.length > 0 && <div style={{ height: 6 }} />}
-                </div>
-              )
-            })}
-          </Card>
-        </virtual-list>
-      )}
-
-      {/* Contexts stay in view under the list: the ones there are, and the bar that makes one from the ticked sources. */}
-      {tab === 'sources' && sources.length > 0 && (
-        <div style={{ borderTopWidth: 1, borderColor: t.separator, display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
-          <div testId="contexts" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingLeft: 20, paddingRight: 16, overflow: 'hidden' }}>
-            <text style={{ color: t.text, fontSize: TYPE.small, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0, marginRight: 4 }}>Contexts</text>
-            {conn.contexts.length === 0 && <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>Named groups of sources. Search one with @name.</text>}
-            {conn.contexts.map((c) => (
-              <ContextPill key={c.id} t={t} c={c} sourceNames={c.sourceIds.map(sourceName)} onDelete={() => engine && run(() => engine.removeContext({ id: c.id }), `Deleted context ${c.name}`)} />
             ))}
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingBottom: 8, paddingLeft: 20, paddingRight: 16 }}>
-            <text testId="context-hint" style={{ color: picked.length ? t.text : t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', flexShrink: 0 }}>
-              {picked.length ? `Group ${picked.length} ticked ${picked.length === 1 ? 'source' : 'sources'} as` : 'Tick sources to group them as'}
-            </text>
-            <div style={{ flexGrow: 1, minWidth: 0, height: 26, borderRadius: RADIUS.control, backgroundColor: t.raised, borderWidth: 1, borderColor: t.border, display: 'flex', alignItems: 'center', paddingLeft: 8, paddingRight: 8 }}>
-              <input
-                testId="context-name"
-                autoFocus
-                value={contextName}
-                placeholder="a name, such as NGO"
-                onChange={(e) => setContextName(e.value ?? '')}
-                onSubmit={createContext}
-                onKeyDown={onKeyDown}
-                theme={{ caret: t.accent }}
-                style={{ flexGrow: 1, minWidth: 0, fontSize: TYPE.small, height: 18, lineHeight: 18, color: t.text }}
-              />
+          {foundSettings.map((f, i) => (
+            <div
+              key={`${f.pane}-${f.title}`}
+              testId={`found-${i}`}
+              role="button"
+              aria-label={`${f.title}, in ${PANE_LABEL[f.pane]}`}
+              onClick={() => setTab(f.pane)}
+              style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 1, paddingTop: SPACE.tight + 1, paddingBottom: SPACE.tight + 1, paddingLeft: SPACE.small + 2, paddingRight: SPACE.small, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', keyboardFocusDim: false, backgroundColor: i === 0 ? t.button : undefined, hover: i === 0 ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+            >
+              <text style={{ color: t.text, fontSize: TYPE.small, fontWeight: 500, lineHeight: 16, lineClamp: 2 }}>{f.title}</text>
+              <text style={{ color: t.tertiary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{PANE_LABEL[f.pane]}</text>
             </div>
-            <Button t={t} testId="create-context" tone={picked.length && contextName.trim() ? 'primary' : 'plain'} label="Group into a Context" onClick={createContext} disabled={!picked.length || !contextName.trim()} />
-          </div>
+          ))}
+          {wanted.length > 0 && foundSettings.length === 0 && (
+            <text testId="found-none" style={{ color: t.tertiary, fontSize: TYPE.small, paddingLeft: SPACE.small + 2, paddingTop: SPACE.tight }}>No setting by that name</text>
+          )}
         </div>
-      )}
+        <div style={{ flexGrow: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{pane}</div>
+      </div>
 
       <Footer t={t} {...footer}>
         <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 14, flexShrink: 0 }}>
-          <Hint t={t} keys={keys('1-3')} label="Tabs" />
+          <Hint t={t} keys={keys('1-6')} label="Panes" />
           <Hint t={t} keys="esc" label="Back to search" />
         </div>
       </Footer>
     </div>
   )
 }
+
+const FIND_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg>'
 
 const LEFT_OUT_SHOWN = 60
 const SKIP_REASON = {
@@ -482,12 +616,10 @@ const SKIP_REASON = {
 
 const STATE_TONE = { idle: 'ok', scanning: 'busy', indexing: 'busy', offline: 'warn', paused: 'idle', error: 'error' } as const
 
-function SourceRow({ t, s, picked, confirming, onPick, onCancelRemove, onRemove, menu, menuOpen, onMenu }: {
+function SourceRow({ t, s, confirming, onCancelRemove, onRemove, menu, menuOpen, onMenu }: {
   t: Theme
   s: SourceStatus
-  picked: boolean
   confirming: boolean
-  onPick: () => void
   onCancelRemove: () => void
   onRemove: () => void
   /** What the row does not show: rescan, what it leaves out, what it could not read, remove. */
@@ -505,7 +637,6 @@ function SourceRow({ t, s, picked, confirming, onPick, onCancelRemove, onRemove,
   const detail = [s.volume.name, counts, s.errors ? `${formatCount(s.errors)} could not be read` : null, out ? `${formatCount(out)} excluded` : null, datasets].filter(Boolean).join(' · ')
   return (
     <div testId={`source-${id}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12, height: 54, paddingLeft: 14, paddingRight: 10 }}>
-      <Checkbox t={t} checked={picked} onToggle={onPick} testId={`pick-${id}`} label={`Include ${s.source.name} in a new context`} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flexGrow: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>{s.source.name}</text>
@@ -531,28 +662,6 @@ function SourceRow({ t, s, picked, confirming, onPick, onCancelRemove, onRemove,
     </div>
   )
 }
-
-/** A context as it is searched for, with what it groups; the cross deletes it. */
-function ContextPill({ t, c, sourceNames, onDelete }: { t: Theme; c: Context; sourceNames: string[]; onDelete: () => void }) {
-  return (
-    <div testId={`context-${c.id}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, height: 24, paddingLeft: 9, paddingRight: 4, borderRadius: RADIUS.control, backgroundColor: t.chip, flexShrink: 0, maxWidth: 260 }}>
-      <text style={{ color: t.text, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>{`@${c.name}`}</text>
-      <text style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis', minWidth: 0 }}>{sourceNames.length ? sourceNames.join(', ') : 'No sources'}</text>
-      <div
-        testId={`delete-context-${c.id}`}
-        role="button"
-        aria-label={`Delete context ${c.name}`}
-        onClick={onDelete}
-        style={{ width: 18, height: 18, borderRadius: RADIUS.badge, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, cursor: 'pointer', hover: { backgroundColor: t.chipHover } }}
-      >
-        <svg source={CLOSE_SVG} style={{ width: 9, height: 9, color: t.secondary }} />
-      </div>
-    </div>
-  )
-}
-
-const CLOSE_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>'
 
 function Muted({ t, text }: { t: Theme; text: string }) {
   return (

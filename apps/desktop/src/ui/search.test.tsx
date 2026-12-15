@@ -455,7 +455,7 @@ describe('keyboard navigation and actions', () => {
     const m = await setup()
     await m.input.press('cmd-,')
     await until(() => m.exists('sources-view'), Boolean)
-    await m.app.getByTestId('context-name').press('escape')
+    await m.app.getByTestId('find-setting').press('escape')
     await until(() => m.exists('query'), Boolean)
     expect(m.calls.dismiss).toBe(0)
   })
