@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } fro
 import { FloatingLayer } from '@gpuix/react/floating'
 import { FILE_MANAGER, keys, MAC, MACHINE, mod } from '../platform'
 import { motion, useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
-import type { Chip, ItemKind, SearchHit } from '@trove/core/types'
+import type { Chip, Engine, ItemKind, SearchHit } from '@trove/core/types'
 
 import { excerptOf, formatCount, formatDate, formatSize, hitKey, matchedBy, otherMatches, parseSnippet, shortWhere, splitMoment, whereLine } from '../format'
 import { clock } from '../moments'
@@ -76,6 +76,38 @@ type Props = {
   onUpdateLater: () => void
   /** Opens what changed in the release that is offered, or in the one that was installed. */
   onUpdateNotes: () => void
+}
+
+type Example = { query: string; means: string }
+/** What a query can say, shown while nothing in the index answers a search yet. */
+const EXAMPLES: Example[] = [
+  { query: 'invoice pdf', means: 'a kind of file' },
+  { query: 'notes last week', means: 'when it changed' },
+  { query: '"annual report"', means: 'an exact phrase' },
+]
+
+/**
+ * The searches to try on an empty panel that find something now: each is asked of the index, and asked again as it
+ * grows, so a new user's first search has results. Null until the answers are in, and with no engine to ask.
+ */
+function useExamples(engine: Engine | null, source: string | undefined, context: string | undefined, items: number): Example[] | null {
+  const [found, setFound] = useState<Example[] | null>(null)
+  useEffect(() => {
+    if (!engine) return
+    let stale = false
+    const candidates: Example[] = [
+      { query: 'pdfs', means: 'a kind of file' },
+      { query: 'this week', means: 'when it changed' },
+      ...(source ? [{ query: `pictures in ${source}`, means: 'a kind, in one source' }] : []),
+      ...(context ? [{ query: `@${context} documents`, means: 'a kind, in a context' }] : []),
+      { query: 'documents this year', means: 'a kind and a time' },
+    ]
+    void Promise.all(candidates.map((c) => engine.search({ query: c.query, limit: 1 }).then((r) => r.hits.length > 0, () => false))).then((finds) => {
+      if (!stale) setFound(candidates.filter((_, i) => finds[i]))
+    })
+    return () => void (stale = true)
+  }, [engine, source, context, items])
+  return engine ? found : null
 }
 
 export function SearchView({ t, session, snap, conn, summon, footer, openAt, iconOf, tiles, onTiles, onAction, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
@@ -228,6 +260,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
   const pickKind = (tab: (typeof KIND_TABS)[number] | null) => session.setKind(tab && tab.id !== kindTab?.id ? tab.raw : null, tab?.label)
   const firstRun = conn.status !== null && conn.status.sources.length === 0
   const status = conn.status
+  // Offered only where nothing was opened or searched before: with a history, that is what an empty field shows.
+  const found = useExamples(idle && !hits.length && !firstRun ? conn.engine : null, status?.sources[0]?.source.name, conn.contexts[0]?.name.split(/\s+/)[0], status?.stats.items ?? 0)
   const noResults = !idle && snap.phase !== 'none' && hits.length === 0 && !snap.loading && !snap.hybridPending
 
   /** What widens a search that found nothing, the likeliest first. Cmd and its number runs one. */
@@ -455,21 +489,14 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
       />
     )
   } else if (idle && !hits.length) {
-    const source = status?.sources[0]?.source.name
-    const context = conn.contexts[0]?.name.split(/\s+/)[0]
-    const examples = [
-      { query: 'invoice pdf', means: 'a kind of file' },
-      { query: 'notes last week', means: 'when it changed' },
-      ...(source ? [{ query: `budget in ${source}`, means: 'one source' }] : []),
-      ...(context ? [{ query: `@${context} report`, means: 'a context' }] : []),
-      { query: '"annual report"', means: 'an exact phrase' },
-    ]
+    // Nothing while the index is being asked, so the list does not change under the pointer.
+    const examples = found === null ? [] : found.length ? found : EXAMPLES
     body = (
       <EmptyState
         t={t}
         testId="idle"
         title={status ? `Search ${formatCount(status.stats.items)} items in ${status.sources.length} ${status.sources.length === 1 ? 'source' : 'sources'}` : 'Search your files'}
-        body="By name, by the words inside, or by what a file is about. Filters work as you type."
+        body={status?.indexing.active ? 'Trove is still reading your folders. What it has read so far is found already.' : 'By name, by the words inside, or by what a file is about. Filters work as you type.'}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 14 }}>
           {examples.map((e, i) => (
@@ -594,8 +621,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
           </div>
         )}
         <div testId="hints" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 14, flexShrink: 0 }}>
-          <Hint t={t} keys={'↵'} label={openAt === null ? 'Open' : `Open at ${clock(openAt)}`} />
-          <Hint t={t} keys={keys('↵')} label="Reveal" />
+          {chosen && <Hint t={t} keys={'↵'} label={openAt === null ? 'Open' : `Open at ${clock(openAt)}`} />}
+          {chosen && <Hint t={t} keys={keys('↵')} label="Reveal" />}
           <div style={{ flexShrink: 0 }}>
             <Hint t={t} testId="actions" keys={keys('K')} label="Actions" onClick={() => setMenu(menu === null ? firstEnabled : null)} />
             {menu !== null && (

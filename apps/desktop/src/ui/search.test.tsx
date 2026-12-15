@@ -644,13 +644,26 @@ describe('with nothing typed', () => {
     expect((await m.engine.history({})).opens).toBe(0)
   })
 
-  it('offers searches to try while nothing was opened yet', async () => {
+  it('offers searches that find something while nothing was opened yet', async () => {
     const m = await setup()
-    await until(() => m.exists('idle'), Boolean)
-    expect(await m.text('example-0')).toBe('invoice pdf')
+    await until(() => m.exists('example-0'), Boolean)
+    // Each one offered was asked of the index first, and found a file.
+    const offered = ['pdfs', 'this week', 'pictures in Documents', '@NGO documents', 'documents this year']
+    for (const [i, query] of offered.entries()) expect(await m.text(`example-${i}`)).toBe(query)
     await m.app.getByTestId('example-0').click()
     await until(() => m.text('meta'), settled)
-    expect(m.engine.calls.at(-1)!.query).toBe('invoice pdf')
+    expect(m.engine.calls.at(-1)!.query).toBe('pdfs')
+    expect(await m.exists('preview-title')).toBe(true)
+  })
+
+  it('offers what a query can say while nothing in the index answers one', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
+    const search = engine.search.bind(engine)
+    engine.search = async (input) => ({ ...(await search(input)), hits: [] })
+    const m = await setup({ engine })
+    await until(() => m.exists('example-0'), Boolean)
+    expect(await m.text('example-0')).toBe('invoice pdf')
+    expect(await m.exists('hints')).toBe(true)
   })
 })
 
