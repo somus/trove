@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FloatingLayer } from '@gpuix/react/floating'
 import { FILE_MANAGER, keys, MAC, MACHINE, mod } from '../platform'
 import { motion, useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
@@ -30,7 +30,11 @@ const GRID_SHARE = 0.8
 /** How far the line under the field fills while a search is being answered: most of the panel, never all of it. */
 const SEARCHING_WIDTH = 530
 const pictured = (hit: SearchHit) => hit.kind === 'image' || hit.kind === 'video'
+/** A PDF that is here shows its page where there is room for one: a tile, and beside the results. */
+const paged = (hit: SearchHit) => hit.kind === 'pdf' && hit.provenance.online && !hit.provenance.device
 /** The most of a file read for the passage beside a result. A match further in shows the engine's own snippet. */
+/** How tall a PDF's page stands beside its name. */
+const PAGE_HEIGHT = 84
 const PREVIEW_MAX_CHARS = 60_000
 
 /** The kinds a tab under the field narrows to. `raw` is the word the parser reads as that kind; `words` are the ones a typed filter may use. */
@@ -53,6 +57,7 @@ type Props = {
   footer: FooterInfo
   /** The moment Enter opens the selected result at, when its app can be told one. */
   openAt: number | null
+  iconOf?: (ext: string) => Promise<string | null>
   onAction: (kind: FileAction, hit: SearchHit | null) => void
   onAddFolder: () => void
   onEscapeEmpty: () => void
@@ -71,7 +76,7 @@ type Props = {
   onUpdateNotes: () => void
 }
 
-export function SearchView({ t, session, snap, conn, summon, footer, openAt, onAction, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
+export function SearchView({ t, session, snap, conn, summon, footer, openAt, iconOf, onAction, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
   const renderer = useGpuixRequired()
   const inputRef = useRef<PublicInstance>(null)
   const listRef = useRef<PublicInstance>(null)
@@ -92,13 +97,28 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
   const thumbs = useRef(new Map<string, Promise<string | null>>())
   /** The text read for the passage beside a result, so going back to one shows it at once. */
   const texts = useRef(new Map<string, Promise<string>>())
+  /** The system's icons, with those it gave so far, so a row that comes into view has its own at once. */
+  const icons = useMemo<Icons | undefined>(() => {
+    if (!iconOf) return undefined
+    const asked = new Map<string, Promise<string | null>>()
+    const of = (ext: string) => {
+      let p = asked.get(ext)
+      if (!p) asked.set(ext, (p = iconOf(ext).catch(() => null)))
+      return p
+    }
+    return { of, known: new Map() }
+  }, [iconOf])
   const engine = conn.engine
   const thumbOf = useCallback(
     (hit: SearchHit, large = false): Promise<string | null> => {
-      if (!engine) return Promise.resolve(null)
+      if (!engine || (hit.kind === 'pdf' && !paged(hit))) return Promise.resolve(null)
       // A file that is away has the one small picture that was kept of it, whatever the moment and the size.
       const device = hit.provenance.device?.id
-      const ask = device ? { device } : hit.provenance.online ? { ...(hit.loc?.second ? { second: hit.loc.second } : {}), ...(large ? { large: true as const } : {}) } : {}
+      // Beside the results a PDF shows the page that was found; a tile shows its first, which is what it is known by.
+      // It is small in both places, so the small picture does for both.
+      const pdf = hit.kind === 'pdf'
+      const page = large && pdf && hit.loc?.page && hit.loc.page > 1 ? { page: hit.loc.page } : {}
+      const ask = device ? { device } : hit.provenance.online ? { ...(hit.loc?.second ? { second: hit.loc.second } : {}), ...page, ...(large && !pdf ? { large: true as const } : {}) } : {}
       const key = `${hit.itemId}:${hit.mtime}:${JSON.stringify(ask)}`
       let p = thumbs.current.get(key)
       if (!p) {
@@ -325,6 +345,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
                       onPick={(index) => session.select(index)}
                       onOpen={(h) => onAction('open', h)}
                       thumbOf={thumbOf}
+                      icons={icons}
                     />
                   ))}
                 </div>
@@ -339,12 +360,13 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, onA
                   onPick={(index) => session.select(index)}
                   onOpen={(h) => onAction('open', h)}
                   thumbOf={thumbOf}
+                  icons={icons}
                 />
               ))}
         </virtual-list>
       </div>
       <div style={{ width: 1, backgroundColor: t.separator, flexShrink: 0 }} />
-      {chosen && <Preview key={hitKey(chosen)} t={t} hit={chosen} whole={grid} thumbOf={thumbOf} textOf={textOf} />}
+      {chosen && <Preview key={hitKey(chosen)} t={t} hit={chosen} whole={grid} thumbOf={thumbOf} icons={icons} textOf={textOf} />}
     </div>
   )
 
@@ -570,10 +592,11 @@ export function resultMeta(snap: SearchSnapshot, embedderReady: boolean): string
 
 /**
  * The small picture of a picture or a video, once it is made; null until then, and for any other file. One that is
- * away, on a drive that is unplugged or on another device, has the picture kept of it, when there is one.
+ * away, on a drive that is unplugged or on another device, has the picture kept of it, when there is one. With
+ * `pages`, a PDF has its page.
  */
-function useThumb(hit: SearchHit, thumbOf: ThumbOf, large = false): string | null {
-  const here = pictured(hit)
+function useThumb(hit: SearchHit, thumbOf: ThumbOf, large = false, pages = false): string | null {
+  const here = pictured(hit) || (pages && paged(hit))
   const [thumb, setThumb] = useState<string | null>(null)
   useEffect(() => {
     if (!here) return
@@ -587,13 +610,34 @@ function useThumb(hit: SearchHit, thumbOf: ThumbOf, large = false): string | nul
 }
 
 type ThumbOf = (hit: SearchHit, large?: boolean) => Promise<string | null>
+type Icons = { of: (ext: string) => Promise<string | null>; known: Map<string, string | null> }
+
+/** A file's icon where it has no picture of its own: the system's for its type, and the glyph of its kind until that comes or where there is none. */
+function FileIcon({ t, hit, icons, dim, size = 32, testId }: { t: Theme; hit: SearchHit; icons: Icons | undefined; dim: boolean; size?: number; testId?: string }) {
+  const [, loaded] = useState(0)
+  const ext = hit.ext
+  useEffect(() => {
+    if (!icons || icons.known.has(ext)) return
+    let live = true
+    void icons.of(ext).then((path) => {
+      icons.known.set(ext, path)
+      if (live) loaded((n) => n + 1)
+    })
+    return () => {
+      live = false
+    }
+  }, [icons, ext])
+  const icon = icons?.known.get(ext)
+  if (!icon) return <KindIcon t={t} kind={hit.kind} dim={dim} size={size} />
+  return <img testId={testId} src={icon} style={{ width: size, height: size, flexShrink: 0, opacity: dim ? 0.55 : 1 }} />
+}
 
 /**
  * A result as a tile: the picture, or a video's frame at the moment that was found with that moment on it. A file
  * that is away says where it is, on the picture kept of it. One with no picture, and one of another kind among
  * pictures, has its icon and its name.
  */
-const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen, thumbOf }: {
+const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen, thumbOf, icons }: {
   hit: SearchHit
   t: Theme
   index: number
@@ -603,9 +647,10 @@ const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen,
   onPick: (i: number) => void
   onOpen: (hit: SearchHit) => void
   thumbOf: ThumbOf
+  icons: Icons | undefined
 }) {
   const p = hit.provenance
-  const thumb = useThumb(hit, thumbOf)
+  const thumb = useThumb(hit, thumbOf, false, true)
   const { moment } = splitMoment(hit, parseSnippet(hit.snippet).text)
   const away = !p.online ? p.volumeName : p.device?.name
   return (
@@ -634,9 +679,9 @@ const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen,
         }}
       >
         {thumb ? (
-          <img testId={`tile-picture-${index}`} src={thumb} objectFit="cover" style={{ position: 'absolute', left: 0, top: 0, width: TILE - 4, height: TILE - 4, borderRadius: RADIUS.card - 2 }} />
+          <img testId={`tile-picture-${index}`} src={thumb} objectFit={hit.kind === 'pdf' ? 'contain' : 'cover'} style={{ position: 'absolute', left: 0, top: 0, width: TILE - 4, height: TILE - 4, borderRadius: RADIUS.card - 2 }} />
         ) : (
-          <KindIcon t={t} kind={hit.kind} dim={!p.online} size={40} />
+          <FileIcon t={t} hit={hit} icons={icons} dim={!p.online} size={40} />
         )}
         {(moment || away) && (
           <div style={{ position: 'absolute', left: SPACE.tight, bottom: SPACE.tight, right: SPACE.tight, display: 'flex', flexDirection: 'row', gap: SPACE.tight, overflow: 'hidden' }}>
@@ -653,7 +698,7 @@ const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen,
   )
 })
 
-const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf }: {
+const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf, icons }: {
   hit: SearchHit
   t: Theme
   index: number
@@ -661,6 +706,7 @@ const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf
   onPick: (i: number) => void
   onOpen: (hit: SearchHit) => void
   thumbOf: ThumbOf
+  icons: Icons | undefined
 }) {
   const offline = !hit.provenance.online
   // A picture or a video on this machine shows itself in place of its icon, once that is made.
@@ -695,7 +741,7 @@ const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf
         {thumb ? (
           <img testId={`thumb-${index}`} src={thumb} objectFit="cover" style={{ width: 32, height: 32, borderRadius: RADIUS.row, flexShrink: 0, opacity: offline ? 0.55 : 1 }} />
         ) : (
-          <KindIcon t={t} kind={hit.kind} dim={offline} />
+          <FileIcon t={t} hit={hit} icons={icons} dim={offline} testId={`icon-${index}`} />
         )}
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', flexGrow: 1, minWidth: 0, gap: SPACE.hair + 1 }}>
           <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.tight + 2, minWidth: 0 }}>
@@ -733,16 +779,20 @@ const KIND_NAME: Record<ItemKind, string> = {
 }
 
 /** The selected result at length: what it is, where it is, and the passage that found it with more of the file around it. */
-function Preview({ t, hit, whole, thumbOf, textOf }: {
+function Preview({ t, hit, whole, thumbOf, icons, textOf }: {
   t: Theme
   hit: SearchHit
   /** Beside tiles, which crop it, the picture is shown whole and larger. */
   whole: boolean
   thumbOf: ThumbOf
+  icons: Icons | undefined
   textOf: (hit: SearchHit) => Promise<string>
 }) {
   const p = hit.provenance
-  const thumb = useThumb(hit, thumbOf, true)
+  const shown = useThumb(hit, thumbOf, true, true)
+  // A PDF's page stands where its icon would, beside its name: the words found in it keep the room below.
+  const page = hit.kind === 'pdf' ? shown : null
+  const thumb = page ? null : shown
   const { text, terms } = parseSnippet(hit.snippet)
   const { moment, words: snippet } = splitMoment(hit, text)
   /** The file's text, once read. */
@@ -780,7 +830,8 @@ function Preview({ t, hit, whole, thumbOf, textOf }: {
     <div testId="preview" style={{ flexGrow: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: SPACE.medium, paddingTop: SPACE.large, paddingBottom: SPACE.medium, paddingLeft: SPACE.large + SPACE.tight, paddingRight: SPACE.large + SPACE.tight, overflow: 'hidden' }}>
       {thumb && <img testId="preview-picture" src={thumb} objectFit={whole ? 'contain' : 'cover'} style={{ width: '100%', height: whole ? 150 : 132, borderRadius: RADIUS.card, flexShrink: 0, backgroundColor: whole ? t.button : undefined }} />}
       <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, flexShrink: 0 }}>
-        {!thumb && <KindIcon t={t} kind={hit.kind} dim={!p.online} size={40} />}
+        {page && <img testId="preview-page" src={page} objectFit="contain" style={{ height: PAGE_HEIGHT, borderRadius: RADIUS.row - 2, borderWidth: 1, borderColor: t.border, flexShrink: 0 }} />}
+        {!shown && <FileIcon t={t} hit={hit} icons={icons} dim={!p.online} size={40} />}
         <text testId="preview-title" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, lineHeight: 20, lineClamp: 2, flexGrow: 1, minWidth: 0 }}>{hit.title}</text>
       </div>
 

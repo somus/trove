@@ -41,6 +41,8 @@ export type AppProps = {
   onDismiss: () => void
   /** Ask the helper for a folder; null when cancelled. */
   chooseFolder: () => Promise<string | null>
+  /** The system's icon for files of an extension, as a picture file. Absent where the system is not asked: a file then has the glyph of its kind. */
+  iconOf?: (ext: string) => Promise<string | null>
   /** Increments when the menu bar asks to toggle pause. */
   pauseToggle?: number
   onPausedChange?: (paused: boolean) => void
@@ -64,7 +66,7 @@ const OFFLINE_VERB: Record<FileAction, string> = {
 }
 
 export function App(props: AppProps) {
-  const { actions, appearance, summon, view, onViewChange, onDismiss, chooseFolder } = props
+  const { actions, appearance, summon, view, onViewChange, onDismiss, chooseFolder, iconOf } = props
   const t = useMemo(() => themeOf(appearance, props.glass), [appearance, props.glass])
   const [notice, setNotice] = useState<Notice | null>(null)
   /** The tab Settings opens on: its own first, or Settings when the footer's update notice was clicked. */
@@ -288,6 +290,7 @@ export function App(props: AppProps) {
           summon={summon}
           footer={footer}
           openAt={openAt}
+          iconOf={iconOf}
           onAction={act}
           onAddFolder={addFolder}
           onEscapeEmpty={onDismiss}

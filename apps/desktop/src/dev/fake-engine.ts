@@ -30,7 +30,7 @@ import { parseQuery } from './fake-parser'
 import { clock } from '../moments'
 import { type IndexingSettings, indexingInForce } from '@trove/core/settings'
 import type { UpdateStatus } from '@trove/core/update'
-import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MEDIA, NOUNS, PHOTO, PICTURE, RELATED, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
+import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MEDIA, NOUNS, PAGE, PHOTO, PICTURE, RELATED, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
 
 export type FakeEngineOptions = {
   /** Corpus seed. */
@@ -692,12 +692,14 @@ export class FakeEngine implements Engine {
 
   /** Whether a picture was kept of the files that are away: tests turn it off for a drive indexed before pictures were kept. */
   keptPictures = true
-  /** Pictures and videos show a small picture, one of two so that a screen of them is not all the same; everything else keeps its icon. */
+  /** Pictures and videos show a small picture, one of two so that a screen of them is not all the same, and a PDF its page; everything else keeps its icon. */
   thumbnail: Engine['thumbnail'] = async (input) => {
     const item = [...this.items.values()].flat().find((i) => i.id === input.itemId)
-    const path = input.itemId % 3 ? PHOTO : PICTURE
+    const path = item?.kind === 'pdf' ? PAGE : input.itemId % 3 ? PHOTO : PICTURE
     const away = item && (input.device !== undefined || !this.provenance(item).online)
-    return item && (item.kind === 'image' || item.kind === 'video') && (!away || this.keptPictures) && existsSync(path) ? { path } : null
+    // A PDF that is here shows its page; none is kept of one that is away.
+    const shown = item && (item.kind === 'pdf' ? !away : (item.kind === 'image' || item.kind === 'video') && (!away || this.keptPictures))
+    return shown && existsSync(path) ? { path } : null
   }
 
   async getItemText(input: { itemId: number; maxChars?: number }) {

@@ -154,6 +154,8 @@ function onHelperEvent(e: HelperEvent) {
   }
 }
 
+const iconOf = (ext: string) => helper.icon(ext)
+
 async function chooseFolder(): Promise<string | null> {
   // runModal puts the open panel below the status window level, so step aside.
   hide()
@@ -243,6 +245,7 @@ function Root() {
       onViewChange={setView}
       onDismiss={hide}
       chooseFolder={chooseFolder}
+      iconOf={iconOf}
       pauseToggle={s.pauseToggle}
       onPausedChange={onPausedChange}
       hotkey={s.hotkey}

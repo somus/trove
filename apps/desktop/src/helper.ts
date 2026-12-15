@@ -3,6 +3,9 @@
  * (helper stdout = events, stdin = commands, stderr = logs). See the protocol
  * comment at the top of native/hotkey-helper/main.swift.
  */
+import { mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { nativePath } from '@trove/core/paths'
 import type { ScreenFrame } from './macos-window'
 
@@ -16,7 +19,7 @@ export type HelperEvent =
   | { type: 'toggleLogin' | 'menu' }
   | { type: 'quit' }
   | { type: 'hotkeyRegistered'; ok: boolean; key: string; modifiers: string[] }
-  | { type: 'folderChosen'; requestId: number; path: string | null }
+  | { type: 'folderChosen' | 'icon'; requestId: number; path: string | null }
   | { type: 'appActivated'; pid: number; bundleId: string }
   | { type: 'appearance'; dark: boolean }
   | { type: 'screen'; screen: ScreenFrame }
@@ -27,6 +30,7 @@ export type HelperCommand =
   /** What the menu's Start at Login shows. Null takes the item away: this run cannot be started at login. */
   | { cmd: 'setLogin'; on: boolean | null }
   | { cmd: 'chooseFolder'; requestId: number }
+  | { cmd: 'icon'; requestId: number; ext: string; dir: string }
   | { cmd: 'simulateHotkey' }
   | { cmd: 'screen' }
 
@@ -36,7 +40,8 @@ export function helperExecutable(): string {
 
 export class HotkeyHelper {
   private readonly proc: ReturnType<typeof Bun.spawn<'pipe', 'pipe', 'inherit'>>
-  private readonly folderRequests = new Map<number, (path: string | null) => void>()
+  /** What was asked of the helper and not yet answered: a folder, or an icon. */
+  private readonly requests = new Map<number, (path: string | null) => void>()
   private nextRequest = 1
   pid = 0
 
@@ -62,15 +67,15 @@ export class HotkeyHelper {
         if (!line) continue
         const event = JSON.parse(line) as HelperEvent
         if (event.type === 'ready') this.pid = event.pid
-        if (event.type === 'folderChosen') {
-          this.folderRequests.get(event.requestId)?.(event.path)
-          this.folderRequests.delete(event.requestId)
+        if (event.type === 'folderChosen' || event.type === 'icon') {
+          this.requests.get(event.requestId)?.(event.path)
+          this.requests.delete(event.requestId)
         }
         this.onEvent(event)
       }
     }
-    for (const resolve of this.folderRequests.values()) resolve(null)
-    this.folderRequests.clear()
+    for (const resolve of this.requests.values()) resolve(null)
+    this.requests.clear()
     console.error('[trove] hotkey helper exited')
   }
 
@@ -83,8 +88,20 @@ export class HotkeyHelper {
   chooseFolder(): Promise<string | null> {
     const requestId = this.nextRequest++
     return new Promise((resolve) => {
-      this.folderRequests.set(requestId, resolve)
+      this.requests.set(requestId, resolve)
       this.send({ cmd: 'chooseFolder', requestId })
+    })
+  }
+
+  /** The system's icon for files of that extension, as a PNG file; null when the helper cannot give one. */
+  icon(ext: string): Promise<string | null> {
+    const dir = join(tmpdir(), 'trove-icons')
+    mkdirSync(dir, { recursive: true })
+    const requestId = this.nextRequest++
+    return new Promise((resolve) => {
+      this.requests.set(requestId, resolve)
+      // What is no plain extension has the icon of a file of no known type.
+      this.send({ cmd: 'icon', requestId, ext: /^[a-z0-9]{1,12}$/.test(ext) ? ext : '', dir })
     })
   }
 

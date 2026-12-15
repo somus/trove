@@ -52,6 +52,38 @@ describe('small pictures', () => {
     await until(() => m.text('meta'), settled)
     expect(await m.exists('thumb-0')).toBe(false)
   })
+
+  it('a file with no picture has the icon of its type where the system gives one, asked once for a type', async () => {
+    const asked: string[] = []
+    const picture = join(import.meta.dir, '..', '..', '..', '..', 'packages', 'core', 'test-fixtures', 'sample-picture.jpg')
+    const m = await setup({ iconOf: async (ext) => (asked.push(ext), ext === 'pdf' ? picture : null) })
+    const hits = await expected(m.engine, 'budget')
+    const pdf = hits.findIndex((h) => h.ext === 'pdf')
+    const other = hits.findIndex((h) => h.ext !== 'pdf' && h.kind !== 'image' && h.kind !== 'video')
+    expect(pdf).toBeGreaterThanOrEqual(0)
+    expect(Math.max(pdf, other)).toBeLessThan(6)
+    await m.input.fill('budget')
+    await until(() => m.exists(`icon-${pdf}`), Boolean)
+    // A type the system has no icon for keeps the glyph of its kind.
+    expect(await m.exists(`icon-${other}`)).toBe(false)
+    expect(asked.filter((e) => e === 'pdf')).toHaveLength(1)
+  })
+
+  it('a PDF shows the page that was found beside the results, and its icon in the list', async () => {
+    const m = await setup()
+    const asked: Array<{ itemId: number; page?: number }> = []
+    const thumbnail = m.engine.thumbnail
+    m.engine.thumbnail = (input) => (asked.push(input), thumbnail(input))
+    const hits = await expected(m.engine, 'budget')
+    const pdf = hits.findIndex((h) => h.kind === 'pdf' && h.provenance.online && !h.provenance.device)
+    expect(pdf).toBeGreaterThanOrEqual(0)
+    await m.input.fill('budget')
+    await until(() => m.text('meta'), settled)
+    for (let i = 0; i < pdf; i++) await m.input.press('down')
+    await until(() => m.exists('preview-page'), Boolean)
+    const hit = hits[pdf]!
+    expect(asked).toEqual([{ itemId: hit.itemId, ...(hit.loc?.page && hit.loc.page > 1 ? { page: hit.loc.page } : {}) }])
+  })
 })
 
 describe('a kind chosen by its tab', () => {

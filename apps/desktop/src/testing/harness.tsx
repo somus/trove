@@ -38,6 +38,8 @@ export async function mount(opts: {
   appearance?: Appearance
   view?: View
   folder?: string | null
+  /** The system's icons, as the macOS app has them. Absent: every file has the glyph of its kind. */
+  iconOf?: (ext: string) => Promise<string | null>
   hotkeyRegistered?: boolean
   /** The folders first-run setup offers. Absent: setup was done before, as in every test that is not about it. */
   setup?: UsualFolder[]
@@ -87,6 +89,7 @@ export async function mount(opts: {
         onViewChange={setView}
         onDismiss={() => calls.dismiss++}
         chooseFolder={chooseFolder}
+        iconOf={opts.iconOf}
         hotkey={{ label: '⌥ Space', registered: opts.hotkeyRegistered ?? true }}
         onChangeHotkey={() => {}}
         setup={setup}

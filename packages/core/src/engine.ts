@@ -6,6 +6,7 @@ import { openStore } from './db/store.ts'
 import { EmbedderUnavailableError } from './embed/embedder.ts'
 import { MODEL_ID } from './embed/model.ts'
 import type { Extractor } from './extract/extractor.ts'
+import { defaultPages } from './extract/pages.ts'
 import { defaultPictures } from './extract/picture.ts'
 import { defaultVideo } from './extract/video.ts'
 import { helperVolumes, linuxVolumes, windowsVolumes, type VolumeEvent, type VolumeService } from './fs/volumes.ts'
@@ -135,7 +136,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   idleTimer.unref?.()
   /** Made when a small picture is first asked for: only the daemon is asked, and making it empties the directory. */
   let thumbs: Thumbs | undefined
-  const thumbsOf = () => (thumbs ??= createThumbs({ dir: join(paths.dataDir, 'thumbs'), pictures: defaultPictures(join(paths.dataDir, 'models')), video: defaultVideo(join(paths.dataDir, 'models')) }))
+  const thumbsOf = () => (thumbs ??= createThumbs({ dir: join(paths.dataDir, 'thumbs'), pictures: defaultPictures(join(paths.dataDir, 'models')), video: defaultVideo(join(paths.dataDir, 'models')), pages: defaultPages() }))
   // A picture or a video on a drive that can be unplugged keeps its small picture in the index, to show while the
   // drive is away. They are made a little after the last change of status, which is when files were indexed or a
   // drive was plugged in, one at a time.
@@ -730,7 +731,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       if (!item) return null
       const path = provenanceOf(store, item).absolutePath
       if (path) {
-        const file = await thumbsOf().of(item, path, input.second, input.large)
+        const file = await thumbsOf().of(item, path, input.second, input.large, input.page)
         return file ? { path: file } : null
       }
       const kept = store.thumb(item.id)

@@ -23,6 +23,11 @@ the index format and settings can change in any release.
 - The selected row is marked by its fill alone, matched words are washed more lightly, every tile has its
   name under it, and the actions menu is in groups.
 - On Linux and Windows nothing dims while the field has the keys, as on a Mac.
+- On a Mac a file with no picture of its own shows the system's icon for its type, in the list, among tiles
+  and beside the results. On Linux and Windows it keeps the glyph of its kind.
+- A PDF shows its page: its first as a tile, and the page that was found beside the results, by the file's
+  name. On a Mac the system draws it; on Linux `pdftoppm` does where Poppler is installed. On Windows, and
+  for a PDF on a drive that is unplugged or on another device, the icon stays.
 
 ## 0.3.14
 

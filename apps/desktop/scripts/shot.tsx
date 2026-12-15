@@ -1,7 +1,7 @@
 // Renders the panel in GPUIX's offscreen GPU test renderer and writes PNGs to
 // apps/desktop/screenshots/.   bun scripts/shot.tsx
-import { mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, mkdirSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { FakeEngine } from '../src/dev/fake-engine'
 import type { Appearance } from '../src/theme'
@@ -335,6 +335,17 @@ scenes.push({
   },
 })
 
+// On a Mac the pictures show the system's icons, as the app does there; elsewhere, the glyphs it shows elsewhere.
+const helper = path.join(import.meta.dir, '..', '..', '..', 'native', 'bin', 'trove-hotkey-helper')
+const iconDir = path.join(tmpdir(), 'trove-icons')
+const iconOf =
+  process.platform === 'darwin' && existsSync(helper)
+    ? async (ext: string) => {
+        mkdirSync(iconDir, { recursive: true })
+        return (await Bun.$`${helper} --icons ${iconDir} ${/^[a-z0-9]{1,12}$/.test(ext) ? ext : ''}`.text()).trim() || null
+      }
+    : undefined
+
 const only = process.argv[2]
 for (const scene of scenes) {
   if (only && !scene.name.includes(only)) continue
@@ -343,6 +354,7 @@ for (const scene of scenes) {
     view: scene.view,
     setup: scene.setup && USUAL,
     folder: scene.folder,
+    iconOf,
     engine: scene.engine?.() ?? new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } }),
     connect: scene.name.startsWith('unreachable') ? () => Promise.reject(new Error('not wired')) : undefined,
   })
