@@ -25,6 +25,9 @@ the index format and settings can change in any release.
 - On Linux and Windows nothing dims while the field has the keys, as on a Mac.
 - On a Mac a file with no picture of its own shows the system's icon for its type, in the list, among tiles
   and beside the results. On Linux and Windows it keeps the glyph of its kind.
+- The searches an empty panel offers are ones that find something: each is asked of the index first, and
+  again as it grows, so the first search after setup has results. While folders are still being read the
+  panel says so. Open and Reveal leave the footer while there is no result for them.
 - Settings are a window of their own, one that can be resized, moved and left open beside other work, on
   every system. Cmd+, opens it from the panel, on the pane it was left on; asked for again, the open one
   comes forward. `trove-app --settings` opens it without the panel. Settings used to take the panel's place,

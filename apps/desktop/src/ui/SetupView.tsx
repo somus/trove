@@ -268,7 +268,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
           ]
         : []),
       ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
-      sentence(`Next is the search itself, with a few searches to try over what Trove has read so far${hasSources ? '' : ', once there is a folder'}.`, { color: t.tertiary }),
+      sentence(`Next is the search itself, with a few searches that find something in what Trove has read so far${hasSources ? '' : ', once there is a folder'}.`, { color: t.tertiary }),
     ]
   }
   // A folder that cannot be read is said on every step, in place of what the step has there: it is the one thing to act on.
