@@ -9,6 +9,9 @@ export const TYPE = { caption: 11, small: 12, body: 13, title: 15, query: 19 } a
 export const SPACE = { hair: 2, tight: 4, small: 8, medium: 12, large: 16, wide: 24 } as const
 
 /** Seconds. Nothing the keys do waits on these: they soften what appears, they do not delay it. */
+/** How many tiles stand on a line of the grid: the fewest and the most the user can choose, and what it is until they do. */
+export const TILES = { fewest: 3, usual: 4, most: 5 }
+
 export const MOTION = { quick: 0.12, settle: 0.18 } as const
 
 /** How long a message stays in the footer, in milliseconds: one that reports, and one that warns or failed. */

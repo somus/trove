@@ -6,7 +6,7 @@ import type { Chip, ItemKind, SearchHit } from '@trove/core/types'
 
 import { excerptOf, formatCount, formatDate, formatSize, hitKey, matchedBy, otherMatches, parseSnippet, shortWhere, splitMoment, whereLine } from '../format'
 import { clock } from '../moments'
-import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
+import { RADIUS, SPACE, TILES, TYPE, type Theme } from '../theme'
 import type { FileAction, FooterInfo } from './App'
 import { Badge, Button, ChipView, EmptyState, Footer, Hint, Keys, KindIcon, MenuItems, menuSurface, SearchGlyph, Tip, type MenuItem } from './components'
 import type { SearchSession, SearchSnapshot } from './search-session'
@@ -17,14 +17,14 @@ const WINDOW = 40
 const LIST_PADDING = 6
 const LIST_WIDTH = 330
 /** Pictures and videos are judged by eye: where results are those, they are tiles, this many to a line. */
-export const GRID_COLUMNS = 4
-const TILE = 100
+export const GRID_COLUMNS = TILES.usual
 const TILE_GAP = 6
 /** The line under a tile with the file's name. */
 const TILE_NAME = 18
 const GRID_PADDING = 11
-const GRID_WIDTH = GRID_COLUMNS * TILE + (GRID_COLUMNS - 1) * TILE_GAP + 2 * GRID_PADDING
-const GRID_ROW = TILE + TILE_NAME + TILE_GAP
+/** The room the tiles of a line share, whatever their number: four of 100 points and the gaps between them. */
+const GRID_INNER = 418
+const GRID_WIDTH = GRID_INNER + 2 * GRID_PADDING
 /** The share of the results that pictures and videos must be for all of them to be shown as tiles. */
 const GRID_SHARE = 0.8
 /** How far the line under the field fills while a search is being answered: most of the panel, never all of it. */
@@ -58,6 +58,8 @@ type Props = {
   /** The moment Enter opens the selected result at, when its app can be told one. */
   openAt: number | null
   iconOf?: (ext: string) => Promise<string | null>
+  tiles?: number
+  onTiles?: (tiles: number) => void
   onAction: (kind: FileAction, hit: SearchHit | null) => void
   onAddFolder: () => void
   onEscapeEmpty: () => void
@@ -76,7 +78,7 @@ type Props = {
   onUpdateNotes: () => void
 }
 
-export function SearchView({ t, session, snap, conn, summon, footer, openAt, iconOf, onAction, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
+export function SearchView({ t, session, snap, conn, summon, footer, openAt, iconOf, tiles, onTiles, onAction, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
   const renderer = useGpuixRequired()
   const inputRef = useRef<PublicInstance>(null)
   const listRef = useRef<PublicInstance>(null)
@@ -145,6 +147,25 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
     [engine],
   )
   const { hits, selected } = snap
+  /** How many tiles stand on a line: fewer are larger. */
+  const [columns, setColumns] = useState(tiles ?? GRID_COLUMNS)
+  const resize = (by: number) => {
+    const next = Math.min(TILES.most, Math.max(TILES.fewest, columns + by))
+    if (next === columns) return
+    setColumns(next)
+    onTiles?.(next)
+  }
+  /** The recent search the up key last put into the field, and the field as it then was: up again goes to the one before it. */
+  const recalled = useRef<{ at: number; query: string } | null>(null)
+  /** Up at the top of the list goes back through the recent searches, as a shell does; false when there is none to go to. */
+  const recall = (): boolean => {
+    const from = !snap.query.trim() ? -1 : recalled.current?.query === snap.query ? recalled.current.at : null
+    const next = from === null ? undefined : snap.searches[from + 1]
+    if (next === undefined) return false
+    recalled.current = { at: from! + 1, query: next }
+    session.setQuery(next)
+    return true
+  }
   const chips: Chip[] = [...snap.committed.map((c) => c.chip), ...snap.draftChips]
   const kindTab = chips.map(tabOf).find(Boolean)
   const idle = !snap.query.trim()
@@ -152,8 +173,10 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
   // lately stays a list: it is known by name.
   const grid = !idle && hits.length > 0 && (kindTab?.id === 'image' || kindTab?.id === 'video' || hits.filter(pictured).length >= hits.length * GRID_SHARE)
   /** Results to a line of the list, and the line the selected one is on: `start`, `visible` and the list itself count lines. */
-  const per = grid ? GRID_COLUMNS : 1
-  const lineHeight = grid ? GRID_ROW : ROW_HEIGHT
+  const per = grid ? columns : 1
+  const tile = Math.floor((GRID_INNER - (columns - 1) * TILE_GAP) / columns)
+  const gridRow = tile + TILE_NAME + TILE_GAP
+  const lineHeight = grid ? gridRow : ROW_HEIGHT
   const lines = Math.ceil(hits.length / per)
   const line = Math.floor(selected / per)
 
@@ -226,6 +249,12 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
     { id: 'action-copy', label: 'Copy Path', keys: keys('⇧', 'C'), disabled: !chosen, run: () => onAction('copy', session.selectedHit()) },
     ...(MAC ? [{ id: 'action-quicklook', label: 'Quick Look', keys: keys('Y'), disabled: !chosen, run: () => onAction('quickLook', session.selectedHit()) }] : []),
     ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', label: snap.showWeak ? 'Hide Weaker Matches' : `Show ${formatCount(snap.weaker)} Weaker`, keys: keys('.'), separated: true, run: () => session.toggleWeak() }] : []),
+    ...(grid
+      ? [
+          { id: 'action-larger', label: 'Larger Tiles', keys: keys('+'), disabled: columns <= TILES.fewest, separated: true, run: () => resize(-1) },
+          { id: 'action-smaller', label: 'Smaller Tiles', keys: keys('−'), disabled: columns >= TILES.most, run: () => resize(1) },
+        ]
+      : []),
     { id: 'action-sources', label: 'Sources and Settings', keys: keys(','), separated: true, run: onOpenSources },
   ]
   const moveMenu = (delta: number) => {
@@ -258,9 +287,9 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
     // The field has the left and right keys for its caret, and they never come here. So among tiles down hands the
     // keys to the tiles, where the arrows go four ways (onTilesKey); the tile that is selected stays so.
     else if (key === 'down') grid ? toTiles() : session.move(1)
-    else if (key === 'up') grid ? undefined : session.move(-1)
-    else if (key === 'pagedown') session.move(grid ? 3 * GRID_COLUMNS : 6)
-    else if (key === 'pageup') session.move(grid ? -3 * GRID_COLUMNS : -6)
+    else if (key === 'up') (selected === 0 && recall()) || grid || session.move(-1)
+    else if (key === 'pagedown') session.move(grid ? 3 * columns : 6)
+    else if (key === 'pageup') session.move(grid ? -3 * columns : -6)
     else if (key === 'tab') {
       // Through All and the kinds, and round again.
       const at = kindTab ? KIND_TABS.indexOf(kindTab) + 1 : 0
@@ -274,6 +303,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
     // Cmd+C is consumed by the field's Copy action, so copying the path is Cmd+Shift+C.
     else if (key === 'c' && cmd && shift) onAction('copy', session.selectedHit())
     else if (key === 'y' && cmd) onAction('quickLook', session.selectedHit())
+    else if (grid && cmd && (key === '=' || key === '+')) resize(-1)
+    else if (grid && cmd && key === '-') resize(1)
     else if (key === ',' && cmd) onOpenSources()
     else if (key === '.' && cmd) session.toggleWeak()
     else return
@@ -307,12 +338,44 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
     if (item && !item.disabled) item.run()
   }
 
+  // One Clear for both lists: they are one history, the same that Settings clears.
+  const clearRecent = (
+    <Tip t={t} label="Forget what you searched for and opened">
+      <div testId="recent-clear" role="button" aria-label="Clear recent searches and files" onClick={() => session.forget()} style={{ cursor: 'pointer', keyboardFocusDim: false, active: { opacity: 0.6 } }}>
+        <text style={{ color: t.secondary, fontSize: TYPE.caption, fontWeight: 500, hover: { color: t.text } }}>Clear</text>
+      </div>
+    </Tip>
+  )
+
   const split = (
     <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'row' }}>
       <div ref={tilesRef} testId="tiles" tabIndex={grid ? 0 : undefined} onKeyDown={grid ? onTilesKey : undefined} style={{ width: grid ? GRID_WIDTH : LIST_WIDTH, flexShrink: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        {idle && snap.searches.length > 0 && (
+          <>
+            <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', height: 28, paddingLeft: SPACE.large, paddingRight: SPACE.medium, paddingBottom: SPACE.hair, flexShrink: 0 }}>
+              <text style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500 }}>Recent searches</text>
+              {clearRecent}
+            </div>
+            <div testId="searches" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.tight + 2, height: 34, paddingLeft: SPACE.large, paddingRight: SPACE.medium, overflow: 'hidden', flexShrink: 0 }}>
+              {snap.searches.map((q, i) => (
+                <div
+                  key={q}
+                  testId={`search-${i}`}
+                  role="button"
+                  aria-label={`Search ${q}`}
+                  onClick={() => session.setQuery(q)}
+                  style={{ display: 'flex', alignItems: 'center', height: 24, maxWidth: 150, paddingLeft: 9, paddingRight: 9, borderRadius: RADIUS.control, backgroundColor: t.chip, flexShrink: 0, cursor: 'pointer', hover: { backgroundColor: t.chipHover }, active: { backgroundColor: t.buttonActive } }}
+                >
+                  <text style={{ color: t.text, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{q}</text>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
         {idle && (
-          <div style={{ display: 'flex', alignItems: 'flex-end', height: 28, paddingLeft: SPACE.large, paddingBottom: SPACE.hair, flexShrink: 0 }}>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', height: 28, paddingLeft: SPACE.large, paddingRight: SPACE.medium, paddingBottom: SPACE.hair, flexShrink: 0 }}>
             <text testId="recent" style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500 }}>Recently opened</text>
+            {!snap.searches.length && clearRecent}
           </div>
         )}
         <virtual-list
@@ -333,7 +396,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
         >
           {grid
             ? Array.from({ length: Math.max(0, Math.min(WINDOW, lines - start)) }, (_, i) => (
-                <div key={start + i} testId={`tiles-${start + i}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: TILE_GAP, height: GRID_ROW, paddingLeft: GRID_PADDING, paddingRight: GRID_PADDING }}>
+                <div key={start + i} testId={`tiles-${start + i}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: TILE_GAP, height: gridRow, paddingLeft: GRID_PADDING, paddingRight: GRID_PADDING }}>
                   {hits.slice((start + i) * per, (start + i + 1) * per).map((hit, j) => (
                     <Tile
                       key={hitKey(hit)}
@@ -346,6 +409,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
                       onOpen={(h) => onAction('open', h)}
                       thumbOf={thumbOf}
                       icons={icons}
+                      size={tile}
                     />
                   ))}
                 </div>
@@ -637,7 +701,7 @@ function FileIcon({ t, hit, icons, dim, size = 32, testId }: { t: Theme; hit: Se
  * that is away says where it is, on the picture kept of it. One with no picture, and one of another kind among
  * pictures, has its icon and its name.
  */
-const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen, thumbOf, icons }: {
+const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen, thumbOf, icons, size }: {
   hit: SearchHit
   t: Theme
   index: number
@@ -648,13 +712,15 @@ const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen,
   onOpen: (hit: SearchHit) => void
   thumbOf: ThumbOf
   icons: Icons | undefined
+  /** How many points a side. */
+  size: number
 }) {
   const p = hit.provenance
   const thumb = useThumb(hit, thumbOf, false, true)
   const { moment } = splitMoment(hit, parseSnippet(hit.snippet).text)
   const away = !p.online ? p.volumeName : p.device?.name
   return (
-    <div style={{ width: TILE, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
+    <div style={{ width: size, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
       <div
         testId={`tile-${index}`}
         role="option"
@@ -663,8 +729,8 @@ const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen,
         onClick={(e) => (e.clickCount === 2 ? onOpen(hit) : onPick(index))}
         style={{
           position: 'relative',
-          width: TILE,
-          height: TILE,
+          width: size,
+          height: size,
           flexShrink: 0,
           display: 'flex',
           alignItems: 'center',
@@ -679,7 +745,7 @@ const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen,
         }}
       >
         {thumb ? (
-          <img testId={`tile-picture-${index}`} src={thumb} objectFit={hit.kind === 'pdf' ? 'contain' : 'cover'} style={{ position: 'absolute', left: 0, top: 0, width: TILE - 4, height: TILE - 4, borderRadius: RADIUS.card - 2 }} />
+          <img testId={`tile-picture-${index}`} src={thumb} objectFit={hit.kind === 'pdf' ? 'contain' : 'cover'} style={{ position: 'absolute', left: 0, top: 0, width: size - 4, height: size - 4, borderRadius: RADIUS.card - 2 }} />
         ) : (
           <FileIcon t={t} hit={hit} icons={icons} dim={!p.online} size={40} />
         )}

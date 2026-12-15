@@ -256,6 +256,8 @@ export interface Store {
   opensOf(itemIds: number[]): Array<{ itemId: number; at: number; query: string }>
   /** The items opened most recently, each once, newest first. */
   recentOpens(limit: number): Array<{ itemId: number; at: number }>
+  /** The queries results were opened from most recently, each once whatever its case, newest first. */
+  recentQueries(limit: number): string[]
   openCount(): number
   clearOpens(): void
   /**
@@ -684,6 +686,11 @@ export interface Engine {
    * history is off. For the user's own panel: never offered to a device in the group or the MCP server.
    */
   recentOpens(input: { limit?: number }): Promise<SearchHit[]>
+  /**
+   * The searches a result was opened from most recently, each once, newest first: one that found nothing worth
+   * opening is not kept. Empty while history is off, and forgotten with it. For the user's own panel, as recentOpens is.
+   */
+  recentSearches(input: { limit?: number }): Promise<string[]>
   /** Reads the history setting; `enabled` changes it and `clear` forgets every recorded open. */
   history(input: { enabled?: boolean; clear?: boolean }): Promise<HistoryStatus>
   /**

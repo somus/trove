@@ -529,11 +529,20 @@ export class FakeEngine implements Engine {
 
   /** The items opened, newest first, each once. */
   private recent: number[] = []
+  /** The queries they were opened from, newest first, each once. */
+  private searches: string[] = []
 
   async recordOpen(input?: { query: string; itemId: number; rank: number }): Promise<void> {
     if (!this.historyOn) return
     this.opens++
-    if (input) this.recent = [input.itemId, ...this.recent.filter((id) => id !== input.itemId)]
+    if (!input) return
+    this.recent = [input.itemId, ...this.recent.filter((id) => id !== input.itemId)]
+    const query = input.query.trim()
+    if (query) this.searches = [query, ...this.searches.filter((q) => q.toLowerCase() !== query.toLowerCase())]
+  }
+
+  async recentSearches(input: { limit?: number }): Promise<string[]> {
+    return this.historyOn ? this.searches.slice(0, input.limit ?? 8) : []
   }
 
   async recentOpens(input: { limit?: number }): Promise<SearchHit[]> {
@@ -585,6 +594,7 @@ export class FakeEngine implements Engine {
     if (input.clear) {
       this.opens = 0
       this.recent = []
+      this.searches = []
     }
     return { enabled: this.historyOn, opens: this.opens }
   }

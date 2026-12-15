@@ -29,6 +29,7 @@ export const ENGINE_METHODS: Record<Exclude<keyof Engine, 'subscribe'>, { input:
   listFailed: { input: true },
   recordOpen: { input: true },
   recentOpens: { input: true },
+  recentSearches: { input: true },
   history: { input: true },
   given: { input: true },
   recordGiven: { input: true },

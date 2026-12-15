@@ -25,6 +25,11 @@ the index format and settings can change in any release.
 - On Linux and Windows nothing dims while the field has the keys, as on a Mac.
 - On a Mac a file with no picture of its own shows the system's icon for its type, in the list, among tiles
   and beside the results. On Linux and Windows it keeps the glyph of its kind.
+- With nothing typed the panel offers the searches a result was last opened from, above the files that were
+  opened. A click searches again, and so does the up key at the top of the list, which goes back through them
+  one at a time. Clear forgets both lists; they are the history that Settings turns off and clears.
+- Tiles can be larger or smaller: Cmd and plus or minus, or the actions menu, sets three, four or five to a
+  line, and the number is kept.
 - A PDF shows its page: its first as a tile, and the page that was found beside the results, by the file's
   name. On a Mac the system draws it; on Linux `pdftoppm` does where Poppler is installed. On Windows, and
   for a PDF on a drive that is unplugged or on another device, the icon stays.

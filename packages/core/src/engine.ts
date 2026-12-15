@@ -633,6 +633,10 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       })
     },
 
+    async recentSearches(input) {
+      return historyOn ? store.recentQueries(Math.min(Math.max(1, Math.floor(input.limit ?? 8)), MAX_RECENT_OPENS)) : []
+    },
+
     async history(input) {
       if (input.enabled !== undefined) {
         updateSettings((s) => {

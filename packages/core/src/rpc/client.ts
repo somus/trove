@@ -162,6 +162,7 @@ export async function connectEngine(socketFile: string, opts: ConnectOptions = {
     listFailed: (input) => call('listFailed', input),
     recordOpen: (input) => call('recordOpen', input),
     recentOpens: (input) => call('recentOpens', input),
+    recentSearches: (input) => call('recentSearches', input),
     history: (input) => call('history', input),
     given: (input) => call('given', input),
     recordGiven: (input) => call('recordGiven', input),

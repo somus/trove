@@ -138,6 +138,9 @@ export class FakeStore implements Store {
   recentOpens() {
     return []
   }
+  recentQueries() {
+    return []
+  }
   openCount() {
     return 0
   }

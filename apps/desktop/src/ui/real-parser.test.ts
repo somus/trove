@@ -20,6 +20,9 @@ function parsingEngine() {
     async recentOpens() {
       return []
     },
+    async recentSearches() {
+      return []
+    },
   } as unknown as Engine
   return { engine, last: () => seen.at(-1)! }
 }

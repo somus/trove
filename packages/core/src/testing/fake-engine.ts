@@ -219,6 +219,10 @@ export function createFakeEngine(): FakeEngine {
       engine.calls.push(['recentOpens', input])
       return []
     },
+    async recentSearches(input) {
+      engine.calls.push(['recentSearches', input])
+      return []
+    },
     async history(input) {
       engine.calls.push(['history', input])
       return { enabled: input.enabled ?? true, opens: 0 }

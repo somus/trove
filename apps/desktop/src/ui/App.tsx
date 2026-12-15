@@ -43,6 +43,9 @@ export type AppProps = {
   chooseFolder: () => Promise<string | null>
   /** The system's icon for files of an extension, as a picture file. Absent where the system is not asked: a file then has the glyph of its kind. */
   iconOf?: (ext: string) => Promise<string | null>
+  /** How many tiles stand on a line of the grid as the panel opens, and what to do when the user chooses another number. */
+  tiles?: number
+  onTiles?: (tiles: number) => void
   /** Increments when the menu bar asks to toggle pause. */
   pauseToggle?: number
   onPausedChange?: (paused: boolean) => void
@@ -291,6 +294,8 @@ export function App(props: AppProps) {
           footer={footer}
           openAt={openAt}
           iconOf={iconOf}
+          tiles={props.tiles}
+          onTiles={props.onTiles}
           onAction={act}
           onAddFolder={addFolder}
           onEscapeEmpty={onDismiss}
