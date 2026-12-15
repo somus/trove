@@ -1,4 +1,4 @@
-// trove-hotkey-helper: global hotkey, menu bar item, folder picker and
+// trove-hotkey-helper: global hotkey, menu bar item, folder picker, file icons and
 // workspace events for the Trove desktop app.
 //
 // Protocol: newline-delimited JSON. Events go to stdout, commands come from
@@ -10,15 +10,39 @@
 // Input Monitoring permission.
 //
 // Events:   ready, hotkey, showSearch, showSources, togglePause, toggleLogin, menu, quit,
-//           hotkeyRegistered, folderChosen, appActivated, appearance, screen
-// Commands: setHotkey, setPaused, setLogin, chooseFolder, simulateHotkey, screen
+//           hotkeyRegistered, folderChosen, icon, appActivated, appearance, screen
+// Commands: setHotkey, setPaused, setLogin, chooseFolder, icon, simulateHotkey, screen
 
 import AppKit
 import Carbon.HIToolbox
+import UniformTypeIdentifiers
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
 func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
+
+/// The system's icon for files of that extension, written as a PNG into `dir`; nil when it cannot be.
+func icon(ext: String, dir: String) -> String? {
+  let image = NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data)
+  // Twice the 40 points of the largest place it is shown, and a little over for a screen of three pixels a point.
+  let side = 128
+  guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
+                                      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+        let ctx = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+  NSGraphicsContext.saveGraphicsState()
+  NSGraphicsContext.current = ctx
+  image.draw(in: NSRect(x: 0, y: 0, width: side, height: side), from: .zero, operation: .copy, fraction: 1)
+  NSGraphicsContext.restoreGraphicsState()
+  let path = (dir as NSString).appendingPathComponent("\(ext.isEmpty ? "file" : ext).png")
+  guard let png = bitmap.representation(using: .png, properties: [:]), (try? png.write(to: URL(fileURLWithPath: path), options: .atomic)) != nil else { return nil }
+  return path
+}
+
+// trove-hotkey-helper --icons <dir> <ext>...: writes those icons and ends, with their paths on stdout one a line.
+if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--icons" {
+  for ext in CommandLine.arguments.dropFirst(3) { print(icon(ext: ext, dir: CommandLine.arguments[2]) ?? "") }
+  exit(0)
+}
 
 func emit(_ object: [String: Any]) {
   guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
@@ -268,6 +292,8 @@ final class Helper: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let requestId = cmd["requestId"] as? Int ?? 0
       // Let the current command loop iteration finish before entering the modal loop.
       DispatchQueue.main.async { self.chooseFolder(requestId: requestId) }
+    case "icon":
+      emit(["type": "icon", "requestId": cmd["requestId"] as? Int ?? 0, "path": icon(ext: cmd["ext"] as? String ?? "", dir: cmd["dir"] as? String ?? "") ?? NSNull()])
     case "simulateHotkey":
       // Same code as a real key press, minus Carbon delivery. Used for latency checks.
       emitShow("hotkey")

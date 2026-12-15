@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Unreadable } from './extract/extractor.ts'
+import { defaultPages } from './extract/pages.ts'
 import { defaultPictures, type PictureReader } from './extract/picture.ts'
 import { defaultVideo, FfmpegVideo, type VideoReader } from './extract/video.ts'
 import { nativeDir } from './paths.ts'
@@ -33,8 +34,33 @@ describe('small pictures', () => {
     // The one shown at length is another file, made at its own size.
     expect(await thumbs.of(item({}), '/x/a.jpg', 0, true)).toBe(join(dir, 'a', '1-1-0-large.jpg'))
     expect(made).toBe(2)
+    // A PDF has no picture where nothing draws pages.
     expect(await thumbs.of(item({ kind: 'pdf', ext: 'pdf' }), '/x/a.pdf')).toBeNull()
     expect(await thumbs.of(item({ id: 2, ext: 'svg' }), '/x/a.svg')).toBeNull()
+  })
+
+  test('a PDF shows the page asked for, its first when none is', async () => {
+    const asked: Array<[number, number]> = []
+    const pages = { page: async (_path: string, page: number, side: number) => (asked.push([page, side]), new Uint8Array([0xff, 0xd8, page])) }
+    const pictures: PictureReader = { exts: new Set(), read: async () => ({ image: new Uint8Array(), text: '' }), thumbnail: async () => new Uint8Array() }
+    const thumbs = createThumbs({ dir: join(dir, 'p'), pictures, video: noVideo, pages })
+    const pdf = item({ kind: 'pdf', ext: 'pdf' })
+    expect(await thumbs.of(pdf, '/x/a.pdf')).toBe(join(dir, 'p', '1-1-1.jpg'))
+    expect(await thumbs.of(pdf, '/x/a.pdf', 0, true, 7)).toBe(join(dir, 'p', '1-1-7-large.jpg'))
+    expect(asked).toEqual([[1, 256], [7, 640]])
+    // Nothing of a PDF is kept or sent.
+    expect(await thumbs.jpeg(pdf, '/x/a.pdf')).toBeNull()
+  })
+
+  test.skipIf(!defaultPages())('a page is drawn as a JPEG of at most the side asked for, and a file that is no PDF has none', async () => {
+    const pages = defaultPages()!
+    const data = await pages.page(join(fixtures, 'sample-text.pdf'), 1, 256)
+    expect([data[0], data[1]]).toEqual([0xff, 0xd8])
+    const pictures: PictureReader = { exts: new Set(), read: async () => ({ image: new Uint8Array(), text: '' }), thumbnail: async () => new Uint8Array() }
+    const thumbs = createThumbs({ dir: join(dir, 'q'), pictures, video: noVideo, pages })
+    expect(await thumbs.of(item({ kind: 'pdf', ext: 'pdf' }), join(fixtures, 'sample-text.pdf'))).toBe(join(dir, 'q', '1-1-1.jpg'))
+    expect(await thumbs.of(item({ id: 2, kind: 'pdf', ext: 'pdf' }), join(fixtures, 'sample-text.pdf'), 0, false, 99)).toBeNull()
+    expect(await thumbs.of(item({ id: 3, kind: 'pdf', ext: 'pdf' }), join(fixtures, 'sample-picture.jpg'))).toBeNull()
   })
 
   test('a picture that cannot be read has none', async () => {

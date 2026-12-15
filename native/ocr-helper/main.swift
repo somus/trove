@@ -16,6 +16,8 @@
 // --frames <file> [--from <seconds>] [--every 5] [--size 640]: a frame of a film every so many seconds, from that
 // second on, upright and at most --size pixels a side, written to stdout one after another as BMP files (a BMP
 // says its own length in its header). Each is a key frame from just before its time where there is one, which is quick to get.
+// --page-image <file.pdf> [--page 1] [--size 256]: that page as it looks, a JPEG of at most --size pixels a side,
+// written to stdout.
 // --preview <file> [--at <seconds>] [--page <n>]: shows the file in Quick Look, at that moment of a recording or a film or
 // on that page of a PDF, and ends when the preview is closed.
 import AVFoundation
@@ -76,6 +78,32 @@ if let previewPath = option("--preview") {
   // The panel is put away, not closed, and says nothing when it is: it is looked at instead.
   Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { _ in if !panel.isVisible { exit(0) } }
   app.run()
+  exit(0)
+}
+
+if let pdfPath = option("--page-image") {
+  let n = Int(option("--page") ?? "1") ?? 1
+  let side = Double(option("--size") ?? "256") ?? 256
+  guard let doc = PDFDocument(url: URL(fileURLWithPath: pdfPath)), !doc.isLocked, let page = doc.page(at: max(1, n) - 1) else { fail("the page could not be read") }
+  // The page as a reader shows it: what is inside its crop box, turned the way the page says.
+  let box = page.bounds(for: .cropBox)
+  let turned = page.rotation % 180 != 0
+  let across = turned ? box.height : box.width, down = turned ? box.width : box.height
+  guard across > 0, down > 0 else { fail("the page could not be read") }
+  let scale = side / max(across, down)
+  let w = max(1, Int(across * scale)), h = max(1, Int(down * scale))
+  guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { fail("the page could not be drawn") }
+  ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+  ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+  ctx.interpolationQuality = .high
+  ctx.scaleBy(x: scale, y: scale)
+  page.draw(with: .cropBox, to: ctx)
+  let jpeg = NSMutableData()
+  guard let img = ctx.makeImage(), let dest = CGImageDestinationCreateWithData(jpeg, "public.jpeg" as CFString, 1, nil) else { fail("the page could not be drawn") }
+  CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+  guard CGImageDestinationFinalize(dest) else { fail("the page could not be drawn") }
+  FileHandle.standardOutput.write(jpeg as Data)
   exit(0)
 }
 

@@ -726,13 +726,14 @@ export interface Engine {
   /** Chunk texts of one item, for previews and the MCP fetch tool. */
   getItemText(input: { itemId: number; maxChars?: number }): Promise<{ item: Item; provenance: Provenance; text: string; truncated: boolean }>
   /**
-   * A small picture of a picture or of a video at `second`, as a file on this machine to show beside its result.
-   * Null when there is none to show: another kind of file, a format this build cannot read, a file that is away
-   * with no picture kept of it. `large` asks for the one shown at length beside the results, in place of the one a
+   * A small picture of a picture, of a video at `second` or of a PDF's page `page` (its first when none is given), as
+   * a file on this machine to show beside its result. Null when there is none to show: another kind of file, a
+   * format this build cannot read, a PDF where nothing here draws pages, a file that is away with no picture kept
+   * of it. `large` asks for the one shown at length beside the results, in place of the one a
    * row or a tile shows. A file on a drive that is unplugged has the small one that was kept, whatever is asked.
    * `device`: the item is that device's, and its picture is the one the device sends, kept here from then on.
    */
-  thumbnail(input: { itemId: number; second?: number; large?: true; device?: string }): Promise<{ path: string } | null>
+  thumbnail(input: { itemId: number; second?: number; page?: number; large?: true; device?: string }): Promise<{ path: string } | null>
   /** Subscribe to status and volume events. Returns an unsubscribe function. */
   subscribe(listener: (e: EngineEvent) => void): () => void
   p2pStatus(): Promise<P2pStatus>
