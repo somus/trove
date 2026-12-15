@@ -25,6 +25,10 @@ the index format and settings can change in any release.
 - On Linux and Windows nothing dims while the field has the keys, as on a Mac.
 - On a Mac a file with no picture of its own shows the system's icon for its type, in the list, among tiles
   and beside the results. On Linux and Windows it keeps the glyph of its kind.
+- Settings are a window of their own, one that can be resized, moved and left open beside other work, on
+  every system. Cmd+, opens it from the panel, on the pane it was left on; asked for again, the open one
+  comes forward. `trove-app --settings` opens it without the panel. Settings used to take the panel's place,
+  and went when the panel was dismissed.
 - Settings has a list of panes down its side in place of three tabs: Sources, Contexts, Indexing, Exclusions,
   Devices and General. Cmd+1 to Cmd+6 pick one, and it opens on the pane it was left on.
 - The field above the panes finds a setting by its name or by a word for it ("fan" finds the three that keep

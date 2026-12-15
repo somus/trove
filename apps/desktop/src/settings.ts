@@ -31,8 +31,12 @@ export function loadSettings(): Settings {
   }
 }
 
-/** Writes atomically with mode 0600; the data dir (shared with the index) is kept at 0700. */
-export function saveSettings(settings: Settings) {
+/**
+ * Changes some of the settings, leaving the rest as the file has them: the panel and the settings window each write
+ * their own. Writes atomically with mode 0600; the data dir (shared with the index) is kept at 0700.
+ */
+export function saveSettings(change: Partial<Settings>) {
+  const settings = { ...loadSettings(), ...change }
   const dir = trovePaths().dataDir
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   chmodSync(dir, 0o700)

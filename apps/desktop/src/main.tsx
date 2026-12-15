@@ -20,8 +20,9 @@ import { PanelWindow, type ScreenFrame } from './macos-window'
 import { HOTKEY_PRESETS, loadSettings, saveSettings } from './settings'
 import { MAC } from './platform'
 import type { Appearance } from './theme'
-import { PANES } from './ui/SourcesView'
-import { App, PANEL_HEIGHT, PANEL_WIDTH, type HotkeyInfo, type View } from './ui/App'
+import { CHANGE_HOTKEY, settingsCommand, settingsSocket, type ToSettings } from './settings-window'
+import { tell } from './single'
+import { App, PANEL_HEIGHT, PANEL_WIDTH, type HotkeyInfo } from './ui/App'
 
 const wallMs = () => performance.timeOrigin + performance.now()
 const log = (...args: unknown[]) => console.error('[trove]', ...args)
@@ -29,13 +30,12 @@ const forcedTheme = process.env.TROVE_THEME as Appearance | undefined
 
 // ---------- state shared with React ----------
 
-type State = { summon: number; shown: boolean; appearance: Appearance; view: View; pauseToggle: number; hotkey: HotkeyInfo }
+type State = { summon: number; shown: boolean; appearance: Appearance; pauseToggle: number; hotkey: HotkeyInfo }
 const settings = loadSettings()
 let state: State = {
   summon: 0,
   shown: false,
   appearance: forcedTheme ?? 'dark',
-  view: 'search',
   pauseToggle: 0,
   hotkey: { label: HOTKEY_PRESETS[settings.hotkey]!.label, registered: true },
 }
@@ -43,6 +43,7 @@ const listeners = new Set<() => void>()
 function setState(patch: Partial<State>) {
   state = { ...state, ...patch }
   for (const l of listeners) l()
+  if (patch.hotkey || patch.appearance) saySettings(patch)
 }
 const subscribe = (l: () => void) => {
   listeners.add(l)
@@ -59,13 +60,13 @@ let pendingSummonAt: number | null = null
 let launchedAt = 0
 const latencies: number[] = []
 
-function show(screen: ScreenFrame | undefined, t: number, view?: View) {
+function show(screen: ScreenFrame | undefined, t: number) {
   if (!panel) return
   if (screen) panel.centerOn(screen, PANEL_WIDTH, PANEL_HEIGHT)
   panel.show()
   visible = true
   pendingSummonAt = t
-  setState({ summon: state.summon + 1, shown: true, ...(view ? { view } : {}) })
+  setState({ summon: state.summon + 1, shown: true })
 }
 
 function hide() {
@@ -106,13 +107,13 @@ function onHelperEvent(e: HelperEvent) {
     case 'hotkey':
       lastScreen = e.screen
       if (visible) hide()
-      else show(e.screen, e.t, 'search')
+      else show(e.screen, e.t)
       break
     case 'showSearch':
-      show(e.screen, e.t, 'search')
+      show(e.screen, e.t)
       break
     case 'showSources':
-      show(e.screen, e.t, 'sources')
+      openSettings()
       break
     case 'togglePause':
       setState({ pauseToggle: state.pauseToggle + 1 })
@@ -156,13 +157,27 @@ function onHelperEvent(e: HelperEvent) {
 }
 
 const iconOf = (ext: string) => helper.icon(ext)
-const onTiles = (tiles: number) => {
-  settings.tiles = tiles
-  saveSettings(settings)
-}
-const onPane = (pane: string) => {
-  settings.pane = pane
-  saveSettings(settings)
+
+// ---------- settings ----------
+
+/** The settings window this panel started, while it is open: a process of its own, which this one tells of the shortcut. */
+let settingsWindow: Bun.Subprocess<'ignore', 'pipe', 'inherit'> | null = null
+
+const saySettings = (said: ToSettings) => void (settingsWindow && tell(settingsSocket(), JSON.stringify(said)))
+
+function openSettings(pane?: string) {
+  hide()
+  // With a window open already, a second launch brings it forward on the pane asked for, and ends.
+  if (settingsWindow) return void Bun.spawn(settingsCommand(pane), { stdio: ['ignore', 'ignore', 'ignore'] })
+  const opened = Bun.spawn([...settingsCommand(pane), '--hotkey', JSON.stringify(state.hotkey)], { stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' })
+  settingsWindow = opened
+  void opened.exited.then(() => {
+    if (settingsWindow === opened) settingsWindow = null
+  })
+  void (async () => {
+    const decoder = new TextDecoder()
+    for await (const chunk of opened.stdout) if (decoder.decode(chunk).includes(CHANGE_HOTKEY)) changeHotkey()
+  })()
 }
 
 async function chooseFolder(): Promise<string | null> {
@@ -176,25 +191,18 @@ async function chooseFolder(): Promise<string | null> {
 function changeHotkey() {
   settings.hotkey = (settings.hotkey + 1) % HOTKEY_PRESETS.length
   const preset = HOTKEY_PRESETS[settings.hotkey]!
-  saveSettings(settings)
+  saveSettings({ hotkey: settings.hotkey })
   setState({ hotkey: { label: preset.label, registered: true } })
   helper.send({ cmd: 'setHotkey', key: preset.key, modifiers: preset.modifiers })
 }
 
 /** Absent once setup was finished or skipped. */
-const setup = settings.setupDone
-  ? undefined
-  : {
-      folders: usualFolders(),
-      onDone: () => {
-        settings.setupDone = true
-        saveSettings(settings)
-      },
-    }
+const setup = settings.setupDone ? undefined : { folders: usualFolders(), onDone: () => saveSettings({ setupDone: true }) }
 
 function quit() {
   stopQuickLook()
   helper.kill()
+  settingsWindow?.kill()
   process.exit(0)
 }
 
@@ -225,7 +233,6 @@ async function runBench() {
 
 // ---------- mount ----------
 
-const setView = (view: View) => setState({ view })
 const onPausedChange = (paused: boolean) => helper.send({ cmd: 'setPaused', paused })
 /** The menu shows what is so: it is told when it opens, and when the panel or the menu changes it. */
 const sayLogin = () => helper.send({ cmd: 'setLogin', on: systemActions.login.state() })
@@ -250,15 +257,12 @@ function Root() {
       glass={MAC}
       summon={s.summon}
       shown={s.shown}
-      view={s.view}
-      onViewChange={setView}
+      onOpenSettings={openSettings}
       onDismiss={hide}
       chooseFolder={chooseFolder}
       iconOf={iconOf}
       tiles={settings.tiles}
-      onTiles={onTiles}
-      pane={PANES.find((p) => p === settings.pane)}
-      onPane={onPane}
+      onTiles={(tiles) => saveSettings({ tiles })}
       pauseToggle={s.pauseToggle}
       onPausedChange={onPausedChange}
       hotkey={s.hotkey}
@@ -291,4 +295,4 @@ panel.configureAsPanel()
 process.on('SIGUSR1', () => helper.send({ cmd: 'simulateHotkey' }))
 process.on('SIGTERM', quit)
 process.on('SIGINT', quit)
-process.on('exit', () => helper.kill())
+process.on('exit', () => (helper.kill(), settingsWindow?.kill()))

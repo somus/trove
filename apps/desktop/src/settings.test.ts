@@ -28,6 +28,9 @@ describe('desktop settings', () => {
     saveSettings({ hotkey: 1, setupDone: false, tiles: 9 })
     // A number of tiles the grid cannot show is read as the usual one.
     expect(loadSettings().tiles).toBe(4)
+    // One setting is changed and the others stay as they were written.
+    saveSettings({ pane: 'devices' })
+    expect(loadSettings()).toEqual({ hotkey: 1, setupDone: false, tiles: 4, pane: 'devices' })
     expect(statSync(loose).mode & 0o777).toBe(0o700)
     expect(statSync(join(loose, 'desktop.json')).mode & 0o777).toBe(0o600)
   })
