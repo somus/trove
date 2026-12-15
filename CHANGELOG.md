@@ -25,6 +25,8 @@ the index format and settings can change in any release.
 - On Linux and Windows nothing dims while the field has the keys, as on a Mac.
 - On a Mac a file with no picture of its own shows the system's icon for its type, in the list, among tiles
   and beside the results. On Linux and Windows it keeps the glyph of its kind.
+- Every gap and margin in the panel, setup and Settings is one of six sizes. A pane's heading lines up with
+  its rows, and setup's sentences with its rows; they were a few points apart.
 - The settings window is worked by the keys alone: Tab and Shift+Tab go from one control to the next, Enter or
   Space presses the one that has the keys, and it wears a ring. In the field above the panes the up and down
   arrows go through the panes. Cmd and a number opens a pane from any control.
