@@ -50,6 +50,10 @@ const setState = (patch: Partial<State>) => {
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 
 let renderer: NativeRenderer | null = null
+// Before the socket is there: a window that is ended as it opens still takes its socket with it.
+process.on('exit', () => rmSync(socket, { force: true }))
+process.on('SIGTERM', () => process.exit(0))
+process.on('SIGINT', () => process.exit(0))
 listen(socket, (word) => {
   // The panel, of its shortcut or of the system's appearance.
   if (word.startsWith('{')) {
@@ -90,6 +94,3 @@ function Root() {
 render(<Root />, { title: 'Trove Settings', appName: 'Trove', appId: 'trove-settings', width: SETTINGS_WIDTH, height: SETTINGS_HEIGHT, minWidth: SETTINGS_MIN_WIDTH, minHeight: SETTINGS_MIN_HEIGHT, resizable: true, keyboardFocusDim: false })
 // The app is one that hides from the Dock; this window is an ordinary one, with its place there while it is open.
 if (MAC) (await import('./macos-window')).PanelWindow.setAccessoryPolicy(false)
-process.on('exit', () => rmSync(socket, { force: true }))
-process.on('SIGTERM', () => process.exit(0))
-process.on('SIGINT', () => process.exit(0))

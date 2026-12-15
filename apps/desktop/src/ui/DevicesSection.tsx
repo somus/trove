@@ -92,7 +92,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
 
   if (!status.enabled) {
     return [
-      <SectionTitle key="devices-title" t={t} title={`This ${MACHINE}`} detail="Your devices search and copy from each other once they are in one group." />,
+      <SectionTitle key="devices-title" t={t} title={`This ${MACHINE}`} />,
       <Card key="devices-off" t={t}>
         <SettingRow t={t} title={`This ${MACHINE} is not in a group`} titleTestId="devices-state" detail="Copy an invite and paste it on another device, or join with the invite another device copied.">
           <Button t={t} testId="devices-join" label="Join with Copied Invite" onClick={join} />
