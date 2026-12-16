@@ -19,7 +19,7 @@ import { type Actions, systemActions } from './actions'
 import { systemAppearance } from './appearance'
 import { getEngine } from './engine-client'
 import { pickFolder, usualFolders } from './folders'
-import { HOTKEY_ELSEWHERE } from './platform'
+import { SHORTCUT_ELSEWHERE } from './platform'
 import { loadSettings, saveSettings } from './settings'
 import { settingsCommand } from './settings-window'
 import { listen, tell } from './single'
@@ -88,7 +88,7 @@ function Root() {
       tiles={settings.tiles}
       onTiles={(tiles) => saveSettings({ tiles })}
       setup={setup}
-      hotkey={{ label: HOTKEY_ELSEWHERE, registered: true }}
+      hotkey={{ label: SHORTCUT_ELSEWHERE.title, registered: true }}
     />
   )
 }

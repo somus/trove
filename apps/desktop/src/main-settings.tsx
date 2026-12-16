@@ -16,7 +16,7 @@ import { systemActions } from './actions'
 import { systemAppearance } from './appearance'
 import { getEngine } from './engine-client'
 import { pickFolder } from './folders'
-import { HOTKEY_ELSEWHERE, MAC } from './platform'
+import { SHORTCUT_ELSEWHERE, MAC } from './platform'
 import { loadSettings, saveSettings } from './settings'
 import { CHANGE_HOTKEY, settingsSocket, type ToSettings } from './settings-window'
 import { listen, tell } from './single'
@@ -40,7 +40,7 @@ let state: State = {
   asked: 0,
   appearance: systemAppearance(),
   // On a Mac the shortcut is the panel's to say. Elsewhere the system holds it, and the row says where.
-  hotkey: MAC ? fromPanel : { label: HOTKEY_ELSEWHERE, registered: true },
+  hotkey: MAC ? fromPanel : { label: SHORTCUT_ELSEWHERE.title, registered: true },
 }
 const listeners = new Set<() => void>()
 const setState = (patch: Partial<State>) => {

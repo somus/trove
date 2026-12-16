@@ -71,6 +71,17 @@ describe('first-run setup', () => {
     expect(skipped.calls.login).toBe(false)
     await skipped.close()
 
+    // Skipped on the step that shows the switch, it is as the switch says: the person saw it on.
+    const late = await setup()
+    for (const n of [2, 3]) {
+      await late.app.getByTestId('setup-next').click()
+      await step(late, n)
+    }
+    await late.app.getByTestId('setup-skip').click()
+    await until(async () => late.calls.setupDone, (n) => n === 1)
+    expect(late.calls.login).toBe(true)
+    await late.close()
+
     const source = await setup({ login: null })
     for (const n of [2, 3]) {
       await source.app.getByTestId('setup-next').click()
@@ -139,7 +150,7 @@ describe('first-run setup', () => {
     const m = await setup({ folder: '/Users/sam/Documents/Archive' })
     await m.app.getByTestId('setup-exclude-1').click()
     await until(() => m.exists('setup-error'), Boolean)
-    expect(await m.text('setup-error')).toBe('Choose a folder inside Desktop to exclude it.')
+    expect(await m.text('setup-error')).toBe('Choose a folder inside Desktop to exclude.')
 
     await m.app.getByTestId('setup-exclude-0').click()
     await until(() => m.text('setup-folder-detail-0'), (d) => d.endsWith('excludes Archive'))
@@ -153,7 +164,7 @@ describe('first-run setup', () => {
     const m = await setup()
     m.calls.clipboard = ' trove2.fake-invite\n'
     await m.app.getByTestId('setup-join').click()
-    await until(() => m.text('setup-join-state'), (d) => d.includes('the group of Studio Mac'))
+    await until(() => m.text('setup-join-state'), (d) => d.includes("Studio Mac's group"))
     expect(await m.exists('setup-join')).toBe(false)
   })
 
@@ -164,7 +175,7 @@ describe('first-run setup', () => {
     const desktop = (await m.engine.status()).sources.find((x) => x.source.name === 'Desktop')!.source.id
     m.engine.setRefused(desktop, 'not allowed to read /Users/sam/Desktop')
     await until(() => m.exists('setup-refused'), Boolean)
-    expect(await m.text('setup-refused')).toMatch(/not let Trove read Desktop$/)
+    expect(await m.text('setup-refused')).toMatch(/allowed Trove to open Desktop$/)
     if (process.platform === 'darwin') {
       await m.app.getByTestId('setup-privacy').click()
       await until(async () => m.calls.browse.length, Boolean)
@@ -184,7 +195,7 @@ describe('first-run setup', () => {
     await m.app.getByTestId('setup-next').click()
     await step(m, 3)
     expect(await m.exists('setup-hotkey-taken')).toBe(true)
-    expect(await m.text('setup-try')).toBe('Another app holds ⌥ Space. Choose a different one.')
+    expect(await m.text('setup-try')).toBe('Another app uses ⌥ Space. Choose a different shortcut.')
   })
 
   it('is not shown to an install that has folders, or once it was done', async () => {

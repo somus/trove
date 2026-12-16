@@ -10,15 +10,15 @@ import { NOT_ALLOWED, type MediaStatus } from '@trove/core/types'
 
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
-import { formatSize } from '../format'
-import { AT_LOGIN, MAC, MACHINE } from '../platform'
+import { formatSize, statusLine } from '../format'
+import { AT_LOGIN, MAC, MACHINE, SHORTCUT_ELSEWHERE } from '../platform'
 import { SPACE, TYPE, type Theme } from '../theme'
 import type { HotkeyInfo } from './App'
 import { Badge, Button, Card, Checkbox, ProgressBar, SettingRow, StatusDot, Switch } from './components'
 import { MEDIA_DOWNLOAD, useIndexing } from './IndexingSection'
 import type { Connection } from './use-engine'
 
-const STEPS = ['Choose the folders to search', 'Choose what Trove reads', 'Show Trove from anywhere'] as const
+const STEPS = ['Choose folders to search', 'Choose what Trove looks for', 'Set your shortcut'] as const
 /** Where a Mac lists the folders each app may read. */
 const PRIVACY_SETTINGS = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
 /** A card keeps this much to its sides; the sentences around it line up with it. */
@@ -104,7 +104,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
     const path = await chooseFolder()
     if (!path) return
     const inside = relative(row.path, path).split(sep).join('/')
-    if (!inside || inside.startsWith('..')) return setError(`Choose a folder inside ${row.name} to exclude it.`)
+    if (!inside || inside.startsWith('..')) return setError(`Choose a folder inside ${row.name} to exclude.`)
     setRows((now) => now.map((r) => (r.path === row.path && !r.excluded.includes(inside) ? { ...r, excluded: [...r.excluded, inside] } : r)))
   }
 
@@ -131,7 +131,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
       try {
         done[row.path] = (await engine.addFolder({ path: row.path, ...(row.excluded.length ? { exclude: row.excluded.map((f) => `${f}/**`) } : {}) })).id
       } catch (e) {
-        failed.push(`${row.name}: ${message(e)}`)
+        failed.push(`Couldn't add ${row.name}: ${message(e)}`)
       }
     }
     setAdded(done)
@@ -141,20 +141,28 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
     else setStep(1)
   }
 
+  const finish = () => {
+    try {
+      if (atLogin !== null && atLogin !== actions.login.state()) actions.login.set(atLogin)
+    } catch (e) {
+      return setError(message(e))
+    }
+    onDone()
+  }
+
   const next = () => {
     if (busy) return
     if (step === 0) void addFolders()
     else if (step === 1) {
       shownBefore.current = summon
       setStep(2)
-    } else {
-      try {
-        if (atLogin !== null && atLogin !== actions.login.state()) actions.login.set(atLogin)
-      } catch (e) {
-        return setError(message(e))
-      }
-      onDone()
-    }
+    } else finish()
+  }
+
+  /** Leaves setup where it is. On the step that shows the switch, starting at sign-in is as the switch says: the person saw it. */
+  const skip = () => {
+    if (step === 2) return finish()
+    onDone()
   }
 
   const onKeyDown = (event: KeyEvent) => {
@@ -171,9 +179,11 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
   let body: ReactNode[]
   /** Beside the buttons: what the next click does, or how far the downloads have got. */
   let foot: ReactNode = null
+  /** How far indexing has got and how long it has left, once a folder is in and nothing else is to be said there. */
+  const progress = hasSources && status ? <text testId="setup-progress" style={{ color: t.tertiary, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{statusLine(status)}</text> : null
   if (step === 0) {
     body = [
-      sentence(`Trove reads the files in these folders on this ${MACHINE}, and nothing in them leaves it.${MAC ? ' macOS asks before Trove may read some of them: allow each one, or nothing in it is found.' : ''}`),
+      sentence(`Trove indexes the files in these folders so you can search them. Your files stay on this ${MACHINE}.${MAC ? ' macOS asks for permission to open some folders. Choose Allow for each one you want to search.' : ''}`),
       <Card t={t}>
         {rows.map((row, i) => (
           <SettingRow key={row.path} t={t} testId={`setup-folder-${i}`} title={row.name} detail={`${tilde(row.path)}${row.excluded.length ? ` · excludes ${row.excluded.join(', ')}` : ''}`} detailTestId={`setup-folder-detail-${i}`}>
@@ -188,20 +198,20 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
             )}
           </SettingRow>
         ))}
-        <SettingRow t={t} title="Another folder" detail="Any folder, or a drive.">
+        <SettingRow t={t} title="Another folder" detail="Any folder or drive.">
           <Button t={t} testId="setup-add" label="Choose…" onClick={() => void addAnother()} />
         </SettingRow>
-        <SettingRow t={t} title="Your other devices" detail={joined ? `This ${MACHINE} searches the group of ${joined}, with folders of its own or without.` : 'To search the files on them from here, copy an invite on one of them and join its group.'} detailTestId="setup-join-state">
-          {joined ? <StatusDot t={t} tone="ok" label="Joined" /> : <Button t={t} testId="setup-join" label="Join with Copied Invite" onClick={() => void join()} />}
+        <SettingRow t={t} title="Your other devices" detail={joined ? `This ${MACHINE} can search ${joined}'s group.` : 'To search their files from here, copy an invite on one of them, then paste it here.'} detailTestId="setup-join-state">
+          {joined ? <StatusDot t={t} tone="ok" label="Joined" /> : <Button t={t} testId="setup-join" label="Paste Invite" onClick={() => void join()} />}
         </SettingRow>
       </Card>,
       ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
-      sentence('Excluded from every folder: hidden files, dependency and cache folders, and what code projects build. The rules are in Settings, and each folder lists its exclusions.', { color: t.tertiary, testId: 'setup-exclusions' }),
+      sentence('Trove excludes hidden files, dependency and cache folders, and build output from every folder. You can change these rules in Settings.', { color: t.tertiary, testId: 'setup-exclusions' }),
     ]
-    if (chosen && !embedder?.ready && !hasSources) foot = <text testId="setup-starts" style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>Starts a download of about 330 MB</text>
+    if (chosen && !embedder?.ready && !hasSources) foot = <text testId="setup-starts" style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>Starts a 330 MB download</text>
   } else if (step === 1) {
     const on = indexing.settings?.inForce
-    const more = (first: boolean) => (first ? `${MEDIA_DOWNLOAD} more to download.` : 'No further download.')
+    const more = (first: boolean) => (first ? `${MEDIA_DOWNLOAD} more to download.` : 'No extra download.')
     const received = arriving.reduce((n, d) => n + (d.received ?? 0), 0)
     const total = arriving.reduce((n, d) => n + (d.total ?? 0), 0)
     const failed = embedder?.error ?? arriving.map((d) => ('error' in d ? d.error : undefined)).find(Boolean)
@@ -217,69 +227,73 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
     const model = embedder?.ready
       ? (['ok', 'Ready'] as const)
       : embedder?.error
-        ? (['warn', 'Waiting'] as const)
+        ? (['warn', 'Trying again'] as const)
         : embedder?.download
           ? (['busy', 'Downloading'] as const)
           : hasSources || joined
             ? (['busy', 'Getting ready'] as const)
-            : (['idle', 'Starts with a folder'] as const)
+            : (['idle', 'Needs a folder first'] as const)
     foot = failed ? (
-      <text testId="setup-download" style={{ color: t.warn, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{`A download failed and is tried again: ${failed}`}</text>
+      <text testId="setup-download" style={{ color: t.warn, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{`A download failed (${failed}). Trove keeps trying.`}</text>
     ) : arriving.length ? (
       <>
         <ProgressBar t={t} value={received / (total || 1)} width={120} />
         <text testId="setup-download" style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{`Downloading ${formatSize(received)} of ${formatSize(total)}`}</text>
       </>
-    ) : null
+    ) : (
+      progress
+    )
     body = [
-      sentence(`Every file is found by its name. To find one by what is in it, Trove runs models on this ${MACHINE}, each downloaded once. Search by name and by words works meanwhile.`),
+      sentence(`Trove finds every file by its name. To find files by what's in them, it uses search models that run on this ${MACHINE}. You can search by name while they download.`),
       <Card t={t}>
-        <SettingRow t={t} title="Documents, PDFs and text" detail="By their words and by what they are about. About 330 MB.">
+        <SettingRow t={t} title="Documents, PDFs and text" detail="By their words and by what they are about. A 330 MB download.">
           <StatusDot t={t} tone={model[0]} label={model[1]} testId="setup-model" />
         </SettingRow>
         {kind('pictures', 'Pictures', `By what they show and the text in them. ${more(true)}`)}
         {kind('audio', 'Recordings', `By how they sound. ${more(!on?.pictures)}`)}
         {kind('video', 'Videos', `By what they show and how they sound. ${more(!on?.pictures && !on?.audio)}`)}
-        {kind('transcripts', 'Write down what is said', on?.audio || on?.video ? 'In recordings and videos, so they are found by their words. 1.0 GB more to download.' : 'Does nothing while recordings and videos are off.', { indent: true, dim: !on?.audio && !on?.video })}
+        {kind('transcripts', 'Transcribe what is said', on?.audio || on?.video ? 'So recordings and videos are found by the words spoken in them. 1.0 GB more to download.' : 'Turn on recordings or videos first.', { indent: true, dim: !on?.audio && !on?.video })}
       </Card>,
       ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
-      sentence('All of this can be changed in Settings. Besides these downloads, Trove only asks GitHub once a day for a new release.', { color: t.tertiary }),
+      sentence('A switch you turn on starts its download right away. You can change all of this in Settings. Apart from these downloads, Trove only contacts GitHub once a day to check for an update.', { color: t.tertiary }),
     ]
   } else {
     const tried = summon > shownBefore.current
     body = [
-      sentence('A shortcut shows this panel over whatever you are working in, and hides it again.'),
+      sentence(MAC ? 'Press the shortcut in any app to show Trove, and again to hide it.' : 'Press the shortcut in any app to open Trove, and again to close it.'),
       <Card t={t}>
-        <SettingRow t={t} titleTestId="setup-hotkey" title={hotkey?.label ?? 'Not set'} detail={onChangeHotkey ? 'Works in any app.' : undefined}>
-          {hotkey && !hotkey.registered && <Badge t={t} tone="warn" label="Taken by another app" testId="setup-hotkey-taken" />}
+        <SettingRow t={t} titleTestId="setup-hotkey" title={hotkey?.label ?? 'Not set'} detail={MAC ? 'Works in any app.' : SHORTCUT_ELSEWHERE.detail}>
+          {hotkey && !hotkey.registered && <Badge t={t} tone="warn" label="Used by another app" testId="setup-hotkey-taken" />}
+          {!MAC && SHORTCUT_ELSEWHERE.command && <Button t={t} testId="setup-copy-command" label="Copy Command" onClick={() => void actions.copy(SHORTCUT_ELSEWHERE.command!).catch((e) => setError(message(e)))} />}
           {onChangeHotkey && <Button t={t} testId="setup-change-hotkey" label="Change" onClick={onChangeHotkey} />}
         </SettingRow>
       </Card>,
       ...(onChangeHotkey && hotkey
-        ? [sentence(tried ? 'The shortcut works.' : hotkey.registered ? `Try it: press ${hotkey.label} to hide Trove, and again to bring it back.` : `Another app holds ${hotkey.label}. Choose a different one.`, { color: tried ? t.ok : t.secondary, testId: 'setup-try' })]
+        ? [sentence(tried ? 'The shortcut works.' : hotkey.registered ? `Try it now. Press ${hotkey.label} to hide Trove, then again to bring it back.` : `Another app uses ${hotkey.label}. Choose a different shortcut.`, { color: tried ? t.ok : t.secondary, testId: 'setup-try' })]
         : []),
       ...(atLogin !== null
         ? [
             <Card t={t}>
-              <SettingRow t={t} title={`Start Trove ${AT_LOGIN}`} detail={MAC ? 'It waits in the menu bar, and the shortcut works from then on.' : 'Its daemon starts, so indexing carries on and a search answers at once.'}>
+              <SettingRow t={t} title={`Start Trove ${AT_LOGIN}`} detail={MAC ? 'Trove waits in the menu bar, so the shortcut always works.' : 'Trove runs in the background, so indexing continues and search is ready.'}>
                 <Switch t={t} testId="setup-login" label={`Start Trove ${AT_LOGIN}`} checked={atLogin} onToggle={() => setAtLogin(!atLogin)} />
               </SettingRow>
             </Card>,
           ]
         : []),
       ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
-      sentence(`Next is the search itself, with a few searches that find something in what Trove has read so far${hasSources ? '' : ', once there is a folder'}.`, { color: t.tertiary }),
+      sentence(`Next, try a few searches${hasSources ? '' : ' once you add a folder'}.`, { color: t.tertiary }),
     ]
   }
+  if (step === 2) foot = progress
   // A folder that cannot be read is said on every step, in place of what the step has there: it is the one thing to act on.
   if (refused) {
     const notAllowed = refused.lastError!.startsWith(NOT_ALLOWED)
     foot = (
       <>
         <text testId="setup-refused" style={{ color: t.warn, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-          {notAllowed ? `${MAC ? 'macOS has' : 'The system has'} not let Trove read ${refused.source.name}` : `${refused.source.name}: ${refused.lastError}`}
+          {notAllowed ? (MAC ? `macOS hasn't allowed Trove to open ${refused.source.name}` : `Trove isn't allowed to open ${refused.source.name}. Check the folder's permissions.`) : `Couldn't index ${refused.source.name}: ${refused.lastError}`}
         </text>
-        {MAC && notAllowed && <Button t={t} testId="setup-privacy" label="Privacy Settings" onClick={() => void actions.browse(PRIVACY_SETTINGS).catch((e) => setError(message(e)))} />}
+        {MAC && notAllowed && <Button t={t} testId="setup-privacy" label="Open Privacy Settings" onClick={() => void actions.browse(PRIVACY_SETTINGS).catch((e) => setError(message(e)))} />}
         <Button t={t} testId="setup-retry" label="Try Again" onClick={() => void engine?.rescanSource({ id: refused.source.id }).then(refreshStatus, (e) => setError(message(e)))} />
       </>
     )
@@ -298,7 +312,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
         ))}
       </virtual-list>
       <div style={{ borderTopWidth: 1, borderColor: t.separator, display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 48, paddingLeft: SPACE.wide, paddingRight: SPACE.wide, flexShrink: 0 }}>
-        <Button t={t} testId="setup-skip" label="Skip Setup" onClick={onDone} />
+        <Button t={t} testId="setup-skip" label="Skip Setup" onClick={skip} />
         <div style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: SPACE.medium, paddingLeft: SPACE.small, paddingRight: SPACE.small }}>{foot}</div>
         {step > 0 && <Button t={t} testId="setup-back" label="Back" onClick={() => setStep(step - 1)} disabled={busy} />}
         <Button t={t} testId="setup-next" tone="primary" disabled={busy} onClick={next} label={step === 0 ? (chosen ? `Add ${chosen === 1 ? 'Folder' : `${chosen} Folders`}` : 'Continue') : step === 1 ? 'Continue' : 'Start Searching'} />

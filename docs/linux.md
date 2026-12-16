@@ -21,7 +21,8 @@ daemon then starts with the first `trove` command.
 
 On a desktop, the panel is in the launcher as Trove. Nothing of it runs between uses: it is a window that
 closes when dismissed, and the daemon holds the index. To summon it with a key, add a custom shortcut in
-the desktop's keyboard settings that runs `trove-app --toggle`: it closes the open panel or opens one, on
+the desktop's keyboard settings that runs `trove-app --toggle` (setup and Settings have a Copy Command
+button for it, with the full path): it closes the open panel or opens one, on
 X11 and Wayland alike. Its shortcuts use Ctrl where the Mac app uses Command. Copying a path needs
 `xclip` (X11) or `wl-clipboard` (Wayland), and Add Folder uses the desktop's dialog (`zenity` or `kdialog`).
 

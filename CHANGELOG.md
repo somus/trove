@@ -17,6 +17,12 @@ the index format and settings can change in any release.
   "Given out" is "Shared activity", a "dataset" is a "numbered set", and "Write down what is said" is
   "Transcribe what is said". The buttons that take what was copied say what they do: "Paste",
   "Paste Invite", "Paste Code and Remove". Updates are called updates, where they were also releases.
+- Setup is reworded the same way, and each step's title says what you do in it. Setup now shows how far
+  indexing has got while you finish the other steps, and says that a switch starts its download right away.
+  Skipping on the last step keeps the "start at login" choice shown there.
+- On Windows and Linux the Shortcut row says what the shortcut is and how to change it. On Linux, where
+  Trove cannot set one, setup and Settings have a "Copy Command" button for the command a keyboard
+  shortcut should run.
 
 ## 0.3.16
 
