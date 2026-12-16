@@ -23,6 +23,9 @@ the index format and settings can change in any release.
 - On Windows and Linux the Shortcut row says what the shortcut is and how to change it. On Linux, where
   Trove cannot set one, setup and Settings have a "Copy Command" button for the command a keyboard
   shortcut should run.
+- Setup has a fourth step, "Try a search". It searches what is indexed so far, offers searches that find
+  something, lists the keys the panel uses, and "Start Searching" opens the panel on the same search.
+  Joining your other devices moved there from the first step, marked optional.
 
 ## 0.3.16
 

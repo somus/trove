@@ -1,24 +1,30 @@
 /**
- * What a new install opens on: the folders to search, what is read in them and the downloads that takes, and the
- * shortcut, one step at a time. Every step can be passed over and the whole of it skipped: each is also in Settings.
+ * What a new install opens on: the folders to search, what is read in them and the downloads that takes, the
+ * shortcut, and a first search of what is indexed so far, one step at a time. Every step can be passed over and the
+ * whole of it skipped: each is also in Settings.
  */
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { homedir } from 'node:os'
 import { basename, relative, sep } from 'node:path'
 import type { KeyEvent } from '@gpuix/react'
-import { NOT_ALLOWED, type MediaStatus } from '@trove/core/types'
+import { NOT_ALLOWED, type MediaStatus, type SearchHit } from '@trove/core/types'
 
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
-import { formatSize, statusLine } from '../format'
-import { AT_LOGIN, MAC, MACHINE, SHORTCUT_ELSEWHERE } from '../platform'
-import { SPACE, TYPE, type Theme } from '../theme'
+import { formatSize, hitKey, statusLine, whereLine } from '../format'
+import { AT_LOGIN, FILE_MANAGER, MAC, MACHINE, SHORTCUT_ELSEWHERE, keys } from '../platform'
+import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { HotkeyInfo } from './App'
-import { Badge, Button, Card, Checkbox, ProgressBar, SettingRow, StatusDot, Switch } from './components'
+import { Badge, Button, Card, Checkbox, Hint, ProgressBar, SettingRow, StatusDot, Switch } from './components'
 import { MEDIA_DOWNLOAD, useIndexing } from './IndexingSection'
+import { useExamples } from './SearchView'
 import type { Connection } from './use-engine'
 
-const STEPS = ['Choose folders to search', 'Choose what Trove looks for', 'Set your shortcut'] as const
+const STEPS = ['Choose folders to search', 'Choose what Trove looks for', 'Set your shortcut', 'Try a search'] as const
+/** The results the last step shows: enough to see that search works, with the rest a click away in the panel. */
+const TRY_LIMIT = 3
+/** How long the field is quiet before its search is asked, in milliseconds. */
+const TRY_DELAY_MS = 150
 /** Where a Mac lists the folders each app may read. */
 const PRIVACY_SETTINGS = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
 /** A card keeps this much to its sides; the sentences around it line up with it. */
@@ -39,8 +45,8 @@ type Props = {
   onChangeHotkey?: () => void
   /** Increments every time the panel is shown: how the shortcut step knows the shortcut was pressed. */
   summon: number
-  /** Setup is over, finished or skipped. */
-  onDone: () => void
+  /** Setup is over, finished or skipped. `query`: what the last step was searching for, which the panel carries on with. */
+  onDone: (query?: string) => void
 }
 
 const tilde = (path: string) => (path.startsWith(`${homedir()}${sep}`) ? `~${path.slice(homedir().length)}` : path)
@@ -59,6 +65,9 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
   const [error, setError] = useState<string | null>(null)
   /** How often the panel had been shown when the shortcut step opened. */
   const shownBefore = useRef(summon)
+  /** What the last step searches for, and what was found: null while nothing is asked or the answer is not in. */
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<SearchHit[] | null>(null)
 
   const engine = conn.engine
   const status = conn.status
@@ -74,6 +83,20 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
   /** A folder added here that cannot be read: on a Mac, one the system was told not to let Trove into. */
   const refused = status?.sources.find((s) => Object.values(added).includes(s.source.id) && s.state === 'error' && s.lastError)
   const hasSources = (status?.sources.length ?? 0) > 0
+  const items = status?.stats.items ?? 0
+  const trying = step === 3
+  const asked = query.trim()
+  // Asked again as the index grows: a search that found nothing a moment ago finds the file once it is indexed.
+  useEffect(() => {
+    if (!trying || !engine || !asked) return setHits(null)
+    let stale = false
+    const timer = setTimeout(() => void engine.search({ query: asked, limit: TRY_LIMIT }).then((r) => !stale && setHits(r.hits), (e) => !stale && setError(message(e))), TRY_DELAY_MS)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [trying, engine, asked, items])
+  const examples = useExamples(trying && !asked ? engine : null, status?.sources[0]?.source.name, undefined, items)
   /**
    * Takes effect at once, as the same switch in Settings does: the download starts, and the folders are scanned again.
    * One change after another, each made to the settings as they then are: two switches clicked in a row both hold.
@@ -147,7 +170,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
     } catch (e) {
       return setError(message(e))
     }
-    onDone()
+    onDone(asked || undefined)
   }
 
   const next = () => {
@@ -156,17 +179,19 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
     else if (step === 1) {
       shownBefore.current = summon
       setStep(2)
-    } else finish()
+    } else if (step === 2) setStep(3)
+    else finish()
   }
 
-  /** Leaves setup where it is. On the step that shows the switch, starting at sign-in is as the switch says: the person saw it. */
+  /** Leaves setup where it is. From the step that shows the switch on, starting at sign-in is as the switch says: the person saw it. */
   const skip = () => {
-    if (step === 2) return finish()
+    if (step >= 2) return finish()
     onDone()
   }
 
   const onKeyDown = (event: KeyEvent) => {
-    if (event.key !== 'enter') return
+    // On the last step Return belongs to the search field: someone who types a search and presses it is not done.
+    if (event.key !== 'enter' || trying) return
     next()
     event.preventDefault()
   }
@@ -200,9 +225,6 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
         ))}
         <SettingRow t={t} title="Another folder" detail="Any folder or drive.">
           <Button t={t} testId="setup-add" label="Choose…" onClick={() => void addAnother()} />
-        </SettingRow>
-        <SettingRow t={t} title="Your other devices" detail={joined ? `This ${MACHINE} can search ${joined}'s group.` : 'To search their files from here, copy an invite on one of them, then paste it here.'} detailTestId="setup-join-state">
-          {joined ? <StatusDot t={t} tone="ok" label="Joined" /> : <Button t={t} testId="setup-join" label="Paste Invite" onClick={() => void join()} />}
         </SettingRow>
       </Card>,
       ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
@@ -257,7 +279,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
       ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
       sentence('A switch you turn on starts its download right away. You can change all of this in Settings. Apart from these downloads, Trove only contacts GitHub once a day to check for an update.', { color: t.tertiary }),
     ]
-  } else {
+  } else if (step === 2) {
     const tried = summon > shownBefore.current
     body = [
       sentence(MAC ? 'Press the shortcut in any app to show Trove, and again to hide it.' : 'Press the shortcut in any app to open Trove, and again to close it.'),
@@ -281,10 +303,65 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
           ]
         : []),
       ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
-      sentence(`Next, try a few searches${hasSources ? '' : ' once you add a folder'}.`, { color: t.tertiary }),
+    ]
+  } else {
+    const searchable = hasSources || joined !== null
+    const chip = (text: string, i: number) => (
+      <div key={text} testId={`setup-example-${i}`} role="button" aria-label={`Search ${text}`} onClick={() => setQuery(text)} style={{ display: 'flex', alignItems: 'center', height: 24, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.chip, cursor: 'pointer', flexShrink: 0, hover: { backgroundColor: t.chipHover } }}>
+        <text style={{ color: t.text, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{text}</text>
+      </div>
+    )
+    body = [
+      sentence(
+        searchable
+          ? `Search by a file's name, by the words in it, or by what it is about.${status?.indexing.active ? ' Trove is still indexing, so more turns up as it goes.' : ''}`
+          : 'There is nothing to search yet. Go back to add a folder, or paste an invite below to search your other devices.',
+        { testId: 'setup-try-search' },
+      ),
+      ...(searchable
+        ? [
+            <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.small, ...INSET }}>
+              <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', height: 36, paddingLeft: SPACE.medium, paddingRight: SPACE.medium, borderRadius: RADIUS.row, backgroundColor: t.raised }}>
+                <input testId="setup-query" autoFocus value={query} placeholder="Search your files" onChange={(e) => setQuery(e.value ?? '')} theme={{ caret: t.accent }} style={{ flexGrow: 1, minWidth: 80, fontSize: TYPE.body, lineHeight: 20, height: 20, color: t.text, selectionColor: t.selection }} />
+              </div>
+              {!asked && (examples?.length ?? 0) > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small }}>
+                  <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>Try</text>
+                  {examples!.slice(0, 3).map((e, i) => chip(e.query, i))}
+                </div>
+              )}
+            </div>,
+          ]
+        : []),
+      ...(asked && hits
+        ? [
+            hits.length ? (
+              <Card t={t} testId="setup-hits">
+                {hits.map((hit, i) => (
+                  <SettingRow key={hitKey(hit)} t={t} titleTestId={`setup-hit-${i}`} title={hit.title} detail={whereLine(hit.provenance)} />
+                ))}
+              </Card>
+            ) : (
+              sentence(`Nothing found for "${asked}" yet.${status?.indexing.active ? ' Trove is still indexing.' : ''}`, { color: t.tertiary, testId: 'setup-no-hits' })
+            ),
+          ]
+        : []),
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.large, ...INSET }}>
+        <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>In the panel</text>
+        <Hint t={t} keys="↵" label="Open" />
+        <Hint t={t} keys={keys('↵')} label={`Show in ${FILE_MANAGER}`} />
+        <Hint t={t} keys={keys('K')} label="Actions" />
+        <Hint t={t} keys="Esc" label="Hide Trove" />
+      </div>,
+      <Card t={t}>
+        <SettingRow t={t} title="Your other devices" detail={joined ? `This ${MACHINE} can search ${joined}'s group.` : 'Optional. To search their files from here, copy an invite on one of them, then paste it here.'} detailTestId="setup-join-state">
+          {joined ? <StatusDot t={t} tone="ok" label="Joined" /> : <Button t={t} testId="setup-join" label="Paste Invite" onClick={() => void join()} />}
+        </SettingRow>
+      </Card>,
+      ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),
     ]
   }
-  if (step === 2) foot = progress
+  if (step >= 2) foot = progress
   // A folder that cannot be read is said on every step, in place of what the step has there: it is the one thing to act on.
   if (refused) {
     const notAllowed = refused.lastError!.startsWith(NOT_ALLOWED)
@@ -315,7 +392,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
         <Button t={t} testId="setup-skip" label="Skip Setup" onClick={skip} />
         <div style={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: SPACE.medium, paddingLeft: SPACE.small, paddingRight: SPACE.small }}>{foot}</div>
         {step > 0 && <Button t={t} testId="setup-back" label="Back" onClick={() => setStep(step - 1)} disabled={busy} />}
-        <Button t={t} testId="setup-next" tone="primary" disabled={busy} onClick={next} label={step === 0 ? (chosen ? `Add ${chosen === 1 ? 'Folder' : `${chosen} Folders`}` : 'Continue') : step === 1 ? 'Continue' : 'Start Searching'} />
+        <Button t={t} testId="setup-next" tone="primary" disabled={busy} onClick={next} label={step === 0 ? (chosen ? `Add ${chosen === 1 ? 'Folder' : `${chosen} Folders`}` : 'Continue') : step < 3 ? 'Continue' : 'Start Searching'} />
       </div>
     </div>
   )

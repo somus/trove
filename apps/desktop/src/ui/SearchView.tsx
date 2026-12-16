@@ -90,7 +90,7 @@ const EXAMPLES: Example[] = [
  * The searches to try on an empty panel that find something now: each is asked of the index, and asked again as it
  * grows, so a new user's first search has results. Null until the answers are in, and with no engine to ask.
  */
-function useExamples(engine: Engine | null, source: string | undefined, context: string | undefined, items: number): Example[] | null {
+export function useExamples(engine: Engine | null, source: string | undefined, context: string | undefined, items: number): Example[] | null {
   const [found, setFound] = useState<Example[] | null>(null)
   useEffect(() => {
     if (!engine) return
