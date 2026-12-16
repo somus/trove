@@ -3,6 +3,12 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- On Windows, buttons, menu items and tabs are written as Windows writes them: "Add folder…", not
+  "Add Folder…". macOS and Linux keep the capitals. On Linux the action that opens a file's folder reads
+  "Show in File Manager".
+
 ## 0.3.16
 
 - The first search after a while without one found nothing on the other devices of the group: their query

@@ -151,6 +151,7 @@ trove config set pictures on                  # also find pictures by what they 
 | [Architecture](docs/ARCHITECTURE.md) | Processes, data flow, schema, ranking |
 | [Development](docs/development.md) | Building, testing, evals, releasing |
 | [Roadmap](docs/ROADMAP.md) | What is in progress and planned |
+| [Writing for the interface](docs/copy.md) | The words the app uses, and how they are written |
 
 ## Contributing
 
