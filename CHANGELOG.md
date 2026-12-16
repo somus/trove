@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.17
 
 - On Windows, buttons, menu items and tabs are written as Windows writes them: "Add folder…", not
   "Add Folder…". macOS and Linux keep the capitals. On Linux the action that opens a file's folder reads
