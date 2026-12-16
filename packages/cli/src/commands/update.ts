@@ -3,7 +3,7 @@
 // Each platform's archive is the one a person downloads, and it is installed the way they would install it:
 // Trove.app is swapped on macOS, and on Linux and Windows the installer inside the archive is run, which already
 // installs over an earlier version and restarts the daemon.
-import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { COMPILED, trovePaths } from '@trove/core/paths'
@@ -216,6 +216,26 @@ async function installWindows(dest: string, archive: string, work: string, backg
   return log
 }
 
+/**
+ * Holds the data directory's updates for this process, and returns what lets go of them. Two updates at once (one
+ * asked for while the daemon installs the same release by itself) unpack into the same folder, and each clears away
+ * what the other is reading. Throws while another one runs. A lock left by a process that is gone is taken over.
+ */
+export function lockUpdate(dataDir: string): () => void {
+  const lock = join(dataDir, 'update.lock')
+  for (let tries = 0; ; tries++) {
+    try {
+      writeFileSync(lock, String(process.pid), { flag: 'wx', mode: 0o600 })
+      return () => rmSync(lock, { force: true })
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || tries) throw err
+      const pid = Number(readFileSync(lock, 'utf8'))
+      if (pid > 0 && pid !== process.pid && alive(pid)) throw new Error(`another update is being installed (pid ${pid})`)
+      rmSync(lock, { force: true })
+    }
+  }
+}
+
 /** The latest release when it is newer than this build, with a line said either way. */
 async function newer(): Promise<Release | null> {
   const release = await latestRelease()
@@ -231,6 +251,16 @@ async function install(background = false): Promise<void> {
   const where = installed()
   if (!where) throw new Error(`trove ${release.version} is out, but this trove is not where its installer puts it, so it is not replaced. Download it from ${release.url}`)
 
+  mkdirSync(trovePaths().dataDir, { recursive: true })
+  const unlock = lockUpdate(trovePaths().dataDir)
+  try {
+    await installRelease(release, where, background)
+  } finally {
+    unlock()
+  }
+}
+
+async function installRelease(release: Release, where: NonNullable<ReturnType<typeof installed>>, background: boolean): Promise<void> {
   const root = join(trovePaths().dataDir, 'update')
   const work = join(root, release.version)
   // What an earlier update left behind.

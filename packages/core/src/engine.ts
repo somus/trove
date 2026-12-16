@@ -475,7 +475,12 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     getItemText: (input) => engine.getItemText(input),
     ...(opts.tailnet ? { tailnet: opts.tailnet } : {}),
     version: opts.peerVersion === undefined ? VERSION : opts.peerVersion,
+    warm: () => warmModels(),
   })
+  function warmModels() {
+    embedder.warm?.()
+    if (sharing.keepText()) queryModel().warm?.()
+  }
 
   /**
    * The model is fetched once there is something for it to do: a folder to read, or a group whose devices are
@@ -490,8 +495,8 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     search: createEngineSearch({ store, searcher, now, timeZone, client, worked, historyOn: () => historyOn, node: sharing.node, awayHits: sharing.awayHits }),
 
     async warm() {
-      embedder.warm?.()
-      if (sharing.keepText()) queryModel().warm?.()
+      warmModels()
+      sharing.warmPeers()
     },
 
     ...sharing.methods,

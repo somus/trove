@@ -3,6 +3,17 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- The first search after a while without one found nothing on the other devices of the group: their query
+  model had stopped, and took longer to start than the search waited for them. Opening the panel now has
+  them start it.
+- `trove update` run while the daemon was installing the same release by itself could fail one of the two,
+  as both unpacked into one folder. The second one now says that an update is being installed.
+- A file that is written all day in a shared folder, such as a log, had every other device of the group
+  write "what it shares has changed" to its own log twice a minute. That is said when the number of files
+  changes.
+
 ## 0.3.15
 
 - A message in the footer goes after a few seconds and the status comes back; it stayed until the next
