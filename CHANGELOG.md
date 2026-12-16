@@ -12,6 +12,11 @@ the index format and settings can change in any release.
   indexing (also reading and scanning), "Show in Finder" in the footer (it was "Reveal"). A notice of
   something that failed says what Trove was doing, and a panel that has lost its background service says to
   quit and open Trove again if it stays.
+- The settings window is reworded the same way. The Sources pane is Folders. "Rescan" is "Index Again",
+  "Not Read" is "Show Files Not Indexed", "Left out" is "Excluded", "Never read" is "Found by name only",
+  "Given out" is "Shared activity", a "dataset" is a "numbered set", and "Write down what is said" is
+  "Transcribe what is said". The buttons that take what was copied say what they do: "Paste",
+  "Paste Invite", "Paste Code and Remove". Updates are called updates, where they were also releases.
 
 ## 0.3.16
 
