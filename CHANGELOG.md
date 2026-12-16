@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.16
 
 - The first search after a while without one found nothing on the other devices of the group: their query
   model had stopped, and took longer to start than the search waited for them. Opening the panel now has
