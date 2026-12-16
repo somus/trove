@@ -4,6 +4,7 @@ import { buttonProps } from '@gpuix/react/button'
 import { FloatingLayer } from '@gpuix/react/floating'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@gpuix/react/tooltip'
 import type { ItemKind } from '@trove/core/types'
+import { caps } from '../platform'
 import { MOTION, RADIUS, SPACE, TYPE, type Theme } from '../theme'
 
 /** What a control with no words on it does, said after the pointer has rested on it. */
@@ -72,7 +73,7 @@ export function Button({ t, label, onClick, tone = 'plain', disabled = false, te
         active: disabled ? undefined : { backgroundColor: pressed, opacity: tone === 'danger' ? 0.8 : 1 },
       }}
     >
-      <text style={{ color, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{label}</text>
+      <text style={{ color, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{caps(label)}</text>
     </div>
   )
 }
@@ -126,7 +127,7 @@ export function Hint({ t, keys, label, onClick, testId }: { t: Theme; keys: stri
       onClick={onClick}
       style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0, cursor: onClick ? 'pointer' : 'default', active: onClick ? { opacity: 0.6 } : undefined }}
     >
-      <text style={{ color: t.secondary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{label}</text>
+      <text style={{ color: t.secondary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{caps(label)}</text>
       <Keys t={t} keys={keys} />
     </div>
   )
@@ -288,7 +289,7 @@ export function Segmented<V extends string>({ t, value, options, onChange, testI
           {...press(stops, () => o.value !== value && onChange(o.value))}
           style={{ ...ring(stops, t), display: 'flex', alignItems: 'center', height: 22, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control - 1, cursor: 'pointer', backgroundColor: o.value === value ? t.buttonHover : undefined, hover: o.value === value ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
         >
-          <text style={{ color: o.value === value ? t.text : t.secondary, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{o.label}</text>
+          <text style={{ color: o.value === value ? t.text : t.secondary, fontSize: TYPE.small, fontWeight: 500, whiteSpace: 'nowrap' }}>{caps(o.label)}</text>
         </div>
       ))}
     </div>
@@ -388,7 +389,7 @@ export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuI
           {...press(stops, () => (onDone(), item.run()), item.disabled)}
           style={{ ...ring(stops, t), display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.large, height: 28, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, opacity: item.disabled ? 0.45 : 1, cursor: item.disabled ? 'default' : 'pointer', backgroundColor: i === active ? t.selectedRow : undefined, hover: item.disabled ? undefined : { backgroundColor: t.selectedRow }, active: item.disabled ? undefined : { backgroundColor: t.buttonActive } }}
         >
-          <text style={{ color: item.tone === 'danger' ? t.danger : t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{item.label}</text>
+          <text style={{ color: item.tone === 'danger' ? t.danger : t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{caps(item.label)}</text>
           {item.keys && <Keys t={t} keys={item.keys} />}
         </div>
         </Fragment>

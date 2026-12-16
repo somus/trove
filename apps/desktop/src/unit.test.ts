@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { MACHINE } from './platform'
+import { MACHINE, sentenceCase } from './platform'
 import type { SearchHit } from '@trove/core/types'
 
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -13,6 +13,17 @@ import { FIXED_NOW, sleep } from './testing/harness'
 
 const hit = (itemId: number, title = `item ${itemId}`) => ({ itemId, title, provenance: {} }) as SearchHit
 const ids = (hits: SearchHit[]) => hits.map((h) => h.itemId)
+
+describe('a label as Windows writes it', () => {
+  it('keeps the first capital, names and words in capitals, and lowers the rest', () => {
+    expect(sentenceCase('Add Folder…')).toBe('Add folder…')
+    expect(sentenceCase('Copy Path')).toBe('Copy path')
+    expect(sentenceCase('Show in File Explorer')).toBe('Show in File Explorer')
+    expect(sentenceCase('Update to Trove 0.4.0')).toBe('Update to Trove 0.4.0')
+    expect(sentenceCase('Join with Copied Invite')).toBe('Join with copied invite')
+    expect(sentenceCase('PDFs')).toBe('PDFs')
+  })
+})
 
 describe('mergeStable', () => {
   it('keeps rows at and above the selection in place', () => {
