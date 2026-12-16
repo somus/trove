@@ -245,6 +245,51 @@ describe('engine', () => {
     expect(isJpeg(later!.path)).toBe(true)
   }, 60_000)
 
+  test('a device about to be searched has the others start their query models', async () => {
+    const [a, b] = [workspace(), workspace()]
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    let warmed = 0
+    const theirs = Object.assign(new FakeEmbedder(), { warm: () => void warmed++ })
+    const [ea, eb] = [await start(a.dataDir, a.volumes, theirs), await start(b.dataDir, b.volumes)]
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await soon(async () => (await eb.p2pStatus()).peers[0]!.connected)
+    const before = warmed
+    await eb.warm()
+    await soon(() => warmed === before + 1)
+  }, 30_000)
+
+  test('what another device shares is said to have changed when the number of files moves, not at every change', async () => {
+    const [a, b] = [workspace(), workspace()]
+    a.write(join(a.corpus, 'app.log'), 'one line')
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    const lines: string[] = []
+    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes, undefined, undefined, { log: (line) => void lines.push(line) })]
+    const shared = await ea.addFolder({ path: a.corpus })
+    await settled(ea)
+    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await ea.setShared({ sourceIds: [shared.id] })
+    await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
+    const said = () => lines.filter((l) => l.includes('shares has changed')).map((l) => l.replace(/^.*changed: /, ''))
+    expect(said()).toEqual(['1 files now'])
+
+    // The file is written again: the copy follows, and nothing is said.
+    a.write(join(a.corpus, 'app.log'), 'one line\nand another, much longer than the first', new Date('2031-01-01T00:00:00Z'))
+    await ea.rescanSource({ id: shared.id })
+    await settled(ea)
+    await ea.setShared({ sourceIds: [shared.id] })
+    await soon(async () => (await eb.search({ query: 'app', limit: 5 })).hits.some((h) => h.title === 'app.log' && h.mtime === Date.parse('2031-01-01T00:00:00Z') / 1000))
+    expect(said()).toEqual(['1 files now'])
+
+    a.write(join(a.corpus, 'second.log'), 'another file')
+    await ea.rescanSource({ id: shared.id })
+    await settled(ea)
+    await ea.setShared({ sourceIds: [shared.id] })
+    await soon(() => said().length === 2)
+    expect(said()).toEqual(['1 files now', '2 files now'])
+  }, 60_000)
+
   test.skipIf(process.platform === 'win32' || existsSync(join(nativeDir(), 'ocr-helper')))('a device with no decoder yet is asked for its picture again once it has one', async () => {
     const [a, b] = [workspace(), workspace()]
     a.write(join(a.corpus, 'harbour-scan.jpg'), 'x'.repeat(20_000))

@@ -59,6 +59,8 @@ export interface SharingOptions {
   tailnet?: () => Promise<string | null>
   /** The version this device tells the others; null tells none. */
   version: string | null
+  /** Starts the models a search here needs. */
+  warm: () => void
 }
 
 type SharingMethods = Pick<Engine, 'p2pStatus' | 'peerInvite' | 'peerJoin' | 'removePeer' | 'peerRecovery' | 'leaveGroup' | 'setShared' | 'getRemoteText' | 'getRemoteFile' | 'cancelRemoteFile' | 'setKeepText' | 'setPeerAddress'>
@@ -135,6 +137,9 @@ export function createSharing(deps: SharingOptions) {
         async handle(method, params, peer) {
           // What the device shares has changed: bring the copy of its catalog up to date now, not at the next round.
           if (method === 'catalogChanged') return void syncCatalog(peer.id).catch(() => {})
+          // A search is coming: the query model, stopped after a while without one, takes longer to start than
+          // the asking device waits for an answer.
+          if (method === 'warm') return deps.warm()
           if (method === 'text') {
             const { maxChars, of } = (params ?? {}) as { maxChars?: unknown; of?: unknown }
             const max = Math.min(PEER_MAX_TEXT_CHARS, typeof maxChars === 'number' && maxChars > 0 ? maxChars : PEER_MAX_TEXT_CHARS)
@@ -233,6 +238,8 @@ export function createSharing(deps: SharingOptions) {
   // Per device being synced: whether it was asked for again meanwhile. What it shares may have changed after the
   // round read it, so that round is followed by another.
   const syncing = new Map<string, boolean>()
+  /** The number of files each device was last said to share. */
+  const counted = new Map<string, number>()
   async function syncCatalog(device: string): Promise<void> {
     if (syncing.has(device)) return void syncing.set(device, true)
     syncing.set(device, false)
@@ -248,7 +255,11 @@ export function createSharing(deps: SharingOptions) {
         changed++
       }
       for (const bucket of mine.keys()) if (!theirs.has(bucket)) (store.setRemoteBucket(device, bucket, []), changed++)
-      if (changed) log(`p2p: what ${name} shares has changed: ${store.remoteSources(device).reduce((sum, s) => sum + s.files, 0)} files now`)
+      // Said when the number of files moves. One file that is written all day (a log among the shared folders)
+      // changes the catalog every half minute, and would fill this device's log with the same line.
+      const files = changed ? store.remoteSources(device).reduce((sum, s) => sum + s.files, 0) : counted.get(device)
+      if (files !== undefined && files !== counted.get(device)) log(`p2p: what ${name} shares has changed: ${files} files now`)
+      if (files !== undefined) counted.set(device, files)
       let kept = 0
       // A device asked to keep the others' text fetches what is new or changed, one file at a time: the vectors of
       // its passages, to find it by meaning (a device on another model keeps its own), and then the text.
@@ -543,6 +554,10 @@ export function createSharing(deps: SharingOptions) {
     node: () => node,
     awayHits,
     keepText: () => p2p.keepText === true,
+    /** Tells the connected devices a search is coming. One from before this was said answers that it does not know it. */
+    warmPeers() {
+      for (const p of node?.peers() ?? []) if (p.connected) void node!.call(p.id, 'warm', {}, PEER_FETCH_TIMEOUT_MS).catch(() => {})
+    },
     /**
      * The small picture of another device's item, asked of that device: its bytes (none when the device has no
      * picture of it) and the time of the file they were made of. Fails while the device cannot be asked.
