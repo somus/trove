@@ -51,7 +51,7 @@ export const AUDIO_PACE = process.platform === 'darwin' ? 'about two minutes for
  * The same for videos: a frame for every five seconds, up to 720 pictures an hour, and the whole sound. Measured: see
  * `video` below.
  */
-export const VIDEO_PACE = process.platform === 'darwin' ? 'some five minutes for an hour of video' : 'about forty minutes for an hour of video on four processor cores, two hours on two'
+export const VIDEO_PACE = process.platform === 'darwin' ? 'about five minutes for an hour of video' : 'about forty minutes for an hour of video on four processor cores, two hours on two'
 
 /**
  * The same for writing down what is said. Measured with packages/cli/scripts/bench-media.ts on speech of about 160

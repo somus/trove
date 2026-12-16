@@ -141,10 +141,10 @@ describe('sources view', () => {
     expect(await m.exists('pick-1')).toBe(false)
     await click(m, 'tab-contexts')
     await until(() => m.exists('context-name'), Boolean)
-    expect(await m.text('context-hint')).toBe('Tick the sources the context groups.')
+    expect(await m.text('context-hint')).toBe('Select the folders for the context.')
     await click(m, 'pick-1')
     await click(m, 'pick-3')
-    await until(() => m.text('context-hint'), (s) => s.startsWith('2 sources ticked'))
+    await until(() => m.text('context-hint'), (s) => s.startsWith('2 folders selected'))
     const name = m.app.getByTestId('context-name')
     await name.fill('Mixed')
     await name.press('enter')
@@ -171,7 +171,7 @@ describe('sources view', () => {
     expect(await m.text('status')).toBe("Downloading the update. Trove reopens when it's installed.")
   })
 
-  it('says it is the latest after a check that finds nothing, and stops looking when told', async () => {
+  it('says it is up to date after a check that finds nothing, and stops looking when told', async () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-general')
     await until(() => m.exists('update-state'), Boolean)
@@ -179,7 +179,7 @@ describe('sources view', () => {
     expect(await m.exists('update-install')).toBe(false)
     for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
     await click(m, 'update-check')
-    await until(() => m.text('status'), (s) => s === 'Trove 0.1.0-fake is the latest')
+    await until(() => m.text('status'), (s) => s === 'Trove 0.1.0-fake is up to date')
     await click(m, 'update-toggle')
     await until(async () => (await m.engine.updates({})).check, (on) => !on)
     // Installing what is found by itself is on at first, and is turned off beside it.
@@ -227,7 +227,7 @@ describe('sources view', () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-devices')
     await until(() => m.exists('devices-state'), Boolean)
-    expect(await m.text('devices-state')).toBe('This Mac is not in a group')
+    expect(await m.text('devices-state')).toBe("This Mac isn't in a group")
     await click(m, 'devices-invite')
     await until(async () => m.calls.copy.length, (n) => n === 1)
     expect(m.calls.copy).toEqual(['trove2.fake-invite'])
@@ -245,12 +245,12 @@ describe('sources view', () => {
     m.engine.p2p.waiting = [{ device: 'dev-a', itemId: 7, name: 'kiln notes.pdf', dir: null, at: 0 }]
     await until(() => m.exists('copy-7'), Boolean)
     expect(await m.text('device-Studio Mac')).toContain('Shares Pottery · 1,204 files')
-    expect(await m.text('device-Studio Mac')).toContain('Away')
+    expect(await m.text('device-Studio Mac')).toContain('Not connected')
     // A device on an older release is named, with its version when it sent one.
     expect(await m.text('device-Studio Mac')).not.toContain('older')
     // A device reached directly says at which address.
-    expect(await m.text('device-Server')).toContain('Shares nothing · Runs an older Trove (0.3.9), update it to search everything · At 100.64.0.2:47610')
-    expect(await m.text('device-Old Laptop')).toContain('Shares nothing · Runs an older Trove, update it to search everything')
+    expect(await m.text('device-Server')).toContain('Shares no folders · Has an older Trove (0.3.9). Update it to search everything · At 100.64.0.2:47610')
+    expect(await m.text('device-Old Laptop')).toContain('Shares no folders · Has an older Trove. Update it to search everything')
     expect(await m.text('copy-7')).toBe('Waiting for Studio Mac to copy kiln notes.pdf')
     await click(m, 'copy-cancel-7')
     await until(async () => (await m.engine.p2pStatus()).waiting.length, (n) => n === 0)
@@ -344,7 +344,7 @@ describe('sources view', () => {
     await click(m, 'given-clear')
     await until(() => m.exists('given-0'), (shown) => !shown)
     expect(await m.engine.given({})).toEqual([])
-    expect(await m.text('status')).toContain('Forgot what was given out')
+    expect(await m.text('status')).toContain('Cleared the shared activity')
   })
 
   it('removes a device with the recovery code on the clipboard, in a group that has one', async () => {
@@ -358,7 +358,7 @@ describe('sources view', () => {
     m.engine.p2p.recovery = true
     await click(m, 'device-remove-Studio Mac')
     // The view learns of the code at its next refresh.
-    await until(async () => ((await m.exists('device-confirm-Studio Mac')) ? m.text('device-confirm-Studio Mac') : ''), (s) => s === 'Remove with Copied Code')
+    await until(async () => ((await m.exists('device-confirm-Studio Mac')) ? m.text('device-confirm-Studio Mac') : ''), (s) => s === 'Paste Code and Remove')
     m.calls.clipboard = 'something else'
     await click(m, 'device-confirm-Studio Mac')
     await until(() => m.text('status'), (s) => s.includes('not the recovery code'))
@@ -384,10 +384,10 @@ describe('sources view', () => {
     const m = await setup({ view: 'sources' })
     const readAnyway = async () => (await m.engine.status()).sources.find((s) => s.source.id === 1)!.source.config.readAnyway
     await until(() => m.exists('source-1'), Boolean)
-    expect(await m.text('source-1')).toContain('2 excluded · 1 dataset folder')
+    expect(await m.text('source-1')).toContain('2 excluded · 1 numbered set')
     await act(m, 1, 'left-out')
     await until(() => m.exists('left-Downloads/coco/val2017'), Boolean)
-    expect(await m.text('left-Downloads/coco/val2017')).toContain('looks like a dataset: 5,000 files listed by name')
+    expect(await m.text('left-Downloads/coco/val2017')).toContain('numbered set: 5,000 files found by name only')
     await click(m, 'read-anyway-Downloads/coco/val2017')
     await until(() => m.exists('read-undo-Downloads/coco/val2017'), Boolean)
     expect(await readAnyway()).toEqual(['Downloads/coco/val2017'])
@@ -423,7 +423,7 @@ describe('sources view', () => {
     await until(() => m.exists('indexing-battery'), Boolean)
     await until(() => m.text('indexing-battery'), (s) => s === 'Only files changed in the last day')
     await click(m, 'indexing-battery-all')
-    await until(() => m.text('indexing-battery'), (s) => s === 'Everything, as on power')
+    await until(() => m.text('indexing-battery'), (s) => s === 'Everything, as when plugged in')
     await click(m, 'indexing-hours-night')
     await until(() => m.text('indexing-hours'), (s) => s === 'Only between 22:00 and 07:00')
     await click(m, 'indexing-gentle')
@@ -448,7 +448,7 @@ describe('sources view', () => {
     // Nothing on the clipboard is said, not added.
     m.calls.clipboard = '  '
     await click(m, 'list-add-exclude.folders')
-    await until(() => m.text('status'), (s) => s.includes('Copy the names to add first'))
+    await until(() => m.text('status'), (s) => s.includes('Copy the names first'))
   })
 
   it('shows each media setting in full, writing down what is said under recordings and videos, and a download once', async () => {
@@ -459,7 +459,7 @@ describe('sources view', () => {
     await click(m, 'tab-indexing')
     await until(() => m.exists('indexing-transcripts-state'), Boolean)
     // On with nothing to write down from: said, not silent.
-    expect(await m.text('indexing-transcripts-state')).toContain('Does nothing while recordings and videos are off')
+    expect(await m.text('indexing-transcripts-state')).toContain('Turn on recordings or videos first')
     expect(await m.text('indexing-audio-state')).toContain('A 555 MB download')
     expect(await m.exists('media-download')).toBe(false)
 
@@ -471,11 +471,11 @@ describe('sources view', () => {
     // The shared download is said once, and the speech model is said to come after it.
     engine.indexing = { pictures: true, audio: true, video: true, transcripts: true }
     engine.setMediaDownload({ received: 200e6 })
-    await until(() => m.text('media-download').catch(() => ''), (s) => s === 'Downloading for pictures, recordings and videos: 36%. The model that writes down what is said comes after it.')
+    await until(() => m.text('media-download').catch(() => ''), (s) => s === 'Downloading for pictures, recordings and videos, 36% done. The download for transcripts comes after it.')
     engine.setMediaDownload({ received: 0, error: 'offline' })
-    await until(() => m.text('media-download').catch(() => ''), (s) => s.startsWith('The download for pictures, recordings and videos failed and is tried again (offline).'))
+    await until(() => m.text('media-download').catch(() => ''), (s) => s.startsWith('The download for pictures, recordings and videos failed (offline). Trove keeps trying.'))
     engine.setMediaDownload({ received: 555e6 + 500e6 })
-    await until(() => m.text('media-download').catch(() => ''), (s) => s === 'Downloading the model that writes down what is said: 50%.')
+    await until(() => m.text('media-download').catch(() => ''), (s) => s === 'Downloading for transcripts, 50% done.')
     engine.setMediaDownload(null)
     await until(() => m.exists('media-download'), (shown) => !shown)
   })
@@ -593,9 +593,9 @@ describe('sources view', () => {
     expect(await until(() => m.text('status'), (s) => s.includes(' of 48:10'))).toMatch(/^Indexing · [\d,]+ of [\d,]+ files indexed · 12:30 of 48:10 in week 3\.m4a$/)
   })
 
-  it('lists the files of a source that could not be read, with why', async () => {
+  it('lists the files of a source that not indexed, with why', async () => {
     const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
-    engine.failed.set(1, [{ path: 'Videos/tape.mpg', error: 'the file could not be read: no video stream' }])
+    engine.failed.set(1, [{ path: 'Videos/tape.mpg', error: 'the file not indexed: no video stream' }])
     const m = await setup({ view: 'sources', engine })
     // Only a source with such files offers the list.
     await until(() => m.exists('more-2'), Boolean)
@@ -607,7 +607,7 @@ describe('sources view', () => {
     await until(() => m.exists('failed-Videos/tape.mpg'), Boolean)
     await click(m, 'more-1')
     await until(() => m.exists('failed-1'), Boolean)
-    expect(await m.text('failed-1')).toBe('Hide Not Read')
+    expect(await m.text('failed-1')).toBe('Hide Files Not Indexed')
   })
 })
 

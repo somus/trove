@@ -64,7 +64,7 @@ device with the code on the clipboard.
 
 Each device keeps a record of what it gave the others: the files they copied from it and the files
 whose text they read, with the device's name and the time. `trove log` prints it, newest first, and
-`trove log clear` forgets it. The app's Devices tab lists the newest 20 under "Given out", with a Clear
+`trove log clear` forgets it. The app's Devices tab lists the newest 20 under "Shared activity", with a Clear
 button. The newest 10,000 entries of the last 90 days are kept, in the index, and never sent anywhere. Text that a device takes in one go, as one that keeps text does, is one entry
 that names the first file and counts the rest. A shared source's catalog and vectors go to every device
 of the group, which search their own copy: those, and the small pictures a device is sent, are not in

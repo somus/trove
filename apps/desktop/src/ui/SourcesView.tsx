@@ -34,18 +34,18 @@ type Props = {
 const EDGE = SPACE.small + SPACE.medium
 export const PANES = ['sources', 'contexts', 'indexing', 'exclusions', 'devices', 'general'] as const
 export type Pane = (typeof PANES)[number]
-const PANE_LABEL = { sources: 'Sources', contexts: 'Contexts', indexing: 'Indexing', exclusions: 'Exclusions', devices: 'Devices', general: 'General' } as const
+const PANE_LABEL = { sources: 'Folders', contexts: 'Contexts', indexing: 'Indexing', exclusions: 'Exclusions', devices: 'Devices', general: 'General' } as const
 const SIDEBAR_WIDTH = 172
 
 /** What the field above the panes finds: a setting by its name or by a word for it, and the pane it is in. */
 const FINDABLE: Array<{ pane: Pane; title: string; words?: string }> = [
   { pane: 'sources', title: 'Add a folder', words: 'source index new' },
   { pane: 'sources', title: 'Pause indexing', words: 'resume stop' },
-  { pane: 'sources', title: 'Rescan a source', words: 'again refresh' },
-  { pane: 'sources', title: 'Remove a source', words: 'delete forget' },
-  { pane: 'sources', title: 'Files that could not be read', words: 'errors failed' },
-  { pane: 'sources', title: 'Exclusions for one source', words: 'ignore skip left out' },
-  { pane: 'contexts', title: 'Group sources into a context', words: '@ name' },
+  { pane: 'sources', title: 'Index a folder again', words: 'rescan refresh source' },
+  { pane: 'sources', title: 'Remove a folder', words: 'delete forget source' },
+  { pane: 'sources', title: 'Files that were not indexed', words: 'errors failed read' },
+  { pane: 'sources', title: 'Exclusions for one folder', words: 'ignore skip source' },
+  { pane: 'contexts', title: 'Group folders into a context', words: '@ name sources' },
   { pane: 'indexing', title: 'On battery', words: 'power' },
   { pane: 'indexing', title: 'Time of day', words: 'nights hours schedule' },
   { pane: 'indexing', title: `Wait while the ${MACHINE} is hot`, words: 'heat temperature fan' },
@@ -55,14 +55,14 @@ const FINDABLE: Array<{ pane: Pane; title: string; words?: string }> = [
   { pane: 'indexing', title: 'Find pictures by what they show', words: 'photos images screenshots' },
   { pane: 'indexing', title: 'Find recordings by how they sound', words: 'audio voice memos' },
   { pane: 'indexing', title: 'Find videos by what they show and how they sound', words: 'films clips movies' },
-  { pane: 'indexing', title: 'Write down what is said', words: 'transcripts speech' },
-  { pane: 'exclusions', title: 'Skip hidden files and folders', words: 'dot' },
-  { pane: 'exclusions', title: 'Exclusions for every source', words: 'ignore skip folders names left out' },
-  { pane: 'exclusions', title: 'Never read', words: 'keys passwords secrets private' },
+  { pane: 'indexing', title: 'Transcribe recordings and videos', words: 'transcripts speech said words' },
+  { pane: 'exclusions', title: 'Exclude hidden files and folders', words: 'dot skip' },
+  { pane: 'exclusions', title: 'Exclusions for every folder', words: 'ignore skip folders names source' },
+  { pane: 'exclusions', title: 'Found by name only', words: 'keys passwords secrets private never read' },
   { pane: 'devices', title: 'Your devices', words: 'group invite join pair phone laptop' },
-  { pane: 'devices', title: 'Shared from here', words: 'share sources' },
+  { pane: 'devices', title: 'Shared from here', words: 'share folders sources' },
   { pane: 'devices', title: 'Recovery code', words: 'lost device' },
-  { pane: 'devices', title: 'Given out', words: 'read copied agents mcp' },
+  { pane: 'devices', title: 'Shared activity', words: 'given out read copied agents mcp log' },
   { pane: 'general', title: `Start Trove ${AT_LOGIN}`, words: 'startup launch boot' },
   { pane: 'general', title: 'Shortcut', words: 'hotkey key summon' },
   { pane: 'general', title: 'History', words: 'learn opened recent searches clear' },
@@ -110,11 +110,11 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
         setHistory(h)
         onNotice({ text: done, tone: 'info' })
       },
-      (e) => onNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' }),
+      (e) => onNotice({ text: `Couldn't change the history: ${e instanceof Error ? e.message : String(e)}`, tone: 'error' }),
     )
   }
 
-  const fail = (e: unknown) => onNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
+  const fail = (e: unknown) => onNotice({ text: `Couldn't save the change: ${e instanceof Error ? e.message : String(e)}`, tone: 'error' })
 
   /** Whether Trove starts at sign-in, read when Settings opens: the menu or a command may have changed it. Null where this run cannot be. */
   const [startsAtLogin, setStartsAtLogin] = useState<boolean | null>(null)
@@ -140,7 +140,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   const checkNow = () =>
     engine?.updates({ now: true }).then((u) => {
       setUpdates(u)
-      onNotice(u.error ? { text: `Could not ask for the latest release: ${u.error}`, tone: 'error' } : { text: u.latest ? `Trove ${u.latest.version} is available` : `Trove ${u.current} is the latest`, tone: 'info' })
+      onNotice(u.error ? { text: `Couldn't check for an update: ${u.error}`, tone: 'error' } : { text: u.latest ? `Trove ${u.latest.version} is available` : `Trove ${u.current} is up to date`, tone: 'info' })
       void conn.refreshStatus()
     }, fail)
   const install = () => {
@@ -188,8 +188,8 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   const addOwnPatterns = async (s: SourceStatus) => {
     // From the clipboard, as the shared lists are: one a line, or separated by commas.
     const names = (await actions.paste()).split(/[\n,]/).map((x) => x.trim()).filter(Boolean)
-    if (!names.length) return onNotice({ text: 'Copy the exclusions to add first, such as Archive/**, one a line or separated by commas.', tone: 'error' })
-    setOwnPatterns(s, [...new Set([...s.source.config.excludeGlobs, ...names])], `Added ${names.join(', ')}.`)
+    if (!names.length) return onNotice({ text: 'Nothing to paste. Copy exclusions such as Archive/** or *.log first, one per line.', tone: 'error' })
+    setOwnPatterns(s, [...new Set([...s.source.config.excludeGlobs, ...names])], `Added ${names.join(', ')}`)
   }
 
   const createContext = () => {
@@ -199,7 +199,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       await engine.saveContext({ name, sourceIds: picked })
       setContextName('')
       setPicked([])
-    }, `Created context ${name}. Search it with @${name.split(/\s+/)[0]}`)
+    }, `Created the context ${name}. Search it with @${name.split(/\s+/)[0]}.`)
   }
 
   /** In the field above the panes the arrows go through them, as they would through a list. Tab goes on to the pane's own controls. */
@@ -227,14 +227,14 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   /** What has not been asked yet. Writing down what is said is asked only once recordings or videos are read. */
   const offer =
     !set ? null
-    : set.pictures === undefined ? { key: 'pictures', title: 'Find pictures by what they show?', body: `Trove can read photos and screenshots, so "beach at sunset" or the words on a receipt find them. ${PICTURES_COST}`, done: 'Pictures are read once their model is here.' }
-    : set.audio === undefined ? { key: 'audio', title: 'Find recordings by how they sound?', body: `Trove can listen to voice memos, calls and talks, so describing what is heard finds the recording and the moment. Writing down the words is a separate step. ${audioCost(set.pictures)}`, done: 'Recordings are read once what reads them is here.' }
-    : set.video === undefined ? { key: 'video', title: 'Find videos by what they show and how they sound?', body: `Trove can watch and listen to videos, so a scene or what is heard finds the video and the moment. ${videoCost(set.pictures, set.audio)}`, done: 'Videos are read once what reads them is here.' }
-    : set.transcripts === undefined && (set.audio || set.video) ? { key: 'transcripts', title: 'Write down what is said in them?', body: `Trove can write down what is said in your recordings and videos, so the words find them and show beside the result. ${TRANSCRIPTS_COST}`, done: 'What is said is written down once its model is here.' }
+    : set.pictures === undefined ? { key: 'pictures', title: 'Find pictures by what they show?', body: `Trove can look at photos and screenshots, so "beach at sunset" or the words on a receipt find them. ${PICTURES_COST}`, done: 'Trove indexes pictures once the download finishes' }
+    : set.audio === undefined ? { key: 'audio', title: 'Find recordings by how they sound?', body: `Trove can listen to voice memos, calls and talks, so describing what is heard finds the recording and the moment. Transcribing the words is a separate step. ${audioCost(set.pictures)}`, done: 'Trove indexes recordings once the download finishes' }
+    : set.video === undefined ? { key: 'video', title: 'Find videos by what they show and how they sound?', body: `Trove can watch and listen to videos, so a scene or what is heard finds the video and the moment. ${videoCost(set.pictures, set.audio)}`, done: 'Trove indexes videos once the download finishes' }
+    : set.transcripts === undefined && (set.audio || set.video) ? { key: 'transcripts', title: 'Transcribe recordings and videos?', body: `Trove can transcribe what is said in your recordings and videos, so the words find them and show beside the result. ${TRANSCRIPTS_COST}`, done: 'Trove transcribes them once the download finishes' }
     : null
   const ix = tab !== 'indexing' && tab !== 'exclusions' ? null : indexingRows({ t, engine, settings: indexing.settings, pictures: conn.status?.pictures, audio: conn.status?.audio, video: conn.status?.video, transcripts: conn.status?.transcripts, actions, open: openList, onOpen: setOpenList, onNotice, refresh: () => (indexing.refresh(), void conn.refreshStatus()) })
 
-  const sourceName = (id: number) => sources.find((s) => s.source.id === id)?.source.name ?? 'Removed source'
+  const sourceName = (id: number) => sources.find((s) => s.source.id === id)?.source.name ?? 'Removed folder'
 
   const list = { flexGrow: 1, minHeight: 0, paddingTop: SPACE.hair, paddingBottom: SPACE.medium, scrollbarColor: t.scrollbar, scrollbarWidth: 5 } as const
   const sub = { color: t.secondary, fontSize: TYPE.small, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' } as const
@@ -251,7 +251,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
           <text style={{ ...why, maxWidth: 280, textOverflow: 'ellipsis' }}>{r.error}</text>
         </div>
       )),
-      <Muted key="failed-note" t={t} text={`${failed.rows.length >= LEFT_OUT_SHOWN ? `The first ${LEFT_OUT_SHOWN}. ` : ''}${failed.rows.length ? 'Each is read again when it changes, or when the source is rescanned.' : 'Every file could be read.'}`} />,
+      <Muted key="failed-note" t={t} text={`${failed.rows.length >= LEFT_OUT_SHOWN ? `The first ${LEFT_OUT_SHOWN}. ` : ''}${failed.rows.length ? 'Trove tries each again when it changes, or when you index the folder again.' : 'Every file was indexed.'}`} />,
     ]
     if (leftOut?.id !== id) return notRead
     const own = s.source.config.excludeGlobs
@@ -261,32 +261,32 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       ...notRead,
       <div key="own" style={{ ...subRow, minHeight: 36 }}>
         <text testId={`own-patterns-${id}`} style={{ ...sub, color: t.text }}>
-          {own.length ? `Exclusions for ${s.source.name} only` : `No exclusions for ${s.source.name} only (such as Archive/** or *.log)`}
+          {own.length ? `Exclusions for ${s.source.name} only` : `No exclusions for ${s.source.name} only. For example Archive/** or *.log`}
         </text>
-        <Button t={t} testId={`own-add-${id}`} label="Add Copied" onClick={() => void addOwnPatterns(s)} />
+        <Button t={t} testId={`own-add-${id}`} label="Paste Exclusions" onClick={() => void addOwnPatterns(s)} />
       </div>,
       ...own.map((p) => (
         <div key={`own-${p}`} style={{ ...subRow, minHeight: 32, paddingLeft: SPACE.wide + SPACE.large + SPACE.medium }}>
           <text style={sub}>{p}</text>
-          <Button t={t} testId={`own-remove-${id}-${p}`} label="Remove" onClick={() => setOwnPatterns(s, own.filter((x) => x !== p), `Removed ${p}.`)} />
+          <Button t={t} testId={`own-remove-${id}-${p}`} label="Remove" onClick={() => setOwnPatterns(s, own.filter((x) => x !== p), `Removed ${p}`)} />
         </div>
       )),
       ...leftOut.rows.map((r) => (
         <div key={`left-${r.path}`} testId={`left-${r.path}`} style={{ ...subRow, minHeight: r.why === 'dataset' ? 32 : 26 }}>
           <text style={sub}>{`${r.path}${r.folder ? '/' : ''}`}</text>
-          <text style={why}>{r.why === 'dataset' ? `looks like a dataset: ${formatCount(r.files ?? 0)} files listed by name` : SKIP_REASON[r.why]}</text>
-          {r.why === 'dataset' && <Button t={t} testId={`read-anyway-${r.path}`} label="Read Anyway" onClick={() => setReadAnyway(s, [...readAnyway, r.path], `${r.path} will be read.`)} />}
+          <text style={why}>{r.why === 'dataset' ? `numbered set: ${formatCount(r.files ?? 0)} files found by name only` : SKIP_REASON[r.why]}</text>
+          {r.why === 'dataset' && <Button t={t} testId={`read-anyway-${r.path}`} label="Index Anyway" onClick={() => setReadAnyway(s, [...readAnyway, r.path], `Trove will index ${r.path}`)} />}
         </div>
       )),
       ...readAnyway.map((f) => (
         <div key={`read-${f}`} testId={`read-${f}`} style={{ ...subRow, minHeight: 32 }}>
           <text style={sub}>{`${f}/`}</text>
-          <text style={why}>read although it looks like a dataset</text>
-          <Button t={t} testId={`read-undo-${f}`} label="Undo" onClick={() => setReadAnyway(s, readAnyway.filter((x) => x !== f), `${f} will be listed by name again.`)} />
+          <text style={why}>indexed, though it looks like a numbered set</text>
+          <Button t={t} testId={`read-undo-${f}`} label="Undo" onClick={() => setReadAnyway(s, readAnyway.filter((x) => x !== f), `${f} is found by name only again`)} />
         </div>
       )),
-      <Muted key="left-note" t={t} text={`${leftOut.rows.length >= LEFT_OUT_SHOWN ? `The first ${LEFT_OUT_SHOWN}. ` : ''}${leftOut.rows.length ? 'A folder is listed once, not what is inside it. ' : 'Nothing is excluded. '}The rules for every source are in Exclusions.`} />,
-      ...(datasets ? [<Muted key="dataset-note" t={t} text="A dataset holds hundreds of numbered pictures, recordings or videos. They are found by name, not read." />] : []),
+      <Muted key="left-note" t={t} text={`${leftOut.rows.length >= LEFT_OUT_SHOWN ? `The first ${LEFT_OUT_SHOWN}. ` : ''}${leftOut.rows.length ? 'An excluded folder is listed once, without what is inside it. ' : 'Nothing is excluded. '}The rules for every folder are in Exclusions.`} />,
+      ...(datasets ? [<Muted key="dataset-note" t={t} text="A numbered set is a folder of hundreds of numbered pictures, recordings or videos. Trove finds them by name only. Choose Index Anyway to index what is in them." />] : []),
     ]
   }
 
@@ -305,14 +305,14 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   if (tab === 'sources') {
     pane = (
       <>
-        {heading('Sources', 'The folders Trove reads. Files stay where they are.', (
+        {heading('Folders', 'The folders Trove searches. Your files stay where they are.', (
           <>
             <Button t={t} testId="pause" label={paused ? 'Resume Indexing' : 'Pause Indexing'} onClick={() => onSetPaused(!paused)} disabled={!engine} />
             <Button t={t} testId="add-folder" tone="primary" label={'Add Folder…'} onClick={onAddFolder} disabled={!engine} />
           </>
         ))}
         {sources.length === 0 ? (
-          <EmptyState t={t} title="No sources yet" body={`Add a folder to start indexing. Everything stays on this ${MACHINE}.`} />
+          <EmptyState t={t} title="No folders yet" body={`Add a folder to start indexing. Your files stay on this ${MACHINE}.`} />
         ) : (
           <virtual-list style={list}>
           {/* Each is asked once, pictures first: answering either way writes the setting, and the question is not put again. */}
@@ -356,9 +356,9 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                     menuOpen={menuFor === id}
                     onMenu={(open) => setMenuFor(open ? id : null)}
                     menu={[
-                      { id: `rescan-${id}`, label: 'Rescan', disabled: !s.volume.online, run: () => engine && run(() => engine.rescanSource({ id }), `Rescanning ${s.source.name}`) },
-                      { id: `left-out-${id}`, label: leftOut?.id === id ? 'Hide Exclusions' : 'Exclusions', run: () => (leftOut?.id === id ? setLeftOut(null) : void showLeftOut(id)) },
-                      ...(s.errors > 0 ? [{ id: `failed-${id}`, label: failed?.id === id ? 'Hide Not Read' : 'Not Read', run: () => (failed?.id === id ? setFailed(null) : void showFailed(id)) }] : []),
+                      { id: `rescan-${id}`, label: 'Index Again', disabled: !s.volume.online, run: () => engine && run(() => engine.rescanSource({ id }), `Indexing ${s.source.name} again`) },
+                      { id: `left-out-${id}`, label: leftOut?.id === id ? 'Hide Exclusions' : 'Show Exclusions', run: () => (leftOut?.id === id ? setLeftOut(null) : void showLeftOut(id)) },
+                      ...(s.errors > 0 ? [{ id: `failed-${id}`, label: failed?.id === id ? 'Hide Files Not Indexed' : 'Show Files Not Indexed', run: () => (failed?.id === id ? setFailed(null) : void showFailed(id)) }] : []),
                       { id: `remove-${id}`, label: 'Remove…', tone: 'danger' as const, run: () => setConfirmRemove(id) },
                     ]}
                   />
@@ -375,18 +375,18 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   } else if (tab === 'contexts') {
     pane = (
       <>
-        {heading('Contexts', 'Named groups of sources. Search one with @name.')}
+        {heading('Contexts', 'Named groups of folders. Type @ and the name to search one.')}
         <virtual-list style={list}>
           {conn.contexts.length > 0 && (
             <Card t={t} testId="contexts">
               {conn.contexts.map((c) => (
-                <SettingRow key={c.id} t={t} testId={`context-${c.id}`} title={`@${c.name}`} detail={c.sourceIds.length ? c.sourceIds.map(sourceName).join(', ') : 'No sources'}>
-                  <Button t={t} testId={`delete-context-${c.id}`} label="Delete" onClick={() => engine && run(() => engine.removeContext({ id: c.id }), `Deleted context ${c.name}`)} />
+                <SettingRow key={c.id} t={t} testId={`context-${c.id}`} title={`@${c.name}`} detail={c.sourceIds.length ? c.sourceIds.map(sourceName).join(', ') : 'No folders'}>
+                  <Button t={t} testId={`delete-context-${c.id}`} label="Remove" onClick={() => engine && run(() => engine.removeContext({ id: c.id }), `Removed the context ${c.name}`)} />
                 </SettingRow>
               ))}
             </Card>
           )}
-          <SectionTitle t={t} title="New context" detail={sources.length ? undefined : 'Add a source first.'} />
+          <SectionTitle t={t} title="New context" detail={sources.length ? undefined : 'Add a folder first.'} />
           {sources.length > 0 && (
             <Card t={t}>
               <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minHeight: 44, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
@@ -415,7 +415,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
           {sources.length > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', minHeight: 30, paddingLeft: SPACE.wide, paddingRight: SPACE.wide }}>
               <text testId="context-hint" style={{ color: t.tertiary, fontSize: TYPE.small }}>
-                {picked.length ? `${picked.length} ${picked.length === 1 ? 'source' : 'sources'} ticked. Name the group and create it.` : 'Tick the sources the context groups.'}
+                {picked.length ? `${picked.length} ${picked.length === 1 ? 'folder' : 'folders'} selected. Name the context and create it.` : 'Select the folders for the context.'}
               </text>
             </div>
           )}
@@ -425,7 +425,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   } else if (tab === 'indexing') {
     pane = (
       <>
-        {heading('Indexing', 'When Trove reads files, and what it reads in them.')}
+        {heading('Indexing', 'When Trove indexes, and what it looks for in your files.')}
         <virtual-list style={list}>
           <SectionTitle t={t} title="When" />
           <Card t={t}>{ix?.when}</Card>
@@ -437,11 +437,11 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   } else if (tab === 'exclusions') {
     pane = (
       <>
-        {heading('Exclusions', 'What no source reads or lists. Every list is yours to change.')}
+        {heading('Exclusions', 'What Trove keeps out of every folder. You can change each list.')}
         <virtual-list style={list}>
-          <SectionTitle t={t} title="Left out" />
+          <SectionTitle t={t} title="Excluded" />
           <Card t={t}>{ix?.exclusions}</Card>
-          <SectionTitle t={t} title="Never read" detail="Listed by name, their contents closed: keys, password exports." />
+          <SectionTitle t={t} title="Found by name only" detail="Trove never opens these files, such as keys and password exports." />
           <Card t={t}>{ix?.unread}</Card>
         </virtual-list>
       </>
@@ -449,7 +449,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   } else if (tab === 'devices') {
     pane = (
       <>
-        {heading('Devices', 'Your devices search and copy from each other once they are in one group.')}
+        {heading('Devices', 'Devices in one group can search each other and copy files between them.')}
         <virtual-list style={list}>
           {deviceRows({ t, engine, status: devices.status, given: devices.given, sources, actions, confirming: confirmDevice, onConfirm: setConfirmDevice, recoveryCode, onRecoveryCode: setRecoveryCode, onNotice, refresh: devices.refresh })}
         </virtual-list>
@@ -464,7 +464,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
             <>
               <SectionTitle t={t} title="Startup" />
               <Card t={t}>
-                <SettingRow t={t} title={`Start Trove ${AT_LOGIN}`} detail={MAC ? 'It waits in the menu bar without showing its panel, and indexing carries on.' : 'Its daemon starts, so indexing carries on and a search answers at once.'}>
+                <SettingRow t={t} title={`Start Trove ${AT_LOGIN}`} detail={MAC ? 'Trove waits in the menu bar and keeps indexing.' : 'Trove runs in the background, so indexing continues and search is ready.'}>
                   <Switch t={t} testId="login-toggle" label={`Start Trove ${AT_LOGIN}`} checked={startsAtLogin} onToggle={toggleLogin} />
                 </SettingRow>
               </Card>
@@ -473,8 +473,8 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
 
           <SectionTitle t={t} title="Shortcut" />
           <Card t={t}>
-            <SettingRow t={t} title={hotkey?.label ?? 'Not set'} detail="Summons the search panel from any app.">
-              {hotkey && !hotkey.registered && <Badge t={t} tone="warn" label="Taken by another app" />}
+            <SettingRow t={t} title={hotkey?.label ?? 'Not set'} detail="Shows and hides the search panel from any app.">
+              {hotkey && !hotkey.registered && <Badge t={t} tone="warn" label="Used by another app" />}
               {onChangeHotkey && <Button t={t} testId="change-hotkey" label="Change" onClick={onChangeHotkey} />}
             </SettingRow>
           </Card>
@@ -485,25 +485,25 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               <SettingRow
                 t={t}
                 title="Learn from what you open"
-                detail="A result you open comes first the next time you run that search, and the files you opened last are listed before you type."
+                detail="A file you open comes first the next time you run that search. Your recent files are listed before you type."
               >
                 <text testId="history-state" style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', flexShrink: 0 }}>
                   {`${history.enabled ? 'On' : 'Off'} · ${formatCount(history.opens)} opened ${history.opens === 1 ? 'result' : 'results'} recorded`}
                 </text>
-                {history.opens > 0 && <Button t={t} testId="history-clear" label="Clear" onClick={() => changeHistory({ clear: true }, 'History cleared')} />}
+                {history.opens > 0 && <Button t={t} testId="history-clear" label="Clear" onClick={() => changeHistory({ clear: true }, 'Cleared the history')} />}
                 <Switch t={t} testId="history-toggle" label="Learn from what you open" checked={history.enabled} onToggle={() => changeHistory({ enabled: !history.enabled }, history.enabled ? 'History is off' : 'History is on')} />
               </SettingRow>
             )}
           </Card>
 
-          <SectionTitle t={t} title="Updates" detail="Once a day Trove asks GitHub for the latest release. Nothing about you or your files is sent." />
+          <SectionTitle t={t} title="Updates" detail="Once a day Trove asks GitHub whether there is an update. Nothing about you or your files is sent." />
           <Card t={t}>
             {updates && (
               <SettingRow
                 t={t}
                 titleTestId="update-state"
                 title={updates.latest ? `Trove ${updates.latest.version} is available` : `Trove ${updates.current}`}
-                detail={updates.latest ? (updates.auto && !updates.autoError ? `This is ${updates.current}. It is installed once this window and the search panel are closed; indexing carries on where it stopped.` : `This is ${updates.current}. Installing it restarts Trove; indexing carries on where it stopped.`) : updates.checkedAt ? 'This is the latest release.' : undefined}
+                detail={updates.latest ? (updates.auto && !updates.autoError ? `You have ${updates.current}. Trove installs the update once this window and the search panel are closed. Indexing continues where it stopped.` : `You have ${updates.current}. Installing restarts Trove. Indexing continues where it stopped.`) : updates.checkedAt ? 'Trove is up to date.' : undefined}
               >
                 {updates.latest && <Button t={t} testId="update-notes" label="What's New" onClick={() => actions.browse(updates.latest!.url).catch(fail)} />}
                 {updates.latest ? (
@@ -514,22 +514,22 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               </SettingRow>
             )}
             {updates && (
-              <SettingRow t={t} title="Look for a new release every day" detail={updates.check ? undefined : 'Off: Trove makes no request of its own. Check Now still asks once.'}>
+              <SettingRow t={t} title="Check for updates every day" detail={updates.check ? undefined : "Trove doesn't check by itself. Check Now still works."}>
                 <Switch
                   t={t}
                   testId="update-toggle"
-                  label="Look for a new release every day"
+                  label="Check for updates every day"
                   checked={updates.check}
                   onToggle={() => engine?.updates({ check: !updates.check }).then(setUpdates, fail)}
                 />
               </SettingRow>
             )}
             {updates && (
-              <SettingRow t={t} indent dim={!updates.check} title="Install new releases automatically" detail={updates.auto ? 'While no window of Trove is open. Trove restarts, and indexing carries on where it stopped.' : 'Off: Trove says when a release is out and leaves installing it to you.'}>
+              <SettingRow t={t} indent dim={!updates.check} title="Install updates automatically" detail={updates.auto ? 'Trove installs an update while none of its windows are open, then restarts. Indexing continues where it stopped.' : 'Trove tells you when an update is out and leaves installing it to you.'}>
                 <Checkbox
                   t={t}
                   testId="update-auto"
-                  label="Install new releases automatically"
+                  label="Install updates automatically"
                   checked={updates.auto}
                   onToggle={() => engine?.updates({ auto: !updates.auto }).then(setUpdates, fail)}
                 />
@@ -609,11 +609,11 @@ const SKIP_REASON = {
   hidden: 'hidden',
   folder: 'dependency or system folder',
   project: 'build folder in a code project',
-  package: 'app or bundle',
-  optout: 'marked not to be indexed',
+  package: 'app or package',
+  optout: 'marked "do not index"',
   library: 'the Library folder',
   pattern: 'one of your exclusions',
-  dataset: 'looks like a dataset',
+  dataset: 'numbered set',
 } as const
 
 const STATE_TONE = { idle: 'ok', scanning: 'busy', indexing: 'busy', offline: 'warn', paused: 'idle', error: 'error' } as const
@@ -631,12 +631,12 @@ function SourceRow({ t, s, confirming, onCancelRemove, onRemove, menu, menuOpen,
 }) {
   const offline = !s.volume.online
   const id = s.source.id
-  const counts = s.items === s.indexed ? `${formatCount(s.items)} items` : `${formatCount(s.indexed)} of ${formatCount(s.items)} indexed`
+  const counts = s.items === s.indexed ? `${formatCount(s.items)} files` : `${formatCount(s.indexed)} of ${formatCount(s.items)} indexed`
   // A folder that looks like a dataset is said apart: its files are listed, by name.
   const { dataset, ...rules } = s.leftOut ?? {}
   const out = Object.values(rules).reduce((n, x) => n + x.folders + x.files, 0)
-  const datasets = dataset ? `${formatCount(dataset.folders)} dataset ${dataset.folders === 1 ? 'folder' : 'folders'}` : null
-  const detail = [s.volume.name, counts, s.errors ? `${formatCount(s.errors)} could not be read` : null, out ? `${formatCount(out)} excluded` : null, datasets].filter(Boolean).join(' · ')
+  const datasets = dataset ? `${formatCount(dataset.folders)} numbered ${dataset.folders === 1 ? 'set' : 'sets'}` : null
+  const detail = [s.volume.name, counts, s.errors ? `${formatCount(s.errors)} not indexed` : null, out ? `${formatCount(out)} excluded` : null, datasets].filter(Boolean).join(' · ')
   return (
     <div testId={`source-${id}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 54, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, flexGrow: 1, minWidth: 0 }}>
