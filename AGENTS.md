@@ -21,8 +21,8 @@ desktop interface consistent. Read it before changing anything under `apps/deskt
 ## Look and behavior
 
 - Sizes, gaps, radii, motion and colors come from `apps/desktop/src/theme.ts` (`TYPE`, `SPACE`, `RADIUS`,
-  `MOTION`, the theme's colors). Do not write a number or a hex color in a view. If a step is missing, add
-  it to the scale.
+  `MOTION`, the theme's colors). Do not write a font size, gap, radius, duration or hex color in a view. If
+  a step is missing, add it to the scale.
 - Build from `apps/desktop/src/ui/components.tsx` (`Button`, `Card`, `SettingRow`, `SectionTitle`, `Switch`,
   `Checkbox`, `StatusDot`, `Badge`, `Hint`, `Keys`, `EmptyState`, `ProgressBar`, `MenuItems`). Add a component
   there when two places need the same thing; do not restyle one in place.
