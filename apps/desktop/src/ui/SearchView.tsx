@@ -7,8 +7,9 @@ import type { Chip, Engine, ItemKind, SearchHit } from '@trove/core/types'
 import { excerptOf, formatCount, formatDate, formatSize, hitKey, matchedBy, otherMatches, parseSnippet, shortWhere, splitMoment, whereLine } from '../format'
 import { clock } from '../moments'
 import { RADIUS, SPACE, TILES, TYPE, type Theme } from '../theme'
+import type { Started } from '../settings'
 import type { FileAction, FooterInfo } from './App'
-import { Badge, Button, ChipView, EmptyState, Footer, Hint, Keys, KindIcon, MenuItems, menuSurface, SearchGlyph, Tip, type MenuItem } from './components'
+import { Badge, Button, ChipView, EmptyState, Footer, Hint, Keys, KindIcon, MenuItems, menuSurface, SearchGlyph, Tick, Tip, type MenuItem } from './components'
 import type { SearchSession, SearchSnapshot } from './search-session'
 import type { Connection } from './use-engine'
 
@@ -55,6 +56,9 @@ type Props = {
   conn: Connection
   summon: number
   footer: FooterInfo
+  /** What of the getting-started list is behind the user, and what to do when more of it is. Absent: no list. */
+  started?: Started
+  onStarted?: (change: Started) => void
   /** The moment Enter opens the selected result at, when its app can be told one. */
   openAt: number | null
   iconOf?: (ext: string) => Promise<string | null>
@@ -110,7 +114,7 @@ export function useExamples(engine: Engine | null, source: string | undefined, c
   return engine ? found : null
 }
 
-export function SearchView({ t, session, snap, conn, summon, footer, openAt, iconOf, tiles, onTiles, onAction, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
+export function SearchView({ t, session, snap, conn, summon, footer, started, onStarted, openAt, iconOf, tiles, onTiles, onAction, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
   const renderer = useGpuixRequired()
   const inputRef = useRef<PublicInstance>(null)
   const listRef = useRef<PublicInstance>(null)
@@ -263,6 +267,15 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
   // Offered only where nothing was opened or searched before: with a history, that is what an empty field shows.
   const found = useExamples(idle && !hits.length && !firstRun ? conn.engine : null, status?.sources[0]?.source.name, conn.contexts[0]?.name.split(/\s+/)[0], status?.stats.items ?? 0)
   const noResults = !idle && snap.phase !== 'none' && hits.length === 0 && !snap.loading && !snap.hybridPending
+  // What the getting-started list ticks off is noticed here, where it happens.
+  const searched = !idle && snap.phase !== 'none'
+  const filtered = searched && chips.length > 0
+  const menuOpen = menu !== null
+  useEffect(() => {
+    if (!started || started.hidden) return
+    const change: Started = { ...(searched && !started.searched ? { searched: true } : {}), ...(filtered && !started.filtered ? { filtered: true } : {}), ...(menuOpen && !started.actions ? { actions: true } : {}) }
+    if (Object.keys(change).length) onStarted?.(change)
+  }, [started, searched, filtered, menuOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** What widens a search that found nothing, the likeliest first. Cmd and its number runs one. */
   const relaxations: Array<{ label: string; run: () => void }> = noResults
@@ -491,7 +504,48 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
   } else if (idle && !hits.length) {
     // Nothing while the index is being asked, so the list does not change under the pointer.
     const examples = found === null ? [] : found.length ? found : EXAMPLES
-    body = (
+    const indexed = !!status && !status.indexing.active && status.stats.items > 0
+    const filter = examples[0]?.query
+    /** What to try first, until each was tried or the list is put away: then the examples have the room. */
+    const steps: Array<{ id: string; done: boolean; title: string; note?: string; keys?: string; run?: () => void }> =
+      started && !started.hidden
+        ? [
+            { id: 'indexed', done: indexed, title: 'Index your folders', note: 'In progress' },
+            { id: 'searched', done: !!started.searched, title: 'Search for a file', note: 'Type a name or a few words' },
+            { id: 'filtered', done: !!started.filtered, title: 'Narrow a search with a filter', note: filter ? `Try "${filter}"` : 'Type a kind, a time or a folder', run: filter ? () => session.setQuery(filter) : undefined },
+            { id: 'actions', done: !!started.actions, title: 'Open the actions menu', keys: keys('K'), run: () => setMenu(firstEnabled) },
+          ]
+        : []
+    const guiding = steps.some((s) => !s.done)
+    body = guiding ? (
+      <EmptyState
+        t={t}
+        testId="idle"
+        title="Get started"
+        body={status?.indexing.active ? 'Trove is still indexing your folders. You can already search what it has indexed.' : 'Search by name, by the words inside, or by what a file is about.'}
+      >
+        <div testId="started" style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, marginTop: SPACE.medium, width: 420 }}>
+          {steps.map((s) => (
+            <div
+              key={s.id}
+              testId={`started-${s.id}`}
+              role={s.run && !s.done ? 'button' : undefined}
+              aria-label={s.run && !s.done ? s.title : undefined}
+              onClick={s.done ? undefined : s.run}
+              style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 32, paddingLeft: SPACE.medium, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.button, cursor: s.run && !s.done ? 'pointer' : 'default', hover: s.run && !s.done ? { backgroundColor: t.buttonHover } : undefined }}
+            >
+              <Tick t={t} done={s.done} />
+              <text testId={`started-${s.id}-state`} style={{ color: s.done ? t.tertiary : t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{s.done ? `${s.title} · done` : s.title}</text>
+              {!s.done && s.note && <text testId={`started-${s.id}-note`} style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', paddingRight: SPACE.tight }}>{s.note}</text>}
+              {!s.done && s.keys && <Keys t={t} keys={s.keys} />}
+            </div>
+          ))}
+          <div style={{ display: 'flex', flexDirection: 'row', justifyContent: 'center', marginTop: SPACE.small }}>
+            <Button t={t} testId="started-hide" label="Hide This List" onClick={() => onStarted?.({ hidden: true })} />
+          </div>
+        </div>
+      </EmptyState>
+    ) : (
       <EmptyState
         t={t}
         testId="idle"

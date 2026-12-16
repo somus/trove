@@ -18,7 +18,7 @@ async function typeAndSettle(m: Awaited<ReturnType<typeof mount>>, query: string
   await sleep(150)
 }
 
-const scenes: Array<Shot & { appearance: Appearance; engine?: () => FakeEngine; view?: 'sources'; setup?: true; folder?: string }> = []
+const scenes: Array<Shot & { appearance: Appearance; engine?: () => FakeEngine; view?: 'sources'; setup?: true; started?: { searched?: boolean }; folder?: string }> = []
 /** What first-run setup offers, under the home folder so the paths read the same on every machine. */
 const USUAL = ['Documents', 'Desktop', 'Downloads'].map((name) => ({ name, path: path.join(homedir(), name) }))
 const newInstall = (more: ConstructorParameters<typeof FakeEngine>[0] = {}) => () => new FakeEngine({ now: FIXED_NOW, empty: true, latency: { keyword: 0, hybrid: 0 }, ...more })
@@ -152,6 +152,16 @@ for (const [name, asked] of [['setup-try-dark', ''], ['setup-try-found-light', '
       if (!asked) return
       await m.app.getByTestId('setup-query').fill(asked)
       await until(() => m.exists('setup-hit-0'), Boolean)
+    },
+  })
+}
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `started-${appearance}`,
+    appearance,
+    started: { searched: true },
+    run: async (m) => {
+      await until(() => m.text('started-filtered-note'), (s) => s.startsWith('Try'))
     },
   })
 }
@@ -438,6 +448,7 @@ for (const scene of scenes) {
     appearance: scene.appearance,
     view: scene.view,
     setup: scene.setup && USUAL,
+    started: scene.started,
     folder: scene.folder,
     iconOf,
     engine: scene.engine?.() ?? new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } }),

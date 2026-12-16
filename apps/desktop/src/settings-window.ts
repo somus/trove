@@ -16,3 +16,7 @@ export function settingsCommand(pane?: string): string[] {
 export type ToSettings = { hotkey?: { label: string; registered: boolean }; appearance?: 'light' | 'dark' }
 /** What that window asks of the panel, a word to a line of its output. */
 export const CHANGE_HOTKEY = 'changeHotkey'
+export const SHOW_SETUP = 'showSetup'
+
+/** The command that opens the panel where it is a window of its own, on Linux and Windows. */
+export const panelCommand = (): string[] => (COMPILED ? [process.execPath] : [process.execPath, join(import.meta.dir, 'main-window.tsx')])

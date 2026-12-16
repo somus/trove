@@ -18,7 +18,7 @@ import { getEngine } from './engine-client'
 import { pickFolder } from './folders'
 import { SHORTCUT_ELSEWHERE, MAC } from './platform'
 import { loadSettings, saveSettings } from './settings'
-import { CHANGE_HOTKEY, settingsSocket, type ToSettings } from './settings-window'
+import { CHANGE_HOTKEY, SHOW_SETUP, panelCommand, settingsSocket, type ToSettings } from './settings-window'
 import { listen, tell } from './single'
 import type { Appearance } from './theme'
 import type { HotkeyInfo } from './ui/App'
@@ -65,6 +65,19 @@ listen(socket, (word) => {
   renderer?.activateWindow?.()
 })
 
+/**
+ * On a Mac the panel that started this window shows setup. Elsewhere the panel is a window that is opened when
+ * wanted: it is told to open on setup, and opened.
+ */
+const showSetup = MAC
+  ? fromPanel
+    ? () => void process.stdout.write(`${SHOW_SETUP}\n`)
+    : undefined
+  : () => {
+      saveSettings({ setupAgain: true })
+      Bun.spawn(panelCommand(), { stdio: ['ignore', 'ignore', 'ignore'], detached: true, windowsHide: true }).unref()
+    }
+
 const onPane = (pane: Pane) => {
   state = { ...state, pane }
   saveSettings({ pane })
@@ -84,6 +97,7 @@ function Root() {
       chooseFolder={() => pickFolder(renderer)}
       hotkey={s.hotkey}
       onChangeHotkey={fromPanel ? () => void process.stdout.write(`${CHANGE_HOTKEY}\n`) : undefined}
+      onShowSetup={showSetup}
       pane={s.pane}
       asked={s.asked}
       onPane={onPane}

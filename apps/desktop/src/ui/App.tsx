@@ -4,6 +4,7 @@ import type { Engine, SearchHit } from '@trove/core/types'
 
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
+import type { Started } from '../settings'
 import { FONT, themeOf, type Appearance } from '../theme'
 import { SearchSession } from './search-session'
 import { SearchView } from './SearchView'
@@ -49,9 +50,13 @@ export type AppProps = {
   onChangeHotkey?: () => void
   /**
    * First-run setup, shown when the engine has no sources: the folders it offers, and what to do once it is finished
-   * or skipped. Absent once that happened.
+   * or skipped. Absent once that happened. `again` increments each time setup is asked for in Settings: it is then
+   * shown whatever the engine has.
    */
-  setup?: { folders: UsualFolder[]; onDone: () => void }
+  setup?: { folders: UsualFolder[]; onDone: () => void; again?: number }
+  /** What of the getting-started list is behind the user, as the panel opens, and what to do when more of it is. Absent: no list. */
+  started?: Started
+  onStarted?: (started: Started) => void
   retry?: RetryPolicy
   /** Fires after the first frame that painted summon `n` (latency probe). */
   onPainted?: (summon: number) => void
@@ -118,6 +123,15 @@ export function App(props: AppProps) {
     setupDecided.current = true
     if (props.setup && conn.status.sources.length === 0) setSetupOpen(true)
   }, [conn.status, props.setup])
+  useEffect(() => {
+    if (props.setup?.again) setSetupOpen(true)
+  }, [props.setup?.again])
+  const [started, setStarted] = useState(props.started)
+  const markStarted = (change: Started) => {
+    const next = { ...started, ...change }
+    setStarted(next)
+    props.onStarted?.(next)
+  }
 
   const shown = props.shown ?? true
   useSaysShown(conn.engine, shown)
@@ -245,6 +259,8 @@ export function App(props: AppProps) {
           onDone={(query) => {
             setSetupOpen(false)
             props.setup?.onDone()
+            // Someone who has been through setup has the list of what to try next, until they have tried it.
+            if (!started) markStarted({})
             if (query) session.setQuery(query)
             else session.refresh()
           }}
@@ -257,6 +273,8 @@ export function App(props: AppProps) {
           conn={conn}
           summon={summon}
           footer={footer}
+          started={started}
+          onStarted={markStarted}
           openAt={openAt}
           iconOf={iconOf}
           tiles={props.tiles}

@@ -225,6 +225,55 @@ describe('first-run setup', () => {
     expect(await m.text('setup-try')).toBe('Another app uses ⌥ Space. Choose a different shortcut.')
   })
 
+  it('asked for again in Settings, it is shown to an install that has folders, with those folders as added', async () => {
+    const m = await mount({ setup: FOLDERS, setupAgain: true })
+    close = m.close
+    await until(() => m.exists('setup'), Boolean)
+    const documents = (await m.engine.status()).sources.findIndex((s) => s.source.name === 'Documents')
+    expect(documents).toBeGreaterThanOrEqual(0)
+    const before = (await sources(m)).length
+    // A folder that is searched already is not offered again, and going on adds only the others.
+    await until(() => m.exists('setup-added-0'), Boolean)
+    await m.app.getByTestId('setup-next').click()
+    await step(m, 2)
+    expect((await sources(m)).filter((n) => n === 'Documents').length).toBe(1)
+    expect((await sources(m)).length).toBeGreaterThanOrEqual(before)
+  })
+
+  it('leaves a list of what to try in the empty panel, which ticks off and can be put away', async () => {
+    const m = await mount({ started: {} })
+    close = m.close
+    await until(() => m.exists('started'), Boolean)
+    expect(await m.text('started-searched-state')).toBe('Search for a file')
+    expect(await m.text('started-actions-state')).toBe('Open the actions menu')
+
+    await m.input.fill('budget')
+    await until(async () => m.calls.started?.searched, Boolean)
+    expect(m.calls.started?.filtered).toBeUndefined()
+    await m.input.fill('')
+    await until(() => m.exists('started'), Boolean)
+    expect(await m.text('started-searched-state')).toBe('Search for a file · done')
+
+    // The filter step runs a search with one, and the actions step opens the menu.
+    await until(() => m.text('started-filtered-note'), (s) => s.startsWith('Try'))
+    await m.app.getByTestId('started-filtered').click()
+    await until(async () => m.calls.started?.filtered, Boolean)
+    await m.input.fill('')
+    await until(() => m.exists('started'), Boolean)
+    await m.app.getByTestId('started-actions').click()
+    await until(async () => m.calls.started?.actions, Boolean)
+
+    await m.close()
+    const put = await mount({ started: {} })
+    close = put.close
+    await until(() => put.exists('started'), Boolean)
+    await put.app.getByTestId('started-hide').click()
+    await until(async () => !(await put.exists('started')), Boolean)
+    expect(put.calls.started?.hidden).toBe(true)
+    // The examples have the room again.
+    await until(() => put.exists('example-0'), Boolean)
+  })
+
   it('is not shown to an install that has folders, or once it was done', async () => {
     const withSources = await mount({ setup: FOLDERS })
     close = withSources.close
