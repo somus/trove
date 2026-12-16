@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.3.15
 
 - A message in the footer goes after a few seconds and the status comes back; it stayed until the next
   search. It carries a mark for what it is: done, a warning, or a failure.
