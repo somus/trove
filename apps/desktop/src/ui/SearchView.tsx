@@ -98,7 +98,7 @@ function useExamples(engine: Engine | null, source: string | undefined, context:
     const candidates: Example[] = [
       { query: 'pdfs', means: 'a kind of file' },
       { query: 'this week', means: 'when it changed' },
-      ...(source ? [{ query: `pictures in ${source}`, means: 'a kind, in one source' }] : []),
+      ...(source ? [{ query: `pictures in ${source}`, means: 'a kind, in one folder' }] : []),
       ...(context ? [{ query: `@${context} documents`, means: 'a kind, in a context' }] : []),
       { query: 'documents this year', means: 'a kind and a time' },
     ]
@@ -272,7 +272,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
           run: () => (chip.kind === 'kind' && i < snap.committed.length ? session.setKind(null) : session.removeChipAt(i)),
         })),
         ...(snap.weaker ? [{ label: `Show ${formatCount(snap.weaker)} weaker ${snap.weaker === 1 ? 'match' : 'matches'}`, run: () => session.toggleWeak() }] : []),
-        ...(snap.draft.includes('"') ? [{ label: 'Search the words without the quotes', run: () => session.input(snap.draft.replaceAll('"', '')) }] : []),
+        ...(snap.draft.includes('"') ? [{ label: 'Search without the quotes', run: () => session.input(snap.draft.replaceAll('"', '')) }] : []),
       ].slice(0, 9)
     : []
 
@@ -282,14 +282,14 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
     { id: 'action-reveal', label: `Show in ${FILE_MANAGER}`, keys: keys('↵'), disabled: !chosen, run: () => onAction('reveal', session.selectedHit()) },
     { id: 'action-copy', label: 'Copy Path', keys: keys('⇧', 'C'), disabled: !chosen, run: () => onAction('copy', session.selectedHit()) },
     ...(MAC ? [{ id: 'action-quicklook', label: 'Quick Look', keys: keys('Y'), disabled: !chosen, run: () => onAction('quickLook', session.selectedHit()) }] : []),
-    ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', label: snap.showWeak ? 'Hide Weaker Matches' : `Show ${formatCount(snap.weaker)} Weaker`, keys: keys('.'), separated: true, run: () => session.toggleWeak() }] : []),
+    ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', label: snap.showWeak ? 'Hide Weaker Matches' : `Show ${formatCount(snap.weaker)} Weaker Matches`, keys: keys('.'), separated: true, run: () => session.toggleWeak() }] : []),
     ...(grid
       ? [
           { id: 'action-larger', label: 'Larger Tiles', keys: keys('+'), disabled: columns <= TILES.fewest, separated: true, run: () => resize(-1) },
           { id: 'action-smaller', label: 'Smaller Tiles', keys: keys('−'), disabled: columns >= TILES.most, run: () => resize(1) },
         ]
       : []),
-    { id: 'action-sources', label: 'Sources and Settings', keys: keys(','), separated: true, run: onOpenSources },
+    { id: 'action-sources', label: 'Settings…', keys: keys(','), separated: true, run: onOpenSources },
   ]
   const moveMenu = (delta: number) => {
     let next = menu ?? 0
@@ -374,7 +374,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
 
   // One Clear for both lists: they are one history, the same that Settings clears.
   const clearRecent = (
-    <Tip t={t} label="Forget what you searched for and opened">
+    <Tip t={t} label="Clear recent searches and files">
       <div testId="recent-clear" role="button" aria-label="Clear recent searches and files" onClick={() => session.forget()} style={{ cursor: 'pointer', keyboardFocusDim: false, active: { opacity: 0.6 } }}>
         <text style={{ color: t.secondary, fontSize: TYPE.caption, fontWeight: 500, hover: { color: t.text } }}>Clear</text>
       </div>
@@ -474,8 +474,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
       <EmptyState
         t={t}
         testId="unreachable"
-        title={"Can't reach the Trove indexer"}
-        body="Trove keeps retrying. Searches start as soon as it answers."
+        title={"Trove isn't responding"}
+        body="Trove keeps trying to reconnect, and search comes back as soon as it does. If this stays, quit Trove and open it again."
       />
     )
   } else if (firstRun) {
@@ -484,8 +484,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
         t={t}
         testId="welcome"
         title="Welcome to Trove"
-        body={`Add a folder and Trove indexes it, so you can find any file by name or content.\nEverything stays on this ${MACHINE}.`}
-        action={{ label: 'Add a Folder…', onClick: onAddFolder }}
+        body={`Add a folder and Trove indexes it, so you can find any file by its name or by what's in it.\nYour files stay on this ${MACHINE}.`}
+        action={{ label: 'Add Folder…', onClick: onAddFolder }}
       />
     )
   } else if (idle && !hits.length) {
@@ -495,8 +495,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
       <EmptyState
         t={t}
         testId="idle"
-        title={status ? `Search ${formatCount(status.stats.items)} items in ${status.sources.length} ${status.sources.length === 1 ? 'source' : 'sources'}` : 'Search your files'}
-        body={status?.indexing.active ? 'Trove is still reading your folders. What it has read so far is found already.' : 'By name, by the words inside, or by what a file is about. Filters work as you type.'}
+        title={status?.stats.items ? `Search ${formatCount(status.stats.items)} ${status.stats.items === 1 ? 'file' : 'files'} in ${status.sources.length} ${status.sources.length === 1 ? 'folder' : 'folders'}` : 'Search your files'}
+        body={status?.indexing.active ? 'Trove is still indexing your folders. You can already search what it has indexed.' : 'Search by name, by the words inside, or by what a file is about. Filters apply as you type.'}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.small, marginTop: SPACE.medium }}>
           {examples.map((e, i) => (
@@ -522,7 +522,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
         t={t}
         testId="no-results"
         title="No results"
-        body={relaxations.length ? 'Nothing matches all of that. Widen the search:' : 'Try fewer or different words. Words in "quotes" must appear exactly as typed.'}
+        body={relaxations.length ? 'Nothing matches all of that. Try a wider search.' : 'Try fewer or different words. Words in "quotes" must appear exactly as typed.'}
       >
         {relaxations.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.small, marginTop: SPACE.medium, alignItems: 'stretch' }}>
@@ -622,7 +622,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, openAt, ico
         )}
         <div testId="hints" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, flexShrink: 0 }}>
           {chosen && <Hint t={t} keys={'↵'} label={openAt === null ? 'Open' : `Open at ${clock(openAt)}`} />}
-          {chosen && <Hint t={t} keys={keys('↵')} label="Reveal" />}
+          {chosen && <Hint t={t} keys={keys('↵')} label={`Show in ${FILE_MANAGER}`} />}
           <div style={{ flexShrink: 0 }}>
             <Hint t={t} testId="actions" keys={keys('K')} label="Actions" onClick={() => setMenu(menu === null ? firstEnabled : null)} />
             {menu !== null && (
@@ -662,8 +662,8 @@ export function resultCount(snap: SearchSnapshot, embedderReady: boolean): strin
   if (!snap.query.trim() || snap.phase === 'none') return ''
   const count = `${formatCount(snap.hits.length)}${snap.hits.length >= 200 ? '+' : ''} ${snap.hits.length === 1 ? 'result' : 'results'}`
   const weaker = snap.weaker ? ` · ${formatCount(snap.weaker)} weaker (${keys('.')})` : ''
-  const dropped = snap.dropped.length ? `Nothing for ${snap.dropped.join(', ')}, searched as words · ` : ''
-  const byWords = !embedderReady ? ' · by name and words, until search by meaning is ready' : snap.phase === 'hybrid' && snap.keywordOnly ? ' · by name and words only' : ''
+  const dropped = snap.dropped.length ? `No filter matched ${snap.dropped.join(', ')}, so it was searched as words · ` : ''
+  const byWords = !embedderReady ? ' · by name and words until the search model is ready' : snap.phase === 'hybrid' && snap.keywordOnly ? ' · by name and words only' : ''
   return `${dropped}${count}${weaker}${byWords}`
 }
 
@@ -677,7 +677,7 @@ export function resultMeta(snap: SearchSnapshot, embedderReady: boolean): string
   else semantic = snap.hybridPending ? 'semantic pending' : 'keyword only'
   const weaker = snap.weaker ? ` · ${formatCount(snap.weaker)} weaker (${keys('.')})` : ''
   // A filter that matched nothing was searched as words: say so, or the results pass for that period's.
-  const dropped = snap.dropped.length ? `Nothing for ${snap.dropped.join(', ')}, searched as words · ` : ''
+  const dropped = snap.dropped.length ? `No filter matched ${snap.dropped.join(', ')}, so it was searched as words · ` : ''
   return `${dropped}${count}${weaker} · ${snap.tookMs} ms · ${semantic}`
 }
 
@@ -908,7 +908,7 @@ function Preview({ t, hit, whole, thumbOf, icons, textOf }: {
     hit.loc?.page !== undefined ? `On page ${hit.loc.page}` : moment ? `At ${moment}` : passage ? (hit.snippet ? 'Matching text' : 'From the file') : null
   const kind = hit.ext && hit.ext.length <= 5 ? `${hit.ext.toUpperCase()} · ${KIND_NAME[hit.kind]}` : KIND_NAME[hit.kind]
   const where = !p.online
-    ? { text: `On ${p.volumeName}, which is not connected. Connect it to open this file.`, color: t.warn }
+    ? { text: `On ${p.volumeName}, which isn't connected. Connect it to open this file.`, color: t.warn }
     : p.device
       ? { text: `On ${p.device.name}. Opening it copies it to Downloads on this ${MACHINE}.`, color: t.secondary }
       : null

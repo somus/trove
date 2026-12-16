@@ -57,6 +57,13 @@ export type AppProps = {
   onPainted?: (summon: number) => void
 }
 
+/** What could not be done, in front of what the system said of it. */
+const FAILED_VERB: Record<FileAction, string> = {
+  open: 'open the file',
+  reveal: `show the file in ${FILE_MANAGER}`,
+  copy: 'copy the path',
+  quickLook: 'preview the file',
+}
 const OFFLINE_VERB: Record<FileAction, string> = {
   open: 'to open',
   reveal: `to show it in ${FILE_MANAGER}`,
@@ -118,10 +125,10 @@ export function App(props: AppProps) {
   // A release that is left to the user, and the starting of its install from the row that offers it.
   const found = conn.status?.update
   const [installing, setInstalling] = useState(false)
-  const fail = (e: unknown) => setNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
+  const fail = (e: unknown) => setNotice({ text: `Couldn't install the update: ${e instanceof Error ? e.message : String(e)}`, tone: 'error' })
   const installUpdate = () => {
     setInstalling(true)
-    setNotice({ text: 'Downloading the new version. Trove opens again when it is installed.', tone: 'info', working: true })
+    setNotice({ text: "Downloading the update. Trove reopens when it's installed.", tone: 'info', working: true })
     actions.update().catch((e) => {
       setInstalling(false)
       fail(e)
@@ -155,14 +162,14 @@ export function App(props: AppProps) {
   useEffect(() => {
     if (pauseToggle === lastToggle.current) return
     lastToggle.current = pauseToggle
-    setPaused(!paused).catch((e) => setNotice({ text: String(e.message ?? e), tone: 'error' }))
+    setPaused(!paused).catch((e) => setNotice({ text: `Couldn't ${paused ? 'resume' : 'pause'} indexing: ${String(e.message ?? e)}`, tone: 'error' }))
   }, [pauseToggle, paused, setPaused])
 
   const act = useCallback(
     (kind: FileAction, hit: SearchHit | null) => {
       if (!hit) return
       const p = hit.provenance
-      const fail = (e: unknown) => setNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
+      const fail = (e: unknown) => setNotice({ text: `Couldn't ${FAILED_VERB[kind]}: ${e instanceof Error ? e.message : String(e)}`, tone: 'error' })
       if (p.device) {
         // A file on another device is copied here first, into Downloads, and then opened like any other.
         const from = p.device
@@ -172,8 +179,8 @@ export function App(props: AppProps) {
         }
         setNotice({ text: `Copying from ${from.name}…`, tone: 'info', working: true })
         conn.engine.getRemoteFile({ device: from.id, itemId: hit.itemId }).then((got) => {
-          if (got.queued) return setNotice({ text: `${from.name} isn't connected. The file will be copied to Downloads when it is.`, tone: 'warn' })
-          setNotice({ text: 'Saved to Downloads', tone: 'info' })
+          if (got.queued) return setNotice({ text: `${from.name} isn't connected. Trove copies the file to Downloads when it is.`, tone: 'warn' })
+          setNotice({ text: 'Copied to Downloads', tone: 'info' })
           if (kind === 'quickLook') return actions.quickLook(got.path, hit.loc ?? undefined).catch(fail)
           onDismiss()
           return (kind === 'open' ? actions.open(got.path, hit.loc?.second) : actions.reveal(got.path)).catch(fail)
@@ -197,7 +204,7 @@ export function App(props: AppProps) {
           actions.reveal(path).catch(fail)
           break
         case 'copy':
-          actions.copy(path).then(() => setNotice({ text: 'Copied path', tone: 'info' }), fail)
+          actions.copy(path).then(() => setNotice({ text: 'Copied the path', tone: 'info' }), fail)
           break
         case 'quickLook':
           actions.quickLook(path, hit.loc ?? undefined).catch(fail)
@@ -209,9 +216,9 @@ export function App(props: AppProps) {
 
   const addFolder = useAddFolder(conn, chooseFolder, setNotice)
 
-  const searchNotice: Notice | null = snap.error ? { text: `Search failed: ${snap.error}`, tone: 'error' } : null
+  const searchNotice: Notice | null = snap.error ? { text: `Couldn't search: ${snap.error}`, tone: 'error' } : null
   const hotkeyTaken = props.hotkey && !props.hotkey.registered
-  const footer = footerOf(conn, notice ?? searchNotice ?? (hotkeyTaken ? { text: `${props.hotkey!.label} is taken by another app. Choose another shortcut in Settings.`, tone: 'warn' } : null))
+  const footer = footerOf(conn, notice ?? searchNotice ?? (hotkeyTaken ? { text: `${props.hotkey!.label} is used by another app. Choose another shortcut in Settings.`, tone: 'warn' } : null))
 
   return (
     <div

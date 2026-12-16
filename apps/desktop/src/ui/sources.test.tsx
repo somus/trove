@@ -168,7 +168,7 @@ describe('sources view', () => {
     expect(m.calls.browse).toEqual(['https://github.com/somus/trove/releases/tag/v0.2.0'])
     await click(m, 'update-install')
     await until(async () => m.calls.update, (n) => n === 1)
-    expect(await m.text('status')).toBe('Downloading the new version. Trove opens again when it is installed.')
+    expect(await m.text('status')).toBe("Downloading the update. Trove reopens when it's installed.")
   })
 
   it('says it is the latest after a check that finds nothing, and stops looking when told', async () => {
@@ -337,7 +337,7 @@ describe('sources view', () => {
       { at: 1_750_000_000, via: 'device', who: 'Server', act: 'text', what: 'a.txt', place: 'Pottery', n: 1212 },
     ]
     await until(() => m.exists('given-0'), Boolean)
-    expect(await m.text('given-0')).toBe('an-agent (MCP) searched for "kiln" · 3 results')
+    expect(await m.text('given-0')).toBe('an-agent (agent) searched for "kiln" · 3 results')
     expect(await m.text('given-1')).toBe('Server copied plan.pdf')
     expect(await m.text('given-2')).toBe('Server read the text of a.txt and 1,211 more')
     expect(await m.text('given-count')).toBe('Kept on this Mac only')
@@ -616,7 +616,7 @@ describe('first run', () => {
     const engine = new FakeEngine({ now: FIXED_NOW, empty: true, latency: { keyword: 0, hybrid: 0 } })
     const m = await setup({ engine, folder: '/Users/sam/Notes' })
     await until(() => m.exists('welcome'), Boolean)
-    expect(await m.text('status')).toBe('No sources yet')
+    expect(await m.text('status')).toBe('No folders yet')
     await m.app.getByTestId('empty-action').click()
     await until(async () => !(await m.exists('welcome')), Boolean)
     expect((await engine.status()).sources.map((s) => s.source.name)).toEqual(['Notes'])

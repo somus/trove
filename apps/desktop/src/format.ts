@@ -150,17 +150,17 @@ export function otherMatches(text: string, terms: string[], first: string, max =
 /** One line for the status strip, from the latest status event. */
 export function statusLine(status: EngineStatus): string {
   const s = status.stats
-  if (!status.sources.length) return 'No sources yet'
+  if (!status.sources.length) return 'No folders yet'
   // Nothing is read before the model is here: how far it has got says more than "paused".
   if (status.indexing.paused && status.indexing.why === 'embedder') {
     const { download, error } = status.embedder
-    const waits = `${formatCount(s.items - s.metaOnly - s.indexed)} files wait to be read`
-    if (error) return `The model cannot be downloaded and is tried again · ${waits}`
-    return download ? `Downloading the model · ${formatSize(download.received)} of ${formatSize(download.total)} · ${waits}` : `Starting the model · ${waits}`
+    const waits = `${formatCount(s.items - s.metaOnly - s.indexed)} files waiting`
+    if (error) return `Can't download the search model. Trove keeps trying · ${waits}`
+    return download ? `Downloading the search model · ${formatSize(download.received)} of ${formatSize(download.total)} · ${waits}` : `Starting the search model · ${waits}`
   }
   if (status.indexing.paused) return `Indexing paused · ${formatCount(s.indexed)} of ${formatCount(s.items - s.metaOnly)} files indexed`
   const busy = status.sources.find((x) => x.state === 'scanning' || x.state === 'indexing')
-  if (busy?.state === 'scanning') return `Scanning ${busy.source.name} · ${formatCount(busy.items)} found`
+  if (busy?.state === 'scanning') return `Finding files in ${busy.source.name} · ${formatCount(busy.items)} so far`
   if (busy) {
     const { etaSeconds: eta, etaLater, media, currentPath } = status.indexing
     // A recording or video takes minutes: where its reading has got, and of how long, shows it is moving. The name
@@ -171,17 +171,17 @@ export function statusLine(status: EngineStatus): string {
   }
   // What reads pictures, recordings and videos, or writes down what is said, is on its way: such files wait for it.
   const fetching = [status.pictures, status.audio, status.video, status.transcripts].find((m) => m?.state === 'downloading')
-  if (fetching) return fetching.error ? `A download failed and is tried again · ${formatCount(s.items)} items` : `Downloading what reads pictures, recordings and videos · ${formatSize(fetching.received ?? 0)} of ${formatSize(fetching.total ?? 0)}`
-  return `Up to date · ${formatCount(s.items)} items`
+  if (fetching) return fetching.error ? `A download failed. Trove keeps trying · ${formatCount(s.items)} files` : `Downloading the search model for pictures, recordings and videos · ${formatSize(fetching.received ?? 0)} of ${formatSize(fetching.total ?? 0)}`
+  return `Up to date · ${formatCount(s.items)} files`
 }
 
 export const SOURCE_STATE_LABEL: Record<SourceStatus['state'], string> = {
   idle: 'Up to date',
-  scanning: 'Scanning',
+  scanning: 'Finding files',
   indexing: 'Indexing',
   offline: 'Offline',
   paused: 'Paused',
-  error: 'Error',
+  error: 'Not indexed',
 }
 
 /** "~/Documents"-style display of a source root on its volume. */
@@ -195,7 +195,7 @@ const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '
 
 /** One entry of what was given out, as a sentence: "Server read the text of a.txt and 211 more". */
 export function givenLine(g: Given): string {
-  const who = g.via === 'mcp' ? `${g.who} (MCP)` : g.who
+  const who = g.via === 'mcp' ? `${g.who} (agent)` : g.who
   if (g.act === 'search') return `${who} searched for "${g.what}" · ${formatCount(g.n)} ${g.n === 1 ? 'result' : 'results'}`
   return `${who} ${g.act === 'file' ? 'copied' : 'read the text of'} ${g.what}${g.n > 1 ? ` and ${formatCount(g.n - 1)} more` : ''}`
 }

@@ -97,7 +97,7 @@ describe('what was given out', () => {
     const read = { at: 1_750_000_000, via: 'device', who: 'Server', act: 'text', what: 'a.txt', place: 'Pottery', n: 1 } as const
     expect(givenLine(read)).toBe('Server read the text of a.txt')
     expect(givenLine({ ...read, n: 2 })).toBe('Server read the text of a.txt and 1 more')
-    expect(givenLine({ ...read, via: 'mcp', who: 'an-agent', act: 'search', what: 'kiln', n: 1 })).toBe('an-agent (MCP) searched for "kiln" · 1 result')
+    expect(givenLine({ ...read, via: 'mcp', who: 'an-agent', act: 'search', what: 'kiln', n: 1 })).toBe('an-agent (agent) searched for "kiln" · 1 result')
     // The hour is the reader's own.
     expect(givenDetail(read)).toMatch(/^1[56] Jun 2025, \d\d:\d\d · Pottery$/)
     expect(givenDetail({ ...read, place: null })).toMatch(/^1[56] Jun 2025, \d\d:\d\d$/)
@@ -157,9 +157,9 @@ describe('the footer while a model is on its way', () => {
     const status = await engine.status()
     await engine.shutdown()
     const waiting = { ...status, indexing: { ...status.indexing, paused: true, why: 'embedder' as const }, stats: { ...status.stats, items: 500, metaOnly: 100, indexed: 150 } }
-    expect(statusLine({ ...waiting, embedder: { modelId: 'm', ready: false, download: { received: 124_000_000, total: 327_000_000 } } })).toBe('Downloading the model · 124 MB of 327 MB · 250 files wait to be read')
-    expect(statusLine({ ...waiting, embedder: { modelId: 'm', ready: false } })).toBe('Starting the model · 250 files wait to be read')
-    expect(statusLine({ ...waiting, embedder: { modelId: 'm', ready: false, error: 'offline' } })).toStartWith('The model cannot be downloaded')
+    expect(statusLine({ ...waiting, embedder: { modelId: 'm', ready: false, download: { received: 124_000_000, total: 327_000_000 } } })).toBe('Downloading the search model · 124 MB of 327 MB · 250 files waiting')
+    expect(statusLine({ ...waiting, embedder: { modelId: 'm', ready: false } })).toBe('Starting the search model · 250 files waiting')
+    expect(statusLine({ ...waiting, embedder: { modelId: 'm', ready: false, error: 'offline' } })).toStartWith("Can't download the search model")
     // Paused by the user is still said as that.
     expect(statusLine({ ...waiting, indexing: { ...waiting.indexing, why: 'user' } })).toStartWith('Indexing paused')
   })
@@ -169,7 +169,7 @@ describe('the footer while a model is on its way', () => {
     const status = await engine.status()
     await engine.shutdown()
     const idle = { ...status, sources: status.sources.map((x) => ({ ...x, state: 'idle' as const })) }
-    expect(statusLine({ ...idle, pictures: { state: 'downloading', received: 100_000_000, total: 555_000_000 } })).toBe('Downloading what reads pictures, recordings and videos · 100 MB of 555 MB')
+    expect(statusLine({ ...idle, pictures: { state: 'downloading', received: 100_000_000, total: 555_000_000 } })).toBe('Downloading the search model for pictures, recordings and videos · 100 MB of 555 MB')
   })
 
   it('says so when indexing is slowed because the machine is warm', async () => {
