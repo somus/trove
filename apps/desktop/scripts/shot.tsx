@@ -396,7 +396,7 @@ scenes.push({
   name: 'unreachable-dark',
   appearance: 'dark',
   run: async (m) => {
-    await until(() => m.text('status'), (s) => s.includes('Retrying'))
+    await until(() => m.text('status'), (s) => s.includes('Trying again'))
   },
 })
 

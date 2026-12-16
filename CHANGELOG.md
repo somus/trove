@@ -8,6 +8,10 @@ the index format and settings can change in any release.
 - On Windows, buttons, menu items and tabs are written as Windows writes them: "Add folder…", not
   "Add Folder…". macOS and Linux keep the capitals. On Linux the action that opens a file's folder reads
   "Show in File Manager".
+- The search panel is reworded to one set of words: folders and files (they were also sources and items),
+  indexing (also reading and scanning), "Show in Finder" in the footer (it was "Reveal"). A notice of
+  something that failed says what Trove was doing, and a panel that has lost its background service says to
+  quit and open Trove again if it stays.
 
 ## 0.3.16
 

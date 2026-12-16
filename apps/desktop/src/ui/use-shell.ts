@@ -24,7 +24,7 @@ export function useNotice(): [Notice | null, (notice: Notice | null) => void] {
 
 /** The left of the footer: that the daemon cannot be reached, or the message there is, or what the engine is doing. */
 export function footerOf(conn: Connection, notice: Notice | null): FooterInfo {
-  const shown: Notice | null = conn.engine || !conn.error ? notice : { text: `Can't reach the Trove indexer. Retrying in ${conn.retryInSec ?? 1} s.`, tone: 'warn' }
+  const shown: Notice | null = conn.engine || !conn.error ? notice : { text: `Trove isn't responding. Trying again in ${conn.retryInSec ?? 1} ${(conn.retryInSec ?? 1) === 1 ? 'second' : 'seconds'}.`, tone: 'warn' }
   if (shown) return { text: shown.text, tone: shown.tone, busy: shown.working ?? false }
   return { text: conn.status ? statusLine(conn.status) : conn.engine ? '' : 'Connecting', tone: 'status', busy: conn.status?.indexing.active ?? false }
 }
@@ -66,7 +66,7 @@ export function useAddFolder(conn: Connection, chooseFolder: () => Promise<strin
       setNotice({ text: `Added ${source.name}. Indexing starts now.`, tone: 'info' })
       await conn.refreshStatus()
     } catch (e) {
-      setNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' })
+      setNotice({ text: `Couldn't add the folder: ${e instanceof Error ? e.message : String(e)}`, tone: 'error' })
     }
   }, [conn.engine, conn.refreshStatus, chooseFolder, setNotice])
 }

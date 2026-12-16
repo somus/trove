@@ -145,7 +145,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     }, fail)
   const install = () => {
     setInstalling(true)
-    onNotice({ text: 'Downloading the new version. Trove opens again when it is installed.', tone: 'info', working: true })
+    onNotice({ text: "Downloading the update. Trove reopens when it's installed.", tone: 'info', working: true })
     actions.update().catch((e) => {
       setInstalling(false)
       fail(e)

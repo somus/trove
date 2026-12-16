@@ -699,9 +699,9 @@ describe('the actions menu', () => {
     expect(m.calls.open).toEqual([])
     expect(await m.exists('action-copy')).toBe(false)
     // The footer says so with a mark, and then gives the status its place back.
-    expect(await until(() => m.text('status'), (t) => t === 'Copied path')).toBe('Copied path')
+    expect(await until(() => m.text('status'), (t) => t === 'Copied the path')).toBe('Copied the path')
     expect(await m.exists('notice-info')).toBe(true)
-    await until(() => m.text('status'), (t) => t !== 'Copied path', 6000)
+    await until(() => m.text('status'), (t) => t !== 'Copied the path', 6000)
     expect(await m.exists('notice-info')).toBe(false)
 
     // By click too, and Escape closes it before it clears the query.
@@ -727,7 +727,7 @@ describe('a newer release', () => {
     expect(m.calls.browse).toEqual(['https://github.com/somus/trove/releases/tag/v0.2.0'])
     await m.app.getByTestId('update-banner-install').click()
     await until(async () => m.calls.update, (n) => n === 1)
-    expect(await m.text('status')).toBe('Downloading the new version. Trove opens again when it is installed.')
+    expect(await m.text('status')).toBe("Downloading the update. Trove reopens when it's installed.")
   })
 
   it('put off, is said in the footer only, and a click there opens Settings on it', async () => {
@@ -790,7 +790,7 @@ describe('connection', () => {
         return engine
       },
     })
-    await until(() => m.text('status'), (s) => s.startsWith("Can't reach the Trove indexer"))
+    await until(() => m.text('status'), (s) => s.startsWith("Trove isn't responding"))
     expect(await m.exists('unreachable')).toBe(true)
     await until(() => m.text('status'), (s) => s.startsWith('Indexing'))
     expect(attempts).toBe(3)
@@ -809,7 +809,7 @@ describe('connection', () => {
 
   it('says when the global shortcut could not be registered', async () => {
     const m = await setup({ hotkeyRegistered: false })
-    await until(() => m.text('status'), (s) => s.includes('taken'))
-    expect(await m.text('status')).toBe('\u2325 Space is taken by another app. Choose another shortcut in Settings.')
+    await until(() => m.text('status'), (s) => s.includes('used by another app'))
+    expect(await m.text('status')).toBe('\u2325 Space is used by another app. Choose another shortcut in Settings.')
   })
 })
