@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { AT_LOGIN, keys, MAC, MACHINE, mod } from '../platform'
+import { AT_LOGIN, keys, MAC, MACHINE, mod, SHORTCUT_ELSEWHERE } from '../platform'
 import type { KeyEvent } from '@gpuix/react'
 import type { Context, HistoryStatus, SourceStatus } from '@trove/core/types'
 import type { UpdateStatus } from '@trove/core/update'
@@ -473,8 +473,9 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
 
           <SectionTitle t={t} title="Shortcut" />
           <Card t={t}>
-            <SettingRow t={t} title={hotkey?.label ?? 'Not set'} detail="Shows and hides the search panel from any app.">
+            <SettingRow t={t} title={hotkey?.label ?? 'Not set'} detail={MAC ? 'Shows and hides the search panel from any app.' : SHORTCUT_ELSEWHERE.detail}>
               {hotkey && !hotkey.registered && <Badge t={t} tone="warn" label="Used by another app" />}
+              {!MAC && SHORTCUT_ELSEWHERE.command && <Button t={t} testId="copy-shortcut-command" label="Copy Command" onClick={() => actions.copy(SHORTCUT_ELSEWHERE.command!).then(() => onNotice({ text: 'Copied the command', tone: 'info' }), fail)} />}
               {onChangeHotkey && <Button t={t} testId="change-hotkey" label="Change" onClick={onChangeHotkey} />}
             </SettingRow>
           </Card>

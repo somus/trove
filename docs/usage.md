@@ -33,12 +33,15 @@ all of it for later: folders are added from the panel, and the rest is in Settin
    names the exclusions every folder has. Adding them starts the model download, and the button says so. A
    device that is to search your other devices joins their group here, with the invite copied on one
    of them.
-2. **What is read.** Documents are read with a model of about 330 MB, downloaded once. Pictures,
-   recordings, videos and writing down what is said are off and can be switched on here, each with the
-   size of its download ([settings.md](settings.md) has what each costs). The step shows how far the
-   downloads have got; search by name and by words works meanwhile.
+2. **What Trove looks for.** Documents are indexed with a search model of about 330 MB, downloaded once.
+   Pictures, recordings, videos and transcribing what is said are off and can be switched on here, each
+   with the size of its download ([settings.md](settings.md) has what each costs). A switch starts its
+   download right away. The step shows how far the downloads have got, and after them how far indexing
+   has; search by name and by words works meanwhile.
 3. **The shortcut.** On macOS the shortcut that shows the panel can be changed and tried, and the step
-   says when another app holds it. On Linux and Windows it says where the key is set.
+   says when another app holds it. On Windows it names the shortcut the installer set. On Linux it has a
+   Copy Command button for the command a keyboard shortcut should run. Skipping here keeps the start at
+   login choice the step shows.
 
 On macOS the system asks before Trove may read Documents, Desktop and Downloads. A folder it was told
 not to let Trove into is named on every step, with a button to the Files and Folders pane of System

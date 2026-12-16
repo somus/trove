@@ -21,8 +21,15 @@ export const MACHINE = MAC ? 'Mac' : 'computer'
 /** "Start Trove at login": the system's own words for it. */
 export const AT_LOGIN = MAC ? 'at login' : 'when you sign in'
 export const FILE_MANAGER = MAC ? 'Finder' : process.platform === 'win32' ? 'File Explorer' : 'File Manager'
-/** Where the key that opens the panel is set on Linux and Windows, said in place of the key: the system holds it, not Trove. */
-export const HOTKEY_ELSEWHERE = process.platform === 'win32' ? 'Ctrl+Shift+Space, set in the properties of the Trove shortcut in the Start menu' : 'Bind a key to "trove-app --toggle" in your keyboard settings'
+/**
+ * The shortcut on Windows and Linux, where the system holds it and not Trove. Windows has one from the installer, on
+ * the Start menu entry. On Linux there is none until the person binds a key to `command` in the desktop's settings:
+ * the one place the interface shows a command, as it is what has to be entered there.
+ */
+export const SHORTCUT_ELSEWHERE: { title: string; detail: string; command?: string } =
+  process.platform === 'win32'
+    ? { title: 'Ctrl+Shift+Space', detail: "Windows keeps this shortcut on the Trove entry in the Start menu. To change it, open that entry's properties." }
+    : { title: 'No shortcut yet', detail: 'In your keyboard settings, add a custom shortcut that runs the Trove command. Copy it from here.', command: `${process.execPath} --toggle` }
 /** The modifier of the panel's shortcuts: Command on a Mac, Control elsewhere. */
 export const mod = (event: KeyEvent): boolean => (MAC ? event.modifiers?.cmd : event.modifiers?.ctrl) ?? false
 /** A shortcut as the footer shows it: keys('⇧', 'C') is ⌘⇧C or Ctrl+Shift+C. */
