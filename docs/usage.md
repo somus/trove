@@ -49,8 +49,12 @@ On macOS the system asks before Trove may read Documents, Desktop and Downloads.
 not to let Trove into is named on every step, with a button to the Files and Folders pane of System
 Settings and one to try again.
 
-Setup is shown only while there are no folders, and not again once it was finished or skipped. It ends
-on the search panel, which offers a few searches to try.
+Setup is shown only while there are no folders, and not again once it was finished or skipped. Show
+Setup in Settings > General goes through it again; folders that are searched already show as added.
+
+After setup the empty panel has a short Get started list: index your folders, search for a file, narrow a
+search with a filter, open the actions menu. Each is ticked once done, and the list goes away when all
+four are, or when it is hidden. After that the empty panel offers a few searches to try.
 
 ## Updates
 

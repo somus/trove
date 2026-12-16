@@ -117,6 +117,15 @@ export function Keys({ t, keys }: { t: Theme; keys: string }) {
   )
 }
 
+/** Whether a step of a list is behind the user: a filled circle with a tick, or an empty one. */
+export function Tick({ t, done }: { t: Theme; done: boolean }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 16, height: 16, borderRadius: 8, flexShrink: 0, ...(done ? { backgroundColor: t.ok } : { borderWidth: 1.5, borderColor: t.tertiary }) }}>
+      {done && <svg source={CHECK_SVG} style={{ width: 10, height: 10, color: t.onAccent }} />}
+    </div>
+  )
+}
+
 /** Key hint for the footer: "↵ Open". A hint with `onClick` is also a button. */
 export function Hint({ t, keys, label, onClick, testId }: { t: Theme; keys: string; label: string; onClick?: () => void; testId?: string }) {
   return (

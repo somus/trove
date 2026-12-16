@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { homedir } from 'node:os'
-import { basename, relative, sep } from 'node:path'
+import { basename, join as joinPath, relative, sep } from 'node:path'
 import type { KeyEvent } from '@gpuix/react'
 import { NOT_ALLOWED, type MediaStatus, type SearchHit } from '@trove/core/types'
 
@@ -57,8 +57,8 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
   /** Whether Trove is to start at sign-in, asked on the last step and done as setup is finished. Null where this run cannot be. */
   const [atLogin, setAtLogin] = useState<boolean | null>(() => (actions.login.state() === null ? null : true))
   const [rows, setRows] = useState<Row[]>(() => folders.map((f) => ({ ...f, on: true, excluded: [] })))
-  /** The folders that are sources already, and the source of each: going back and on again does not add them twice. */
-  const [added, setAdded] = useState<Record<string, number>>({})
+  /** The folders added here, and the source of each: going back and on again does not add them twice. */
+  const [addedHere, setAdded] = useState<Record<string, number>>({})
   /** The device whose group this one joined here. */
   const [joined, setJoined] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -81,8 +81,10 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
     status?.transcripts?.state === 'downloading' ? status.transcripts : undefined,
   ].filter((d): d is MediaStatus | { received: number; total: number } => d !== undefined)
   /** A folder added here that cannot be read: on a Mac, one the system was told not to let Trove into. */
-  const refused = status?.sources.find((s) => Object.values(added).includes(s.source.id) && s.state === 'error' && s.lastError)
+  const refused = status?.sources.find((s) => Object.values(addedHere).includes(s.source.id) && s.state === 'error' && s.lastError)
   const hasSources = (status?.sources.length ?? 0) > 0
+  /** With those that were sources before setup opened: it can be gone through again, and offers the same folders. */
+  const added: Record<string, number> = { ...Object.fromEntries((status?.sources ?? []).flatMap((s) => (s.volume.mountPoint ? [[joinPath(s.volume.mountPoint, s.source.root), s.source.id]] : []))), ...addedHere }
   const items = status?.stats.items ?? 0
   const trying = step === 3
   const asked = query.trim()
@@ -147,10 +149,10 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
     if (!engine) return
     setBusy(true)
     setError(null)
-    const done = { ...added }
+    const done = { ...addedHere }
     const failed: string[] = []
     for (const row of rows) {
-      if (!row.on || row.path in done) continue
+      if (!row.on || row.path in added || row.path in done) continue
       try {
         done[row.path] = (await engine.addFolder({ path: row.path, ...(row.excluded.length ? { exclude: row.excluded.map((f) => `${f}/**`) } : {}) })).id
       } catch (e) {

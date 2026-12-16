@@ -70,8 +70,8 @@ function openSettings(pane?: string) {
 }
 
 const settings = loadSettings()
-/** Absent once setup was finished or skipped. */
-const setup = settings.setupDone ? undefined : { folders: usualFolders(), onDone: () => saveSettings({ setupDone: true }) }
+/** Absent once setup was finished or skipped, until it is asked for again in Settings. */
+const setup = settings.setupDone && !settings.setupAgain ? undefined : { folders: usualFolders(), again: settings.setupAgain ? 1 : 0, onDone: () => saveSettings({ setupDone: true, setupAgain: false }) }
 const appearance = systemAppearance()
 
 function Root() {
@@ -88,6 +88,8 @@ function Root() {
       tiles={settings.tiles}
       onTiles={(tiles) => saveSettings({ tiles })}
       setup={setup}
+      started={settings.started}
+      onStarted={(started) => saveSettings({ started })}
       hotkey={{ label: SHORTCUT_ELSEWHERE.title, registered: true }}
     />
   )

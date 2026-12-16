@@ -529,6 +529,13 @@ describe('sources view', () => {
     expect(await m.exists('sources-view')).toBe(true)
   })
 
+  it('asks for setup again from the General pane', async () => {
+    const m = await setup({ view: 'sources', pane: 'general' })
+    await until(() => m.exists('show-setup'), Boolean)
+    await m.app.getByTestId('show-setup').click()
+    await until(async () => m.calls.showSetup, (n) => n === 1)
+  })
+
   it('is worked by the keys alone: arrows through the panes, Tab to a control, Enter or Space to press it', async () => {
     const m = await setup({ view: 'sources' })
     await until(() => m.exists('source-1'), Boolean)

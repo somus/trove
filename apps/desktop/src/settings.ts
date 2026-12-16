@@ -15,8 +15,18 @@ export const HOTKEY_PRESETS: HotkeyPreset[] = [
   { key: 'k', modifiers: ['cmd', 'option'], label: '\u2325\u2318 K' },
 ]
 
-/** `setupDone`: first-run setup was finished or skipped, and is not shown again. `tiles`: how many stand on a line of the grid. `pane`: the pane of Settings that was open last. */
-type Settings = { hotkey: number; setupDone: boolean; tiles: number; pane?: string }
+/**
+ * What of the getting-started list in the empty panel is behind the user: a search run, a filter used, the actions
+ * opened, or the list put away. Absent on an install that was set up before there was such a list: it is not shown one.
+ */
+export type Started = { searched?: boolean; filtered?: boolean; actions?: boolean; hidden?: boolean }
+
+/**
+ * `setupDone`: first-run setup was finished or skipped, and is not shown again. `setupAgain`: it was asked for again
+ * in Settings, and the next panel opens on it. `tiles`: how many stand on a line of the grid. `pane`: the pane of
+ * Settings that was open last.
+ */
+type Settings = { hotkey: number; setupDone: boolean; setupAgain?: boolean; started?: Started; tiles: number; pane?: string }
 
 const file = () => join(trovePaths().dataDir, 'desktop.json')
 
@@ -25,7 +35,7 @@ export function loadSettings(): Settings {
     const parsed = JSON.parse(readFileSync(file(), 'utf8')) as Partial<Settings>
     const hotkey = Number(parsed.hotkey)
     const tiles = Number(parsed.tiles)
-    return { hotkey: hotkey >= 0 && hotkey < HOTKEY_PRESETS.length ? hotkey : 0, setupDone: parsed.setupDone === true, tiles: Number.isInteger(tiles) && tiles >= TILES.fewest && tiles <= TILES.most ? tiles : TILES.usual, ...(typeof parsed.pane === 'string' ? { pane: parsed.pane } : {}) }
+    return { hotkey: hotkey >= 0 && hotkey < HOTKEY_PRESETS.length ? hotkey : 0, setupDone: parsed.setupDone === true, tiles: Number.isInteger(tiles) && tiles >= TILES.fewest && tiles <= TILES.most ? tiles : TILES.usual, ...(typeof parsed.pane === 'string' ? { pane: parsed.pane } : {}), ...(parsed.setupAgain === true ? { setupAgain: true } : {}), ...(parsed.started && typeof parsed.started === 'object' ? { started: parsed.started } : {}) }
   } catch {
     return { hotkey: 0, setupDone: false, tiles: TILES.usual }
   }

@@ -23,6 +23,8 @@ type Props = {
   onNotice: (notice: Notice | null) => void
   hotkey: HotkeyInfo | null
   onChangeHotkey?: () => void
+  /** Shows first-run setup again. Absent where this window cannot reach a panel. */
+  onShowSetup?: () => void
   actions: Actions
   /** The pane shown first. Default: the sources. */
   pane?: Pane
@@ -65,11 +67,12 @@ const FINDABLE: Array<{ pane: Pane; title: string; words?: string }> = [
   { pane: 'devices', title: 'Shared activity', words: 'given out read copied agents mcp log' },
   { pane: 'general', title: `Start Trove ${AT_LOGIN}`, words: 'startup launch boot' },
   { pane: 'general', title: 'Shortcut', words: 'hotkey key summon' },
+  { pane: 'general', title: 'Setup', words: 'onboarding first run welcome start again' },
   { pane: 'general', title: 'History', words: 'learn opened recent searches clear' },
   { pane: 'general', title: 'Updates', words: 'release version install new' },
 ]
 
-export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, onNotice, hotkey, onChangeHotkey, actions, pane: firstPane = 'sources', onPane }: Props) {
+export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, onNotice, hotkey, onChangeHotkey, onShowSetup, actions, pane: firstPane = 'sources', onPane }: Props) {
   const [tab, setTabState] = useState<Pane>(firstPane)
   /** What is typed into the field above the panes. */
   const [find, setFind] = useState('')
@@ -537,6 +540,17 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               </SettingRow>
             )}
           </Card>
+
+          {onShowSetup && (
+            <>
+              <SectionTitle t={t} title="Setup" />
+              <Card t={t}>
+                <SettingRow t={t} title="Go through setup again" detail="Folders, what Trove looks for, the shortcut and a first search. Nothing changes until you change it there.">
+                  <Button t={t} testId="show-setup" label="Show Setup" onClick={onShowSetup} />
+                </SettingRow>
+              </Card>
+            </>
+          )}
         </virtual-list>
       </>
     )

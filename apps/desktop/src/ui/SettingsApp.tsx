@@ -23,6 +23,7 @@ export type SettingsAppProps = {
   chooseFolder: () => Promise<string | null>
   hotkey?: HotkeyInfo | null
   onChangeHotkey?: () => void
+  onShowSetup?: () => void
   /** The pane to show: the one that was open last, or the one that was asked for. */
   pane?: Pane
   /** Increments each time a pane is asked for from outside, so the same one can be asked for twice. */
@@ -59,6 +60,7 @@ export function SettingsApp(props: SettingsAppProps) {
         onNotice={setNotice}
         hotkey={props.hotkey ?? null}
         onChangeHotkey={props.onChangeHotkey}
+        onShowSetup={props.onShowSetup}
         pane={props.pane}
         onPane={props.onPane}
       />

@@ -26,6 +26,11 @@ the index format and settings can change in any release.
 - Setup has a fourth step, "Try a search". It searches what is indexed so far, offers searches that find
   something, lists the keys the panel uses, and "Start Searching" opens the panel on the same search.
   Joining your other devices moved there from the first step, marked optional.
+- After setup, the empty panel has a short "Get started" list: index your folders, search for a file, narrow
+  a search with a filter, open the actions menu. Each is ticked once done, the filter and actions ones can be
+  clicked to do them, and the list goes away when all four are done or when you hide it.
+- Settings > General has "Show Setup", which goes through setup again. Folders that are searched already
+  show as added.
 
 ## 0.3.16
 

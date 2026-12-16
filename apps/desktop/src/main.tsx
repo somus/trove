@@ -21,7 +21,7 @@ import { PanelWindow, type ScreenFrame } from './macos-window'
 import { HOTKEY_PRESETS, loadSettings, saveSettings } from './settings'
 import { MAC } from './platform'
 import type { Appearance } from './theme'
-import { CHANGE_HOTKEY, settingsCommand, settingsSocket, type ToSettings } from './settings-window'
+import { CHANGE_HOTKEY, SHOW_SETUP, settingsCommand, settingsSocket, type ToSettings } from './settings-window'
 import { tell } from './single'
 import { App, PANEL_HEIGHT, PANEL_WIDTH, type HotkeyInfo } from './ui/App'
 
@@ -31,7 +31,7 @@ const forcedTheme = process.env.TROVE_THEME as Appearance | undefined
 
 // ---------- state shared with React ----------
 
-type State = { summon: number; shown: boolean; appearance: Appearance; pauseToggle: number; hotkey: HotkeyInfo }
+type State = { summon: number; shown: boolean; appearance: Appearance; pauseToggle: number; hotkey: HotkeyInfo; setupAgain: number }
 const settings = loadSettings()
 let state: State = {
   summon: 0,
@@ -39,6 +39,7 @@ let state: State = {
   appearance: forcedTheme ?? 'dark',
   pauseToggle: 0,
   hotkey: { label: HOTKEY_PRESETS[settings.hotkey]!.label, registered: true },
+  setupAgain: 0,
 }
 const listeners = new Set<() => void>()
 function setState(patch: Partial<State>) {
@@ -177,7 +178,11 @@ function openSettings(pane?: string) {
   })
   void (async () => {
     const decoder = new TextDecoder()
-    for await (const chunk of opened.stdout) if (decoder.decode(chunk).includes(CHANGE_HOTKEY)) changeHotkey()
+    for await (const chunk of opened.stdout) {
+      const said = decoder.decode(chunk)
+      if (said.includes(CHANGE_HOTKEY)) changeHotkey()
+      if (said.includes(SHOW_SETUP)) showSetup()
+    }
   })()
 }
 
@@ -197,8 +202,14 @@ function changeHotkey() {
   helper.send({ cmd: 'setHotkey', key: preset.key, modifiers: preset.modifiers })
 }
 
-/** Absent once setup was finished or skipped. */
-const setup = settings.setupDone ? undefined : { folders: usualFolders(), onDone: () => saveSettings({ setupDone: true }) }
+/** Setup again, asked for in Settings: the panel comes up on it. */
+function showSetup() {
+  setState({ setupAgain: state.setupAgain + 1 })
+  show(lastScreen, wallMs())
+}
+
+const setupFolders = usualFolders()
+const setupDone = () => saveSettings({ setupDone: true })
 
 function quit() {
   stopQuickLook()
@@ -268,7 +279,9 @@ function Root() {
       onPausedChange={onPausedChange}
       hotkey={s.hotkey}
       onChangeHotkey={changeHotkey}
-      setup={setup}
+      setup={settings.setupDone && !s.setupAgain ? undefined : { folders: setupFolders, again: s.setupAgain, onDone: setupDone }}
+      started={settings.started}
+      onStarted={(started) => saveSettings({ started })}
       onPainted={onPainted}
     />
   )
