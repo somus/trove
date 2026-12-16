@@ -242,10 +242,11 @@ export function App(props: AppProps) {
           hotkey={props.hotkey ?? null}
           onChangeHotkey={props.onChangeHotkey}
           summon={summon}
-          onDone={() => {
+          onDone={(query) => {
             setSetupOpen(false)
             props.setup?.onDone()
-            session.refresh()
+            if (query) session.setQuery(query)
+            else session.refresh()
           }}
         />
       ) : (

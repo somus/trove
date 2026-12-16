@@ -135,6 +135,26 @@ scenes.push({
     await until(() => m.exists('setup-hotkey'), Boolean)
   },
 })
+for (const [name, asked] of [['setup-try-dark', ''], ['setup-try-found-light', 'report']] as const) {
+  scenes.push({
+    name,
+    appearance: name.endsWith('light') ? 'light' : 'dark',
+    setup: true,
+    engine: newInstall(),
+    run: async (m) => {
+      await until(() => m.exists('setup'), Boolean)
+      await m.app.getByTestId('setup-next').click()
+      await until(() => m.exists('setup-model'), Boolean)
+      await m.app.getByTestId('setup-next').click()
+      await until(() => m.exists('setup-hotkey'), Boolean)
+      await m.app.getByTestId('setup-next').click()
+      await until(() => m.exists('setup-example-0'), Boolean)
+      if (!asked) return
+      await m.app.getByTestId('setup-query').fill(asked)
+      await until(() => m.exists('setup-hit-0'), Boolean)
+    },
+  })
+}
 scenes.push({
   name: 'warming-up-dark',
   appearance: 'dark',

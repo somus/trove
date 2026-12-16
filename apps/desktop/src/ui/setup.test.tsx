@@ -23,10 +23,10 @@ async function setup(opts: Parameters<typeof mount>[0] = {}) {
 }
 
 const sources = async (m: Awaited<ReturnType<typeof mount>>) => (await m.engine.status()).sources.map((s) => s.source.name)
-const step = (m: Awaited<ReturnType<typeof mount>>, n: number) => until(() => m.text('setup-step'), (s) => s === `Step ${n} of 3`)
+const step = (m: Awaited<ReturnType<typeof mount>>, n: number) => until(() => m.text('setup-step'), (s) => s === `Step ${n} of 4`)
 
 describe('first-run setup', () => {
-  it('adds the folders left ticked, shows the model and the shortcut, and ends on a search', async () => {
+  it('adds the folders left ticked, shows the model and the shortcut, searches what is indexed, and ends on that search', async () => {
     const m = await setup()
     expect(await m.text('setup-next')).toBe('Add 3 Folders')
     await m.app.getByTestId('setup-pick-1').click()
@@ -45,9 +45,24 @@ describe('first-run setup', () => {
 
     expect(await m.exists('setup-login')).toBe(true)
     expect(m.calls.login).toBe(false)
+    await m.app.getByTestId('setup-next').click()
+    await step(m, 4)
+    expect(await m.text('setup-next')).toBe('Start Searching')
+    // Searches that find something now are offered, and one picked is asked of the index.
+    await until(() => m.exists('setup-example-0'), Boolean)
+    await m.app.getByTestId('setup-example-0').click()
+    await until(() => m.exists('setup-hit-0'), Boolean)
+    await m.app.getByTestId('setup-query').fill('zzqx')
+    await until(() => m.exists('setup-no-hits'), Boolean)
+    expect(await m.text('setup-no-hits')).toStartWith('Nothing found for "zzqx" yet.')
+    await m.app.getByTestId('setup-query').fill('report')
+    await until(() => m.exists('setup-hit-0'), Boolean)
+
     expect(m.calls.setupDone).toBe(0)
     await m.app.getByTestId('setup-next').click()
-    await until(() => m.exists('idle'), Boolean)
+    // The panel carries on with the search.
+    await until(() => m.exists('results'), Boolean)
+    expect(m.engine.calls.at(-1)!.query).toBe('report')
     expect(m.calls.setupDone).toBe(1)
     // Starting at sign-in is offered turned on, and is done as setup ends.
     expect(m.calls.login).toBe(true)
@@ -60,6 +75,8 @@ describe('first-run setup', () => {
       await step(m, n)
     }
     await m.app.getByTestId('setup-login').click()
+    await m.app.getByTestId('setup-next').click()
+    await step(m, 4)
     await m.app.getByTestId('setup-next').click()
     await until(async () => m.calls.setupDone, (n) => n === 1)
     expect(m.calls.login).toBe(false)
@@ -160,12 +177,22 @@ describe('first-run setup', () => {
     expect(documents.source.config.excludeGlobs).toEqual(['Archive/**'])
   })
 
-  it('joins the group of another device with the invite that was copied', async () => {
+  it('joins the group of another device on the last step, with the invite that was copied', async () => {
     const m = await setup()
+    for (const i of [0, 1, 2]) await m.app.getByTestId(`setup-pick-${i}`).click()
+    await until(() => m.text('setup-next'), (s) => s === 'Continue')
+    for (const n of [2, 3, 4]) {
+      await m.app.getByTestId('setup-next').click()
+      await step(m, n)
+    }
+    // With no folder and no group there is nothing to search, and the step says so.
+    expect(await m.text('setup-try-search')).toStartWith('There is nothing to search yet.')
+    expect(await m.exists('setup-query')).toBe(false)
     m.calls.clipboard = ' trove2.fake-invite\n'
     await m.app.getByTestId('setup-join').click()
     await until(() => m.text('setup-join-state'), (d) => d.includes("Studio Mac's group"))
     expect(await m.exists('setup-join')).toBe(false)
+    expect(await m.exists('setup-query')).toBe(true)
   })
 
   it('says which folder the system would not let it read, on every step, until it can', async () => {
