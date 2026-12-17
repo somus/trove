@@ -5,6 +5,8 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- The privacy document no longer says that nothing leaves the Mac, which was not so once device sharing
+  was on. It now has a table of what is protected and what is not, and SECURITY.md lists the known limits.
 - A device no longer joins your group with the invite alone. It shows six digits and waits; the device
   that made the invite shows the same digits and asks whether to allow it, in Settings > Devices, in the
   terminal that ran `trove peer invite`, or with the new `trove peer approve` and `trove peer decline`.
