@@ -51,6 +51,18 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 - A device that keeps text holds vectors only from devices on its own model: after a model change on one
   side, search by meaning of the other's files is off until both run the same build.
 - The parser process has no sandbox on Linux and Windows, as it has on macOS.
+- Releases are not signed: the checksums an update is checked against come from the same release. The
+  plan is to sign them with a key kept outside GitHub and pinned in the binary, and to publish build
+  provenance. macOS builds get a Developer ID signature and notarization, which also lets the device key
+  move into the Keychain.
+- The iroh binding predates fixes for several availability faults (see [SECURITY.md](../SECURITY.md)); it
+  is replaced when a fixed one is published, and relays older than protocol version 3 are then refused.
+- Every device of a group may search and copy alike. A device that may search and not copy, or that
+  cannot invite, is not there yet.
+- The relay and discovery servers are n0's public ones, which n0 offers for development and hobby use.
+  There is no setting for a relay of your own.
+- What a removed device or folder left in the index is deleted, not overwritten: its text may be
+  recovered from the database file until that space is used again.
 - A file is copied from one member even when a nearer one has it, and the iroh binding caps a copy near
   29 MB/s.
 - An invite made with relays off is about 590 characters.
