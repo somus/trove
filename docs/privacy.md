@@ -14,7 +14,9 @@ in the folders you share with them, and nothing else. See [What is and is not pr
   `HF_HUB_OFFLINE=1` set. The system's readers of pictures, PDF pages, sound and video, and ffmpeg,
   run under the same profile, which also lets them write the cache the system keeps for them. A reader
   taken over by a crafted file can therefore neither send what it reads nor change your files or the
-  app; it can still read them, which is its job. The parser is stopped if one file takes more than 60
+  app; it can still read them, which is its job. The profile of the parser and ffmpeg refuses whatever
+  it does not name, so they can ask nothing of the system's services either; the system's readers use
+  Apple's frameworks, which need those services, and run in a profile that refuses only what it names. The parser is stopped if one file takes more than 60
   seconds or 4 GB of memory. On Linux the parser and ffmpeg run in bubblewrap where it is installed and
   may be used: no network, no new socket, no other process in sight, and no writing outside temporary
   folders. Where it is not, `trove status` and Settings say that files are read without a sandbox. On

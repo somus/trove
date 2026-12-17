@@ -51,8 +51,8 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 - A device that keeps text holds vectors only from devices on its own model: after a model change on one
   side, search by meaning of the other's files is off until both run the same build.
 - The parser process has no sandbox on Windows, nor on Linux where bubblewrap is missing or may not make
-  namespaces. The macOS profile allows by default and denies what is named; one that denies by default would
-  be tighter.
+  namespaces. On macOS the system's readers of pictures, PDF pages, sound and video run in a
+  profile that allows what it does not name, as Apple's frameworks need services whose names change.
 - Releases are not signed: the checksums an update is checked against come from the same release. The
   plan is to sign them with a key kept outside GitHub and pinned in the binary, and to publish build
   provenance. macOS builds get a Developer ID signature and notarization, which also lets the device key
