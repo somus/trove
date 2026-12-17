@@ -279,6 +279,17 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('updated'), Boolean)
     },
   })
+  // The General pane on a disk that is not encrypted.
+  scenes.push({
+    name: `unencrypted-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      m.engine.setDiskEncrypted(false)
+      await m.app.getByTestId('tab-general').click()
+      await until(() => m.exists('disk-state'), Boolean)
+    },
+  })
   scenes.push({
     name: `update-settings-${appearance}`,
     appearance,

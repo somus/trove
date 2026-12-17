@@ -24,6 +24,8 @@ import type { ChunkLoc, Embedder, Engine, EngineEvent, EngineStatus, Item, Sourc
 import { MEDIA_KINDS, type MediaKind, backgroundEmbedder } from './embed/background.ts'
 import { provenanceOf } from './search/provenance.ts'
 import { createEngineSearch } from './engine-search.ts'
+import { diskEncrypted, excludeFromBackups } from './disk.ts'
+import { type SecretStore, systemStore } from './p2p/key.ts'
 import { createSharing } from './p2p/sharing.ts'
 
 export { VERSION } from './version.ts'
@@ -72,6 +74,10 @@ export interface EngineOptions {
   scoring?: Partial<Scoring>
   /** Tells the user something happened while they were not looking. Default: a macOS notification; nothing elsewhere. */
   notify?: (text: string) => void
+  /** The system's store of secrets, for the device's key. Default: the system's in an installed build, none otherwise. */
+  secrets?: SecretStore | null
+  /** Whether the disk of the data folder is encrypted. Default: asked of the system. */
+  diskEncrypted?: () => Promise<boolean | null>
   /** Test seam: the latest release. Given one, the daemon checks as a build does; a source checkout does not. */
   release?: () => Promise<Release>
   /**
@@ -109,6 +115,11 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   const timeZone = opts.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
 
   const store = openStore(paths.dbFile)
+  // What protects the index on a machine that is off is the disk's encryption, so its state is in the status. What
+  // can be made again stays out of Time Machine: a backup of it is a second copy of the names and text of the files.
+  let diskIsEncrypted: boolean | null = null
+  void (opts.diskEncrypted ?? (() => diskEncrypted(paths.dataDir)))().then((is) => (diskIsEncrypted = is), () => {})
+  void excludeFromBackups([paths.dbFile, `${paths.dbFile}-wal`, `${paths.dbFile}-shm`, paths.modelsDir, paths.logFile, join(paths.dataDir, 'update.log'), join(paths.dataDir, 'thumbs'), join(paths.dataDir, 'transfers')])
   const listeners = new Set<(e: EngineEvent) => void>()
   let closing: Promise<void> | null = null
   const emit = (e: EngineEvent) => {
@@ -373,6 +384,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       embedder: { modelId: embedder.modelId, ready: ix.pauseReason !== 'embedder' && (managed ? managed.ready() : true), ...((managed ?? keeperModel)?.error() ? { error: (managed ?? keeperModel)!.error()! } : {}), ...((managed ?? keeperModel)?.download() ? { download: (managed ?? keeperModel)!.download()! } : {}) },
       ...(managed ? { pictures: managed.media('pictures'), audio: managed.media('audio'), video: managed.media('video'), transcripts: managed.media('transcripts') } : {}),
       version: VERSION,
+      ...(diskIsEncrypted === null ? {} : { diskEncrypted: diskIsEncrypted }),
       ...(update.latest ? { update: { ...update.latest, ...(installsItself() ? { auto: true as const } : {}), ...(updateLater === update.latest.version ? { later: true as const } : {}) } } : {}),
       ...(updated ? { updated } : {}),
     }
@@ -466,6 +478,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     dataDir: paths.dataDir,
     log,
     notify,
+    secrets: opts.secrets === undefined ? systemStore() : opts.secrets,
     now,
     embedder,
     queryModel,

@@ -20,6 +20,8 @@ export const caps = (label: string): string => (process.platform === 'win32' ? s
 export const MACHINE = MAC ? 'Mac' : 'computer'
 /** "Start Trove at login": the system's own words for it. */
 export const AT_LOGIN = MAC ? 'at login' : 'when you sign in'
+/** What encrypts the disk, in the system's own name for it. */
+export const DISK_ENCRYPTION = MAC ? 'FileVault' : process.platform === 'win32' ? 'BitLocker' : 'disk encryption'
 export const FILE_MANAGER = MAC ? 'Finder' : process.platform === 'win32' ? 'File Explorer' : 'File Manager'
 /**
  * The shortcut on Windows and Linux, where the system holds it and not Trove. Windows has one from the installer, on

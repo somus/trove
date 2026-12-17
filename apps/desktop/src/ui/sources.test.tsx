@@ -580,6 +580,18 @@ describe('sources view', () => {
     expect(await m.exists('sources-view')).toBe(true)
   })
 
+  it('says in the General pane when the disk is not encrypted, and nothing when it is or is not known', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-general')
+    await until(() => m.exists('show-setup'), Boolean)
+    expect(await m.exists('disk-state')).toBe(false)
+    m.engine.setDiskEncrypted(false)
+    expect(await until(() => m.exists('disk-state'), Boolean)).toBe(true)
+    expect(await m.text('disk-state')).toBe("This disk isn't encrypted")
+    m.engine.setDiskEncrypted(undefined)
+    await until(() => m.exists('disk-state'), (there) => !there)
+  })
+
   it('asks for setup again from the General pane', async () => {
     const m = await setup({ view: 'sources', pane: 'general' })
     await until(() => m.exists('show-setup'), Boolean)

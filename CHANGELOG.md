@@ -25,6 +25,16 @@ the index format and settings can change in any release.
   from it once the disk is down to 1 GB free.
 - The page opened by "What's New" is taken from GitHub's answer only when it is a page of Trove's
   repository.
+- The device's key moves from its file into the system's store of secrets where that can be used without
+  asking you anything: Credential Manager on Windows, the Secret Service on a Linux desktop, and the
+  Keychain on a Mac once Trove's builds are signed with a Developer ID. On a server with no such store it
+  stays in `p2p.key`, readable by your user only.
+- Trove says when the disk its index is on is not encrypted: a row in Settings > General and a line in
+  `trove status`. The index is not encrypted by Trove itself; FileVault, BitLocker or LUKS is what
+  protects it on a machine that is off or lost.
+- On macOS the index, the models, the thumbnails, partly copied files and the log are kept out of Time
+  Machine backups. They can be made again, and a backup of them is a second copy of the names and text of
+  your files. The settings, with your folders and your group, are still backed up.
 - A file copied from another device is saved under the name this device listed it by, not the name the
   other device sends with it, and is marked as having come from elsewhere, so macOS and Windows check it
   before running it. A file of a kind that runs when opened (a script, a shortcut, an installer), or one
