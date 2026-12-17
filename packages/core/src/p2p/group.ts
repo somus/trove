@@ -80,6 +80,16 @@ const recoveryMessage = (group: string, r: Omit<Recovery, 'sig'>) => message('re
 // An info is not tied to a group: it says where a device is, not what it may do.
 const infoMessage = (i: Omit<Info, 'sig'>) => message('info', '', [i.id, i.name, i.ticket, i.addrs, i.at])
 
+/**
+ * A device's name as it may be shown or logged. The name is the device's own word: control characters, which
+ * would start a line of their own in the log, and the marks that turn text around are taken out.
+ */
+export const cleanName = (name: string): string =>
+  name
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '')
+    .trim()
+    .slice(0, MAX_NAME) || 'Unnamed device'
+
 export function createGroup(signer: Signer): Group {
   return { id: signer.id, adds: [], removals: [], infos: [] }
 }
@@ -94,10 +104,35 @@ export function signAdd(signer: Signer, group: Group, id: string): Add {
   return { ...body, sig: signer.sign(addMessage(group.id, body)) }
 }
 
-export function signRemoval(signer: Signer, group: Group, id: string): Removal {
-  const body = { id, by: signer.id, known: members(group).filter((m) => m !== id) }
+/** `without` are devices going out with `id`: the signer does not vouch for them. */
+export function signRemoval(signer: Signer, group: Group, id: string, without: string[] = []): Removal {
+  const body = { id, by: signer.id, known: members(group).filter((m) => m !== id && !without.includes(m)) }
   return { ...body, sig: signer.sign(removalMessage(group.id, body)) }
 }
+
+/**
+ * The members that are in the group only on the word of `id`: those it added, and those they added in turn. A
+ * device that was stolen may have let these in, so whoever removes it is asked about them. `self` is the device
+ * that asks: what it let in itself, its user approved.
+ */
+export function addedBy(group: Group, id: string, self?: string): string[] {
+  const now = members(group)
+  const out = new Set([id])
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const m of now) {
+      const by = group.adds.filter((a) => a.id === m).map((a) => a.by)
+      if (out.has(m) || m === group.id || m === self || !by.length || !by.every((b) => out.has(b))) continue
+      out.add(m)
+      grew = true
+    }
+  }
+  out.delete(id)
+  return [...out]
+}
+
+/** The member that let `id` in, if a record says so. */
+export const adderOf = (group: Group, id: string): string | null => group.adds.find((a) => a.id === id)?.by ?? null
 
 /** Turns the recovery code on. `signer` must be the founder; `key` is the public key made from the code. */
 export function signRecovery(signer: Signer, group: Group, key: string): Recovery {

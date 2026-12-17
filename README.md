@@ -39,9 +39,9 @@ What works today:
 - **Hybrid ranking.** Keyword matches (SQLite FTS5), semantic matches (EmbeddingGemma through
   llama.cpp) and file name matches, combined. Tested on queries in English, Hindi and ten other scripts.
 - **Filters in the query.** Dates, kinds of file, sources and paths, in plain words.
-- **Your devices as one index.** Devices join a group with an invite and answer each other's searches
-  directly, end-to-end encrypted, from the folders each one shares. A device that is away still shows by
-  file name, and an always-on device can keep the others' text.
+- **Your devices as one index.** Devices join a group with an invite that one of yours approves, and
+  answer each other's searches directly, end-to-end encrypted, from the folders each one shares. A device
+  that is away still shows by file name, and an always-on device can keep the others' text.
 - **Agents.** An MCP server lets a coding or personal agent search the index, off by default and
   limited to the sources you allow.
 

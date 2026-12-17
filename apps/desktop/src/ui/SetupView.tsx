@@ -61,6 +61,8 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
   const [addedHere, setAdded] = useState<Record<string, number>>({})
   /** The device whose group this one joined here. */
   const [joined, setJoined] = useState<string | null>(null)
+  /** The device this one waits to be allowed by, and the digits both show. */
+  const [joining, setJoining] = useState<{ name: string; code: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** How often the panel had been shown when the shortcut step opened. */
@@ -137,11 +139,24 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
   const join = async () => {
     if (!engine) return
     setError(null)
+    let waiting = true
     try {
-      setJoined((await engine.peerJoin({ invite: (await actions.paste()).trim() })).name)
+      const asked = engine.peerJoin({ invite: (await actions.paste()).trim() })
+      // The other device's user has to allow it. The digits to compare are in the status meanwhile.
+      void (async () => {
+        while (waiting) {
+          await new Promise((done) => setTimeout(done, 300))
+          const now = await engine.p2pStatus().catch(() => null)
+          if (waiting) setJoining(now?.joining ?? null)
+        }
+      })()
+      setJoined((await asked).name)
       await refreshStatus()
     } catch (e) {
-      setError(message(e))
+      if (!/stopped waiting/.test(String(e))) setError(message(e))
+    } finally {
+      waiting = false
+      setJoining(null)
     }
   }
 
@@ -356,8 +371,8 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
         <Hint t={t} keys="Esc" label="Hide Trove" />
       </div>,
       <Card t={t}>
-        <SettingRow t={t} title="Your other devices" detail={joined ? `This ${MACHINE} can search ${joined}'s group.` : 'Optional. To search their files from here, copy an invite on one of them, then paste it here.'} detailTestId="setup-join-state">
-          {joined ? <StatusDot t={t} tone="ok" label="Joined" /> : <Button t={t} testId="setup-join" label="Paste Invite" onClick={() => void join()} />}
+        <SettingRow t={t} title="Your other devices" detail={joined ? `This ${MACHINE} can search ${joined}'s group.` : joining ? `Waiting for ${joining.name}. Allow this ${MACHINE} there if it shows ${joining.code}.` : 'Optional. To search their files from here, copy an invite on one of them, then paste it here.'} detailTestId="setup-join-state">
+          {joined ? <StatusDot t={t} tone="ok" label="Joined" /> : joining ? <Button t={t} testId="setup-join-cancel" label="Cancel" onClick={() => void engine?.peerJoinCancel()} /> : <Button t={t} testId="setup-join" label="Paste Invite" onClick={() => void join()} />}
         </SettingRow>
       </Card>,
       ...(error ? [sentence(error, { color: t.danger, testId: 'setup-error' })] : []),

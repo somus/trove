@@ -15,7 +15,7 @@ import type { P2pStatus, Peer } from '../types.ts'
 import { newerThan } from '../update.ts'
 import { VERSION } from '../version.ts'
 import { type FileHeader, receiveFile, resumePoint, sendError, sendFile } from './transfer.ts'
-import { type Group, type Signer, checkInfo, createGroup, isRemoved, members, merge, signAdd, signInfo, signRecovery, signRemoval } from './group.ts'
+import { type Group, type Signer, addedBy, adderOf, checkInfo, cleanName, createGroup, isRemoved, members, merge, signAdd, signInfo, signRecovery, signRemoval } from './group.ts'
 
 const ALPN = [...Buffer.from('trove/1')]
 const MAX_REQUEST_BYTES = 64 * 1024
@@ -37,6 +37,17 @@ const MAX_PEER_REQUESTS = 4
 /** Connections from outside the group held at once, and how long each has to join or show it is a member. */
 const MAX_STRANGERS = 4
 const PAIR_WINDOW_MS = 15_000
+/** How often a device waiting to be let in asks again. */
+const JOIN_POLL_MS = 1000
+
+/**
+ * The six digits both devices show while one waits to be let in. They come from the invite and the two devices'
+ * keys, so a device that got hold of the invite shows other digits than the one the user is holding.
+ */
+export function joinCode(token: string, inviter: string, joiner: string): string {
+  const n = createHash('sha256').update(`trove-join/1\n${token.toLowerCase()}\n${inviter}\n${joiner}`).digest().readUInt32BE() % 1_000_000
+  return String(n).padStart(6, '0').replace(/(...)(...)/, '$1 $2')
+}
 
 export interface P2pOptions {
   dataDir: string
@@ -55,6 +66,8 @@ export interface P2pOptions {
   handle(method: string, params: unknown, peer: Peer): Promise<unknown>
   /** A member has just connected. */
   connected(peer: Peer): void
+  /** Something the user should hear of though they are not looking: a device asks to join, one joined, one is gone. */
+  notice(text: string): void
   /** The file a member asked for, if it may have it. */
   file(params: unknown, peer: Peer): Promise<{ path: string; name: string; sent(): void }>
   /** The version this device tells the others. null tells none, as releases up to 0.3.10 do. */
@@ -72,8 +85,19 @@ export interface P2pNode {
   announce(): Promise<void>
   /** A one-time invite into this device's group, which is created if there is none. */
   invite(): Promise<{ invite: string; expiresAt: number }>
-  /** Joins the group of the device that issued `invite`, and returns that device. */
-  join(invite: string): Promise<Peer>
+  /**
+   * Asks to join the group of the device that issued `invite`. Returns once that device has the request: its
+   * name, the digits both show, and `joined`, which settles when the user there has let this device in or not.
+   */
+  join(invite: string): Promise<{ name: string; code: string; joined: Promise<Peer> }>
+  /** The device this one is waiting to be allowed by. */
+  joining(): { name: string; code: string } | null
+  /** Stops waiting to be let in. */
+  cancelJoin(): void
+  /** The device that asks to join with the open invite, until it is answered. */
+  asking(): { id: string; name: string; code: string; expiresAt: number } | null
+  /** Lets the asking device in, or turns it away, which ends the invite. */
+  answer(id: string, approve: boolean): void
   /**
    * Sends one request to every connected member, or to those in `only`. Those that are offline, slow or failing
    * are left out. `params` may be a function, for a request that differs by member.
@@ -83,12 +107,14 @@ export interface P2pNode {
   call(peerId: string, method: string, params: unknown, timeoutMs: number): Promise<unknown>
   /** Fetches a member's file into `part`, continuing from what `part` already holds. */
   download(peerId: string, params: object, part: string, progress?: (received: number, size: number) => void, maxSize?: number): Promise<FileHeader>
-  peers(): Array<Omit<P2pStatus['peers'][number], 'files' | 'sources'>>
+  peers(): Array<Omit<P2pStatus['peers'][number], 'files' | 'sources' | 'added'>>
   /**
    * Takes a device out of the group for every member. With this device's own id, leaves the group. In a group
-   * with a recovery code, taking another device out needs the code.
+   * with a recovery code, taking another device out needs the code. `withAdded` takes out the devices it let in too.
    */
-  remove(id: string, code?: string): Promise<void>
+  remove(id: string, code?: string, withAdded?: boolean): Promise<void>
+  /** The members that are in the group only because `id` let them in. */
+  addedBy(id: string): string[]
   /** Turns the recovery code on, on the device that created the group, and returns the code. It is kept nowhere. */
   recovery(): Promise<string>
   close(): Promise<void>
@@ -189,9 +215,16 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
   const conns = new Map<string, Connection>()
   const lastDial = new Map<string, number>()
   const busy = new Map<string, number>()
-  let pending: { token: Buffer; expiresAt: number } | null = null
+  let pending: { token: Buffer; expiresAt: number; asker?: { id: string; name: string; approved: boolean } } | null = null
+  /** The device last turned away, so that it is told so and not that its invite ran out. */
+  let declined: string | null = null
+  let joining: { name: string; code: string; cancelled: boolean } | null = null
+  /** Set while this device's own user takes a device out, which they need not be told of. */
+  let removing = false
   let closed = false
   let strangers = 0
+  /** The connection the device that asks to join waits on. */
+  let askerConn: Connection | null = null
 
   /** The watch on the paths of each connection held. */
   const watches = new Map<Connection, { stop(): Promise<void> }>()
@@ -234,7 +267,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
           .filter((m) => m !== id)
           .map((m) => {
             const info = group.infos.find((i) => i.id === m)
-            return { id: m, name: info?.name ?? 'Unnamed device', ticket: info?.ticket ?? '', addrs: info?.addrs ?? [] }
+            return { id: m, name: cleanName(info?.name ?? ''), ticket: info?.ticket ?? '', addrs: info?.addrs ?? [] }
           })
   }
   readPeers()
@@ -250,9 +283,20 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
     const out = !members(next).includes(id)
     if (out) opts.log('p2p: this device is no longer in its group')
     else if (current) {
-      const nameIn = (group: Group, member: string) => group.infos.find((i) => i.id === member)?.name ?? member.slice(0, 10)
-      for (const m of members(next)) if (!members(current).includes(m)) opts.log(`p2p: ${nameIn(next, m)} joined the group`)
-      for (const m of members(current)) if (!members(next).includes(m)) opts.log(`p2p: ${nameIn(current, m)} is no longer in the group`)
+      const nameIn = (group: Group, member: string) => (member === id ? opts.name : cleanName(group.infos.find((i) => i.id === member)?.name ?? member.slice(0, 10)))
+      // Every device says who came and went, except the one whose user did it.
+      for (const m of members(next)) {
+        if (members(current).includes(m)) continue
+        const by = adderOf(next, m)
+        opts.log(`p2p: ${nameIn(next, m)} joined the group${by ? `, allowed by ${nameIn(next, by)}` : ''}`)
+        if (by !== id) opts.notice(`${nameIn(next, m)} joined your devices${by ? `, allowed by ${nameIn(next, by)}` : ''}.`)
+      }
+      for (const m of members(current)) {
+        if (members(next).includes(m)) continue
+        const by = next.removals.find((r) => r.id === m && !current.removals.some((c) => c.id === r.id && c.by === r.by))?.by
+        opts.log(`p2p: ${nameIn(current, m)} is no longer in the group`)
+        if (by !== id && !removing) opts.notice(by === m ? `${nameIn(current, m)} left your devices.` : `${nameIn(current, m)} was removed from your devices.`)
+      }
       if (!current.recovery && next.recovery) opts.log('p2p: the group has a recovery code now')
     } else opts.log(members(next).length === 1 ? 'p2p: this device started a group' : `p2p: this device joined a group of ${members(next).length}`)
     opts.setGroup(out ? null : next)
@@ -315,6 +359,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       const p = params as { token?: unknown; info?: unknown; version?: unknown }
       const token = typeof p?.token === 'string' ? Buffer.from(p.token, 'hex') : null
       const group = opts.group()
+      if (declined === remote) throw new Error('the other device did not allow this one')
       if (!group || !inviteOpen() || !token || token.length !== pending!.token.length || !timingSafeEqual(token, pending!.token)) {
         opts.log('p2p: a device asked to join with an invite that is not valid or has expired')
         throw new Error('invite is not valid or has expired')
@@ -324,6 +369,20 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       if (!info || info.id !== remote || iroh.EndpointTicket.fromString(info.ticket).endpointAddr().id().toString() !== remote) {
         throw new Error('join: the device did not say who it is')
       }
+      // The invite is the first device's that shows it: whoever else has it is told so, and the user sees on the
+      // device they hold that something is wrong. Nothing is signed until the user here says yes.
+      const asked = pending!.asker !== undefined
+      const ask = (pending!.asker ??= { id: remote, name: cleanName(info.name), approved: false })
+      if (ask.id !== remote) {
+        opts.log('p2p: a second device asked to join with an invite that another had used')
+        throw new Error('that invite was used by another device')
+      }
+      if (!asked) {
+        const code = joinCode(pending!.token.toString('hex'), id, remote)
+        opts.log(`p2p: ${ask.name} asks to join, showing ${code}`)
+        opts.notice(`${ask.name} asks to join your devices. Allow it in Trove's settings if it shows ${code}.`)
+      }
+      if (!ask.approved) return { waiting: true, name: opts.name }
       const next = merge(group, records({ adds: [signAdd(signer, group, remote)], infos: [info] }, group), signer)
       if (!members(next).includes(remote)) throw new Error('that device was removed from this group')
       pending = null
@@ -474,14 +533,25 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
           if (!group || strangers >= MAX_STRANGERS) return conn.close(0n, [])
           strangers++
           let counted = true
+          let waited = false
           const release = () => {
             if (counted) strangers--
             counted = false
           }
-          setTimeout(() => {
+          // A device that waits to be let in stays connected for as long as its invite is good.
+          const window = () => {
             release()
-            if (!findPeer(remote)) conn.close(0n, [])
-          }, PAIR_WINDOW_MS).unref?.()
+            if (findPeer(remote)) return
+            // Only its newest connection: it cannot hold many open by asking again and again.
+            if (pending?.asker?.id === remote && inviteOpen() && (askerConn === conn || !waited)) {
+              if (askerConn !== conn) askerConn?.close(0n, [])
+              askerConn = conn
+              waited = true
+              return void setTimeout(window, PAIR_WINDOW_MS).unref?.()
+            }
+            conn.close(0n, [])
+          }
+          setTimeout(window, PAIR_WINDOW_MS).unref?.()
           try {
             return await serve(conn)
           } finally {
@@ -508,6 +578,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
         apply(merge(group, records({ infos: [await ownInfo()] }, group), signer))
       }
       pending = { token: randomBytes(16), expiresAt: Date.now() + INVITE_TTL_MS }
+      declined = null
       const expiresAt = Math.floor(pending.expiresAt / 1000)
       opts.log(`p2p: an invite was made, good for ${INVITE_TTL_MS / 60_000} minutes`)
       const ticket = await ownTicket()
@@ -548,26 +619,71 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       if (invite.startsWith(SHORT_INVITE_PREFIX) && !opts.relay) throw new Error('that invite finds the other device through the relays, which are off on this one')
       const conn = await timeout(endpoint.connect(addr, ALPN), DIAL_TIMEOUT_MS, 'connecting to the other device')
       const remote = conn.remoteId().toString()
+      type Answer = { group?: unknown; version?: unknown; waiting?: unknown; name?: unknown } | null
+      const failed = (err: unknown) => {
+        conn.close(0n, [])
+        // A device with no invite open hangs up on strangers.
+        return /Closed/.test((err as Error).message) ? new Error('invite is not valid or has expired') : (err as Error)
+      }
+      const info = await ownInfo()
+      const send = async () => (await timeout(request(conn, 'join', { token: parsed.s, info, ...ownVersion() }), GROUP_TIMEOUT_MS, 'joining')) as Answer
+      let res: Answer
       try {
         if (remote === id) throw new Error('that invite is from this device')
         void serve(conn)
-        const res = (await timeout(request(conn, 'join', { token: parsed.s, info: await ownInfo(), ...ownVersion() }), GROUP_TIMEOUT_MS, 'joining')) as { group?: unknown; version?: unknown } | null
-        // The invite names the group; what the other device sends must lead from its founder to both of us.
-        const group = merge({ id: parsed.g, adds: [], removals: [], infos: [] }, res?.group, signer)
-        const now = members(group)
-        if (!now.includes(id) || !now.includes(remote)) throw new Error('the other device did not add this one to its group')
-        const old = conns.get(remote)
-        hold(remote, conn)
-        if (old && old !== conn) old.close(0n, [])
-        opts.versions.set(remote, sentVersion(res?.version))
-        apply(group)
-        return findPeer(remote)!
+        res = await send()
       } catch (err) {
-        conn.close(0n, [])
-        // A device with no invite open hangs up on strangers.
-        if (/Closed/.test((err as Error).message)) throw new Error('invite is not valid or has expired')
-        throw err
+        throw failed(err)
       }
+      const state = { name: typeof res?.name === 'string' ? cleanName(res.name) : 'the other device', code: joinCode(parsed.s, remote, id), cancelled: false }
+      joining = state
+      const joined = (async () => {
+        try {
+          // The other device answers at once that it has the request, and with its group once its user said yes.
+          while (res?.waiting === true) {
+            await new Promise((done) => setTimeout(done, JOIN_POLL_MS))
+            if (state.cancelled || closed) throw new Error('stopped waiting to join')
+            res = await send()
+          }
+          // The invite names the group; what the other device sends must lead from its founder to both of us.
+          const group = merge({ id: parsed.g, adds: [], removals: [], infos: [] }, res?.group, signer)
+          const now = members(group)
+          if (!now.includes(id) || !now.includes(remote)) throw new Error('the other device did not add this one to its group')
+          const old = conns.get(remote)
+          hold(remote, conn)
+          if (old && old !== conn) old.close(0n, [])
+          opts.versions.set(remote, sentVersion(res?.version))
+          apply(group)
+          return findPeer(remote)!
+        } catch (err) {
+          throw failed(err)
+        } finally {
+          if (joining === state) joining = null
+        }
+      })()
+      // Whoever called may not be listening yet when it fails.
+      joined.catch(() => {})
+      return { name: state.name, code: state.code, joined }
+    },
+    joining: () => (joining ? { name: joining.name, code: joining.code } : null),
+    cancelJoin() {
+      if (joining) joining.cancelled = true
+    },
+    asking() {
+      const ask = pending?.asker
+      return ask && !ask.approved && inviteOpen() ? { id: ask.id, name: ask.name, code: joinCode(pending!.token.toString('hex'), id, ask.id), expiresAt: Math.floor(pending!.expiresAt / 1000) } : null
+    },
+    answer(askId, approve) {
+      const ask = pending?.asker
+      if (!ask || ask.id !== askId || !inviteOpen()) throw new Error('no device is asking to join')
+      if (approve) {
+        opts.log(`p2p: ${ask.name} was allowed to join`)
+        ask.approved = true
+        return
+      }
+      opts.log(`p2p: ${ask.name} was not allowed to join`)
+      declined = ask.id
+      pending = null
     },
     async ask(method, params, timeoutMs, only) {
       const answers = await Promise.all(
@@ -612,7 +728,8 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
         return { id: peer.id, name: peer.name, connected: conns.has(peer.id), path: path ? (path.isRelay ? 'relay' : 'direct') : null, ...(path ? { at: path.remoteAddr } : {}), ...peerVersion(opts.versions.get(peer.id), VERSION) }
       })
     },
-    async remove(peerId, code) {
+    addedBy: (peerId) => (opts.group() ? addedBy(opts.group()!, peerId, id) : []),
+    async remove(peerId, code, withAdded) {
       const group = opts.group()
       if (!group) return
       let by = signer
@@ -621,10 +738,17 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
         by = recoverySigner(code)
         if (by.id !== group.recovery.key) throw new Error('that is not the recovery code of this group')
       }
-      const next = merge(group, records({ removals: [signRemoval(by, group, peerId)] }, group), signer)
+      // The devices a stolen one let in go with it when the user says so: each is removed, and none is vouched for.
+      const out = [peerId, ...(withAdded && peerId !== id ? addedBy(group, peerId, id) : [])]
+      const next = merge(group, records({ removals: out.map((m) => signRemoval(by, group, m, out)) }, group), signer)
       // Everyone connected hears it first, the removed device included: afterwards it is hung up on.
       await Promise.all([...conns.values()].map((conn) => timeout(request(conn, 'group', { group: next }), TELL_TIMEOUT_MS, 'group').catch(() => {})))
-      apply(next)
+      removing = true
+      try {
+        apply(next)
+      } finally {
+        removing = false
+      }
     },
     async recovery() {
       const group = opts.group()

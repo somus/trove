@@ -10,7 +10,7 @@ for Alpine), or build it yourself, and unpack it:
 tar -xzf trove-linux-x64.tar.gz
 ./linux-x64/install.sh                          # ~/.local/bin/trove and a systemd user service for the daemon
 trove add ~/documents                           # optional: index a folder of its own
-trove peer join <invite>
+trove peer join <invite>                        # shows six digits; allow it on the device that made the invite
 trove peer keep-text on                         # optional, for a server: search the others' text while they are away
 trove search <query>
 trove get <ref> --to <folder>

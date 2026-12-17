@@ -19,9 +19,11 @@ kept in that device's database; the files stay where they were.
 
 ```bash
 trove peer invite            # prints a one-time invite (about 75 characters), valid for 10 minutes; the first one creates the group
-trove peer join <invite>     # on the device being added
+trove peer join <invite>     # on the device being added; it shows six digits and waits to be allowed
+trove peer approve [digits]  # on the inviting device: allow the one that asks, if it shows these digits
+trove peer decline           # do not allow it, which ends the invite
 trove peer list              # the other devices, whether each is connected directly or by relay, and at which address
-trove peer remove <id>       # takes a device out of the group, on every device
+trove peer remove <id>       # takes a device out of the group, on every device (--with-added: and the devices it let in)
 trove peer recovery on       # make a recovery code; removing a device then needs it
 trove peer leave             # this device leaves the group
 trove peer share 1 3         # the sources (by id, from `trove sources`) the group may search and fetch from
@@ -57,6 +59,18 @@ left for you to open. The panel opened with Cmd+comma has a Devices tab
 with the same controls as `trove peer`: copy an invite, join with one, choose what to share, remove a
 device, and see or cancel copies. MCP searches stay on the local machine unless you allow devices (see
 [MCP](mcp.md)).
+
+An invite alone lets nobody in. The device that uses it shows six digits and waits, and the device that
+made the invite asks whether to allow it, showing the same digits: in Settings > Devices, in the terminal
+that ran `trove peer invite`, or later with `trove peer approve`. The digits come from the invite and the
+two devices' keys, so a device that got hold of your invite shows other digits than the one in your
+hands. An invite belongs to the first device that uses it; a second one is told that it was used. If a
+device asks that you did not add, or the digits differ, do not allow it and make a new invite.
+
+Every device is told when one joins, with the name of the device that allowed it, and when one leaves or
+is removed. Removing a device stops it from being answered; it does not take back what it already
+copied. A device that was stolen may have let others in before you removed it: the removal lists them,
+and `--with-added` or the switch in Settings sends them out with it.
 
 A recovery code keeps a stolen device from removing the others: once the group has one, removing a
 device needs it, typed on any device. Only the device that created the group can make it, once, with

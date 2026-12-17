@@ -238,9 +238,9 @@ describe('sources view', () => {
     expect((await m.engine.p2pStatus()).sharedSourceIds).toEqual([1])
 
     m.engine.p2p.peers = [
-      { id: 'dev-a', name: 'Studio Mac', connected: false, path: null, version: '0.3.10', older: false, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] },
-      { id: 'dev-b', name: 'Server', connected: true, path: 'direct', at: '100.64.0.2:47610', version: '0.3.9', older: true, files: 0, sources: [] },
-      { id: 'dev-c', name: 'Old Laptop', connected: true, path: 'direct', version: null, older: true, files: 0, sources: [] },
+      { id: 'dev-a', name: 'Studio Mac', connected: false, path: null, version: '0.3.10', added: ['Old Laptop'], older: false, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] },
+      { id: 'dev-b', name: 'Server', connected: true, path: 'direct', at: '100.64.0.2:47610', version: '0.3.9', added: [], older: true, files: 0, sources: [] },
+      { id: 'dev-c', name: 'Old Laptop', connected: true, path: 'direct', version: null, added: [], older: true, files: 0, sources: [] },
     ]
     m.engine.p2p.waiting = [{ device: 'dev-a', itemId: 7, name: 'kiln notes.pdf', dir: null, at: 0 }]
     await until(() => m.exists('copy-7'), Boolean)
@@ -256,10 +256,61 @@ describe('sources view', () => {
     await until(async () => (await m.engine.p2pStatus()).waiting.length, (n) => n === 0)
 
     // Removing a device takes a second press.
-    await click(m, 'device-remove-Studio Mac')
+    await click(m, 'device-remove-Server')
     expect((await m.engine.p2pStatus()).peers).toHaveLength(3)
-    await click(m, 'device-confirm-Studio Mac')
+    // A device that let no other in has nothing more to ask.
+    expect(await m.exists('device-with-added-Server')).toBe(false)
+    await click(m, 'device-confirm-Server')
     await until(async () => (await m.engine.p2pStatus()).peers.length, (n) => n === 2)
+    // One that did: the devices it let in stay, unless they are sent out with it.
+    await click(m, 'device-remove-Studio Mac')
+    await until(() => m.exists('device-with-added-Studio Mac'), Boolean)
+    await click(m, 'device-with-added-Studio Mac')
+    await click(m, 'device-confirm-Studio Mac')
+    await until(async () => (await m.engine.p2pStatus()).peers.length, (n) => n === 0)
+    expect(await until(() => m.text('status'), (s) => s.includes('Studio Mac'))).toBe('Removed Studio Mac and Old Laptop from the group')
+  })
+
+  it('asks before a device with the invite is let in, and shows the digits to compare', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-invite'), Boolean)
+    await click(m, 'devices-invite')
+    await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac · reachable'))
+    expect(await m.exists('devices-asking')).toBe(false)
+
+    m.engine.p2p.asking = { id: 'dev-p', name: 'Phone', code: '482 915', expiresAt: 0 }
+    await until(() => m.exists('devices-asking'), Boolean)
+    expect(await m.text('devices-asking-code')).toBe('Phone · 482 915')
+    await click(m, 'devices-decline')
+    await until(() => m.exists('devices-asking'), (there) => !there)
+    expect((await m.engine.p2pStatus()).peers).toEqual([])
+    expect(await until(() => m.text('status'), (s) => s.startsWith("Didn't"))).toBe("Didn't allow Phone. To add a device, copy a new invite.")
+
+    m.engine.p2p.asking = { id: 'dev-p', name: 'Phone', code: '482 915', expiresAt: 0 }
+    await until(() => m.exists('devices-approve'), Boolean)
+    await click(m, 'devices-approve')
+    await until(() => m.exists('device-Phone'), Boolean)
+    expect(await m.exists('devices-asking')).toBe(false)
+  })
+
+  it('waits to be let in by the other device, showing the digits, and can stop waiting', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-join'), Boolean)
+    m.calls.clipboard = 'trove2.fake-invite'
+    m.engine.joinWaits = true
+    await click(m, 'devices-join')
+    expect(await until(() => m.text('devices-state'), (s) => s.startsWith('Waiting'))).toBe('Waiting for Studio Mac · 482 915')
+    expect(await m.exists('devices-invite')).toBe(false)
+    await click(m, 'devices-join-cancel')
+    expect(await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac'))).toBe("This Mac isn't in a group")
+
+    await click(m, 'devices-join')
+    await until(() => m.text('devices-state'), (s) => s.startsWith('Waiting'))
+    m.engine.letIn(true)
+    await until(() => m.exists('device-Studio Mac'), Boolean)
+    expect(await until(() => m.text('status'), (s) => s.startsWith('Joined'))).toBe("Joined Studio Mac's group")
   })
 
   it('makes the recovery code on the device that created the group and shows it once', async () => {

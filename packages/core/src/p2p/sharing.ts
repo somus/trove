@@ -64,7 +64,7 @@ export interface SharingOptions {
   warm: () => void
 }
 
-type SharingMethods = Pick<Engine, 'p2pStatus' | 'peerInvite' | 'peerJoin' | 'removePeer' | 'peerRecovery' | 'leaveGroup' | 'setShared' | 'getRemoteText' | 'getRemoteFile' | 'cancelRemoteFile' | 'setKeepText' | 'setPeerAddress'>
+type SharingMethods = Pick<Engine, 'p2pStatus' | 'peerInvite' | 'peerJoin' | 'peerJoinCancel' | 'peerAnswer' | 'removePeer' | 'peerRecovery' | 'leaveGroup' | 'setShared' | 'getRemoteText' | 'getRemoteFile' | 'cancelRemoteFile' | 'setKeepText' | 'setPeerAddress'>
 
 export function createSharing(deps: SharingOptions) {
   const { store, dataDir, log, notify, now, embedder, queryModel, keptModel } = deps
@@ -125,6 +125,7 @@ export function createSharing(deps: SharingOptions) {
           void stopNode()
         },
         log,
+        notice: notify,
         connected(peer) {
           void syncCatalog(peer.id).catch((err) => log(`p2p: catalog of ${peer.name}: ${(err as Error).message}`))
           void fetchWanted(peer.id)
@@ -428,6 +429,8 @@ export function createSharing(deps: SharingOptions) {
   if (p2p.keepText) queryModel().warm?.()
   if (p2p.enabled) startNode().catch((err) => log(`p2p: could not start: ${(err as Error).message}`))
 
+  /** Set when the user stops a join, which may be before there is a request to stop. */
+  let joinStopped = false
   const methods: SharingMethods = {
     async p2pStatus() {
       // Just after the daemon starts, the endpoint is still coming up.
@@ -444,11 +447,14 @@ export function createSharing(deps: SharingOptions) {
         keepText: p2p.keepText === true,
         recovery: p2p.group?.recovery !== undefined,
         founder: running !== null && p2p.group?.id === running.id,
+        joining: running?.joining() ?? null,
+        asking: running?.asking() ?? null,
         waiting: store.listWanted().filter((w) => !fetching.has(`${w.device} ${w.itemId}`)),
         transfers: [...fetching.values()].map((t) => ({ device: t.want.device, itemId: t.want.itemId, name: t.want.name, received: t.received, size: t.size })),
         peers: (running?.peers() ?? []).map((p) => {
           const sources = store.remoteSources(p.id)
-          return { ...p, sources, files: sources.reduce((n, s) => n + s.files, 0) }
+          const names = new Map(running!.peers().map((x) => [x.id, x.name]))
+          return { ...p, added: running!.addedBy(p.id).flatMap((id) => names.get(id) ?? []), sources, files: sources.reduce((n, s) => n + s.files, 0) }
         }),
       }
     },
@@ -458,7 +464,12 @@ export function createSharing(deps: SharingOptions) {
     async peerJoin(input) {
       if (p2p.group) throw new Error('this device is already in a group; leave it first')
       try {
-        const peer = await (await startNode()).join(input.invite)
+        joinStopped = false
+        const running = await startNode()
+        const asked = await running.join(input.invite)
+        // The user may have stopped it while the endpoint was coming up or the other device was being reached.
+        if (joinStopped) running.cancelJoin()
+        const peer = await asked.joined
         return { id: peer.id, name: peer.name }
       } catch (err) {
         changeP2p((p) => (p.enabled = false))
@@ -466,8 +477,15 @@ export function createSharing(deps: SharingOptions) {
         throw err
       }
     },
+    async peerJoinCancel() {
+      joinStopped = true
+      node?.cancelJoin()
+    },
+    async peerAnswer(input) {
+      ;(await connected()).answer(input.id, input.approve === true)
+    },
     async removePeer(input) {
-      await node?.remove(input.id, input.code)
+      await node?.remove(input.id, input.code, input.withAdded === true)
     },
     async peerRecovery() {
       return { code: await (await connected()).recovery() }

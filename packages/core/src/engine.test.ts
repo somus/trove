@@ -49,6 +49,22 @@ async function start(dataDir: string, volumes: FakeVolumes, embedder = new FakeE
   return engine
 }
 
+/** `joiner` asks to join the group of `inviter`, whose user lets it in. */
+async function letIn(joiner: Engine, inviter: Engine, invite?: string) {
+  const joined = joiner.peerJoin({ invite: invite ?? (await inviter.peerInvite()).invite })
+  let failed = false
+  joined.catch(() => (failed = true))
+  for (let i = 0; i < 400 && !failed; i++) {
+    const ask = (await inviter.p2pStatus()).asking
+    if (ask) {
+      await inviter.peerAnswer({ id: ask.id, approve: true })
+      break
+    }
+    await Bun.sleep(25)
+  }
+  return joined
+}
+
 async function settled(engine: Engine, timeoutMs = 15_000) {
   const end = Date.now() + timeoutMs
   for (;;) {
@@ -223,7 +239,7 @@ describe('engine', () => {
     const shared = await ea.addFolder({ path: join(a.corpus, 'shared') })
     await ea.addFolder({ path: join(a.corpus, 'private') })
     await settled(ea)
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     await ea.setShared({ sourceIds: [shared.id] })
     await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 2)
     const hits = (await eb.search({ query: 'harbour', limit: 10 })).hits
@@ -252,7 +268,7 @@ describe('engine', () => {
     let warmed = 0
     const theirs = Object.assign(new FakeEmbedder(), { warm: () => void warmed++ })
     const [ea, eb] = [await start(a.dataDir, a.volumes, theirs), await start(b.dataDir, b.volumes)]
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     await soon(async () => (await eb.p2pStatus()).peers[0]!.connected)
     const before = warmed
     await eb.warm()
@@ -268,7 +284,7 @@ describe('engine', () => {
     const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes, undefined, undefined, { log: (line) => void lines.push(line) })]
     const shared = await ea.addFolder({ path: a.corpus })
     await settled(ea)
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     await ea.setShared({ sourceIds: [shared.id] })
     await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
     const said = () => lines.filter((l) => l.includes('shares has changed')).map((l) => l.replace(/^.*changed: /, ''))
@@ -298,7 +314,7 @@ describe('engine', () => {
     const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
     const shared = await ea.addFolder({ path: a.corpus })
     await settled(ea)
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     await ea.setShared({ sourceIds: [shared.id] })
     await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
     const scan = (await eb.search({ query: 'harbour', limit: 10 })).hits.find((h) => h.title === 'harbour-scan.jpg')!
@@ -827,11 +843,27 @@ describe('engine', () => {
     expect((await ea.p2pStatus()).enabled).toBe(false)
 
     const { invite } = await ea.peerInvite()
-    expect(await eb.peerJoin({ invite })).toMatchObject({ name: 'Studio Mac' })
-    // An invite works once, and a device that fails to join is left with sharing off.
+    // The laptop asks, and nothing is given to it until the user of the studio Mac lets it in. Both show the same
+    // six digits meanwhile.
+    const asked = eb.peerJoin({ invite })
+    await until(async () => (await ea.p2pStatus()).asking !== null && (await eb.p2pStatus()).joining !== null)
+    const [asking, joining] = [(await ea.p2pStatus()).asking!, (await eb.p2pStatus()).joining!]
+    expect(asking).toMatchObject({ name: 'Laptop', code: joining.code })
+    expect(joining).toMatchObject({ name: 'Studio Mac', code: expect.stringMatching(/^\d{3} \d{3}$/) })
+    expect(notices.at(-1)).toBe(`Laptop asks to join your devices. Allow it in Trove's settings if it shows ${asking.code}.`)
+    expect((await ea.p2pStatus()).peers).toEqual([])
+    expect(await found(eb)).toEqual(['glaze-recipes.md'])
+    // A second device with the same invite is told it was used, and is left with sharing off.
+    await expect(ec.peerJoin({ invite })).rejects.toThrow(/used by another device/)
+    expect((await ec.p2pStatus()).enabled).toBe(false)
+    await ea.peerAnswer({ id: asking.id, approve: true })
+    expect(await asked).toMatchObject({ name: 'Studio Mac' })
+    expect((await ea.p2pStatus()).asking).toBeNull()
+    expect((await eb.p2pStatus()).joining).toBeNull()
+    // An invite works once.
     await expect(ec.peerJoin({ invite })).rejects.toThrow(/not valid/)
     expect((await ec.p2pStatus()).enabled).toBe(false)
-    await expect(eb.peerJoin({ invite: (await ea.peerInvite()).invite })).rejects.toThrow(/already in a group/)
+    await expect(letIn(eb, ea)).rejects.toThrow(/already in a group/)
 
     const fromB = await eb.search({ query: 'stoneware kiln', limit: 10 })
     const remote = fromB.hits.find((h) => h.title === 'kiln-notes.md')!
@@ -842,10 +874,14 @@ describe('engine', () => {
 
     // Any member can invite: the server joins through the laptop, and the studio Mac, which was not part of
     // that, learns of it and connects.
-    expect(await ec.peerJoin({ invite: (await eb.peerInvite()).invite })).toMatchObject({ name: 'Laptop' })
+    expect(await letIn(ec, eb)).toMatchObject({ name: 'Laptop' })
     await until(async () => (await connected(ea)).join() === 'Laptop,Server' && (await connected(ec)).join() === 'Laptop,Studio Mac')
     expect(await found(ea)).toEqual(['clay-order.md', 'glaze-recipes.md', 'kiln-notes.md'])
     expect(await found(ec)).toEqual(['clay-order.md', 'glaze-recipes.md', 'kiln-notes.md'])
+    // The studio Mac's user had no part in it, so they are told, and its list says who let the server in.
+    expect(notices).toContain('Server joined your devices, allowed by Laptop.')
+    expect(notices).not.toContain('Laptop joined your devices, allowed by Studio Mac.')
+    expect((await ea.p2pStatus()).peers.map((p) => [p.name, p.added])).toEqual(expect.arrayContaining([['Laptop', ['Server']], ['Server', []]]))
 
     // A search can name the devices to ask; with filters of its own it asks none unless it does.
     const server = (await ea.p2pStatus()).peers.find((p) => p.name === 'Server')!.id
@@ -868,9 +904,10 @@ describe('engine', () => {
     await until(async () => (await connected(ea)).join() === 'Server' && !(await eb.p2pStatus()).enabled)
     expect(await found(eb)).toEqual(['glaze-recipes.md'])
     expect(await found(ea)).toEqual(['clay-order.md', 'kiln-notes.md'])
+    expect(notices.filter((n) => n === 'Laptop was removed from your devices.').length).toBe(1)
 
     // The laptop joins again, as a new device.
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     await until(async () => (await connected(ec)).join() === 'Laptop,Studio Mac' && (await connected(eb)).join() === 'Server,Studio Mac')
     expect((await ec.p2pStatus()).peers.find((p) => p.name === 'Laptop')!.id).not.toBe(laptop)
     expect(await found(eb)).toEqual(['clay-order.md', 'glaze-recipes.md', 'kiln-notes.md'])
@@ -889,7 +926,7 @@ describe('engine', () => {
     expect((await connected(ea)).join()).toBe('Laptop,Server')
     await ec.removePeer({ id: stolen, code: code.toLowerCase().replaceAll('-', ' ') })
     await until(async () => (await connected(ea)).join() === 'Server' && !(await eb.p2pStatus()).enabled)
-    await eb.peerJoin({ invite: (await ec.peerInvite()).invite })
+    await letIn(eb, ec)
     await until(async () => (await connected(ec)).join() === 'Laptop,Studio Mac' && (await connected(eb)).join() === 'Server,Studio Mac')
     expect((await eb.p2pStatus()).recovery).toBe(true)
 
@@ -915,7 +952,7 @@ describe('engine', () => {
     const shared = await ea.addFolder({ path: join(a.corpus, 'shared') })
     const kept = await ea.addFolder({ path: join(a.corpus, 'private') })
     await settled(ea)
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     const search = async () => (await eb.search({ query: 'stoneware kiln', limit: 10 })).hits
 
     // Nothing is shared until the device says so.
@@ -975,13 +1012,41 @@ describe('engine', () => {
     await until(() => notices.some((n) => n === `kiln-notes (2).md was copied from Studio Mac to ${into}`))
   }, 60_000)
 
+  test('a device that asks to join is turned away, or stops waiting', async () => {
+    const [a, b] = [workspace(), workspace()]
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Lap\u202etop\n' } }, b.dataDir)
+    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
+    const asking = async () => {
+      for (let i = 0; i < 200 && !(await ea.p2pStatus()).asking; i++) await Bun.sleep(25)
+      return (await ea.p2pStatus()).asking!
+    }
+    const turnedAway = eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    turnedAway.catch(() => {})
+    // The name is the other device's word: what would turn the text around or break the line is taken out.
+    expect((await asking()).name).toBe('Laptop')
+    await ea.peerAnswer({ id: (await asking()).id, approve: false })
+    await expect(turnedAway).rejects.toThrow(/did not allow this one/)
+    expect(await eb.p2pStatus()).toMatchObject({ enabled: false, joining: null })
+    expect(await ea.p2pStatus()).toMatchObject({ asking: null, peers: [] })
+    await expect(ea.peerAnswer({ id: 'nobody', approve: true })).rejects.toThrow(/no device is asking/)
+
+    const waiting = eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    waiting.catch(() => {})
+    await asking()
+    await eb.peerJoinCancel()
+    await expect(waiting).rejects.toThrow(/stopped waiting/)
+    expect(await eb.p2pStatus()).toMatchObject({ enabled: false, joining: null })
+    expect((await ea.p2pStatus()).peers).toEqual([])
+  }, 30_000)
+
   test('a device on a tailnet tells the group its address there, and follows it when it changes', async () => {
     const [a, b] = [workspace(), workspace()]
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
     let tailnet: string | null = '127.0.0.1'
     const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes, undefined, undefined, { tailnet: async () => tailnet })]
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     // What the other device holds of it: the addresses in its signed record of the group.
     const id = (await eb.p2pStatus()).id
     const seen = async () => readSettings(a.dataDir).p2p?.group?.infos.find((i) => i.id === id)?.addrs.join()
@@ -1023,12 +1088,12 @@ describe('engine', () => {
       const p = (await e.p2pStatus()).peers.find((x) => x.name === name)
       return p && { version: p.version, older: p.older }
     }
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     await soon(async () => (await seen(ea, 'Laptop'))?.version === VERSION && (await seen(eb, 'Studio Mac'))?.version === VERSION)
     expect(await seen(ea, 'Laptop')).toEqual({ version: VERSION, older: false })
     expect(await seen(eb, 'Studio Mac')).toEqual({ version: VERSION, older: false })
 
-    await ec.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(ec, ea)
     await soon(async () => (await seen(ea, 'Server'))?.older === true && (await seen(eb, 'Server'))?.older === true)
     expect(await seen(ea, 'Server')).toEqual({ version: null, older: true })
     // The server itself still learns the others' versions.
@@ -1052,7 +1117,7 @@ describe('engine', () => {
     const { t } = JSON.parse(Buffer.from(invite.slice(invite.indexOf('.') + 1), 'base64url').toString('utf8')) as { t: string }
     expect(EndpointTicket.fromString(t).endpointAddr().directAddresses()).toContain(`127.0.0.1:${port}`)
 
-    await eb.peerJoin({ invite })
+    await letIn(eb, ea, invite)
     await soon(async () => (await ea.p2pStatus()).peers[0]?.connected === true)
     // The status says where the connection goes: an address of the other device, with relays off.
     await soon(async () => /:\d+$/.test((await ea.p2pStatus()).peers[0]?.at ?? ''))
@@ -1061,7 +1126,9 @@ describe('engine', () => {
     await soon(() => logs.some((l) => /^p2p: Laptop is reached directly at \S+:\d+$/.test(l)))
     expect(logs).toContain(`p2p: the address of this device was set to localhost:${port}`)
     expect(logs).toContain('p2p: an invite was made, good for 10 minutes')
-    expect(logs).toContain('p2p: Laptop joined the group')
+    expect(logs).toContain('p2p: Laptop asks to join, showing ' + (logs.find((l) => l.includes('showing'))?.slice(-7) ?? ''))
+    expect(logs).toContain('p2p: Laptop was allowed to join')
+    expect(logs).toContain('p2p: Laptop joined the group, allowed by Studio Mac')
     expect(logs).toContain('p2p: Laptop connected')
     // The group is told the name, and each device looks it up when it dials.
     const id = (await ea.p2pStatus()).id
@@ -1079,7 +1146,7 @@ describe('engine', () => {
     const shared = await ea.addFolder({ path: a.corpus })
     await ea.setShared({ sourceIds: [shared.id] })
     await settled(ea)
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
     const hit = (await eb.search({ query: 'kiln notes', limit: 5 })).hits[0]!
     const device = hit.provenance.device!.id
@@ -1112,7 +1179,7 @@ describe('engine', () => {
     const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
     await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
     await settled(ea)
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     const until = async (what: () => Promise<boolean> | boolean) => {
       for (let i = 0; i < 300 && !(await what()); i++) await Bun.sleep(50)
       expect(await what()).toBe(true)
@@ -1143,8 +1210,8 @@ describe('engine', () => {
     const [ea, eb, ec] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes), await start(c.dataDir, c.volumes)]
     await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
     await settled(ea)
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
-    await ec.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
+    await letIn(ec, ea)
     const until = async (what: () => Promise<boolean> | boolean) => {
       for (let i = 0; i < 300 && !(await what()); i++) await Bun.sleep(50)
       expect(await what()).toBe(true)
@@ -1200,7 +1267,7 @@ describe('engine', () => {
     await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
     await eb.setShared({ sourceIds: [(await eb.addFolder({ path: b.corpus })).id] })
     await Promise.all([settled(ea), settled(eb)])
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     const order = async (query: string) => (await ea.search({ query, limit: 10 })).hits.filter((h) => !h.weak).map((h) => h.title)
     // Both devices' files, newest first whichever device holds them, and the other way round when asked.
     expect(await order('latest kiln firing log')).toEqual(['firing-four.md', 'firing-three.md', 'firing-two.md', 'firing-one.md'])
@@ -1219,7 +1286,7 @@ describe('engine', () => {
     const [ea, eb] = [await start(a.dataDir, a.volumes, newer), await start(b.dataDir, b.volumes)]
     await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
     await settled(ea)
-    await eb.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(eb, ea)
     await eb.setKeepText({ enabled: true })
     const mac = async () => (await eb.p2pStatus()).peers.find((p) => p.name === 'Studio Mac')!
     for (let i = 0; i < 300 && (await mac()).sources[0]?.kept !== 1; i++) await Bun.sleep(50)
@@ -1247,7 +1314,7 @@ describe('engine', () => {
     expect((await ec.status()).sources).toEqual([])
     expect((await ec.search({ query: 'stoneware kiln', limit: 10 })).hits).toEqual([])
 
-    await ec.peerJoin({ invite: (await ea.peerInvite()).invite })
+    await letIn(ec, ea)
     const hits = (await ec.search({ query: 'stoneware kiln', limit: 10 })).hits
     expect(hits).toMatchObject([{ title: 'kiln-notes.md', provenance: { device: { name: 'Studio Mac' } } }])
     const device = hits[0]!.provenance.device!.id
