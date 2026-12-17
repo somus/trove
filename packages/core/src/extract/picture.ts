@@ -186,6 +186,9 @@ export class FfmpegPictures implements PictureReader {
   async thumbnail(path: string, side: number, signal?: AbortSignal): Promise<Uint8Array> {
     const scale = `scale='min(${side},iw)':'min(${side},ih)':force_original_aspect_ratio=decrease`
     const parts: Uint8Array[] = []
+    // In the sandbox a decoder that is not there yet would look like a picture it could not decode, which is
+    // not asked for again.
+    if (!existsSync(this.ffmpeg)) throw new Error('ffmpeg is not here yet')
     // A filter with no input named takes the picture whole. A HEIC photo is stored as tiles, which ffmpeg joins in a
     // filter of its own, and `-vf` cannot follow that one.
     try {
