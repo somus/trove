@@ -50,7 +50,9 @@ button are there (see [usage.md](usage.md#updates)); what is left:
   spellings of them are tried. Only the first 300,000 characters of a file are kept.
 - A device that keeps text holds vectors only from devices on its own model: after a model change on one
   side, search by meaning of the other's files is off until both run the same build.
-- The parser process has no sandbox on Linux and Windows, as it has on macOS.
+- The parser process has no sandbox on Windows, nor on Linux where bubblewrap is missing or may not make
+  namespaces. The macOS profile allows by default and denies what is named; one that denies by default would
+  be tighter.
 - Releases are not signed: the checksums an update is checked against come from the same release. The
   plan is to sign them with a key kept outside GitHub and pinned in the binary, and to publish build
   provenance. macOS builds get a Developer ID signature and notarization, which also lets the device key

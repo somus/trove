@@ -311,7 +311,7 @@ On Linux with glibc the engine is the same as on a Mac, with these parts swapped
 | Vector scan | `libtrove-kernel.dylib` | the same loop in JavaScript (`scanJs`): 7 ms for 200,000 passages against 0.6 ms, measured on a Mac |
 | Volumes | `volume-helper` | `findmnt`, polled every 30 s; a filesystem without a UUID (tmpfs, overlay, a network share) cannot hold a source |
 | File changes | FSEvents | inotify, both through @parcel/watcher |
-| Extractor | Xberg under `sandbox-exec` | Xberg, with only its offline environment |
+| Extractor | Xberg under `sandbox-exec` | Xberg under bubblewrap (`extract/sandbox.ts`: no network, a seccomp filter that refuses new sockets, files read-only but for temporary folders) where `bwrap` runs; otherwise with only its offline environment |
 | OCR | Apple Vision | PaddleOCR through Xberg, models shipped in the build; one child process per document; Devanagari and Tamil models tried when a page reads poorly |
 | Battery check | `pmset` | none |
 | llama-server | Metal | CPU; needs the system's libgomp |

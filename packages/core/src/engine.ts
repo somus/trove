@@ -17,6 +17,7 @@ import { COMPILED, trovePaths } from './paths.ts'
 import { latestRelease, newerThan, type Release, UPDATED_FILE, type UpdateStatus } from './update.ts'
 import { VERSION } from './version.ts'
 import { Unreadable } from './extract/extractor.ts'
+import { sandboxState } from './extract/sandbox.ts'
 import { createThumbs, type Thumbs } from './thumbs.ts'
 import { createSearcher, type Scoring } from './search/searcher.ts'
 import { type IndexingSettings, indexingInForce, parseIndexing, pruneMcpAllowList, readSettings, updateSettings } from './settings.ts'
@@ -78,6 +79,8 @@ export interface EngineOptions {
   secrets?: SecretStore | null
   /** Whether the disk of the data folder is encrypted. Default: asked of the system. */
   diskEncrypted?: () => Promise<boolean | null>
+  /** Whether the programs that read files run in a sandbox. Default: as this machine has it. */
+  sandbox?: 'on' | 'install' | 'none'
   /** Test seam: the latest release. Given one, the daemon checks as a build does; a source checkout does not. */
   release?: () => Promise<Release>
   /**
@@ -118,6 +121,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   // What protects the index on a machine that is off is the disk's encryption, so its state is in the status. What
   // can be made again stays out of Time Machine: a backup of it is a second copy of the names and text of the files.
   let diskIsEncrypted: boolean | null = null
+  const sandbox = opts.sandbox ?? sandboxState()
   void (opts.diskEncrypted ?? (() => diskEncrypted(paths.dataDir)))().then((is) => (diskIsEncrypted = is), () => {})
   void excludeFromBackups([paths.dbFile, `${paths.dbFile}-wal`, `${paths.dbFile}-shm`, paths.modelsDir, paths.logFile, join(paths.dataDir, 'update.log'), join(paths.dataDir, 'thumbs'), join(paths.dataDir, 'transfers')])
   const listeners = new Set<(e: EngineEvent) => void>()
@@ -385,6 +389,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       ...(managed ? { pictures: managed.media('pictures'), audio: managed.media('audio'), video: managed.media('video'), transcripts: managed.media('transcripts') } : {}),
       version: VERSION,
       ...(diskIsEncrypted === null ? {} : { diskEncrypted: diskIsEncrypted }),
+      sandbox,
       ...(update.latest ? { update: { ...update.latest, ...(installsItself() ? { auto: true as const } : {}), ...(updateLater === update.latest.version ? { later: true as const } : {}) } } : {}),
       ...(updated ? { updated } : {}),
     }

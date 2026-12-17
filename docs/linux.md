@@ -32,6 +32,12 @@ embedding model (about 320 MB) when the first folder is added; its llama-server 
 (`sudo apt install libgomp1`), and without it files are still found by their names and words. Add a
 folder with `trove add <folder>` and share it with `trove peer share <sourceId>`.
 
+Files are read in a sandbox when bubblewrap is installed (`sudo apt install bubblewrap`, `apk add bubblewrap`):
+the parser and ffmpeg then have no network and write nowhere but temporary folders. Flatpak brings it along, so
+most desktops have it. Without it, or where the system keeps a user from making namespaces (in a container, or
+on Ubuntu 24.04 without an AppArmor profile for `bwrap`), `trove status` and Settings say that files are read
+without a sandbox. Restart the daemon after installing it.
+
 The musl build (Alpine) does the same. llama.cpp publishes no server for musl, so the build compiles one
 (`packages/cli/scripts/build-llama-musl.sh`, in an Alpine container) and ships it in the archive. A bare
 Alpine needs `apk add libstdc++ libgcc findmnt`.

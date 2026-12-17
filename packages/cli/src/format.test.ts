@@ -104,6 +104,10 @@ test('a recording or video being read says where the reading has got, with no ra
   // A disk that is not encrypted is said; one that is, or that the system says nothing of, is not.
   expect(formatStatus({ ...plain, diskEncrypted: false }).split('\n')[2]).toBe('This disk is not encrypted: whoever has it can read the index, which holds the names and text of your files.')
   expect(formatStatus({ ...plain, diskEncrypted: true })).not.toContain('encrypted')
+  // So is a Linux machine with no bubblewrap to use; a system Trove has no sandbox for can do nothing about it.
+  expect(formatStatus({ ...plain, sandbox: 'install' }).split('\n')[2]).toBe('Files are read without a sandbox. Install bubblewrap and restart Trove, so that a damaged file cannot reach the network or change your files.')
+  expect(formatStatus({ ...plain, sandbox: 'none' })).not.toContain('sandbox')
+  expect(formatStatus({ ...plain, sandbox: 'on' })).not.toContain('sandbox')
   expect(formatStatus(plain)).not.toContain('encrypted')
   expect(formatStatus({ version: '1', sources: [], stats: { items: 0, indexed: 0, metaOnly: 0, pending: 0, errors: 0, chunks: 0, queued: 0, dbBytes: 0 }, indexing: { paused: false, active: true, slowed: true, currentPath: null, chunksPerSecond: 0, etaSeconds: null }, embedder: { modelId: 'm', ready: true } }).split('\n')[0]).toBe('trove 1  indexing: indexing slowly while the machine is warm  embedder: m (ready)')
   expect(now({ currentPath: '/d/a.pdf', chunksPerSecond: 40, etaSeconds: 700 })).toBe('now: /d/a.pdf (40.0 chunks/s, about 12 min left)')

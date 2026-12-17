@@ -18,7 +18,9 @@ trove reads private files and can share them between devices, so these are the r
 - A crafted file that makes the parser, OCR or a media decoder run code, write to disk or reach the
   network. On macOS the parser, the system's readers of pictures, PDF pages, sound and video, and ffmpeg
   run in a sandbox with no network and no writing outside temporary folders and their own cache; an
-  escape from it counts. On Linux and Windows there is no sandbox yet, which is a known gap.
+  escape from it counts. On Linux the parser and ffmpeg run in bubblewrap with a seccomp filter where
+  that is installed and may be used; an escape from it counts too. On Windows, and on Linux without
+  bubblewrap, there is no sandbox yet, which is a known gap.
 - A device outside the group, or a relay, reading or changing anything; a device joining without the
   inviting device's user allowing it; a device in the group reaching files outside the sources shared
   with it, or making another device run, overwrite or fill up anything; a removed device getting back in.

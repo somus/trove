@@ -609,6 +609,11 @@ export interface EngineStatus {
   /** Whether the disk the index is on is encrypted. Absent where the system does not say. */
   diskEncrypted?: boolean
   /**
+   * Whether the programs that read files run in a sandbox: 'install' on Linux without a bubblewrap it can use,
+   * 'none' where Trove has no sandbox.
+   */
+  sandbox?: 'on' | 'install' | 'none'
+  /**
    * A release newer than this build, once the daily check found one. `auto`: it is installed by itself once the
    * panel is not in use. `later`: its notice in the panel was put off.
    */
