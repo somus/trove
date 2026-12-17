@@ -82,7 +82,7 @@ export interface P2pNode {
   /** Sends one request to one member. */
   call(peerId: string, method: string, params: unknown, timeoutMs: number): Promise<unknown>
   /** Fetches a member's file into `part`, continuing from what `part` already holds. */
-  download(peerId: string, params: object, part: string, progress?: (received: number, size: number) => void): Promise<FileHeader>
+  download(peerId: string, params: object, part: string, progress?: (received: number, size: number) => void, maxSize?: number): Promise<FileHeader>
   peers(): Array<Omit<P2pStatus['peers'][number], 'files' | 'sources'>>
   /**
    * Takes a device out of the group for every member. With this device's own id, leaves the group. In a group
@@ -595,7 +595,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       }
       return timeout(request(conn, method, params), timeoutMs, method)
     },
-    async download(peerId, params, part, progress) {
+    async download(peerId, params, part, progress, maxSize) {
       const conn = conns.get(peerId)
       if (!conn) {
         dial(peerId)
@@ -604,7 +604,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       const stream = await conn.openBi()
       await stream.send.writeAll(bytes(JSON.stringify({ method: 'file', params: { ...params, ...resumePoint(part) } })))
       await stream.send.finish()
-      return receiveFile(stream.recv, part, progress)
+      return receiveFile(stream.recv, part, progress, maxSize)
     },
     peers() {
       return peers.map((peer) => {

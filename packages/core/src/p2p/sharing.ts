@@ -13,6 +13,7 @@ import type { Embedder, Engine, Item, Peer, SearchHit, Wanted } from '../types.t
 import { createAwayHits } from './away-hits.ts'
 import { cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
 import { type P2pNode, isHostName, keyFile, startP2p } from './node.ts'
+import { markFromElsewhere, safeName, sizeLimit } from './received.ts'
 import { TransferRefused, discardPart } from './transfer.ts'
 import { cleanPassages, PASSAGE_SNIPPET_CHARS } from './vectors.ts'
 
@@ -361,20 +362,28 @@ export function createSharing(deps: SharingOptions) {
         const n = await connected()
         mkdirSync(transfersDir, { recursive: true })
         const part = partOf(want)
+        const listed = store.getRemoteItem(want.device, want.itemId)
         let header
         try {
-          header = await n.download(want.device, { itemId: want.itemId }, part, (received, size) => {
-            if (state.cancelled) throw new TransferRefused('cancelled')
-            Object.assign(state, { received, size })
-          })
+          header = await n.download(
+            want.device,
+            { itemId: want.itemId },
+            part,
+            (received, size) => {
+              if (state.cancelled) throw new TransferRefused('cancelled')
+              Object.assign(state, { received, size })
+            },
+            sizeLimit(transfersDir, listed?.size ?? null),
+          )
         } catch (err) {
           if (state.cancelled) discardPart(part)
           if (!(err instanceof TransferRefused)) return null
           store.removeWanted(want.device, want.itemId)
           throw err
         }
-        // The name is the other device's word: only its last part is used, and never over a file that is there.
-        const name = basename(header.name.replace(/[\0-\x1f]/g, '')).slice(0, 200) || 'file'
+        // The name is the one this device listed the file under, which is what the user chose. The other device's
+        // word for it is used only for a file not listed here yet, and never over a file that is there.
+        const name = safeName(listed?.title ?? header.name)
         const dir = want.dir ?? join(homedir(), 'Downloads')
         mkdirSync(dir, { recursive: true })
         const dot = name.lastIndexOf('.') > 0 ? name.lastIndexOf('.') : name.length
@@ -388,6 +397,7 @@ export function createSharing(deps: SharingOptions) {
           rmSync(part, { force: true })
         }
         utimesSync(path, new Date(), new Date(header.mtime))
+        markFromElsewhere(path)
         store.removeWanted(want.device, want.itemId)
         return { path, size: header.size }
       })().finally(() => fetching.delete(key))
