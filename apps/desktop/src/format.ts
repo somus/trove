@@ -1,8 +1,11 @@
 import { basename, join } from 'node:path'
 import { formatEtaLater } from '@trove/core/eta'
 import type { EngineStatus, Given, Provenance, SearchHit, SourceStatus } from '@trove/core/types'
+import { formatCount, msg } from './i18n'
+import { formats } from './i18n/en'
 import { clock } from './moments'
-import { MACHINE } from './platform'
+
+export { formatCount }
 
 const MATCH_START = '\u0001'
 const MATCH_END = '\u0002'
@@ -44,14 +47,12 @@ export function splitMoment(hit: Pick<SearchHit, 'kind' | 'loc'>, text: string):
 
 /** How a picture, recording or video with no words to show was found, for the line where its words would be. */
 export function matchedBy(hit: Pick<SearchHit, 'matchedIn'>): string | null {
-  if (hit.matchedIn === 'picture') return 'Found by what it shows'
-  if (hit.matchedIn === 'sound') return 'Found by how it sounds'
+  if (hit.matchedIn === 'picture') return msg('result.foundByPicture')
+  if (hit.matchedIn === 'sound') return msg('result.foundBySound')
   return null
 }
 
-export const formatCount = (n: number) => n.toLocaleString('en-US')
-
-const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+const dateFormat = new Intl.DateTimeFormat(formats.dates, { day: 'numeric', month: 'short', year: 'numeric' })
 
 /** Identity of a hit across devices: item ids are only unique per device. */
 export const hitKey = (h: SearchHit) => `${h.provenance.device?.id ?? ''}:${h.itemId}`
@@ -84,14 +85,14 @@ export function shortWhere(p: Provenance, max = 44): string {
 
 /** "2.4 MB". */
 export function formatSize(bytes: number): string {
-  const units = ['bytes', 'KB', 'MB', 'GB', 'TB']
+  const units = ['size.bytes', 'size.kb', 'size.mb', 'size.gb', 'size.tb'] as const
   let n = bytes
   let u = 0
   while (n >= 1000 && u < units.length - 1) {
     n /= 1000
     u++
   }
-  return `${u === 0 || n >= 100 ? Math.round(n) : n.toFixed(1)} ${units[u]}`
+  return msg(units[u]!, { amount: String(u === 0 || n >= 100 ? Math.round(n) : n.toFixed(1)) })
 }
 
 const EXCERPT_CHARS = 900
@@ -150,39 +151,36 @@ export function otherMatches(text: string, terms: string[], first: string, max =
 /** One line for the status strip, from the latest status event. */
 export function statusLine(status: EngineStatus): string {
   const s = status.stats
-  if (!status.sources.length) return 'No folders yet'
+  if (!status.sources.length) return msg('status.noFolders')
+  const dots = (...parts: string[]) => parts.join(' · ')
+  const indexedOf = msg('status.indexedOf', { indexed: s.indexed, count: s.items - s.metaOnly })
   // Nothing is read before the model is here: how far it has got says more than "paused".
   if (status.indexing.paused && status.indexing.why === 'embedder') {
     const { download, error } = status.embedder
-    const waits = `${formatCount(s.items - s.metaOnly - s.indexed)} files waiting`
-    if (error) return `Can't download the search model. Trove keeps trying · ${waits}`
-    return download ? `Downloading the search model · ${formatSize(download.received)} of ${formatSize(download.total)} · ${waits}` : `Starting the search model · ${waits}`
+    const waits = msg('status.waiting', { count: s.items - s.metaOnly - s.indexed })
+    if (error) return dots(msg('status.modelFailed'), waits)
+    return download ? dots(msg('status.modelDownloading'), msg('status.sizeOf', { received: formatSize(download.received), total: formatSize(download.total) }), waits) : dots(msg('status.modelStarting'), waits)
   }
-  if (status.indexing.paused) return `Indexing paused · ${formatCount(s.indexed)} of ${formatCount(s.items - s.metaOnly)} files indexed`
+  if (status.indexing.paused) return dots(msg('status.paused'), indexedOf)
   const busy = status.sources.find((x) => x.state === 'scanning' || x.state === 'indexing')
-  if (busy?.state === 'scanning') return `Finding files in ${busy.source.name} · ${formatCount(busy.items)} so far`
+  if (busy?.state === 'scanning') return dots(msg('status.finding', { name: busy.source.name }), msg('status.soFar', { count: busy.items }))
   if (busy) {
     const { etaSeconds: eta, etaLater, media, currentPath } = status.indexing
     // A recording or video takes minutes: where its reading has got, and of how long, shows it is moving. The name
     // comes last, where a long one is cut short.
-    const now = media && currentPath ? `${clock(media.second)}${media.duration ? ` of ${clock(media.duration)} in` : ' into'} ${basename(currentPath)}` : eta === null ? busy.source.name : formatEtaLater(eta, etaLater)
+    const name = currentPath ? basename(currentPath) : ''
+    const now = media && currentPath ? (media.duration ? msg('status.mediaOf', { at: clock(media.second), length: clock(media.duration), name }) : msg('status.mediaInto', { at: clock(media.second), name })) : eta === null ? busy.source.name : formatEtaLater(eta, etaLater)
     // "Indexing 14,657 of 73,536 files" read as if those 14,657 were being indexed now.
-    return `${status.indexing.slowed ? `Indexing slowly while the ${MACHINE} is warm` : 'Indexing'} · ${formatCount(s.indexed)} of ${formatCount(s.items - s.metaOnly)} files indexed · ${now}`
+    return dots(status.indexing.slowed ? msg('status.indexingSlowly') : msg('status.indexing'), indexedOf, now)
   }
   // What reads pictures, recordings and videos, or writes down what is said, is on its way: such files wait for it.
   const fetching = [status.pictures, status.audio, status.video, status.transcripts].find((m) => m?.state === 'downloading')
-  if (fetching) return fetching.error ? `A download failed. Trove keeps trying · ${formatCount(s.items)} files` : `Downloading the search model for pictures, recordings and videos · ${formatSize(fetching.received ?? 0)} of ${formatSize(fetching.total ?? 0)}`
-  return `Up to date · ${formatCount(s.items)} files`
+  const files = msg('status.files', { count: s.items })
+  if (fetching) return fetching.error ? dots(msg('status.downloadFailed'), files) : dots(msg('status.mediaDownloading'), msg('status.sizeOf', { received: formatSize(fetching.received ?? 0), total: formatSize(fetching.total ?? 0) }))
+  return dots(msg('status.upToDate'), files)
 }
 
-export const SOURCE_STATE_LABEL: Record<SourceStatus['state'], string> = {
-  idle: 'Up to date',
-  scanning: 'Finding files',
-  indexing: 'Indexing',
-  offline: 'Offline',
-  paused: 'Paused',
-  error: 'Not indexed',
-}
+export const sourceStateLabel = (state: SourceStatus['state']): string => msg(`folders.state.${state}`)
 
 /** "~/Documents"-style display of a source root on its volume. */
 export function sourceLocation(s: SourceStatus): string {
@@ -191,16 +189,18 @@ export function sourceLocation(s: SourceStatus): string {
   return join(mount, s.source.root)
 }
 
-const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
+const timeFormat = new Intl.DateTimeFormat(formats.dates, { hour: '2-digit', minute: '2-digit', hour12: false })
 
 /** One entry of what was given out, as a sentence: "Server read the text of a.txt and 211 more". */
 export function givenLine(g: Given): string {
-  const who = g.via === 'mcp' ? `${g.who} (agent)` : g.who
-  if (g.act === 'search') return `${who} searched for "${g.what}" · ${formatCount(g.n)} ${g.n === 1 ? 'result' : 'results'}`
-  return `${who} ${g.act === 'file' ? 'copied' : 'read the text of'} ${g.what}${g.n > 1 ? ` and ${formatCount(g.n - 1)} more` : ''}`
+  const who = g.via === 'mcp' ? msg('given.agent', { name: g.who }) : g.who
+  if (g.act === 'search') return `${msg('given.searched', { who, what: g.what })} · ${msg('given.results', { count: g.n })}`
+  const more = { who, what: g.what, count: g.n - 1 }
+  if (g.act === 'file') return g.n > 1 ? msg('given.copiedMore', more) : msg('given.copied', { who, what: g.what })
+  return g.n > 1 ? msg('given.readMore', more) : msg('given.read', { who, what: g.what })
 }
 
 /** When it was given and from where: "14 Mar 2026, 18:32 · Pottery". */
 export function givenDetail(g: Given): string {
-  return `${formatDate(g.at)}, ${timeFormat.format(new Date(g.at * 1000))}${g.place ? ` · ${g.place}` : ''}`
+  return `${msg('given.when', { date: formatDate(g.at), time: timeFormat.format(new Date(g.at * 1000)) })}${g.place ? ` · ${g.place}` : ''}`
 }

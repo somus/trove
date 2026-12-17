@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nativePath } from '@trove/core/paths'
+import { msg } from './i18n'
 import type { ScreenFrame } from './macos-window'
 
 export type HotkeySpec = { key: string; modifiers: string[] }
@@ -35,6 +36,18 @@ export type HelperCommand =
   | { cmd: 'simulateMenu'; index: number }
   | { cmd: 'screen' }
 
+/** The words of the helper's menu and folder chooser: it has none of its own to translate. */
+const HELPER_WORDS = {
+  showSearch: msg('menu.showSearch'),
+  settings: msg('menu.settings'),
+  pause: msg('menu.pause'),
+  resume: msg('menu.resume'),
+  startAtLogin: msg('menu.startAtLogin'),
+  quit: msg('menu.quit'),
+  chooseFolder: msg('action.chooseFolder'),
+  chooseFolderMessage: msg('action.chooseFolder.message'),
+}
+
 export function helperExecutable(): string {
   return process.env.TROVE_HOTKEY_HELPER ?? nativePath('trove-hotkey-helper')
 }
@@ -51,7 +64,7 @@ export class HotkeyHelper {
       stdin: 'pipe',
       stdout: 'pipe',
       stderr: 'inherit',
-      env: { ...process.env, TROVE_HOTKEY_KEY: hotkey.key, TROVE_HOTKEY_MODIFIERS: hotkey.modifiers.join('+') },
+      env: { ...process.env, TROVE_HOTKEY_KEY: hotkey.key, TROVE_HOTKEY_MODIFIERS: hotkey.modifiers.join('+'), TROVE_HELPER_WORDS: JSON.stringify(HELPER_WORDS) },
     })
     this.read()
   }

@@ -3,6 +3,27 @@
 How the words in the panel, the settings window and the menu are written. New text follows it, and text that
 does not is a bug. It covers the desktop app; the command line keeps its own words (`trove sources`, `trove peer`).
 
+## Where the words are
+
+Every sentence is an entry in `apps/desktop/src/i18n/en.ts`, and a view asks for it by key: `msg('folders.empty.title')`.
+Nothing a person reads is written in a view. The file is what another language translates, so it is written for a
+translator as much as for the screen:
+
+- **One entry is one whole sentence or label.** The code chooses between entries; it does not join halves of a
+  sentence. Separate facts on one line ("Documents · 1,204 files") are separate entries, joined with the dot in code.
+- **A name in braces** is filled in by the view: `'Removed {name}'`, `msg('folders.notice.removed', { name })`.
+  A missing or misspelled name does not compile. A number is written with its thousands comma by `msg`.
+- **A count** has a form for one and a form for the rest, chosen by `count`:
+  `{ one: '{count} file', other: '{count} files' }`.
+- **The system's own words** are `{machine}`, `{atLogin}`, `{fileManager}` and `{diskEncryption}`, filled in without
+  being passed. A sentence that is different on each system is an entry with `mac`, `windows` and `linux`.
+- **A list of names** ("Documents, Desktop and Downloads") is `formatList()`.
+- **A key** says what the text is for, not what it says: `devices.notice.joined`, not `devices.joinedGroup`.
+
+Only English is there today. What is not in the file yet: what Trove says back when something fails (the part after
+"Couldn't add the folder:"), how long indexing has left, and the words a search understands ("pdfs", "last week").
+The menu in the Mac's menu bar is drawn by a helper, which is given its words from the same file.
+
 ## Voice
 
 Plain, calm and short. Write what you would say to someone sitting beside you.
@@ -33,13 +54,13 @@ Plain, calm and short. Write what you would say to someone sitting beside you.
 | sandbox | jail, container | What keeps the programs that read your files from the network and from changing files. |
 | shortcut | hotkey, key | The keys that show the panel. |
 | show, hide | summon | What the shortcut does to the panel. |
-| Show in Finder | Reveal | Opening the file's folder. `FILE_MANAGER` names it on each system. |
+| Show in Finder | Reveal | Opening the file's folder. `{fileManager}` names it on each system. |
 | remove | delete | Taking a folder, context, device or exclusion away. Nothing on disk is deleted. |
 | download | fetch, get | Bringing a search model onto the computer. |
 | search model | model, embedder | What lets Trove find files by meaning. Say it once where it is introduced; after that "the download". |
 | Trove | daemon, indexer, engine, core | The program, including the part that runs in the background. |
 | update | release, version (as a noun for the thing installed) | A newer Trove. |
-| this Mac / this computer | this machine | Use `MACHINE`. |
+| this Mac / this computer | this machine | Write `this {machine}`. |
 
 Words a person should not need to know: daemon, indexer, embedder, OCR, MCP, relay, tailnet, glob, dataset,
 decode, batch. Say what the thing does instead ("the text in pictures", "through a relay server" becomes

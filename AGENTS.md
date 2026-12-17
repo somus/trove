@@ -7,13 +7,19 @@ desktop interface consistent. Read it before changing anything under `apps/deskt
 
 [docs/copy.md](docs/copy.md) decides every string a person reads. Read it before writing or changing one.
 
+- Every sentence lives in `apps/desktop/src/i18n/en.ts` and a view reads it with `msg('area.thing', { name })`.
+  Do not write a sentence, label or placeholder in a view. An entry is one whole sentence: choose between
+  entries in the code, never glue halves together. A count is an entry with `one` and `other`, chosen by
+  `count`; a list of names is `formatList()`.
+
 - Use its vocabulary table. A thing has one name: folder, file, index, exclude, device, shortcut, update.
   If a new thing needs a name, add the row to the table in the same change.
-- Write buttons, menu items and tabs in title case in the code. `caps()` in `apps/desktop/src/platform.ts`
+- Write buttons, menu items and tabs in title case in the catalog. `caps()` in `apps/desktop/src/platform.ts`
   turns them into sentence case on Windows; `Button`, `Hint`, `Segmented` and `MenuItems` already call it.
   Everything else is sentence case.
-- Take a word that differs by system from `platform.ts` (`MACHINE`, `AT_LOGIN`, `FILE_MANAGER`, `keys()`),
-  never from a literal.
+- A word that differs by system is written in braces in the entry (`{machine}`, `{atLogin}`, `{fileManager}`,
+  `{diskEncryption}`) and `msg` fills it in. A sentence that differs is an entry with `mac`, `windows` and
+  `linux`. Keys come from `keys()` in `platform.ts`.
 - A failure says what happened, then what to do: `Couldn't <verb>: <what the system said>`.
 - A wording change that a user would notice goes in `CHANGELOG.md` under Unreleased, and in the doc that
   describes the screen (`docs/usage.md`, `docs/settings.md`, `docs/devices.md`).

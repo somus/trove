@@ -16,6 +16,7 @@ import { systemActions } from './actions'
 import { systemAppearance } from './appearance'
 import { getEngine } from './engine-client'
 import { pickFolder } from './folders'
+import { msg } from './i18n'
 import { SHORTCUT_ELSEWHERE, MAC } from './platform'
 import { loadSettings, saveSettings } from './settings'
 import { CHANGE_HOTKEY, SHOW_SETUP, panelCommand, settingsSocket, type ToSettings } from './settings-window'
@@ -105,6 +106,6 @@ function Root() {
   )
 }
 
-render(<Root />, { title: 'Trove Settings', appName: 'Trove', appId: 'trove-settings', width: SETTINGS_WIDTH, height: SETTINGS_HEIGHT, minWidth: SETTINGS_MIN_WIDTH, minHeight: SETTINGS_MIN_HEIGHT, resizable: true, keyboardFocusDim: false })
+render(<Root />, { title: msg('window.settingsTitle'), appName: 'Trove', appId: 'trove-settings', width: SETTINGS_WIDTH, height: SETTINGS_HEIGHT, minWidth: SETTINGS_MIN_WIDTH, minHeight: SETTINGS_MIN_HEIGHT, resizable: true, keyboardFocusDim: false })
 // The app is one that hides from the Dock; this window is an ordinary one, with its place there while it is open.
 if (MAC) (await import('./macos-window')).PanelWindow.setAccessoryPolicy(false)
