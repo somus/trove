@@ -8,10 +8,13 @@ and queries never leave the Mac.
   key that changes with every launch.
 - Documents are parsed by Xberg in a separate extractor process. Xberg includes a Hugging Face model
   client and download code that trove does not use. On macOS that process runs under a `sandbox-exec`
-  profile that denies all network access and all writing inside your home folder, with
-  `HF_HUB_OFFLINE=1` set. A parser taken over by a crafted file can therefore neither send what it
-  reads nor change your files; it can still read them, which is its job. It is stopped if one file
-  takes more than 60 seconds or 4 GB of memory. On Linux it has no sandbox.
+  profile that denies all network access and all writing outside temporary folders, with
+  `HF_HUB_OFFLINE=1` set. The system's readers of pictures, PDF pages, sound and video, and ffmpeg,
+  run under the same profile, which also lets them write the cache the system keeps for them. A reader
+  taken over by a crafted file can therefore neither send what it reads nor change your files or the
+  app; it can still read them, which is its job. The parser is stopped if one file takes more than 60
+  seconds or 4 GB of memory. On Linux and Windows there is no sandbox; ffmpeg is held to files and
+  pipes there, so a media file cannot make it connect anywhere.
 - iCloud Drive files that are stored only in the cloud ("Optimize Mac Storage") are not opened, so
   indexing never downloads them. See [Known limitations](limitations.md).
 - The data directory is set to mode 0700 every time the daemon starts, and the files it creates are

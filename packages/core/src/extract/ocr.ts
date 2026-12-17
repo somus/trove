@@ -6,6 +6,7 @@ import { basename, join } from 'node:path'
 import { nativeDir } from '../paths.ts'
 import { Unreadable } from './extractor.ts'
 import { ocrModelDir, XbergOcr } from './ocr-xberg.ts'
+import { helperCommand } from './sandbox.ts'
 
 export interface OcrPage {
   page: number
@@ -166,7 +167,7 @@ export class TextReading {
   private async warmUp(helperPath: string, log: (line: string) => void, again = false): Promise<void> {
     const started = Date.now()
     this.sweep(helperPath)
-    const proc = Bun.spawn([helperPath, '--warm'], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' })
+    const proc = Bun.spawn([...helperCommand(helperPath, this.cachesDir), '--warm'], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' })
     const timer = setTimeout(() => proc.kill('SIGKILL'), this.warmMs)
     const [code, said] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
     clearTimeout(timer)
@@ -201,7 +202,7 @@ export class VisionOcr implements OcrEngine {
     opts.signal?.throwIfAborted()
     await this.reading.ready(this.helperPath, opts.signal)
     const ranges = toRanges(pages)
-    const args = [this.helperPath, path, '--step', '--pages', ranges.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(',')]
+    const args = [...helperCommand(this.helperPath), path, '--step', '--pages', ranges.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(',')]
     if (opts.languages?.length) args.push('--lang', opts.languages.join(','))
     // --step: the helper OCRs one page per line written to its stdin and prints it as one JSON line.
     const proc = Bun.spawn(args, { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })

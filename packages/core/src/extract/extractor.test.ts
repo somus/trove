@@ -1,6 +1,6 @@
 // Integration: the real Xberg child process and (when native/bin/ocr-helper is built) Apple Vision OCR.
 import { afterAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chunkText } from './chunk.ts'
@@ -324,14 +324,24 @@ describe.skipIf(process.platform !== 'darwin')('extractor sandbox', () => {
     }
   })
 
-  test('it cannot write inside the home folder, and can elsewhere', async () => {
+  test('it writes only in temporary folders and the folders it is given', async () => {
     const script = join(tmp, 'write.ts')
     writeFileSync(script, `import { writeFileSync, rmSync } from 'node:fs'
 for (const p of process.argv.slice(2)) { try { writeFileSync(p, 'x'); rmSync(p); console.log('wrote') } catch (e) { console.log('refused', e.code) } }`)
+    // The home folder, a folder every user shares, and one given to it by name.
     const inHome = join(homedir(), `.trove-sandbox-test-${process.pid}`)
-    const out = Bun.spawnSync([...sandboxCommand(), process.execPath, script, inHome, join(tmp, 'allowed.txt')]).stdout.toString()
-    expect(out).toBe('refused EPERM\nwrote\n')
-    expect(existsSync(inHome)).toBe(false)
+    const shared = `/Users/Shared/.trove-sandbox-test-${process.pid}`
+    const given = join(homedir(), 'Library', 'Caches', `trove-sandbox-test-${process.pid}`)
+    mkdirSync(given, { recursive: true })
+    try {
+      const out = Bun.spawnSync([...sandboxCommand([given]), process.execPath, script, inHome, shared, join(tmp, 'allowed.txt'), join(given, 'kept')]).stdout.toString()
+      expect(out).toBe('refused EPERM\nrefused EPERM\nwrote\nwrote\n')
+      expect(existsSync(inHome) || existsSync(shared)).toBe(false)
+      // Not given the folder, it cannot write there either.
+      expect(Bun.spawnSync([...sandboxCommand(), process.execPath, script, join(given, 'kept')]).stdout.toString()).toBe('refused EPERM\n')
+    } finally {
+      rmSync(given, { recursive: true, force: true })
+    }
   })
 
   test('the extractor child runs inside it with the model hub offline', async () => {

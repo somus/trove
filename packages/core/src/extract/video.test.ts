@@ -82,16 +82,17 @@ describe('a Mac with a fetched ffmpeg', () => {
   const audio = new EitherAudio(new SystemAudio('helper'), new FfmpegAudio('ffmpeg'), SYSTEM_MEDIA)
 
   test('the system decodes the videos it reads, and ffmpeg the other kinds', () => {
-    expect(video.command('/films/a.MOV', 0)[0]).toBe('helper')
+    // The helper runs in the sandbox where there is one, so it is not the first word.
+    expect(video.command('/films/a.MOV', 0)).toContain('helper')
     expect(video.command('/films/a.avi', 0)[0]).toBe('ffmpeg')
     expect(video.command('/films/a.mkv', 5, 256)[0]).toBe('ffmpeg')
     expect([...video.exts]).toEqual(expect.arrayContaining(['mp4', 'avi', 'mkv', 'webm', 'wmv']))
   })
 
   test('the sound of a video is decoded by what decodes the video', () => {
-    expect(audio.command('/films/a.mp4', 0)[0]).toBe('helper')
+    expect(audio.command('/films/a.mp4', 0)).toContain('helper')
     expect(audio.command('/films/a.avi', 0)[0]).toBe('ffmpeg')
-    expect(audio.command('/sound/a.m4a', 0)[0]).toBe('helper')
+    expect(audio.command('/sound/a.m4a', 0)).toContain('helper')
     expect(audio.command('/sound/a.ogg', 0)[0]).toBe('ffmpeg')
     // A video is not a recording: only its sound is asked for here.
     expect(audio.exts.has('avi')).toBe(false)

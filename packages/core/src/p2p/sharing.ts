@@ -11,7 +11,7 @@ import { type P2pSettings, readSettings, updateSettings } from '../settings.ts'
 import { isSmallJpeg, MAX_KEPT_BYTES } from '../thumbs.ts'
 import type { Embedder, Engine, Item, Peer, SearchHit, Wanted } from '../types.ts'
 import { createAwayHits } from './away-hits.ts'
-import { cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
+import { BUCKET, cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
 import { type P2pNode, isHostName, keyFile, startP2p } from './node.ts'
 import { markFromElsewhere, safeName, sizeLimit } from './received.ts'
 import { TransferRefused, discardPart } from './transfer.ts'
@@ -25,6 +25,8 @@ const GIVEN_JOIN_S = 60
 /** Passages of one file sent per reply, and the most kept for one file. */
 const VECTOR_PAGE = 400
 const MAX_ITEM_PASSAGES = 5000
+/** The most files of one device that are listed here. A device that says it has more is one that was taken over, or a mistake. */
+export const MAX_DEVICE_FILES = 2_000_000
 /** How often the copy of each connected device's catalog is brought up to date. */
 const CATALOG_INTERVAL_MS = 10 * 60 * 1000
 /** How often this device checks whether what it shares has changed, to tell the others. */
@@ -242,6 +244,8 @@ export function createSharing(deps: SharingOptions) {
   const syncing = new Map<string, boolean>()
   /** The number of files each device was last said to share. */
   const counted = new Map<string, number>()
+  /** The devices whose list was cut short, so that it is said once. */
+  const capped = new Set<string>()
   async function syncCatalog(device: string): Promise<void> {
     if (syncing.has(device)) return void syncing.set(device, true)
     syncing.set(device, false)
@@ -251,21 +255,42 @@ export function createSharing(deps: SharingOptions) {
       const mine = fingerprints(store.remoteCatalog(device))
       const name = n.peers().find((p) => p.id === device)?.name ?? device.slice(0, 10)
       let changed = 0
+      // What a device lists is its own word, and this device stores it: only so many files, each part of
+      // the list counted by how much it grows, and nothing new once the disk is down to its reserve.
+      const had = new Map<number, number>()
+      for (const i of store.remoteCatalog(device)) had.set(Math.floor(i.itemId / BUCKET), (had.get(Math.floor(i.itemId / BUCKET)) ?? 0) + 1)
+      let room = MAX_DEVICE_FILES - store.remoteSources(device).reduce((sum, s) => sum + s.files, 0)
+      let over = false
       for (const [bucket, hash] of theirs) {
         if (mine.get(bucket) === hash) continue
-        store.setRemoteBucket(device, bucket, cleanItems(await n.call(device, 'catalogPage', { bucket }, PEER_FETCH_TIMEOUT_MS), bucket))
+        if ((!mine.has(bucket) && room < BUCKET) || sizeLimit(dataDir, null) === 0) {
+          over = true
+          continue
+        }
+        const items = cleanItems(await n.call(device, 'catalogPage', { bucket }, PEER_FETCH_TIMEOUT_MS), bucket)
+        // A part seen before may grow too: it is kept only while the whole stays within the bound.
+        const grew = items.length - (had.get(bucket) ?? 0)
+        if (grew > room) {
+          over = true
+          continue
+        }
+        room -= grew
+        store.setRemoteBucket(device, bucket, items)
         changed++
       }
       for (const bucket of mine.keys()) if (!theirs.has(bucket)) (store.setRemoteBucket(device, bucket, []), changed++)
       // Said when the number of files moves. One file that is written all day (a log among the shared folders)
       // changes the catalog every half minute, and would fill this device's log with the same line.
       const files = changed ? store.remoteSources(device).reduce((sum, s) => sum + s.files, 0) : counted.get(device)
+      if (over && !capped.has(device)) log(`p2p: ${name} lists more files than are kept for one device, or the disk is nearly full: the rest are not listed here`)
+      if (over) capped.add(device)
+      else capped.delete(device)
       if (files !== undefined && files !== counted.get(device)) log(`p2p: what ${name} shares has changed: ${files} files now`)
       if (files !== undefined) counted.set(device, files)
       let kept = 0
       // A device asked to keep the others' text fetches what is new or changed, one file at a time: the vectors of
       // its passages, to find it by meaning (a device on another model keeps its own), and then the text.
-      while (p2p.keepText && !deps.closing()) {
+      while (p2p.keepText && !deps.closing() && sizeLimit(dataDir, null) > 0) {
         const due = store.remoteVectorsDue(device, 20)
         if (!due.length) break
         for (const item of due) {
@@ -284,7 +309,7 @@ export function createSharing(deps: SharingOptions) {
           store.setRemoteVectors(device, item.itemId, item.indexedAt, passages)
         }
       }
-      while (p2p.keepText && !deps.closing()) {
+      while (p2p.keepText && !deps.closing() && sizeLimit(dataDir, null) > 0) {
         const due = store.remoteTextDue(device, 20)
         if (!due.length) break
         for (const item of due) {
