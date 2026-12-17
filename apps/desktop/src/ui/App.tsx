@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { FILE_MANAGER, MACHINE } from '../platform'
+import { extname } from 'node:path'
+import { runsWhenOpened } from '@trove/core/p2p/received'
 import type { Engine, SearchHit } from '@trove/core/types'
 
 import type { Actions } from '../actions'
@@ -194,6 +196,12 @@ export function App(props: AppProps) {
         setNotice({ text: `Copying from ${from.name}…`, tone: 'info', working: true })
         conn.engine.getRemoteFile({ device: from.id, itemId: hit.itemId }).then((got) => {
           if (got.queued) return setNotice({ text: `${from.name} isn't connected. Trove copies the file to Downloads when it is.`, tone: 'warn' })
+          // The other device's word is not enough to run something: a file of a kind that runs, or one that is
+          // not the kind the result said, is shown in its folder and left for the user to open.
+          if (kind !== 'reveal' && (runsWhenOpened(got.path) || extname(got.path).toLowerCase() !== extname(hit.title).toLowerCase())) {
+            setNotice({ text: `Copied to Downloads. Trove doesn't open this kind of file from another device.`, tone: 'warn' })
+            return actions.reveal(got.path).catch(fail)
+          }
           setNotice({ text: 'Copied to Downloads', tone: 'info' })
           if (kind === 'quickLook') return actions.quickLook(got.path, hit.loc ?? undefined).catch(fail)
           onDismiss()

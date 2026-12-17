@@ -97,9 +97,9 @@ export function resumePoint(part: string): ResumePoint | null {
 
 /**
  * Receives a file into `part`. If the connection drops, what arrived stays for the next attempt. Returns once the
- * whole file is there and its hash is the sender's.
+ * whole file is there and its hash is the sender's. A file that says it is larger than `maxSize` is not started.
  */
-export async function receiveFile(recv: Recv, part: string, progress?: (received: number, size: number) => void): Promise<FileHeader> {
+export async function receiveFile(recv: Recv, part: string, progress?: (received: number, size: number) => void, maxSize = Number.MAX_SAFE_INTEGER): Promise<FileHeader> {
   const length = Buffer.from(await recv.readExact(4)).readUInt32BE()
   if (length > MAX_HEADER_BYTES) throw new TransferRefused('malformed reply')
   const header = JSON.parse(Buffer.from(await recv.readExact(length)).toString('utf8')) as Partial<FileHeader> & { error?: unknown }
@@ -109,6 +109,7 @@ export async function receiveFile(recv: Recv, part: string, progress?: (received
   if (typeof name !== 'string' || !Number.isInteger(size) || !Number.isInteger(offset) || typeof mtime !== 'number' || size! < 0 || offset! < 0 || offset! > Math.min(size!, held)) {
     throw new TransferRefused('malformed reply')
   }
+  if (size! > maxSize) throw new TransferRefused('the file is larger than this device will take')
   writeFileSync(noteOf(part), JSON.stringify({ size, mtime }))
   const file = await open(part, offset! > 0 ? 'r+' : 'w')
   try {

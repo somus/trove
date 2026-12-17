@@ -368,14 +368,14 @@ describe('keyboard navigation and actions', () => {
     let connected = true
     m.engine.getRemoteFile = async (input) => {
       asked.push(input)
-      return connected ? { queued: false as const, path: '/Users/me/Downloads/budget.pdf', size: 10 } : { queued: true as const }
+      return connected ? { queued: false as const, path: `/Users/me/Downloads/${all[0]!.title}`, size: 10 } : { queued: true as const }
     }
     const all = await expected(m.engine, 'budget in Documents')
     await m.input.fill('budget in Documents')
     await until(() => m.text('meta'), settled)
     await m.input.press('enter')
     await until(async () => m.calls.open.length, (n) => n === 1)
-    expect(m.calls.open).toEqual(['/Users/me/Downloads/budget.pdf'])
+    expect(m.calls.open).toEqual([`/Users/me/Downloads/${all[0]!.title}`])
     expect(asked).toEqual([{ device: 'dev-a', itemId: all[0]!.itemId }])
     // The path of a file that is not here cannot be copied, and a device that is away opens nothing.
     await m.input.press('cmd-shift-c')
@@ -385,6 +385,31 @@ describe('keyboard navigation and actions', () => {
     await sleep(50)
     expect(m.calls.copy).toEqual([])
     expect(m.calls.reveal).toEqual([])
+  })
+
+  it('shows a file from another device in its folder when opening it would run it', async () => {
+    const m = await setup()
+    const search = m.engine.search.bind(m.engine)
+    m.engine.search = async (input) => {
+      const res = await search(input)
+      for (const h of res.hits) h.provenance = { ...h.provenance, absolutePath: null, device: { id: 'dev-a', name: 'Studio Mac' } }
+      return res
+    }
+    // The device sends a script where the result said a document, then the kind the result said.
+    const title = (await expected(m.engine, 'budget in Documents'))[0]!.title
+    const sent = ['/Users/me/Downloads/budget.command', `/Users/me/Downloads/${title.toUpperCase()}`]
+    m.engine.getRemoteFile = async () => ({ queued: false as const, path: sent.shift()!, size: 10 })
+    await m.input.fill('budget in Documents')
+    await until(() => m.text('meta'), settled)
+    await m.input.press('enter')
+    await until(async () => m.calls.reveal.length, (n) => n === 1)
+    expect(m.calls.reveal).toEqual(['/Users/me/Downloads/budget.command'])
+    expect(m.calls.open).toEqual([])
+    expect(await until(() => m.text('status'), (s) => s.startsWith('Copied'))).toBe("Copied to Downloads. Trove doesn't open this kind of file from another device.")
+    // The same kind as the result said, whatever its capitals, opens.
+    await m.input.press('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    expect(m.calls.open).toEqual([`/Users/me/Downloads/${title.toUpperCase()}`])
   })
 
   it('clamps the selection at the top and bottom of the list', async () => {

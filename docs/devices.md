@@ -50,7 +50,10 @@ connect. A removed device stays out: to come back it joins again, as a new devic
 group at a time.
 
 In the search panel, results from another device show its name. Opening one copies it to Downloads
-first; if its device is away, the copy is made when it is back. The panel opened with Cmd+comma has a Devices tab
+first; if its device is away, the copy is made when it is back. The copy is saved under the name the
+result showed and marked as having come from another machine, so macOS and Windows check it before they
+run it. A file that would run when opened, such as a script or a shortcut, is shown in its folder and
+left for you to open. The panel opened with Cmd+comma has a Devices tab
 with the same controls as `trove peer`: copy an invite, join with one, choose what to share, remove a
 device, and see or cancel copies. MCP searches stay on the local machine unless you allow devices (see
 [MCP](mcp.md)).

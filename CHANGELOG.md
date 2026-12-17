@@ -3,6 +3,15 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- A file copied from another device is saved under the name this device listed it by, not the name the
+  other device sends with it, and is marked as having come from elsewhere, so macOS and Windows check it
+  before running it. A file of a kind that runs when opened (a script, a shortcut, an installer), or one
+  that is not the kind the result said, is shown in its folder and not opened: "Copied to Downloads. Trove
+  doesn't open this kind of file from another device." A device can no longer send more than the disk has
+  room for, or much more than the size the file was listed with.
+
 ## 0.3.17
 
 - On Windows, buttons, menu items and tabs are written as Windows writes them: "Add folder…", not
