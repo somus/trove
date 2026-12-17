@@ -5,6 +5,10 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- Every sentence of the desktop app now comes from one file, `apps/desktop/src/i18n/en.ts`, so that Trove can
+  be translated. Only English is there yet. Two things read differently: one file is "1 file" wherever a count
+  is shown, and after changing a folder's own exclusions the notice says "Added Archive/**. Documents is being
+  indexed again." where it said "scanned" and ran the two sentences together.
 - On macOS the document parser and ffmpeg run in a sandbox that refuses whatever it does not name: they
   read files and write temporary folders, and can ask nothing of the system's services or signal another
   process. The system's readers keep the profile that refuses what it names, and can no longer signal

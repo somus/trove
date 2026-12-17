@@ -1,4 +1,5 @@
 /** Desktop-only preferences, stored next to the index in the Trove data dir. */
+import { msg } from './i18n'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { trovePaths } from '@trove/core/paths'
@@ -9,9 +10,9 @@ export type HotkeyPreset = HotkeySpec & { label: string }
 
 /** The shortcuts offered by "Change". Option+Space first: the default. */
 export const HOTKEY_PRESETS: HotkeyPreset[] = [
-  { key: 'space', modifiers: ['option'], label: '\u2325 Space' },
-  { key: 'space', modifiers: ['cmd', 'shift'], label: '\u21E7\u2318 Space' },
-  { key: 'space', modifiers: ['control'], label: '\u2303 Space' },
+  { key: 'space', modifiers: ['option'], label: `\u2325 ${msg('key.space')}` },
+  { key: 'space', modifiers: ['cmd', 'shift'], label: `\u21E7\u2318 ${msg('key.space')}` },
+  { key: 'space', modifiers: ['control'], label: `\u2303 ${msg('key.space')}` },
   { key: 'k', modifiers: ['cmd', 'option'], label: '\u2325\u2318 K' },
 ]
 

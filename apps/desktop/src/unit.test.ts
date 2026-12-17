@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
-import { MACHINE, sentenceCase } from './platform'
+import { msg } from './i18n'
+import { sentenceCase } from './platform'
 import type { SearchHit } from '@trove/core/types'
 
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -179,6 +180,6 @@ describe('the footer while a model is on its way', () => {
     const busy = { ...status, sources: status.sources.map((x, i) => ({ ...x, state: i === 0 ? ('indexing' as const) : ('idle' as const) })), stats: { ...status.stats, items: 500, metaOnly: 100, indexed: 150 } }
     const line = (slowed: boolean) => statusLine({ ...busy, indexing: { paused: false, active: true, currentPath: null, chunksPerSecond: 1, etaSeconds: null, ...(slowed ? { slowed: true as const } : {}) } })
     expect(line(false)).toStartWith('Indexing · 150 of 400 files indexed')
-    expect(line(true)).toStartWith(`Indexing slowly while the ${MACHINE} is warm · 150 of 400 files indexed`)
+    expect(line(true)).toStartWith(`Indexing slowly while the ${msg('system.machine')} is warm · 150 of 400 files indexed`)
   })
 })

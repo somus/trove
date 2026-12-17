@@ -1,10 +1,11 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FloatingLayer } from '@gpuix/react/floating'
-import { FILE_MANAGER, keys, MAC, MACHINE, mod } from '../platform'
+import { keys, MAC, mod } from '../platform'
 import { motion, useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
 import type { Chip, Engine, ItemKind, SearchHit } from '@trove/core/types'
 
 import { excerptOf, formatCount, formatDate, formatSize, hitKey, matchedBy, otherMatches, parseSnippet, shortWhere, splitMoment, whereLine } from '../format'
+import { msg } from '../i18n'
 import { clock } from '../moments'
 import { RADIUS, SPACE, TILES, TYPE, type Theme } from '../theme'
 import type { Started } from '../settings'
@@ -40,12 +41,12 @@ const PREVIEW_MAX_CHARS = 60_000
 
 /** The kinds a tab under the field narrows to. `raw` is the word the parser reads as that kind; `words` are the ones a typed filter may use. */
 export const KIND_TABS = [
-  { id: 'pdf', label: 'PDFs', raw: 'pdf', words: ['pdf', 'pdfs'] },
+  { id: 'pdf', label: msg('search.kind.pdfs'), raw: 'pdf', words: ['pdf', 'pdfs'] },
   // "document" is a kind only after type:, so that the word can be searched for: the tab's word is "doc".
-  { id: 'document', label: 'Documents', raw: 'doc', words: ['doc', 'docs'] },
-  { id: 'image', label: 'Pictures', raw: 'image', words: ['image', 'images', 'photo', 'photos', 'picture', 'pictures'] },
-  { id: 'audio', label: 'Recordings', raw: 'recording', words: ['audio', 'recording', 'recordings'] },
-  { id: 'video', label: 'Videos', raw: 'video', words: ['video', 'videos', 'movie', 'movies', 'clip', 'clips'] },
+  { id: 'document', label: msg('search.kind.documents'), raw: 'doc', words: ['doc', 'docs'] },
+  { id: 'image', label: msg('search.kind.pictures'), raw: 'image', words: ['image', 'images', 'photo', 'photos', 'picture', 'pictures'] },
+  { id: 'audio', label: msg('search.kind.recordings'), raw: 'recording', words: ['audio', 'recording', 'recordings'] },
+  { id: 'video', label: msg('search.kind.videos'), raw: 'video', words: ['video', 'videos', 'movie', 'movies', 'clip', 'clips'] },
 ] as const
 const tabOf = (chip: Chip) => (chip.kind === 'kind' ? KIND_TABS.find((k) => (k.words as readonly string[]).includes(chip.raw.toLowerCase())) : undefined)
 
@@ -85,9 +86,9 @@ type Props = {
 type Example = { query: string; means: string }
 /** What a query can say, shown while nothing in the index answers a search yet. */
 const EXAMPLES: Example[] = [
-  { query: 'invoice pdf', means: 'a kind of file' },
-  { query: 'notes last week', means: 'when it changed' },
-  { query: '"annual report"', means: 'an exact phrase' },
+  { query: 'invoice pdf', means: msg('search.example.kind') },
+  { query: 'notes last week', means: msg('search.example.time') },
+  { query: '"annual report"', means: msg('search.example.phrase') },
 ]
 
 /**
@@ -100,11 +101,11 @@ export function useExamples(engine: Engine | null, source: string | undefined, c
     if (!engine) return
     let stale = false
     const candidates: Example[] = [
-      { query: 'pdfs', means: 'a kind of file' },
-      { query: 'this week', means: 'when it changed' },
-      ...(source ? [{ query: `pictures in ${source}`, means: 'a kind, in one folder' }] : []),
-      ...(context ? [{ query: `@${context} documents`, means: 'a kind, in a context' }] : []),
-      { query: 'documents this year', means: 'a kind and a time' },
+      { query: 'pdfs', means: msg('search.example.kind') },
+      { query: 'this week', means: msg('search.example.time') },
+      ...(source ? [{ query: `pictures in ${source}`, means: msg('search.example.kindInFolder') }] : []),
+      ...(context ? [{ query: `@${context} documents`, means: msg('search.example.kindInContext') }] : []),
+      { query: 'documents this year', means: msg('search.example.kindAndTime') },
     ]
     void Promise.all(candidates.map((c) => engine.search({ query: c.query, limit: 1 }).then((r) => r.hits.length > 0, () => false))).then((finds) => {
       if (!stale) setFound(candidates.filter((_, i) => finds[i]))
@@ -281,28 +282,28 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
   const relaxations: Array<{ label: string; run: () => void }> = noResults
     ? [
         ...chips.map((chip, i) => ({
-          label: `Search without ${chip.label}`,
+          label: msg('search.relax.withoutFilter', { filter: chip.label }),
           run: () => (chip.kind === 'kind' && i < snap.committed.length ? session.setKind(null) : session.removeChipAt(i)),
         })),
-        ...(snap.weaker ? [{ label: `Show ${formatCount(snap.weaker)} weaker ${snap.weaker === 1 ? 'match' : 'matches'}`, run: () => session.toggleWeak() }] : []),
-        ...(snap.draft.includes('"') ? [{ label: 'Search without the quotes', run: () => session.input(snap.draft.replaceAll('"', '')) }] : []),
+        ...(snap.weaker ? [{ label: msg('search.relax.showWeaker', { count: snap.weaker }), run: () => session.toggleWeak() }] : []),
+        ...(snap.draft.includes('"') ? [{ label: msg('search.relax.withoutQuotes'), run: () => session.input(snap.draft.replaceAll('"', '')) }] : []),
       ].slice(0, 9)
     : []
 
   const chosen = session.selectedHit()
   const actions: MenuItem[] = [
-    { id: 'action-open', label: openAt === null ? 'Open' : `Open at ${clock(openAt)}`, keys: '↵', disabled: !chosen, run: () => onAction('open', session.selectedHit()) },
-    { id: 'action-reveal', label: `Show in ${FILE_MANAGER}`, keys: keys('↵'), disabled: !chosen, run: () => onAction('reveal', session.selectedHit()) },
-    { id: 'action-copy', label: 'Copy Path', keys: keys('⇧', 'C'), disabled: !chosen, run: () => onAction('copy', session.selectedHit()) },
-    ...(MAC ? [{ id: 'action-quicklook', label: 'Quick Look', keys: keys('Y'), disabled: !chosen, run: () => onAction('quickLook', session.selectedHit()) }] : []),
-    ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', label: snap.showWeak ? 'Hide Weaker Matches' : `Show ${formatCount(snap.weaker)} Weaker Matches`, keys: keys('.'), separated: true, run: () => session.toggleWeak() }] : []),
+    { id: 'action-open', label: openAt === null ? msg('search.action.open') : msg('search.action.openAt', { time: clock(openAt) }), keys: '↵', disabled: !chosen, run: () => onAction('open', session.selectedHit()) },
+    { id: 'action-reveal', label: msg('search.action.showInFileManager'), keys: keys('↵'), disabled: !chosen, run: () => onAction('reveal', session.selectedHit()) },
+    { id: 'action-copy', label: msg('search.action.copyPath'), keys: keys('⇧', 'C'), disabled: !chosen, run: () => onAction('copy', session.selectedHit()) },
+    ...(MAC ? [{ id: 'action-quicklook', label: msg('search.action.quickLook'), keys: keys('Y'), disabled: !chosen, run: () => onAction('quickLook', session.selectedHit()) }] : []),
+    ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', label: snap.showWeak ? msg('search.action.hideWeaker') : msg('search.action.showWeaker', { count: snap.weaker }), keys: keys('.'), separated: true, run: () => session.toggleWeak() }] : []),
     ...(grid
       ? [
-          { id: 'action-larger', label: 'Larger Tiles', keys: keys('+'), disabled: columns <= TILES.fewest, separated: true, run: () => resize(-1) },
-          { id: 'action-smaller', label: 'Smaller Tiles', keys: keys('−'), disabled: columns >= TILES.most, run: () => resize(1) },
+          { id: 'action-larger', label: msg('search.action.largerTiles'), keys: keys('+'), disabled: columns <= TILES.fewest, separated: true, run: () => resize(-1) },
+          { id: 'action-smaller', label: msg('search.action.smallerTiles'), keys: keys('−'), disabled: columns >= TILES.most, run: () => resize(1) },
         ]
       : []),
-    { id: 'action-sources', label: 'Settings…', keys: keys(','), separated: true, run: onOpenSources },
+    { id: 'action-sources', label: msg('search.action.settings'), keys: keys(','), separated: true, run: onOpenSources },
   ]
   const moveMenu = (delta: number) => {
     let next = menu ?? 0
@@ -387,9 +388,9 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
 
   // One Clear for both lists: they are one history, the same that Settings clears.
   const clearRecent = (
-    <Tip t={t} label="Clear recent searches and files">
-      <div testId="recent-clear" role="button" aria-label="Clear recent searches and files" onClick={() => session.forget()} style={{ cursor: 'pointer', keyboardFocusDim: false, active: { opacity: 0.6 } }}>
-        <text style={{ color: t.secondary, fontSize: TYPE.caption, fontWeight: 500, hover: { color: t.text } }}>Clear</text>
+    <Tip t={t} label={msg('search.recent.clear')}>
+      <div testId="recent-clear" role="button" aria-label={msg('search.recent.clear')} onClick={() => session.forget()} style={{ cursor: 'pointer', keyboardFocusDim: false, active: { opacity: 0.6 } }}>
+        <text style={{ color: t.secondary, fontSize: TYPE.caption, fontWeight: 500, hover: { color: t.text } }}>{msg('common.clear')}</text>
       </div>
     </Tip>
   )
@@ -400,7 +401,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
         {idle && snap.searches.length > 0 && (
           <>
             <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', height: 28, paddingLeft: SPACE.large, paddingRight: SPACE.medium, paddingBottom: SPACE.hair, flexShrink: 0 }}>
-              <text style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500 }}>Recent searches</text>
+              <text style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500 }}>{msg('search.recent.searches')}</text>
               {clearRecent}
             </div>
             <div testId="searches" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 34, paddingLeft: SPACE.large, paddingRight: SPACE.medium, overflow: 'hidden', flexShrink: 0 }}>
@@ -409,7 +410,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
                   key={q}
                   testId={`search-${i}`}
                   role="button"
-                  aria-label={`Search ${q}`}
+                  aria-label={msg('search.runQuery', { query: q })}
                   onClick={() => session.setQuery(q)}
                   style={{ display: 'flex', alignItems: 'center', height: 24, maxWidth: 150, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.chip, flexShrink: 0, cursor: 'pointer', hover: { backgroundColor: t.chipHover }, active: { backgroundColor: t.buttonActive } }}
                 >
@@ -421,7 +422,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
         )}
         {idle && (
           <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', height: 28, paddingLeft: SPACE.large, paddingRight: SPACE.medium, paddingBottom: SPACE.hair, flexShrink: 0 }}>
-            <text testId="recent" style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500 }}>Recently opened</text>
+            <text testId="recent" style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500 }}>{msg('search.recent.opened')}</text>
             {!snap.searches.length && clearRecent}
           </div>
         )}
@@ -487,8 +488,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="unreachable"
-        title={"Trove isn't responding"}
-        body="Trove keeps trying to reconnect, and search comes back as soon as it does. If this stays, quit Trove and open it again."
+        title={msg('search.unreachable.title')}
+        body={msg('search.unreachable.body')}
       />
     )
   } else if (firstRun) {
@@ -496,9 +497,9 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="welcome"
-        title="Welcome to Trove"
-        body={`Add a folder and Trove indexes it, so you can find any file by its name or by what's in it.\nYour files stay on this ${MACHINE}.`}
-        action={{ label: 'Add Folder…', onClick: onAddFolder }}
+        title={msg('search.welcome.title')}
+        body={msg('search.welcome.body')}
+        action={{ label: msg('search.welcome.addFolder'), onClick: onAddFolder }}
       />
     )
   } else if (idle && !hits.length) {
@@ -510,10 +511,10 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
     const steps: Array<{ id: string; done: boolean; title: string; note?: string; keys?: string; run?: () => void }> =
       started && !started.hidden
         ? [
-            { id: 'indexed', done: indexed, title: 'Index your folders', note: 'In progress' },
-            { id: 'searched', done: !!started.searched, title: 'Search for a file', note: 'Type a name or a few words' },
-            { id: 'filtered', done: !!started.filtered, title: 'Narrow a search with a filter', note: filter ? `Try "${filter}"` : 'Type a kind, a time or a folder', run: filter ? () => session.setQuery(filter) : undefined },
-            { id: 'actions', done: !!started.actions, title: 'Open the actions menu', keys: keys('K'), run: () => setMenu(firstEnabled) },
+            { id: 'indexed', done: indexed, title: msg('search.started.indexed'), note: msg('search.started.indexedNote') },
+            { id: 'searched', done: !!started.searched, title: msg('search.started.searched'), note: msg('search.started.searchedNote') },
+            { id: 'filtered', done: !!started.filtered, title: msg('search.started.filtered'), note: filter ? msg('search.started.filteredTry', { query: filter }) : msg('search.started.filteredNote'), run: filter ? () => session.setQuery(filter) : undefined },
+            { id: 'actions', done: !!started.actions, title: msg('search.started.actions'), keys: keys('K'), run: () => setMenu(firstEnabled) },
           ]
         : []
     const guiding = steps.some((s) => !s.done)
@@ -521,8 +522,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="idle"
-        title="Get started"
-        body={status?.indexing.active ? 'Trove is still indexing your folders. You can already search what it has indexed.' : 'Search by name, by the words inside, or by what a file is about.'}
+        title={msg('search.started.title')}
+        body={status?.indexing.active ? msg('search.idle.indexing') : msg('search.started.body')}
       >
         <div testId="started" style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, marginTop: SPACE.medium, width: 420 }}>
           {steps.map((s) => (
@@ -535,13 +536,13 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
               style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 32, paddingLeft: SPACE.medium, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.button, cursor: s.run && !s.done ? 'pointer' : 'default', hover: s.run && !s.done ? { backgroundColor: t.buttonHover } : undefined }}
             >
               <Tick t={t} done={s.done} />
-              <text testId={`started-${s.id}-state`} style={{ color: s.done ? t.tertiary : t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{s.done ? `${s.title} · done` : s.title}</text>
+              <text testId={`started-${s.id}-state`} style={{ color: s.done ? t.tertiary : t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{s.done ? `${s.title} · ${msg('search.started.done')}` : s.title}</text>
               {!s.done && s.note && <text testId={`started-${s.id}-note`} style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', paddingRight: SPACE.tight }}>{s.note}</text>}
               {!s.done && s.keys && <Keys t={t} keys={s.keys} />}
             </div>
           ))}
           <div style={{ display: 'flex', flexDirection: 'row', justifyContent: 'center', marginTop: SPACE.small }}>
-            <Button t={t} testId="started-hide" label="Hide This List" onClick={() => onStarted?.({ hidden: true })} />
+            <Button t={t} testId="started-hide" label={msg('search.started.hide')} onClick={() => onStarted?.({ hidden: true })} />
           </div>
         </div>
       </EmptyState>
@@ -549,8 +550,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="idle"
-        title={status?.stats.items ? `Search ${formatCount(status.stats.items)} ${status.stats.items === 1 ? 'file' : 'files'} in ${status.sources.length} ${status.sources.length === 1 ? 'folder' : 'folders'}` : 'Search your files'}
-        body={status?.indexing.active ? 'Trove is still indexing your folders. You can already search what it has indexed.' : 'Search by name, by the words inside, or by what a file is about. Filters apply as you type.'}
+        title={status?.stats.items ? msg('search.idle.title', { files: msg('search.idle.files', { count: status.stats.items }), folders: msg('search.idle.folders', { count: status.sources.length }) }) : msg('search.idle.titleEmpty')}
+        body={status?.indexing.active ? msg('search.idle.indexing') : msg('search.idle.body')}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.small, marginTop: SPACE.medium }}>
           {examples.map((e, i) => (
@@ -558,7 +559,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
               <div
                 testId={`example-${i}`}
                 role="button"
-                aria-label={`Search ${e.query}`}
+                aria-label={msg('search.runQuery', { query: e.query })}
                 onClick={() => session.setQuery(e.query)}
                 style={{ display: 'flex', alignItems: 'center', height: 24, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.chip, cursor: 'pointer', hover: { backgroundColor: t.chipHover } }}
               >
@@ -575,8 +576,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="no-results"
-        title="No results"
-        body={relaxations.length ? 'Nothing matches all of that. Try a wider search.' : 'Try fewer or different words. Words in "quotes" must appear exactly as typed.'}
+        title={msg('search.noResults.title')}
+        body={relaxations.length ? msg('search.noResults.wider') : msg('search.noResults.body')}
       >
         {relaxations.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.small, marginTop: SPACE.medium, alignItems: 'stretch' }}>
@@ -615,7 +616,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
           testId="query"
           autoFocus
           value={snap.inputValue}
-          placeholder={chips.length ? '' : 'Search your files'}
+          placeholder={chips.length ? '' : msg('search.field.placeholder')}
           onChange={(e) => {
             // Typed into after a click on it: the keys are the field's again.
             if (tilesHaveKeys.current) setInTiles(false)
@@ -631,7 +632,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       {/* Kinds and result meta. */}
       <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 34, paddingLeft: SPACE.medium, paddingRight: SPACE.large, paddingBottom: SPACE.small, flexShrink: 0 }}>
         <div testId="kinds" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.hair, flexShrink: 0 }}>
-          <KindTab t={t} id="all" label="All" keys={keys('1')} active={!kindTab} onPick={() => pickKind(null)} />
+          <KindTab t={t} id="all" label={msg('search.kind.all')} keys={keys('1')} active={!kindTab} onPick={() => pickKind(null)} />
           {KIND_TABS.map((k, i) => (
             <KindTab key={k.id} t={t} id={k.id} label={k.label} keys={keys(String(i + 2))} active={kindTab?.id === k.id} onPick={() => pickKind(k)} />
           ))}
@@ -655,30 +656,30 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       </div>
       {update && !update.later && (
         <div testId="update-banner" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 44, paddingLeft: SPACE.large, paddingRight: SPACE.medium, flexShrink: 0, backgroundColor: t.button, borderBottomWidth: 1, borderColor: t.separator }}>
-          <text testId="update-banner-text" style={{ color: t.text, fontSize: TYPE.body, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{`Trove ${update.version} is available`}</text>
-          <Button t={t} testId="update-banner-notes" label="What's New" onClick={onUpdateNotes} />
-          <Button t={t} testId="update-banner-later" label="Later" onClick={onUpdateLater} />
-          <Button t={t} testId="update-banner-install" tone="primary" label={update.installing ? 'Installing…' : 'Install'} disabled={update.installing} onClick={onInstallUpdate} />
+          <text testId="update-banner-text" style={{ color: t.text, fontSize: TYPE.body, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{msg('search.update.available', { version: update.version })}</text>
+          <Button t={t} testId="update-banner-notes" label={msg('search.update.notes')} onClick={onUpdateNotes} />
+          <Button t={t} testId="update-banner-later" label={msg('search.update.later')} onClick={onUpdateLater} />
+          <Button t={t} testId="update-banner-install" tone="primary" label={update.installing ? msg('search.update.installing') : msg('search.update.install')} disabled={update.installing} onClick={onInstallUpdate} />
         </div>
       )}
       <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{body}</div>
 
       <Footer t={t} {...footer}>
         {update?.later && (
-          <div testId="update-available" role="button" aria-label={`Update to Trove ${update.version}`} onClick={onOpenUpdate} style={{ flexShrink: 0, cursor: 'pointer' }}>
-            <text style={{ color: t.accent, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{`Update to ${update.version}`}</text>
+          <div testId="update-available" role="button" aria-label={msg('search.update.updateToLabel', { version: update.version })} onClick={onOpenUpdate} style={{ flexShrink: 0, cursor: 'pointer' }}>
+            <text style={{ color: t.accent, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{msg('search.update.updateTo', { version: update.version })}</text>
           </div>
         )}
         {updated && !update && (
-          <div testId="updated" role="button" aria-label={`What's new in Trove ${updated}`} onClick={onUpdateNotes} style={{ flexShrink: 0, cursor: 'pointer' }}>
-            <text style={{ color: t.accent, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{`Updated to ${updated} · What's New`}</text>
+          <div testId="updated" role="button" aria-label={msg('search.update.updatedLabel', { version: updated })} onClick={onUpdateNotes} style={{ flexShrink: 0, cursor: 'pointer' }}>
+            <text style={{ color: t.accent, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{`${msg('search.update.updated', { version: updated })} · ${msg('search.update.notes')}`}</text>
           </div>
         )}
         <div testId="hints" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, flexShrink: 0 }}>
-          {chosen && <Hint t={t} keys={'↵'} label={openAt === null ? 'Open' : `Open at ${clock(openAt)}`} />}
-          {chosen && <Hint t={t} keys={keys('↵')} label={`Show in ${FILE_MANAGER}`} />}
+          {chosen && <Hint t={t} keys={'↵'} label={openAt === null ? msg('search.action.open') : msg('search.action.openAt', { time: clock(openAt) })} />}
+          {chosen && <Hint t={t} keys={keys('↵')} label={msg('search.action.showInFileManager')} />}
           <div style={{ flexShrink: 0 }}>
-            <Hint t={t} testId="actions" keys={keys('K')} label="Actions" onClick={() => setMenu(menu === null ? firstEnabled : null)} />
+            <Hint t={t} testId="actions" keys={keys('K')} label={msg('search.action.menu')} onClick={() => setMenu(menu === null ? firstEnabled : null)} />
             {menu !== null && (
               <FloatingLayer side="top" align="end" sideOffset={10} onMouseDownOutside={() => setMenu(null)} style={menuSurface(t)}>
                 <MenuItems t={t} items={actions} active={menu} onDone={() => setMenu(null)} />
@@ -714,10 +715,10 @@ function KindTab({ t, id, label, keys: shortcut, active, onPick }: { t: Theme; i
  */
 export function resultCount(snap: SearchSnapshot, embedderReady: boolean): string {
   if (!snap.query.trim() || snap.phase === 'none') return ''
-  const count = `${formatCount(snap.hits.length)}${snap.hits.length >= 200 ? '+' : ''} ${snap.hits.length === 1 ? 'result' : 'results'}`
-  const weaker = snap.weaker ? ` · ${formatCount(snap.weaker)} weaker (${keys('.')})` : ''
-  const dropped = snap.dropped.length ? `No filter matched ${snap.dropped.join(', ')}, so it was searched as words · ` : ''
-  const byWords = !embedderReady ? ' · by name and words until the search model is ready' : snap.phase === 'hybrid' && snap.keywordOnly ? ' · by name and words only' : ''
+  const count = snap.hits.length >= 200 ? msg('search.count.resultsCapped', { count: snap.hits.length }) : msg('search.count.results', { count: snap.hits.length })
+  const weaker = snap.weaker ? ` · ${msg('search.count.weaker', { count: snap.weaker, keys: keys('.') })}` : ''
+  const dropped = snap.dropped.length ? `${msg('search.count.dropped', { filters: snap.dropped.join(', ') })} · ` : ''
+  const byWords = !embedderReady ? ` · ${msg('search.count.byWordsUntilReady')}` : snap.phase === 'hybrid' && snap.keywordOnly ? ` · ${msg('search.count.byWordsOnly')}` : ''
   return `${dropped}${count}${weaker}${byWords}`
 }
 
@@ -893,9 +894,9 @@ const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', flexGrow: 1, minWidth: 0, gap: SPACE.tight }}>
           <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minWidth: 0 }}>
             <Runs text={hit.title} terms={terms} color={offline ? t.secondary : t.text} wash={t.matchWash} size={TYPE.body} weight={500} />
-            {hit.loc?.page !== undefined && <Badge t={t} label={`p. ${hit.loc.page}`} />}
+            {hit.loc?.page !== undefined && <Badge t={t} label={msg('search.row.page', { page: String(hit.loc.page) })} />}
             {moment && <Badge t={t} testId={`moment-${index}`} label={moment} />}
-            {offline && <Badge t={t} tone="warn" label="Offline" />}
+            {offline && <Badge t={t} tone="warn" label={msg('search.row.offline')} />}
             {hit.provenance.device && <Badge t={t} label={hit.provenance.device.name} />}
           </div>
           {snippet ? (
@@ -912,17 +913,17 @@ const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf
 })
 
 const KIND_NAME: Record<ItemKind, string> = {
-  pdf: 'PDF',
-  document: 'Document',
-  spreadsheet: 'Spreadsheet',
-  presentation: 'Presentation',
-  text: 'Text',
-  code: 'Code',
-  image: 'Picture',
-  audio: 'Recording',
-  video: 'Video',
-  archive: 'Archive',
-  other: 'File',
+  pdf: msg('search.kindName.pdf'),
+  document: msg('search.kindName.document'),
+  spreadsheet: msg('search.kindName.spreadsheet'),
+  presentation: msg('search.kindName.presentation'),
+  text: msg('search.kindName.text'),
+  code: msg('search.kindName.code'),
+  image: msg('search.kindName.image'),
+  audio: msg('search.kindName.audio'),
+  video: msg('search.kindName.video'),
+  archive: msg('search.kindName.archive'),
+  other: msg('search.kindName.other'),
 }
 
 /** The selected result at length: what it is, where it is, and the passage that found it with more of the file around it. */
@@ -959,18 +960,18 @@ function Preview({ t, hit, whole, thumbOf, icons, textOf }: {
   const also = whole || thumb ? [] : otherMatches(full, terms, passage)
   const how = matchedBy(hit)
   const found =
-    hit.loc?.page !== undefined ? `On page ${hit.loc.page}` : moment ? `At ${moment}` : passage ? (hit.snippet ? 'Matching text' : 'From the file') : null
+    hit.loc?.page !== undefined ? msg('search.preview.onPage', { page: String(hit.loc.page) }) : moment ? msg('search.preview.atMoment', { moment }) : passage ? (hit.snippet ? msg('search.preview.matchingText') : msg('search.preview.fromFile')) : null
   const kind = hit.ext && hit.ext.length <= 5 ? `${hit.ext.toUpperCase()} · ${KIND_NAME[hit.kind]}` : KIND_NAME[hit.kind]
   const where = !p.online
-    ? { text: `On ${p.volumeName}, which isn't connected. Connect it to open this file.`, color: t.warn }
+    ? { text: msg('search.preview.notConnected', { volume: p.volumeName }), color: t.warn }
     : p.device
-      ? { text: `On ${p.device.name}. Opening it copies it to Downloads on this ${MACHINE}.`, color: t.secondary }
+      ? { text: msg('search.preview.onDevice', { device: p.device.name }), color: t.secondary }
       : null
   const facts: Array<{ id: string; label: string; value: string; lines?: number }> = [
-    { id: 'kind', label: 'Kind', value: `${hit.ext && hit.ext.length <= 5 && hit.ext.toUpperCase() === KIND_NAME[hit.kind] ? KIND_NAME[hit.kind] : kind} · ${formatSize(hit.size)}` },
-    { id: 'modified', label: 'Modified', value: formatDate(hit.mtime) },
-    { id: 'where', label: 'Where', value: whereLine(p), lines: 2 },
-    ...(hit.copies ? [{ id: 'copies', label: 'Copies', value: `${hit.copies} elsewhere` }] : []),
+    { id: 'kind', label: msg('search.preview.kind'), value: `${hit.ext && hit.ext.length <= 5 && hit.ext.toUpperCase() === KIND_NAME[hit.kind] ? KIND_NAME[hit.kind] : kind} · ${formatSize(hit.size)}` },
+    { id: 'modified', label: msg('search.preview.modified'), value: formatDate(hit.mtime) },
+    { id: 'where', label: msg('search.preview.where'), value: whereLine(p), lines: 2 },
+    ...(hit.copies ? [{ id: 'copies', label: msg('search.preview.copies'), value: msg('search.preview.copiesElsewhere', { copies: String(hit.copies) }) }] : []),
   ]
   const marks = terms.map((query) => ({ query, color: t.matchWash, radius: 3 }))
   return (
@@ -993,7 +994,7 @@ function Preview({ t, hit, whole, thumbOf, icons, textOf }: {
               <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 19, lineClamp: thumb ? (whole ? 1 : 3) : also.length ? 4 : 9 }}>{passage}</text>
             </div>
           )}
-          {also.length > 0 && <text style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0, marginTop: SPACE.hair }}>Also in this file</text>}
+          {also.length > 0 && <text style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0, marginTop: SPACE.hair }}>{msg('search.preview.alsoInFile')}</text>}
           {also.map((text, i) => (
             <div key={i} testId={`preview-also-${i}`} highlight={marks} style={{ minWidth: 0, flexShrink: 0 }}>
               <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 19, lineClamp: 2 }}>{text}</text>

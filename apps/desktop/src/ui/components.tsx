@@ -4,6 +4,7 @@ import { buttonProps } from '@gpuix/react/button'
 import { FloatingLayer } from '@gpuix/react/floating'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@gpuix/react/tooltip'
 import type { ItemKind } from '@trove/core/types'
+import { msg } from '../i18n'
 import { caps } from '../platform'
 import { MOTION, RADIUS, SPACE, TYPE, type Theme } from '../theme'
 
@@ -84,7 +85,7 @@ export function ChipView({ t, label, onRemove, testId }: { t: Theme; label: stri
     <div
       testId={testId}
       role="button"
-      aria-label={`Remove filter ${label}`}
+      aria-label={msg('ui.chip.remove', { label })}
       onClick={onRemove}
       style={{
         display: 'flex',

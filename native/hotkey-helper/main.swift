@@ -21,6 +21,15 @@ setvbuf(stdout, nil, _IOLBF, 0)
 
 func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
 
+/// The words of the menu and the folder chooser, as the app gives them in TROVE_HELPER_WORDS (a JSON object, in the
+/// language of the app). The English here is what shows when the helper is run by itself.
+let givenWords: [String: String] = {
+  guard let json = ProcessInfo.processInfo.environment["TROVE_HELPER_WORDS"]?.data(using: .utf8),
+        let words = try? JSONSerialization.jsonObject(with: json) as? [String: String] else { return [:] }
+  return words
+}()
+func word(_ key: String, _ english: String) -> String { givenWords[key] ?? english }
+
 /// The system's icon for files of that extension, written as a PNG into `dir`; nil when it cannot be.
 func icon(ext: String, dir: String) -> String? {
   let image = NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data)
@@ -176,24 +185,24 @@ final class Helper: NSObject, NSApplicationDelegate, NSMenuDelegate {
       button.image?.isTemplate = true
     }
     let menu = NSMenu()
-    showItem = NSMenuItem(title: "Show Search", action: #selector(showSearch), keyEquivalent: "")
+    showItem = NSMenuItem(title: word("showSearch", "Show Search"), action: #selector(showSearch), keyEquivalent: "")
     showItem.target = self
     menu.addItem(showItem)
-    let sources = NSMenuItem(title: "Settings\u{2026}", action: #selector(showSources), keyEquivalent: "")
+    let sources = NSMenuItem(title: word("settings", "Settings\u{2026}"), action: #selector(showSources), keyEquivalent: "")
     sources.target = self
     menu.addItem(sources)
     menu.addItem(.separator())
-    pauseItem = NSMenuItem(title: "Pause Indexing", action: #selector(togglePause), keyEquivalent: "")
+    pauseItem = NSMenuItem(title: word("pause", "Pause Indexing"), action: #selector(togglePause), keyEquivalent: "")
     pauseItem.target = self
     menu.addItem(pauseItem)
     // The app knows whether it starts at login and changes it (setLogin); hidden until it has said so, and where
     // it cannot be: a development run.
-    loginItem = NSMenuItem(title: "Start at Login", action: #selector(toggleLogin), keyEquivalent: "")
+    loginItem = NSMenuItem(title: word("startAtLogin", "Start at Login"), action: #selector(toggleLogin), keyEquivalent: "")
     loginItem.target = self
     loginItem.isHidden = true
     menu.addItem(loginItem)
     menu.addItem(.separator())
-    let quit = NSMenuItem(title: "Quit Trove", action: #selector(quit), keyEquivalent: "q")
+    let quit = NSMenuItem(title: word("quit", "Quit Trove"), action: #selector(quit), keyEquivalent: "q")
     quit.target = self
     menu.addItem(quit)
     menu.delegate = self
@@ -242,8 +251,8 @@ final class Helper: NSObject, NSApplicationDelegate, NSMenuDelegate {
     panel.canChooseFiles = false
     panel.allowsMultipleSelection = false
     panel.canCreateDirectories = false
-    panel.prompt = "Add Folder"
-    panel.message = "Choose a folder for Trove to index. Files stay where they are."
+    panel.prompt = word("chooseFolder", "Add Folder")
+    panel.message = word("chooseFolderMessage", "Choose a folder for Trove to index. Files stay where they are.")
     NSApp.activate(ignoringOtherApps: true)
     let response = panel.runModal()
     let path: Any = response == .OK ? (panel.url?.path ?? NSNull()) : NSNull()
@@ -283,7 +292,7 @@ final class Helper: NSObject, NSApplicationDelegate, NSMenuDelegate {
       emit(["type": "hotkeyRegistered", "ok": ok, "key": key, "modifiers": modifiers])
     case "setPaused":
       let paused = cmd["paused"] as? Bool ?? false
-      pauseItem.title = paused ? "Resume Indexing" : "Pause Indexing"
+      pauseItem.title = paused ? word("resume", "Resume Indexing") : word("pause", "Pause Indexing")
     case "setLogin":
       let on = cmd["on"] as? Bool
       loginItem.isHidden = on == nil

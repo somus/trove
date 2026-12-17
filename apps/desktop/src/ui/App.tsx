@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { FILE_MANAGER, MACHINE } from '../platform'
 import { extname } from 'node:path'
 import { runsWhenOpened } from '@trove/core/p2p/received'
 import type { Engine, SearchHit } from '@trove/core/types'
 
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
+import { msg, type Key } from '../i18n'
 import type { Started } from '../settings'
 import { FONT, themeOf, type Appearance } from '../theme'
 import { SearchSession } from './search-session'
@@ -65,18 +65,18 @@ export type AppProps = {
 }
 
 /** What could not be done, in front of what the system said of it. */
-const FAILED_VERB: Record<FileAction, string> = {
-  open: 'open the file',
-  reveal: `show the file in ${FILE_MANAGER}`,
-  copy: 'copy the path',
-  quickLook: 'preview the file',
-}
-const OFFLINE_VERB: Record<FileAction, string> = {
-  open: 'to open',
-  reveal: `to show it in ${FILE_MANAGER}`,
-  copy: 'to copy its path',
-  quickLook: 'to preview',
-}
+const FAILED = {
+  open: 'panel.failed.open',
+  reveal: 'panel.failed.reveal',
+  copy: 'panel.failed.copy',
+  quickLook: 'panel.failed.quickLook',
+} as const satisfies Record<FileAction, Key>
+const OFFLINE = {
+  open: 'panel.offline.open',
+  reveal: 'panel.offline.reveal',
+  copy: 'panel.offline.copy',
+  quickLook: 'panel.offline.quickLook',
+} as const satisfies Record<FileAction, Key>
 
 export function App(props: AppProps) {
   const { actions, appearance, summon, onOpenSettings, onDismiss, chooseFolder, iconOf } = props
@@ -141,10 +141,10 @@ export function App(props: AppProps) {
   // A release that is left to the user, and the starting of its install from the row that offers it.
   const found = conn.status?.update
   const [installing, setInstalling] = useState(false)
-  const fail = (e: unknown) => setNotice({ text: `Couldn't install the update: ${e instanceof Error ? e.message : String(e)}`, tone: 'error' })
+  const fail = (e: unknown) => setNotice({ text: msg('panel.failed.install', { error: e instanceof Error ? e.message : String(e) }), tone: 'error' })
   const installUpdate = () => {
     setInstalling(true)
-    setNotice({ text: "Downloading the update. Trove reopens when it's installed.", tone: 'info', working: true })
+    setNotice({ text: msg('panel.installing'), tone: 'info', working: true })
     actions.update().catch((e) => {
       setInstalling(false)
       fail(e)
@@ -178,31 +178,31 @@ export function App(props: AppProps) {
   useEffect(() => {
     if (pauseToggle === lastToggle.current) return
     lastToggle.current = pauseToggle
-    setPaused(!paused).catch((e) => setNotice({ text: `Couldn't ${paused ? 'resume' : 'pause'} indexing: ${String(e.message ?? e)}`, tone: 'error' }))
+    setPaused(!paused).catch((e) => setNotice({ text: msg(paused ? 'panel.failed.resume' : 'panel.failed.pause', { error: String(e.message ?? e) }), tone: 'error' }))
   }, [pauseToggle, paused, setPaused])
 
   const act = useCallback(
     (kind: FileAction, hit: SearchHit | null) => {
       if (!hit) return
       const p = hit.provenance
-      const fail = (e: unknown) => setNotice({ text: `Couldn't ${FAILED_VERB[kind]}: ${e instanceof Error ? e.message : String(e)}`, tone: 'error' })
+      const fail = (e: unknown) => setNotice({ text: msg(FAILED[kind], { error: e instanceof Error ? e.message : String(e) }), tone: 'error' })
       if (p.device) {
         // A file on another device is copied here first, into Downloads, and then opened like any other.
         const from = p.device
         if (kind === 'copy' || !conn.engine) {
-          setNotice({ text: `This file is on ${from.name}. Open it to copy it to this ${MACHINE}.`, tone: 'warn' })
+          setNotice({ text: msg('panel.remote.copyHere', { device: from.name }), tone: 'warn' })
           return
         }
-        setNotice({ text: `Copying from ${from.name}…`, tone: 'info', working: true })
+        setNotice({ text: msg('panel.remote.copying', { device: from.name }), tone: 'info', working: true })
         conn.engine.getRemoteFile({ device: from.id, itemId: hit.itemId }).then((got) => {
-          if (got.queued) return setNotice({ text: `${from.name} isn't connected. Trove copies the file to Downloads when it is.`, tone: 'warn' })
+          if (got.queued) return setNotice({ text: msg('panel.remote.queued', { device: from.name }), tone: 'warn' })
           // The other device's word is not enough to run something: a file of a kind that runs, or one that is
           // not the kind the result said, is shown in its folder and left for the user to open.
           if (kind !== 'reveal' && (runsWhenOpened(got.path) || extname(got.path).toLowerCase() !== extname(hit.title).toLowerCase())) {
-            setNotice({ text: `Copied to Downloads. Trove doesn't open this kind of file from another device.`, tone: 'warn' })
+            setNotice({ text: msg('panel.remote.notOpened'), tone: 'warn' })
             return actions.reveal(got.path).catch(fail)
           }
-          setNotice({ text: 'Copied to Downloads', tone: 'info' })
+          setNotice({ text: msg('panel.remote.copied'), tone: 'info' })
           if (kind === 'quickLook') return actions.quickLook(got.path, hit.loc ?? undefined).catch(fail)
           onDismiss()
           return (kind === 'open' ? actions.open(got.path, hit.loc?.second) : actions.reveal(got.path)).catch(fail)
@@ -210,7 +210,7 @@ export function App(props: AppProps) {
         return
       }
       if (!p.online || !p.absolutePath) {
-        setNotice({ text: `Connect ${p.volumeName} ${OFFLINE_VERB[kind]}`, tone: 'warn' })
+        setNotice({ text: msg(OFFLINE[kind], { volume: p.volumeName }), tone: 'warn' })
         return
       }
       const path = p.absolutePath
@@ -226,7 +226,7 @@ export function App(props: AppProps) {
           actions.reveal(path).catch(fail)
           break
         case 'copy':
-          actions.copy(path).then(() => setNotice({ text: 'Copied the path', tone: 'info' }), fail)
+          actions.copy(path).then(() => setNotice({ text: msg('panel.copiedPath'), tone: 'info' }), fail)
           break
         case 'quickLook':
           actions.quickLook(path, hit.loc ?? undefined).catch(fail)
@@ -238,9 +238,9 @@ export function App(props: AppProps) {
 
   const addFolder = useAddFolder(conn, chooseFolder, setNotice)
 
-  const searchNotice: Notice | null = snap.error ? { text: `Couldn't search: ${snap.error}`, tone: 'error' } : null
+  const searchNotice: Notice | null = snap.error ? { text: msg('panel.failed.search', { error: snap.error }), tone: 'error' } : null
   const hotkeyTaken = props.hotkey && !props.hotkey.registered
-  const footer = footerOf(conn, notice ?? searchNotice ?? (hotkeyTaken ? { text: `${props.hotkey!.label} is used by another app. Choose another shortcut in Settings.`, tone: 'warn' } : null))
+  const footer = footerOf(conn, notice ?? searchNotice ?? (hotkeyTaken ? { text: msg('panel.shortcutTaken', { shortcut: props.hotkey!.label }), tone: 'warn' } : null))
 
   return (
     <div

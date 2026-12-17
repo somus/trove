@@ -1,11 +1,11 @@
 // The device group in the Sources view: this Mac's place in it, what it shares, the other devices, copies that
 // are running or waiting, and what this Mac gave out. The titles and cards of the Devices tab.
-import { MACHINE } from '../platform'
 import { useEffect, useState } from 'react'
 import type { Engine, Given, P2pStatus, SourceStatus } from '@trove/core/types'
 
 import type { Actions } from '../actions'
-import { formatCount, givenDetail, givenLine, sourceLocation } from '../format'
+import { givenDetail, givenLine, sourceLocation } from '../format'
+import { formatList, msg } from '../i18n'
 import type { Theme } from '../theme'
 import type { Notice } from './App'
 import { Button, Card, ProgressBar, SectionTitle, SettingRow, StatusDot, Switch } from './components'
@@ -61,31 +61,31 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
         if (done) onNotice({ text: done, tone: 'info' })
         refresh()
       },
-      (e) => onNotice({ text: `That didn't work: ${e instanceof Error ? e.message : String(e)}`, tone: 'error' }),
+      (e) => onNotice({ text: msg('devices.error', { error: e instanceof Error ? e.message : String(e) }), tone: 'error' }),
     )
   }
-  const invite = () => run(async () => actions.copy((await engine.peerInvite()).invite), 'Copied the invite. Paste it on the other device within 10 minutes.')
+  const invite = () => run(async () => actions.copy((await engine.peerInvite()).invite), msg('devices.notice.invite'))
   // Joining waits for the user of the other device. The digits to compare show meanwhile, from the status.
   const join = () =>
     run(async () => {
       const asked = engine.peerJoin({ invite: (await actions.paste()).trim() })
       setTimeout(refresh, 300)
       // Stopping the wait is the user's own doing, not a failure to tell them of.
-      await asked.then((p) => onNotice({ text: `Joined ${p.name}'s group`, tone: 'info' }), (e) => (/stopped waiting/.test(String(e)) ? undefined : Promise.reject(e)))
+      await asked.then((p) => onNotice({ text: msg('devices.notice.joined', { name: p.name }), tone: 'info' }), (e) => (/stopped waiting/.test(String(e)) ? undefined : Promise.reject(e)))
     })
   const answer = (allow: boolean) => {
     const ask = status.asking
-    if (ask) run(() => engine.peerAnswer({ id: ask.id, approve: allow }), allow ? `${ask.name} joined the group` : `Didn't allow ${ask.name}. To add a device, copy a new invite.`)
+    if (ask) run(() => engine.peerAnswer({ id: ask.id, approve: allow }), allow ? msg('devices.notice.allowed', { name: ask.name }) : msg('devices.notice.declined', { name: ask.name }))
   }
   // A device with this Mac's invite waits here for a yes. The digits tie the request to the device in the user's
   // hands: one that got hold of the invite shows others.
   const asking = status.asking
     ? [
-        <SectionTitle key="asking-title" t={t} title="A device is asking to join" />,
+        <SectionTitle key="asking-title" t={t} title={msg('devices.asking.title')} />,
         <Card key="asking" t={t}>
-          <SettingRow t={t} testId="devices-asking" title={`${status.asking.name} · ${status.asking.code}`} titleTestId="devices-asking-code" detail="Allow it only if it shows the same digits. If it shows others, or you didn't ask to add it, someone else has your invite.">
-            <Button t={t} testId="devices-decline" label="Don't Allow" onClick={() => answer(false)} />
-            <Button t={t} testId="devices-approve" tone="primary" label="Allow" onClick={() => answer(true)} />
+          <SettingRow t={t} testId="devices-asking" title={`${status.asking.name} · ${status.asking.code}`} titleTestId="devices-asking-code" detail={msg('devices.asking.detail')}>
+            <Button t={t} testId="devices-decline" label={msg('devices.dontAllow')} onClick={() => answer(false)} />
+            <Button t={t} testId="devices-approve" tone="primary" label={msg('devices.allow')} onClick={() => answer(true)} />
           </SettingRow>
         </Card>,
       ]
@@ -96,19 +96,19 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
       const { code } = await engine.peerRecovery()
       onRecoveryCode(code)
       await actions.copy(code)
-    }, 'Copied the recovery code')
-  const nameOf = (device: string) => status.peers.find((p) => p.id === device)?.name ?? 'a device'
+    }, msg('devices.notice.recoveryCopied'))
+  const nameOf = (device: string) => status.peers.find((p) => p.id === device)?.name ?? msg('devices.aDevice')
 
   // An agent is given things through MCP by a device in no group too, so the record shows either way.
   const givenOut = given.length
     ? [
-        <SectionTitle key="given-title" t={t} title="Shared activity" detail={`What your other devices and agents searched, read and copied on this ${MACHINE}.`} />,
+        <SectionTitle key="given-title" t={t} title={msg('devices.given.title')} detail={msg('devices.given.detail')} />,
         <Card key="given" t={t}>
           {given.map((g, i) => (
             <SettingRow key={`${g.at}-${i}`} t={t} title={givenLine(g)} titleTestId={`given-${i}`} detail={givenDetail(g)} />
           ))}
-          <SettingRow t={t} title={given.length < GIVEN_SHOWN ? `Kept on this ${MACHINE} only` : `The newest ${GIVEN_SHOWN} · kept on this ${MACHINE} only`} titleTestId="given-count" detail="Trove keeps 90 days of it.">
-            <Button t={t} testId="given-clear" label="Clear" onClick={() => run(() => engine.given({ clear: true }), 'Cleared the shared activity')} />
+          <SettingRow t={t} title={given.length < GIVEN_SHOWN ? msg('devices.given.kept') : msg('devices.given.newestKept', { count: GIVEN_SHOWN })} titleTestId="given-count" detail={msg('devices.given.days')}>
+            <Button t={t} testId="given-clear" label={msg('common.clear')} onClick={() => run(() => engine.given({ clear: true }), msg('devices.notice.givenCleared'))} />
           </SettingRow>
         </Card>,
       ]
@@ -116,10 +116,10 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
 
   if (status.joining) {
     return [
-      <SectionTitle key="devices-title" t={t} title={`This ${MACHINE}`} />,
+      <SectionTitle key="devices-title" t={t} title={msg('devices.this')} />,
       <Card key="devices-joining" t={t}>
-        <SettingRow t={t} title={`Waiting for ${status.joining.name} · ${status.joining.code}`} titleTestId="devices-state" detail={`On ${status.joining.name}, allow this ${MACHINE} if it shows the same digits.`}>
-          <Button t={t} testId="devices-join-cancel" label="Cancel" onClick={() => run(() => engine.peerJoinCancel())} />
+        <SettingRow t={t} title={`${msg('devices.joining.title', { name: status.joining.name })} · ${status.joining.code}`} titleTestId="devices-state" detail={msg('devices.joining.detail', { name: status.joining.name })}>
+          <Button t={t} testId="devices-join-cancel" label={msg('common.cancel')} onClick={() => run(() => engine.peerJoinCancel())} />
         </SettingRow>
       </Card>,
       ...givenOut,
@@ -127,11 +127,11 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
   }
   if (!status.enabled) {
     return [
-      <SectionTitle key="devices-title" t={t} title={`This ${MACHINE}`} />,
+      <SectionTitle key="devices-title" t={t} title={msg('devices.this')} />,
       <Card key="devices-off" t={t}>
-        <SettingRow t={t} title={`This ${MACHINE} isn't in a group`} titleTestId="devices-state" detail="To start a group, copy an invite and paste it on another device. To join one, copy its invite there and paste it here.">
-          <Button t={t} testId="devices-join" label="Paste Invite" onClick={join} />
-          <Button t={t} testId="devices-invite" tone="primary" label="Copy Invite" onClick={invite} />
+        <SettingRow t={t} title={msg('devices.off.title')} titleTestId="devices-state" detail={msg('devices.off.detail')}>
+          <Button t={t} testId="devices-join" label={msg('devices.pasteInvite')} onClick={join} />
+          <Button t={t} testId="devices-invite" tone="primary" label={msg('devices.copyInvite')} onClick={invite} />
         </SettingRow>
       </Card>,
       ...givenOut,
@@ -140,35 +140,34 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
   const shared = new Set(status.sharedSourceIds)
   const share = (id: number) => run(() => engine.setShared({ sourceIds: shared.has(id) ? [...shared].filter((x) => x !== id) : [...shared, id] }))
   const copies = [...status.transfers.map((x) => ({ ...x, running: true })), ...status.waiting.map((w) => ({ ...w, running: false, received: 0, size: 0 }))]
-  const list = (names: string[]) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
   return [
     ...asking,
-    <SectionTitle key="devices-title" t={t} title={`This ${MACHINE}`} />,
+    <SectionTitle key="devices-title" t={t} title={msg('devices.this')} />,
     <Card key="devices-self" t={t}>
-      <SettingRow t={t} title={`${status.name} · ${status.relay ? 'reachable from anywhere' : 'reachable on this network only'}`} titleTestId="devices-state" detail="An invite lets one more device join the group. It works for 10 minutes.">
+      <SettingRow t={t} title={`${status.name} · ${status.relay ? msg('devices.reach.anywhere') : msg('devices.reach.network')}`} titleTestId="devices-state" detail={msg('devices.invite.detail')}>
         {confirming === 'leave' ? (
           <>
-            <Button t={t} testId="devices-leave-cancel" label="Cancel" onClick={() => onConfirm(null)} />
-            <Button t={t} testId="devices-leave-confirm" tone="danger" label="Leave Group" onClick={() => run(() => engine.leaveGroup(), 'Left the group')} />
+            <Button t={t} testId="devices-leave-cancel" label={msg('common.cancel')} onClick={() => onConfirm(null)} />
+            <Button t={t} testId="devices-leave-confirm" tone="danger" label={msg('devices.leave')} onClick={() => run(() => engine.leaveGroup(), msg('devices.notice.left'))} />
           </>
         ) : (
           <>
-            <Button t={t} testId="devices-leave" label={'Leave…'} onClick={() => onConfirm('leave')} />
-            <Button t={t} testId="devices-invite" label="Copy Invite" onClick={invite} />
+            <Button t={t} testId="devices-leave" label={msg('devices.leaveAsk')} onClick={() => onConfirm('leave')} />
+            <Button t={t} testId="devices-invite" label={msg('devices.copyInvite')} onClick={invite} />
           </>
         )}
       </SettingRow>
       {(status.address || status.addressOff) && (
         <SettingRow
           t={t}
-          title={status.address ? `Reached at ${status.address}` : 'Tailscale address not used'}
+          title={status.address ? msg('devices.address.at', { address: status.address }) : msg('devices.address.unused')}
           titleTestId="devices-address"
           detail={
             status.addressFound
-              ? 'Trove found this address on Tailscale and shared it with your other devices.'
+              ? msg('devices.address.found')
               : status.address
-                ? 'Set from the command line.'
-                : `Turn on to share this ${MACHINE}'s Tailscale address with your other devices, so they connect directly.`
+                ? msg('devices.address.set')
+                : msg('devices.address.offer')
           }
         >
           {(status.addressFound || status.addressOff) && (
@@ -177,51 +176,56 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
               checked={status.addressFound}
               onToggle={() => run(() => engine.setPeerAddress({ address: status.addressOff ? 'auto' : null }))}
               testId="devices-address-found"
-              label={`Share this ${MACHINE}'s Tailscale address with your devices`}
+              label={msg('devices.address.share')}
             />
           )}
         </SettingRow>
       )}
       {recoveryCode ? (
-        <SettingRow t={t} title={recoveryCode} titleTestId="devices-recovery" detail="Write it down or save it in a password manager. Trove shows it once and doesn't keep it.">
-          <Button t={t} testId="devices-recovery-copy" label="Copy Again" onClick={() => run(() => actions.copy(recoveryCode), 'Copied the recovery code')} />
-          <Button t={t} testId="devices-recovery-done" tone="primary" label="Done" onClick={() => onRecoveryCode(null)} />
+        <SettingRow t={t} title={recoveryCode} titleTestId="devices-recovery" detail={msg('devices.recovery.shown')}>
+          <Button t={t} testId="devices-recovery-copy" label={msg('devices.recovery.copyAgain')} onClick={() => run(() => actions.copy(recoveryCode), msg('devices.notice.recoveryCopied'))} />
+          <Button t={t} testId="devices-recovery-done" tone="primary" label={msg('common.done')} onClick={() => onRecoveryCode(null)} />
         </SettingRow>
       ) : status.recovery ? (
-        <SettingRow t={t} title="Recovery code is on" titleTestId="devices-recovery" detail="You need it to remove a device from the group." />
+        <SettingRow t={t} title={msg('devices.recovery.on')} titleTestId="devices-recovery" detail={msg('devices.recovery.on.detail')} />
       ) : status.founder ? (
-        <SettingRow t={t} title="No recovery code" titleTestId="devices-recovery" detail="With a recovery code, removing a device needs the code, so a stolen device can't remove the others. You can't change it or turn it off later.">
+        <SettingRow t={t} title={msg('devices.recovery.none')} titleTestId="devices-recovery" detail={msg('devices.recovery.none.detail')}>
           {confirming === 'recovery' ? (
             <>
-              <Button t={t} testId="devices-recovery-cancel" label="Cancel" onClick={() => onConfirm(null)} />
-              <Button t={t} testId="devices-recovery-confirm" tone="primary" label="Make Recovery Code" onClick={makeRecovery} />
+              <Button t={t} testId="devices-recovery-cancel" label={msg('common.cancel')} onClick={() => onConfirm(null)} />
+              <Button t={t} testId="devices-recovery-confirm" tone="primary" label={msg('devices.recovery.make')} onClick={makeRecovery} />
             </>
           ) : (
-            <Button t={t} testId="devices-recovery-make" label={'Make Recovery Code…'} onClick={() => onConfirm('recovery')} />
+            <Button t={t} testId="devices-recovery-make" label={msg('devices.recovery.makeAsk')} onClick={() => onConfirm('recovery')} />
           )}
         </SettingRow>
       ) : (
-        <SettingRow t={t} title="No recovery code" titleTestId="devices-recovery" detail="The device that created the group can make one." />
+        <SettingRow t={t} title={msg('devices.recovery.none')} titleTestId="devices-recovery" detail={msg('devices.recovery.founderOnly')} />
       )}
     </Card>,
 
-    ...(sources.length ? [<SectionTitle key="share-title" t={t} title="Shared from here" detail="The folders your other devices can search and copy from. None until you turn one on." />] : []),
+    ...(sources.length ? [<SectionTitle key="share-title" t={t} title={msg('devices.shared.title')} detail={msg('devices.shared.detail')} />] : []),
     <Card key="share" t={t}>
       {sources.map((s) => (
-        <SettingRow key={s.source.id} t={t} title={`Share ${s.source.name}`} detail={sourceLocation(s)}>
-          <Switch t={t} checked={shared.has(s.source.id)} onToggle={() => share(s.source.id)} testId={`share-${s.source.id}`} label={`Share ${s.source.name} with your devices`} />
+        <SettingRow key={s.source.id} t={t} title={msg('devices.share', { name: s.source.name })} detail={sourceLocation(s)}>
+          <Switch t={t} checked={shared.has(s.source.id)} onToggle={() => share(s.source.id)} testId={`share-${s.source.id}`} label={msg('devices.shareWith', { name: s.source.name })} />
         </SettingRow>
       ))}
     </Card>,
 
-    ...(status.peers.length ? [<SectionTitle key="peers-title" t={t} title="Other devices" />] : []),
+    ...(status.peers.length ? [<SectionTitle key="peers-title" t={t} title={msg('devices.others')} />] : []),
     <Card key="peers" t={t}>
       {status.peers.flatMap((p) => {
         // A device that was stolen may have let others in: they stay unless the user sends them out with it.
         const withAdded = confirming === `${p.id}+`
         const removing = confirming === p.id || withAdded
         const added = p.added.map((d) => d.name)
-        const gone = withAdded ? list([p.name, ...added]) : p.name
+        const gone = msg('devices.notice.removed', { names: withAdded ? formatList([p.name, ...added]) : p.name })
+        const facts = [
+          ...(p.sources.length ? [msg('devices.peer.shares', { names: p.sources.map((s) => s.name).join(', ') }), msg('devices.peer.files', { count: p.files })] : [msg('devices.peer.sharesNone')]),
+          ...(p.older ? [p.version ? msg('devices.peer.olderVersion', { version: p.version }) : msg('devices.peer.older')] : []),
+          ...(p.connected && p.path === 'direct' && p.at ? [msg('devices.peer.at', { address: p.at })] : []),
+        ]
         const also = withAdded ? { withAdded: p.added.map((d) => d.id) } : {}
         return [
         <SettingRow
@@ -229,27 +233,27 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
           t={t}
           testId={`device-${p.name}`}
           title={p.name}
-          detail={`${p.sources.length ? `Shares ${p.sources.map((s) => s.name).join(', ')} · ${formatCount(p.files)} ${p.files === 1 ? 'file' : 'files'}` : 'Shares no folders'}${p.older ? ` · Has an older Trove${p.version ? ` (${p.version})` : ''}. Update it to search everything` : ''}${p.connected && p.path === 'direct' && p.at ? ` · At ${p.at}` : ''}`}
+          detail={facts.join(' · ')}
         >
-          <StatusDot t={t} tone={p.connected ? 'ok' : 'warn'} label={p.connected ? (p.path === 'relay' ? 'Connected indirectly' : 'Connected') : 'Not connected'} />
+          <StatusDot t={t} tone={p.connected ? 'ok' : 'warn'} label={p.connected ? (p.path === 'relay' ? msg('devices.connectedIndirectly') : msg('devices.connected')) : msg('devices.notConnected')} />
           {removing ? (
             <>
-              <Button t={t} testId={`device-cancel-${p.name}`} label="Cancel" onClick={() => onConfirm(null)} />
+              <Button t={t} testId={`device-cancel-${p.name}`} label={msg('common.cancel')} onClick={() => onConfirm(null)} />
               {status.recovery ? (
                 // The code comes from the clipboard, as an invite does: it is long, and it is kept somewhere other than here.
-                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label="Paste Code and Remove" onClick={() => run(async () => engine.removePeer({ id: p.id, code: (await actions.paste()).trim(), ...also }), `Removed ${gone} from the group`)} />
+                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label={msg('devices.pasteCodeRemove')} onClick={() => run(async () => engine.removePeer({ id: p.id, code: (await actions.paste()).trim(), ...also }), gone)} />
               ) : (
-                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label="Remove" onClick={() => run(() => engine.removePeer({ id: p.id, ...also }), `Removed ${gone} from the group`)} />
+                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label={msg('common.remove')} onClick={() => run(() => engine.removePeer({ id: p.id, ...also }), gone)} />
               )}
             </>
           ) : (
-            <Button t={t} testId={`device-remove-${p.name}`} label={'Remove…'} onClick={() => onConfirm(p.id)} />
+            <Button t={t} testId={`device-remove-${p.name}`} label={msg('common.removeAsk')} onClick={() => onConfirm(p.id)} />
           )}
         </SettingRow>,
         ...(removing && p.added.length
           ? [
-              <SettingRow key={`${p.id}-added`} t={t} title={`Also remove ${list(added)}`} detail={`${p.name} let ${p.added.length === 1 ? 'it' : 'them'} in. Turn this on if you don't know ${p.added.length === 1 ? 'it' : 'them'}.`}>
-                <Switch t={t} checked={withAdded} onToggle={() => onConfirm(withAdded ? p.id : `${p.id}+`)} testId={`device-with-added-${p.name}`} label={`Also remove ${list(added)}`} />
+              <SettingRow key={`${p.id}-added`} t={t} title={msg('devices.alsoRemove', { names: formatList(added) })} detail={msg('devices.alsoRemove.detail', { name: p.name, count: p.added.length })}>
+                <Switch t={t} checked={withAdded} onToggle={() => onConfirm(withAdded ? p.id : `${p.id}+`)} testId={`device-with-added-${p.name}`} label={msg('devices.alsoRemove', { names: formatList(added) })} />
               </SettingRow>,
             ]
           : []),
@@ -257,17 +261,17 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
       })}
     </Card>,
 
-    ...(copies.length ? [<SectionTitle key="copies-title" t={t} title="Copies" detail="Files being copied here from another device." />] : []),
+    ...(copies.length ? [<SectionTitle key="copies-title" t={t} title={msg('devices.copies.title')} detail={msg('devices.copies.detail')} />] : []),
     <Card key="copies" t={t}>
       {copies.map((c) => (
         <SettingRow
           key={`${c.device}-${c.itemId}`}
           t={t}
-          title={c.running ? `Copying ${c.name} from ${nameOf(c.device)} · ${c.size ? Math.floor((100 * c.received) / c.size) : 0}%` : `Waiting for ${nameOf(c.device)} to copy ${c.name}`}
+          title={c.running ? `${msg('devices.copy.running', { name: c.name, device: nameOf(c.device) })} · ${msg('common.percent', { percent: c.size ? Math.floor((100 * c.received) / c.size) : 0 })}` : msg('devices.copy.waiting', { device: nameOf(c.device), name: c.name })}
           titleTestId={`copy-${c.itemId}`}
         >
           {c.running && <ProgressBar t={t} value={c.size ? c.received / c.size : 0} />}
-          <Button t={t} testId={`copy-cancel-${c.itemId}`} label="Cancel" onClick={() => run(() => engine.cancelRemoteFile({ device: c.device, itemId: c.itemId }), 'Cancelled the copy')} />
+          <Button t={t} testId={`copy-cancel-${c.itemId}`} label={msg('common.cancel')} onClick={() => run(() => engine.cancelRemoteFile({ device: c.device, itemId: c.itemId }), msg('devices.notice.copyCancelled'))} />
         </SettingRow>
       ))}
     </Card>,

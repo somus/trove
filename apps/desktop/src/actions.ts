@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { type LoginItem, loginItem } from '@trove/core/login'
 import { COMPILED, nativeDir, trovePaths } from '@trove/core/paths'
 import { pathToFileURL } from 'node:url'
+import { msg } from './i18n'
 import { openAt, opensAt } from './moments'
 
 export interface Actions {
@@ -39,7 +40,7 @@ async function run(cmd: string[], input?: string): Promise<void> {
   const code = await proc.exited
   if (code !== 0) {
     const err = (await new Response(proc.stderr).text()).trim()
-    throw new Error(err.split('\n')[0] || `${cmd[0]} exited with ${code}`)
+    throw new Error(err.split('\n')[0] || msg('action.error.exited', { command: cmd[0]!, code: String(code) }))
   }
 }
 
@@ -53,14 +54,14 @@ let quickLookProc: ReturnType<typeof Bun.spawn> | null = null
 /** The `trove` beside this panel in a build. It outlives the panel, which it closes. */
 const login = loginItem()
 const update = async () => {
-  if (!COMPILED) throw new Error('This Trove runs from its source: update it with git pull')
+  if (!COMPILED) throw new Error(msg('action.error.fromSource'))
   const trove = join(dirname(process.execPath), process.platform === 'win32' ? 'trove.exe' : 'trove')
   // What it says goes to a file, not a pipe to this panel: the panel is gone before the command is done. A file of
   // its own: the daemon's installer may be running too, and the two wrote over each other's lines in one.
   const log = join(trovePaths().dataDir, 'update-panel.log')
   const proc = Bun.spawn([trove, 'update'], { stdin: 'ignore', stdout: 'ignore', stderr: Bun.file(log), windowsHide: true, detached: true })
   const code = await proc.exited
-  if (code !== 0) throw new Error((await Bun.file(log).text().catch(() => '')).trim().split('\n').at(-1)?.replace(/^trove: /, '') || `trove update exited with ${code}`)
+  if (code !== 0) throw new Error((await Bun.file(log).text().catch(() => '')).trim().split('\n').at(-1)?.replace(/^trove: /, '') || msg('action.error.exited', { command: 'trove update', code: String(code) }))
 }
 
 const macActions: Actions = {
@@ -84,7 +85,10 @@ const macActions: Actions = {
 
 /** The clipboard tool of the session: Wayland's or X11's. Neither is part of a desktop, so a missing one is said. */
 const clipboard = (read: boolean): string[] => (process.env.WAYLAND_DISPLAY ? [read ? 'wl-paste' : 'wl-copy', ...(read ? ['--no-newline'] : [])] : ['xclip', '-selection', 'clipboard', ...(read ? ['-o'] : [])])
-const needsTool = (e: unknown) => new Error(`The clipboard needs ${process.env.WAYLAND_DISPLAY ? 'wl-clipboard' : 'xclip'} installed${e instanceof Error && !/ENOENT|not found/i.test(e.message) ? `: ${e.message}` : ''}`)
+const needsTool = (e: unknown) => {
+  const tool = process.env.WAYLAND_DISPLAY ? 'wl-clipboard' : 'xclip'
+  return new Error(e instanceof Error && !/ENOENT|not found/i.test(e.message) ? msg('action.error.clipboardToolDetail', { tool, error: e.message }) : msg('action.error.clipboardTool', { tool }))
+}
 
 const linuxActions: Actions = {
   open: (path, second) => atMoment(path, second, () => run(['xdg-open', path])),
