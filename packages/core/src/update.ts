@@ -69,7 +69,8 @@ export async function latestRelease(opts: { url?: string; signal?: AbortSignal }
   const assets = Array.isArray(r.assets) ? (r.assets as Array<{ name?: unknown; browser_download_url?: unknown; size?: unknown }>) : []
   return {
     version: r.tag_name.replace(/^v/, ''),
-    url: typeof r.html_url === 'string' ? r.html_url : `https://github.com/${REPO}/releases/tag/${r.tag_name}`,
+    // The page is opened in the browser, so it is taken only if it is a page of this repository.
+    url: typeof r.html_url === 'string' && r.html_url.startsWith(`https://github.com/${REPO}/`) ? r.html_url : `https://github.com/${REPO}/releases/tag/${r.tag_name}`,
     assets: assets.flatMap((a) => (typeof a.name === 'string' && typeof a.browser_download_url === 'string' && typeof a.size === 'number' ? [{ name: a.name, url: a.browser_download_url, size: a.size }] : [])),
   }
 }

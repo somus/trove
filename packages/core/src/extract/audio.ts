@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { ffmpegFile, ffmpegPath } from '../embed/model.ts'
 import { nativeDir } from '../paths.ts'
 import { Unreadable } from './extractor.ts'
-import { sandboxed } from './sandbox.ts'
+import { helperCommand, sandboxed } from './sandbox.ts'
 
 /** A piece of a recording or a film as the model takes it: a window of sound as a WAV file (one channel, 16-bit, 16,000 samples a second), or a frame as a BMP file. */
 export interface Piece {
@@ -50,7 +50,7 @@ export class SystemAudio implements AudioReader {
   readonly exts = new Set(SYSTEM)
   constructor(private helperPath: string) {}
   command(path: string, from: number): string[] {
-    return [this.helperPath, '--audio', path, '--from', String(from)]
+    return [...helperCommand(this.helperPath), '--audio', path, '--from', String(from)]
   }
 }
 
@@ -65,8 +65,12 @@ export class FfmpegAudio implements AudioReader {
   }
 }
 
-/** How ffmpeg is run to decode: without stdin, and with each message tagged with its level, so that its Duration line can be told from its errors. */
-export const FFMPEG_FLAGS = ['-nostdin', '-loglevel', 'level+info', '-hide_banner', '-nostats']
+/**
+ * How ffmpeg is run to decode: without stdin, and with each message tagged with its level, so that its Duration line
+ * can be told from its errors. It reads files and pipes only: a file that is a playlist, or names another source
+ * inside, cannot send it to the network, which matters where there is no sandbox to stop it.
+ */
+export const FFMPEG_FLAGS = ['-nostdin', '-loglevel', 'level+info', '-hide_banner', '-nostats', '-protocol_whitelist', 'file,pipe']
 
 /** The extension of a path, as the readers list theirs. */
 export const extOf = (path: string) => path.slice(path.lastIndexOf('.') + 1).toLowerCase()

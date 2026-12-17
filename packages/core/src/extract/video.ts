@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { ffmpegFile, ffmpegPath } from '../embed/model.ts'
 import { nativeDir } from '../paths.ts'
 import { decoded, extOf, FFMPEG_FLAGS, needsFfmpeg, type Piece } from './audio.ts'
-import { sandboxed } from './sandbox.ts'
+import { helperCommand, sandboxed } from './sandbox.ts'
 
 export interface VideoReader {
   /** Lowercase extensions this build reads. */
@@ -35,7 +35,7 @@ export class SystemVideo implements VideoReader {
   readonly exts = new Set(SYSTEM)
   constructor(private helperPath: string) {}
   command(path: string, from: number, side = FRAME_SIDE): string[] {
-    return [this.helperPath, '--frames', path, '--from', String(from), '--every', String(FRAME_SECONDS), '--size', String(side)]
+    return [...helperCommand(this.helperPath), '--frames', path, '--from', String(from), '--every', String(FRAME_SECONDS), '--size', String(side)]
   }
 }
 

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { nativeDir } from '../paths.ts'
 import { Unreadable } from './extractor.ts'
+import { helperCommand } from './sandbox.ts'
 
 export interface PageReader {
   /** A JPEG of that page (the first is 1) as it looks, at most `side` pixels a side. */
@@ -33,7 +34,7 @@ async function drawn(command: string[]): Promise<Uint8Array> {
 /** What draws pages here: the system's own on macOS, Poppler where it is installed, and nothing otherwise. */
 export function defaultPages(): PageReader | null {
   const helper = join(nativeDir(), 'ocr-helper')
-  if (existsSync(helper)) return { page: (path, page, side) => drawn([helper, '--page-image', path, '--page', String(page), '--size', String(side)]) }
+  if (existsSync(helper)) return { page: (path, page, side) => drawn([...helperCommand(helper), '--page-image', path, '--page', String(page), '--size', String(side)]) }
   const poppler = Bun.which('pdftoppm')
   if (poppler) return { page: (path, page, side) => drawn([poppler, '-f', String(page), '-l', String(page), '-scale-to', String(side), '-jpeg', '-singlefile', path]) }
   return null

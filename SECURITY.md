@@ -16,8 +16,9 @@ Only the latest release is supported with fixes.
 trove reads private files and can share them between devices, so these are the reports of most interest:
 
 - A crafted file that makes the parser, OCR or a media decoder run code, write to disk or reach the
-  network. On macOS the parser runs in a sandbox with no network and no writing in the home folder; an
-  escape from it counts. On Linux and Windows it has no sandbox yet, which is a known gap.
+  network. On macOS the parser, the system's readers of pictures, PDF pages, sound and video, and ffmpeg
+  run in a sandbox with no network and no writing outside temporary folders and their own cache; an
+  escape from it counts. On Linux and Windows there is no sandbox yet, which is a known gap.
 - A device outside the group, or a relay, reading or changing anything; a device in the group reaching
   files outside the sources shared with it; a removed device getting back in.
 - An MCP client reading outside the sources and devices it was allowed.

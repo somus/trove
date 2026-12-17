@@ -12,7 +12,15 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fetch() {
   mkdir "$tmp/$1"
-  (cd "$tmp/$1" && npm pack --silent "$2" >/dev/null && tar -xzf ./*.tgz --strip-components 1)
+  (cd "$tmp/$1" && npm pack --silent "$2" >/dev/null)
+  # bun.lock names the hash of every platform's addon, this machine's or not: what is fetched here must be that one.
+  want=$(grep -F "\"$2\"" "$repo/bun.lock" | grep -o 'sha512-[A-Za-z0-9+/=]*' | head -1)
+  got="sha512-$(openssl dgst -sha512 -binary "$tmp/$1"/*.tgz | base64 | tr -d '\n')"
+  if [ -z "$want" ] || [ "$want" != "$got" ]; then
+    echo "$2 is not the package bun.lock names (${want:-no hash there}, fetched $got)" >&2
+    exit 1
+  fi
+  (cd "$tmp/$1" && tar -xzf ./*.tgz --strip-components 1)
 }
 
 # No addon goes into the binary: see build-linux.sh.

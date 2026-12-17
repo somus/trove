@@ -15,6 +15,16 @@ the index format and settings can change in any release.
 - Removing a device can take out the devices it let in as well: a switch in Settings > Devices, or
   `trove peer remove <id> --with-added`. `trove peer list` says which devices each one let in.
 - A device's name is shown and logged without control characters or marks that reverse text.
+- On macOS every program that reads a file it did not write now runs in the sandbox: the system's readers
+  of pictures, PDF pages, sound and video as well as the document parser and ffmpeg. The sandbox is
+  stricter: no network, and no writing anywhere but temporary folders and the reader's own cache, where
+  it was the home folder only that was closed.
+- ffmpeg reads files and pipes only, on every system, so a media file that names a network source inside
+  cannot make it connect.
+- One device can make another list at most 2,000,000 of its files, and nothing more is listed or kept
+  from it once the disk is down to 1 GB free.
+- The page opened by "What's New" is taken from GitHub's answer only when it is a page of Trove's
+  repository.
 - A file copied from another device is saved under the name this device listed it by, not the name the
   other device sends with it, and is marked as having come from elsewhere, so macOS and Windows check it
   before running it. A file of a kind that runs when opened (a script, a shortcut, an installer), or one

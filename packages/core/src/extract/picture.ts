@@ -10,6 +10,7 @@ import { decoded } from './audio.ts'
 import { Unreadable } from './extractor.ts'
 import { ocrModelDir, XbergOcr } from './ocr-xberg.ts'
 import { COLD_MS, type OcrEngine, textReading, TIMEOUTS_IN_A_ROW } from './ocr.ts'
+import { helperCommand, sandboxed } from './sandbox.ts'
 
 export interface Picture {
   /** A JPEG file. */
@@ -143,7 +144,7 @@ export class VisionPictures implements PictureReader {
 
   private async once(path: string, opts: { text: boolean; side?: number; signal?: AbortSignal }, allowedMs: number): Promise<Picture> {
     opts.signal?.throwIfAborted()
-    const proc = Bun.spawn([this.helperPath, '--image', path, ...(opts.text ? [] : ['--no-text']), '--size', String(opts.side ?? MODEL_SIDE)], { stdout: 'pipe', stderr: 'pipe' })
+    const proc = Bun.spawn([...helperCommand(this.helperPath), '--image', path, ...(opts.text ? [] : ['--no-text']), '--size', String(opts.side ?? MODEL_SIDE)], { stdout: 'pipe', stderr: 'pipe' })
     let killedFor: Error | null = null
     const kill = (why: Error) => {
       killedFor ??= why
@@ -188,7 +189,7 @@ export class FfmpegPictures implements PictureReader {
     // A filter with no input named takes the picture whole. A HEIC photo is stored as tiles, which ffmpeg joins in a
     // filter of its own, and `-vf` cannot follow that one.
     try {
-      for await (const part of decoded([this.ffmpeg, '-v', 'error', '-nostdin', '-i', path, '-frames:v', '1', '-filter_complex', scale, '-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2pipe', '-'], signal)) parts.push(part)
+      for await (const part of decoded([...sandboxed(), this.ffmpeg, '-v', 'error', '-nostdin', '-protocol_whitelist', 'file,pipe', '-i', path, '-frames:v', '1', '-filter_complex', scale, '-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2pipe', '-'], signal)) parts.push(part)
     } catch (err) {
       // ffmpeg's last line is about its output, not about the file.
       throw err instanceof Unreadable ? new Unreadable('the picture could not be decoded') : err

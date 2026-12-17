@@ -89,6 +89,14 @@ describe('the latest release', () => {
     })
   })
 
+  test('a page that is not this repository\'s is not the one opened', async () => {
+    served.status = 200
+    for (const html_url of ['file:///Applications/Calculator.app', 'https://github.com.example.org/somus/trove/', 'C:\\Windows\\System32\\calc.exe', 42]) {
+      served.latest = { tag_name: 'v0.2.0', html_url, assets: [] }
+      expect((await latestRelease({ url: at('/latest') })).url).toBe('https://github.com/somus/trove/releases/tag/v0.2.0')
+    }
+  })
+
   test('an answer that is not a release is an error, not a version', async () => {
     served.latest = { tag_name: 'nightly' }
     await expect(latestRelease({ url: at('/latest') })).rejects.toThrow(/no version in its tag/)
