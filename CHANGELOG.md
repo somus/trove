@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.4.0
 
 - A device on a release up to 0.3.17 that pastes an invite from this one is told to update first, where it
   said the other device had not added it. The invite stays good until it expires. Update every device of a
