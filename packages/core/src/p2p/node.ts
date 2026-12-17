@@ -113,9 +113,9 @@ export interface P2pNode {
   peers(): Array<Omit<P2pStatus['peers'][number], 'files' | 'sources' | 'added'>>
   /**
    * Takes a device out of the group for every member. With this device's own id, leaves the group. In a group
-   * with a recovery code, taking another device out needs the code. `withAdded` takes out the devices it let in too.
+   * with a recovery code, taking another device out needs the code. `withAdded` are devices it let in that go too.
    */
-  remove(id: string, code?: string, withAdded?: boolean): Promise<void>
+  remove(id: string, code?: string, withAdded?: string[]): Promise<void>
   /** The members that are in the group only because `id` let them in. */
   addedBy(id: string): string[]
   /** Turns the recovery code on, on the device that created the group, and returns the code. It is kept nowhere. */
@@ -374,7 +374,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       const ask = (pending!.asker ??= { id: remote, name: cleanName(info.name), approved: false })
       if (ask.id !== remote) {
         opts.log('p2p: a second device asked to join with an invite that another had used')
-        throw new Error('that invite was used by another device')
+        throw new Error("that invite was used by another device. If the device that made it shows one asking to join, don't allow it")
       }
       if (!asked) {
         const code = joinCode(pending!.token.toString('hex'), id, remote)
@@ -728,7 +728,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       })
     },
     addedBy: (peerId) => (opts.group() ? addedBy(opts.group()!, peerId, id) : []),
-    async remove(peerId, code, withAdded) {
+    async remove(peerId, code, withAdded = []) {
       const group = opts.group()
       if (!group) return
       let by = signer
@@ -738,7 +738,8 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
         if (by.id !== group.recovery.key) throw new Error('that is not the recovery code of this group')
       }
       // The devices a stolen one let in go with it when the user says so: each is removed, and none is vouched for.
-      const out = [peerId, ...(withAdded && peerId !== id ? addedBy(group, peerId, id) : [])]
+      // Only those the user was shown: one let in since is not taken out unseen.
+      const out = [peerId, ...(peerId !== id ? addedBy(group, peerId, id).filter((m) => withAdded.includes(m)) : [])]
       const next = merge(group, records({ removals: out.map((m) => signRemoval(by, group, m, out)) }, group), signer)
       // Everyone connected hears it first, the removed device included: afterwards it is hung up on.
       await Promise.all([...conns.values()].map((conn) => timeout(request(conn, 'group', { group: next }), TELL_TIMEOUT_MS, 'group').catch(() => {})))

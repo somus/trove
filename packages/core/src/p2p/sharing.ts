@@ -393,6 +393,9 @@ export function createSharing(deps: SharingOptions) {
         mkdirSync(transfersDir, { recursive: true })
         const part = partOf(want)
         const listed = store.getRemoteItem(want.device, want.itemId)
+        state.size = listed?.size ?? 0
+        // What the other copies have still to take, by the size each said or was listed with.
+        const owed = [...fetching.values()].reduce((sum, other) => sum + (other === state ? 0 : Math.max(0, other.size - other.received)), 0)
         let header
         try {
           header = await n.download(
@@ -403,7 +406,7 @@ export function createSharing(deps: SharingOptions) {
               if (state.cancelled) throw new TransferRefused('cancelled')
               Object.assign(state, { received, size })
             },
-            sizeLimit(transfersDir, listed?.size ?? null),
+            sizeLimit(transfersDir, listed?.size ?? null, owed),
           )
         } catch (err) {
           if (state.cancelled) discardPart(part)
@@ -483,7 +486,7 @@ export function createSharing(deps: SharingOptions) {
         peers: (running?.peers() ?? []).map((p) => {
           const sources = store.remoteSources(p.id)
           const names = new Map(running!.peers().map((x) => [x.id, x.name]))
-          return { ...p, added: running!.addedBy(p.id).flatMap((id) => names.get(id) ?? []), sources, files: sources.reduce((n, s) => n + s.files, 0) }
+          return { ...p, added: running!.addedBy(p.id).flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : [])), sources, files: sources.reduce((n, s) => n + s.files, 0) }
         }),
       }
     },
@@ -514,7 +517,7 @@ export function createSharing(deps: SharingOptions) {
       ;(await connected()).answer(input.id, input.approve === true)
     },
     async removePeer(input) {
-      await node?.remove(input.id, input.code, input.withAdded === true)
+      await node?.remove(input.id, input.code, Array.isArray(input.withAdded) ? input.withAdded.filter((m) => typeof m === 'string') : [])
     },
     async peerRecovery() {
       return { code: await (await connected()).recovery() }

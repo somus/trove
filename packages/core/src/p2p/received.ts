@@ -66,13 +66,14 @@ export function markFromElsewhere(path: string, platform: NodeJS.Platform = proc
 
 /**
  * The most bytes to take for one file: what the disk has beyond a reserve and, when the file is listed, not much
- * more than the size it was listed with.
+ * more than the size it was listed with. `owed` is what the copies under way have still to take: the room is not
+ * promised twice.
  */
-export function sizeLimit(dir: string, listed: number | null): number {
+export function sizeLimit(dir: string, listed: number | null, owed = 0): number {
   let free = Number.MAX_SAFE_INTEGER
   try {
     const fs = statfsSync(dir)
-    free = Math.max(0, fs.bavail * fs.bsize - RESERVE_BYTES)
+    free = Math.max(0, fs.bavail * fs.bsize - RESERVE_BYTES - owed)
   } catch {}
   return listed === null ? free : Math.min(free, Math.max(listed * 2, listed + GROWTH_BYTES))
 }

@@ -761,7 +761,7 @@ export interface Engine {
   peerAnswer(input: { id: string; approve: boolean }): Promise<void>
   /** Takes a device out of the group, for every member. */
   /** In a group with a recovery code, `code` is needed to remove another device. */
-  removePeer(input: { id: string; code?: string; /** Also the devices it let in. */ withAdded?: boolean }): Promise<void>
+  removePeer(input: { id: string; code?: string; /** Also these devices it let in, as the user was shown them: none that came since is taken out unseen. */ withAdded?: string[] }): Promise<void>
   /** Turns the group's recovery code on and returns it. Only on the device that created the group, and only once. */
   peerRecovery(): Promise<{ code: string }>
   /** Leaves the group and turns device sharing off. */
@@ -846,7 +846,7 @@ export interface P2pStatus {
   /** Copies in progress. */
   transfers: Array<{ device: string; itemId: number; name: string; received: number; size: number }>
   /** The other devices in the group. */
-  peers: Array<{ id: string; name: string; connected: boolean; path: 'direct' | 'relay' | null; /** Where the connection goes now: the device's address on a direct path, the relay's on the other. */ at?: string; /** The Trove version it said it runs; null when it is not known. */ version: string | null; /** The devices that are in the group only because this one let them in, by name. */ added: string[]; /** It runs an older Trove than this device, or sent no version since it connected, as releases up to 0.3.10 do. Not set for a device that has not connected since the daemon started. */ older: boolean; /** Files it shares, as known here by name. */ files: number; /** The sources those are in, and for how many of the files the text is kept here. */ sources: Array<{ id: number; name: string; files: number; kept: number }> }>
+  peers: Array<{ id: string; name: string; connected: boolean; path: 'direct' | 'relay' | null; /** Where the connection goes now: the device's address on a direct path, the relay's on the other. */ at?: string; /** The Trove version it said it runs; null when it is not known. */ version: string | null; /** The devices that are in the group only because this one let them in. */ added: Array<{ id: string; name: string }>; /** It runs an older Trove than this device, or sent no version since it connected, as releases up to 0.3.10 do. Not set for a device that has not connected since the daemon started. */ older: boolean; /** Files it shares, as known here by name. */ files: number; /** The sources those are in, and for how many of the files the text is kept here. */ sources: Array<{ id: number; name: string; files: number; kept: number }> }>
 }
 
 // ---------- paths ----------

@@ -881,7 +881,7 @@ describe('engine', () => {
     // The studio Mac's user had no part in it, so they are told, and its list says who let the server in.
     expect(notices).toContain('Server joined your devices, allowed by Laptop.')
     expect(notices).not.toContain('Laptop joined your devices, allowed by Studio Mac.')
-    expect((await ea.p2pStatus()).peers.map((p) => [p.name, p.added])).toEqual(expect.arrayContaining([['Laptop', ['Server']], ['Server', []]]))
+    expect((await ea.p2pStatus()).peers.map((p) => [p.name, p.added.map((d) => d.name)])).toEqual(expect.arrayContaining([['Laptop', ['Server']], ['Server', []]]))
 
     // A search can name the devices to ask; with filters of its own it asks none unless it does.
     const server = (await ea.p2pStatus()).peers.find((p) => p.name === 'Server')!.id

@@ -6,7 +6,7 @@ const digits = (code: string) => code.replace(/\D/g, '')
 
 /** Asks the person at the terminal whether to let the asking device in, and tells the daemon. */
 async function answer(e: Engine, ask: NonNullable<P2pStatus['asking']>, approve?: boolean): Promise<void> {
-  const yes = approve ?? /^y/i.test(prompt(`${clean(ask.name)} asks to join and should show ${ask.code}. Allow it? [y/N]`) ?? '')
+  const yes = approve ?? /^y/i.test(prompt(`${clean(ask.name)} asks to join and should show ${ask.code}. If it shows other digits or none, someone else has your invite. Allow it? [y/N]`) ?? '')
   await e.peerAnswer({ id: ask.id, approve: yes })
   console.log(yes ? `Allowed ${clean(ask.name)}` : `Didn't allow ${clean(ask.name)}. The invite is over.`)
 }
@@ -71,7 +71,7 @@ export async function peer(rest: string[]): Promise<void> {
       if (s.asking) console.log(`${clean(s.asking.name)} asks to join and should show ${s.asking.code}  (trove peer approve | decline)`)
       for (const t of s.transfers) console.log(`Copying ${clean(t.name)} from ${nameOf(t.device)}: ${t.size ? Math.floor((100 * t.received) / t.size) : 0}%`)
       for (const w of s.waiting) console.log(`Waiting to copy ${clean(w.name)} from ${nameOf(w.device)}  (trove get ${w.device.slice(0, 10)}:${w.itemId} --cancel)`)
-      for (const p of s.peers) console.log(`  ${p.id.slice(0, 10)}  ${clean(p.name)}  ${p.connected ? `connected (${p.path ?? 'path unknown'}${p.at ? ` at ${clean(p.at)}` : ''})` : 'not connected'}  shares ${p.sources.map((x) => `${clean(x.name)} [${x.id}] ${x.files} file${x.files === 1 ? '' : 's'}${x.kept ? `, text of ${x.kept} kept` : ''}`).join('; ') || 'nothing'}${p.added.length ? `  let in ${p.added.map((n) => clean(n)).join(', ')}` : ''}${p.older ? `  runs an older trove${p.version ? ` (${clean(p.version)})` : ''}` : ''}`)
+      for (const p of s.peers) console.log(`  ${p.id.slice(0, 10)}  ${clean(p.name)}  ${p.connected ? `connected (${p.path ?? 'path unknown'}${p.at ? ` at ${clean(p.at)}` : ''})` : 'not connected'}  shares ${p.sources.map((x) => `${clean(x.name)} [${x.id}] ${x.files} file${x.files === 1 ? '' : 's'}${x.kept ? `, text of ${x.kept} kept` : ''}`).join('; ') || 'nothing'}${p.added.length ? `  let in ${p.added.map((d) => clean(d.name)).join(', ')}` : ''}${p.older ? `  runs an older trove${p.version ? ` (${clean(p.version)})` : ''}` : ''}`)
     })
   }
   if (sub === 'remove' && arg) {
@@ -81,9 +81,9 @@ export async function peer(rest: string[]): Promise<void> {
       // The code is asked for here, not taken as an argument: it would stay in the shell's history.
       const code = (await e.p2pStatus()).recovery ? (prompt('Recovery code:') ?? '') : undefined
       // A stolen device may have let others in. They stay unless the user says they go too.
-      const added = matches[0]!.added.map((n) => clean(n))
+      const added = matches[0]!.added.map((d) => clean(d.name))
       const withAdded = added.length > 0 && (rest.includes('--with-added') || (process.stdin.isTTY && /^y/i.test(prompt(`${clean(matches[0]!.name)} let in ${added.join(', ')}. Remove ${added.length === 1 ? 'it' : 'them'} too? [y/N]`) ?? '')))
-      await e.removePeer({ id: matches[0]!.id, ...(code !== undefined ? { code } : {}), ...(withAdded ? { withAdded } : {}) })
+      await e.removePeer({ id: matches[0]!.id, ...(code !== undefined ? { code } : {}), ...(withAdded ? { withAdded: matches[0]!.added.map((d) => d.id) } : {}) })
       console.log(`Removed ${[clean(matches[0]!.name), ...(withAdded ? added : [])].join(', ')} from the group`)
       if (added.length && !withAdded) console.log(`${added.join(', ')} stay${added.length === 1 ? 's' : ''} in the group (--with-added removes ${added.length === 1 ? 'it' : 'them'} too)`)
     })

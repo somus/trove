@@ -238,7 +238,7 @@ describe('sources view', () => {
     expect((await m.engine.p2pStatus()).sharedSourceIds).toEqual([1])
 
     m.engine.p2p.peers = [
-      { id: 'dev-a', name: 'Studio Mac', connected: false, path: null, version: '0.3.10', added: ['Old Laptop'], older: false, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] },
+      { id: 'dev-a', name: 'Studio Mac', connected: false, path: null, version: '0.3.10', added: [{ id: 'dev-c', name: 'Old Laptop' }], older: false, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] },
       { id: 'dev-b', name: 'Server', connected: true, path: 'direct', at: '100.64.0.2:47610', version: '0.3.9', added: [], older: true, files: 0, sources: [] },
       { id: 'dev-c', name: 'Old Laptop', connected: true, path: 'direct', version: null, added: [], older: true, files: 0, sources: [] },
     ]
