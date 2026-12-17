@@ -606,6 +606,8 @@ export interface EngineStatus {
   /** Whether what is said in recordings and videos is written down. 'off' while it is not asked for, and while neither audio nor video is on. */
   transcripts?: MediaStatus
   version: string
+  /** Whether the disk the index is on is encrypted. Absent where the system does not say. */
+  diskEncrypted?: boolean
   /**
    * A release newer than this build, once the daily check found one. `auto`: it is installed by itself once the
    * panel is not in use. `later`: its notice in the panel was put off.

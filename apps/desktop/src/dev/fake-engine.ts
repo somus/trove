@@ -382,6 +382,7 @@ export class FakeEngine implements Engine {
       embedder: { modelId: 'fake-embedder-768', ready: this.embedderReady, ...(this.opts.modelDownload && !this.embedderReady ? { download: this.opts.modelDownload } : {}) },
       ...this.mediaStatus(),
       version: VERSION,
+      ...(this.diskEncrypted === undefined ? {} : { diskEncrypted: this.diskEncrypted }),
       ...(this.latest ? { update: { ...this.latest, ...(this.autoUpdate ? { auto: true as const } : {}), ...(this.later === this.latest.version ? { later: true as const } : {}) } } : {}),
       ...(this.updated ? { updated: { version: this.updated, url: `https://github.com/somus/trove/releases/tag/v${this.updated}` } } : {}),
     }
@@ -658,6 +659,13 @@ export class FakeEngine implements Engine {
     // The device that makes the first invite creates the group.
     Object.assign(this.p2p, { enabled: true, id: 'self', founder: this.p2p.founder || !this.p2p.enabled })
     return { invite: 'trove2.fake-invite', expiresAt: Math.floor(Date.now() / 1000) + 600 }
+  }
+  /** Whether the disk is encrypted, as the status says it; undefined where the system does not say. */
+  diskEncrypted: boolean | undefined = true
+  /** Says so to whoever shows the status. */
+  setDiskEncrypted(is: boolean | undefined) {
+    this.diskEncrypted = is
+    this.emitStatus()
   }
   /** Set by a test for the other device's user to take their time: `peerJoin` then waits for `letIn`. */
   joinWaits = false

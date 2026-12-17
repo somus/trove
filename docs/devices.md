@@ -130,6 +130,9 @@ typed, along with the addresses of its network interfaces. A device on the same 
 the invite alone.
 
 A device in the group can search and copy what is in the sources this device shares, and nothing
-else. The device key is stored in
-`p2p.key` in the data directory (mode 0600), and the group is kept in `settings.json`.
+else. The device key is kept in the system's store of secrets where there is one Trove can use without asking
+you anything: Credential Manager on Windows, the Secret Service on a Linux desktop, and the Keychain on a
+Mac in a build signed with a Developer ID. Elsewhere, such as a server, it is in `p2p.key` in the data
+directory (mode 0600). The group is kept in `settings.json`. A backup or snapshot made while the key was still
+in that file keeps its copy of it.
 

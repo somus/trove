@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { AT_LOGIN, keys, MAC, MACHINE, mod, SHORTCUT_ELSEWHERE } from '../platform'
+import { AT_LOGIN, DISK_ENCRYPTION, keys, MAC, MACHINE, mod, SHORTCUT_ELSEWHERE } from '../platform'
 import type { KeyEvent } from '@gpuix/react'
 import type { Context, HistoryStatus, SourceStatus } from '@trove/core/types'
 import type { UpdateStatus } from '@trove/core/update'
@@ -499,6 +499,17 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               </SettingRow>
             )}
           </Card>
+
+          {conn.status?.diskEncrypted === false && (
+            <>
+              <SectionTitle t={t} title="Privacy" />
+              <Card t={t}>
+                <SettingRow t={t} title="This disk isn't encrypted" titleTestId="disk-state" detail={`Trove's index holds the names and text of your files. Turn on ${DISK_ENCRYPTION} so a lost ${MACHINE} doesn't give them away.`}>
+                  <StatusDot t={t} tone="warn" label="Not encrypted" />
+                </SettingRow>
+              </Card>
+            </>
+          )}
 
           <SectionTitle t={t} title="Updates" detail="Once a day Trove asks GitHub whether there is an update. Nothing about you or your files is sent." />
           <Card t={t}>

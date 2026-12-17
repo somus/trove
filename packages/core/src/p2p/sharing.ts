@@ -12,7 +12,8 @@ import { isSmallJpeg, MAX_KEPT_BYTES } from '../thumbs.ts'
 import type { Embedder, Engine, Item, Peer, SearchHit, Wanted } from '../types.ts'
 import { createAwayHits } from './away-hits.ts'
 import { BUCKET, cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
-import { type P2pNode, isHostName, keyFile, startP2p } from './node.ts'
+import { type SecretStore, forgetKey } from './key.ts'
+import { type P2pNode, isHostName, startP2p } from './node.ts'
 import { markFromElsewhere, safeName, sizeLimit } from './received.ts'
 import { TransferRefused, discardPart } from './transfer.ts'
 import { cleanPassages, PASSAGE_SNIPPET_CHARS } from './vectors.ts'
@@ -44,6 +45,8 @@ export interface SharingOptions {
   dataDir: string
   log: (line: string) => void
   notify: (text: string) => void
+  /** The system's store of secrets, for the device's key; null keeps the key in a file. */
+  secrets: SecretStore | null
   now: () => number
   /** The model of this device's own vectors, which it names to a device that asks for them. */
   embedder: Embedder
@@ -109,6 +112,7 @@ export function createSharing(deps: SharingOptions) {
       await findTailnet()
       const start = (port?: number) => startP2p({
         dataDir: dataDir,
+        secrets: deps.secrets,
         name: deviceName(),
         relay: p2p.relay !== false,
         address,
@@ -447,7 +451,7 @@ export function createSharing(deps: SharingOptions) {
       node = null
       starting = null
       await running?.close()
-      if (!p2p.group) rmSync(keyFile(dataDir), { force: true })
+      if (!p2p.group) await forgetKey(dataDir, deps.secrets)
     })()
     return stopping
   }

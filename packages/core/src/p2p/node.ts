@@ -7,7 +7,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { isIPv4 } from 'node:net'
 import { dirname, join } from 'node:path'
 import type { Connection, Endpoint } from '@number0/iroh'
@@ -15,6 +15,7 @@ import type { P2pStatus, Peer } from '../types.ts'
 import { newerThan } from '../update.ts'
 import { VERSION } from '../version.ts'
 import { type FileHeader, receiveFile, resumePoint, sendError, sendFile } from './transfer.ts'
+import { type SecretStore, deviceKey } from './key.ts'
 import { type Group, type Signer, addedBy, adderOf, checkInfo, cleanName, createGroup, isRemoved, members, merge, signAdd, signInfo, signRecovery, signRemoval } from './group.ts'
 
 const ALPN = [...Buffer.from('trove/1')]
@@ -53,6 +54,8 @@ export interface P2pOptions {
   dataDir: string
   /** Name other devices show for this one. */
   name: string
+  /** The system's store of secrets, for the device's key; null keeps the key in a file. */
+  secrets: SecretStore | null
   /** false stays off the public relays and discovery servers. */
   relay: boolean
   /** A fixed `ip:port` this device can always be reached on (a tailnet address), if it has one. */
@@ -178,13 +181,9 @@ export async function resolveAddress(address: string): Promise<string | null> {
 }
 const resolved = async (addrs: string[]) => (await Promise.all(addrs.map((a) => timeout(resolveAddress(a), LOOKUP_TIMEOUT_MS, 'lookup').catch(() => null)))).filter((a) => a !== null)
 
-export const keyFile = (dataDir: string) => join(dataDir, 'p2p.key')
-
 export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
   const iroh = await loadIroh()
-  const file = keyFile(opts.dataDir)
-  if (!existsSync(file)) writeFileSync(file, Buffer.from(iroh.SecretKey.generate().toBytes()), { mode: 0o600 })
-  const secret = iroh.SecretKey.fromBytes([...readFileSync(file)])
+  const secret = iroh.SecretKey.fromBytes([...(await deviceKey(opts.dataDir, () => Uint8Array.from(iroh.SecretKey.generate().toBytes()), opts.secrets, opts.log))])
   const builder = iroh.Endpoint.builder()
   if (opts.relay) builder.applyN0()
   else builder.applyN0DisableRelay()
