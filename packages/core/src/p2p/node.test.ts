@@ -30,13 +30,13 @@ describe('the digits two devices show while one waits to be let in', () => {
 describe('the version of another device', () => {
   const flag = (sent: unknown) => peerVersion(sentVersion(sent), '0.3.11')
   test('one on an older release, or one that sent none or something that is not three numbers, is older', () => {
-    expect(flag('0.3.9')).toEqual({ version: '0.3.9', older: true })
-    expect(flag(undefined)).toEqual({ version: null, older: true })
-    for (const sent of ['0.3.11-beta', 'v0.3.11', '1.2', 42, `1.2.${'3'.repeat(30)}`, '<b>9.9.9</b>']) expect(flag(sent)).toEqual({ version: null, older: true })
+    expect(flag('0.3.9')).toEqual({ version: '0.3.9', older: true, newer: false })
+    expect(flag(undefined)).toEqual({ version: null, older: true, newer: false })
+    for (const sent of ['0.3.11-beta', 'v0.3.11', '1.2', 42, `1.2.${'3'.repeat(30)}`, '<b>9.9.9</b>']) expect(flag(sent)).toEqual({ version: null, older: true, newer: false })
   })
   test('one on the same or a newer release is not, and one not heard from yet is not known', () => {
-    expect(flag('0.3.11')).toEqual({ version: '0.3.11', older: false })
-    expect(flag('0.4.0')).toEqual({ version: '0.4.0', older: false })
-    expect(peerVersion(undefined, '0.3.11')).toEqual({ version: null, older: false })
+    expect(flag('0.3.11')).toEqual({ version: '0.3.11', older: false, newer: false })
+    expect(flag('0.4.0')).toEqual({ version: '0.4.0', older: false, newer: true })
+    expect(peerVersion(undefined, '0.3.11')).toEqual({ version: null, older: false, newer: false })
   })
 })

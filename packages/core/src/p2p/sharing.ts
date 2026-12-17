@@ -65,6 +65,8 @@ export interface SharingOptions {
   tailnet?: () => Promise<string | null>
   /** The version this device tells the others; null tells none. */
   version: string | null
+  /** False joins as a release from before a device was asked about did. */
+  asks: boolean
   /** Starts the models a search here needs. */
   warm: () => void
 }
@@ -118,6 +120,7 @@ export function createSharing(deps: SharingOptions) {
         address,
         ...(port ? { port } : {}),
         version: deps.version,
+        asks: deps.asks,
         versions,
         group: () => p2p.group ?? null,
         setGroup(group) {

@@ -1040,6 +1040,16 @@ describe('engine', () => {
     expect((await ea.p2pStatus()).peers).toEqual([])
   }, 30_000)
 
+  test('a device from before the question is told to update first, and nothing asks about it', async () => {
+    const [a, b] = [workspace(), workspace()]
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes, undefined, undefined, { peerAsks: false })]
+    await expect(eb.peerJoin({ invite: (await ea.peerInvite()).invite })).rejects.toThrow(`that device has an older Trove (${VERSION}). Update Trove on it, then paste the invite again`)
+    expect(await ea.p2pStatus()).toMatchObject({ asking: null, peers: [] })
+    expect(await eb.p2pStatus()).toMatchObject({ enabled: false, joining: null })
+  }, 30_000)
+
   test('a device on a tailnet tells the group its address there, and follows it when it changes', async () => {
     const [a, b] = [workspace(), workspace()]
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)

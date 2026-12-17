@@ -199,8 +199,8 @@ describe('MCP server', () => {
 
   describe('other devices', () => {
     const peers = [
-      { id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct' as const, version: '0.3.10', added: [], older: false, files: 12, sources: [{ id: 1, name: 'Pottery', files: 10, kept: 0 }, { id: 2, name: 'Taxes', files: 2, kept: 0 }] },
-      { id: 'dev-b', name: 'Server', connected: true, path: 'direct' as const, version: '0.3.10', added: [], older: false, files: 3, sources: [{ id: 1, name: 'Logs', files: 3, kept: 0 }] },
+      { id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct' as const, version: '0.3.10', added: [], older: false, newer: false, files: 12, sources: [{ id: 1, name: 'Pottery', files: 10, kept: 0 }, { id: 2, name: 'Taxes', files: 2, kept: 0 }] },
+      { id: 'dev-b', name: 'Server', connected: true, path: 'direct' as const, version: '0.3.10', added: [], older: false, newer: false, files: 3, sources: [{ id: 1, name: 'Logs', files: 3, kept: 0 }] },
     ]
     function grouped() {
       const engine = createFakeEngine()

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { ErrorCode, RpcError } from '@trove/core/rpc/index'
 import { clean } from './format.ts'
 import { config } from './commands/config.ts'
 import { context } from './commands/context.ts'
@@ -150,7 +151,9 @@ try {
     process.exit(2)
   }
   const code = (err as NodeJS.ErrnoException).code
-  const message = code === 'ENOENT' || code === 'ECONNREFUSED' ? 'cannot reach the trove daemon' : (err as Error).message
+  // A daemon from another release does not know a request this one makes.
+  const other = err instanceof RpcError && err.code === ErrorCode.methodNotFound
+  const message = code === 'ENOENT' || code === 'ECONNREFUSED' ? 'cannot reach the trove daemon' : other ? `the daemon running is another version of trove and does not know this command. Run trove stop, then try again (${(err as Error).message})` : (err as Error).message
   // Engine errors can quote file paths.
   console.error(`trove: ${clean(message, '\n')}`)
   process.exit(1)

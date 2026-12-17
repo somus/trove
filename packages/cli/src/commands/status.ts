@@ -1,4 +1,5 @@
-import { formatStatus } from '../format.ts'
+import { VERSION } from '@trove/core/version'
+import { clean, formatStatus } from '../format.ts'
 import { args, engine, runningEngine } from './shared.ts'
 
 async function watchStatus(): Promise<void> {
@@ -22,7 +23,9 @@ export async function status(rest: string[]): Promise<void> {
   const e = await runningEngine()
   if (!e) return console.log('trove daemon is not running. Start it with: trove daemon')
   try {
-    console.log(formatStatus(await e.status()))
+    const s = await e.status()
+    console.log(formatStatus(s))
+    if (s.version !== VERSION) console.log(`The daemon is trove ${clean(s.version)} and this command is trove ${VERSION}. Run trove stop, then any command, to start the daemon as this version.`)
   } finally {
     e.close()
   }

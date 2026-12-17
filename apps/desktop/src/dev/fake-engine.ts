@@ -686,7 +686,7 @@ export class FakeEngine implements Engine {
       Object.assign(this.p2p, { enabled: false, id: null, joining: null })
       if (!allowed) throw new Error(allowed === null ? 'stopped waiting to join' : 'the other device did not allow this one')
     }
-    Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', version: '0.3.10', added: [], older: false, files: 0, sources: [] }] })
+    Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', version: '0.3.10', added: [], older: false, newer: false, files: 0, sources: [] }] })
     return { id: 'dev-a', name: 'Studio Mac' }
   }
   async peerJoinCancel() {
@@ -696,7 +696,7 @@ export class FakeEngine implements Engine {
     const ask = this.p2p.asking
     if (!ask || ask.id !== input.id) throw new Error('no device is asking to join')
     this.p2p.asking = null
-    if (input.approve) this.p2p.peers.push({ id: ask.id, name: ask.name, connected: true, path: 'direct', version: null, added: [], older: false, files: 0, sources: [] })
+    if (input.approve) this.p2p.peers.push({ id: ask.id, name: ask.name, connected: true, path: 'direct', version: null, added: [], older: false, newer: false, files: 0, sources: [] })
   }
   async removePeer(input: { id: string; code?: string; withAdded?: string[] }) {
     if (this.p2p.recovery && input.code !== 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA') throw new Error('that is not the recovery code of this group')
