@@ -3,6 +3,12 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- The text beside an HTML file in the results no longer starts with `--- title: ... ---`, the head of the
+  page as the reader wrote it down. An HTML file indexed before this keeps it until the file changes or its
+  folder is indexed again (`trove rescan <id>`).
+
 ## 0.4.0
 
 - A device on a release up to 0.3.17 that pastes an invite from this one is told to update first, where it
