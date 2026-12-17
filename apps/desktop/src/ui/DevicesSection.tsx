@@ -220,7 +220,9 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
         // A device that was stolen may have let others in: they stay unless the user sends them out with it.
         const withAdded = confirming === `${p.id}+`
         const removing = confirming === p.id || withAdded
-        const gone = withAdded ? list([p.name, ...p.added]) : p.name
+        const added = p.added.map((d) => d.name)
+        const gone = withAdded ? list([p.name, ...added]) : p.name
+        const also = withAdded ? { withAdded: p.added.map((d) => d.id) } : {}
         return [
         <SettingRow
           key={p.id}
@@ -235,9 +237,9 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
               <Button t={t} testId={`device-cancel-${p.name}`} label="Cancel" onClick={() => onConfirm(null)} />
               {status.recovery ? (
                 // The code comes from the clipboard, as an invite does: it is long, and it is kept somewhere other than here.
-                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label="Paste Code and Remove" onClick={() => run(async () => engine.removePeer({ id: p.id, code: (await actions.paste()).trim(), withAdded }), `Removed ${gone} from the group`)} />
+                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label="Paste Code and Remove" onClick={() => run(async () => engine.removePeer({ id: p.id, code: (await actions.paste()).trim(), ...also }), `Removed ${gone} from the group`)} />
               ) : (
-                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label="Remove" onClick={() => run(() => engine.removePeer({ id: p.id, withAdded }), `Removed ${gone} from the group`)} />
+                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label="Remove" onClick={() => run(() => engine.removePeer({ id: p.id, ...also }), `Removed ${gone} from the group`)} />
               )}
             </>
           ) : (
@@ -246,8 +248,8 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
         </SettingRow>,
         ...(removing && p.added.length
           ? [
-              <SettingRow key={`${p.id}-added`} t={t} title={`Also remove ${list(p.added)}`} detail={`${p.name} let ${p.added.length === 1 ? 'it' : 'them'} in. Turn this on if you don't know ${p.added.length === 1 ? 'it' : 'them'}.`}>
-                <Switch t={t} checked={withAdded} onToggle={() => onConfirm(withAdded ? p.id : `${p.id}+`)} testId={`device-with-added-${p.name}`} label={`Also remove ${list(p.added)}`} />
+              <SettingRow key={`${p.id}-added`} t={t} title={`Also remove ${list(added)}`} detail={`${p.name} let ${p.added.length === 1 ? 'it' : 'them'} in. Turn this on if you don't know ${p.added.length === 1 ? 'it' : 'them'}.`}>
+                <Switch t={t} checked={withAdded} onToggle={() => onConfirm(withAdded ? p.id : `${p.id}+`)} testId={`device-with-added-${p.name}`} label={`Also remove ${list(added)}`} />
               </SettingRow>,
             ]
           : []),

@@ -5,6 +5,12 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- Removing a device with the devices it let in removes the ones you were shown and no others: a device
+  let in between the question and your answer stays.
+- A device told that its invite was used by another is told not to allow the one asking, and the terminal
+  that asks whether to allow a device says what other digits, or none, mean.
+- Files copied from other devices at the same time share the free disk space, where each was measured
+  against all of it.
 - On Linux the document parser and ffmpeg now run in a sandbox when bubblewrap is installed and may be
   used: no network, no new socket, no other process in sight, and no writing outside temporary folders.
   Where it is not, `trove status` and Settings > General say that files are read without a sandbox; on

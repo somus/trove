@@ -264,8 +264,10 @@ describe('trove against a running daemon', () => {
   })
 
   test('peer list says where a connection goes and which devices run an older trove', async () => {
-    const real = { p2pStatus: engine.p2pStatus }
-    const peer = (id: string, name: string, version: string | null, older: boolean, at?: string, added: string[] = []) => ({ id: id.repeat(8), name, connected: true, path: 'direct' as const, ...(at ? { at } : {}), version, added, older, files: 0, sources: [] })
+    const real = { p2pStatus: engine.p2pStatus, removePeer: engine.removePeer }
+    const removed: unknown[] = []
+    engine.removePeer = async (input) => void removed.push(input)
+    const peer = (id: string, name: string, version: string | null, older: boolean, at?: string, added: string[] = []) => ({ id: id.repeat(8), name, connected: true, path: 'direct' as const, ...(at ? { at } : {}), version, added: added.map((name) => ({ id: `id-of-${name}`, name })), older, files: 0, sources: [] })
     engine.p2pStatus = async () => ({
       ...(await real.p2pStatus()),
       enabled: true,
@@ -281,6 +283,10 @@ describe('trove against a running daemon', () => {
         '  cccccccccc  Old Laptop  connected (direct)  shares nothing  runs an older trove',
       ])
       expect((await trove(['peer', 'list'])).stdout).toContain('Phone asks to join and should show 123 456  (trove peer approve | decline)')
+      // Removed alone, the devices it let in stay; with them, the ones that were listed go and no others.
+      expect((await trove(['peer', 'remove', 'aaaaa'])).stdout).toBe('Removed Studio Mac from the group\nServer stays in the group (--with-added removes it too)\n')
+      expect((await trove(['peer', 'remove', 'aaaaa', '--with-added'])).stdout).toBe('Removed Studio Mac, Server from the group\n')
+      expect(removed).toEqual([{ id: 'aaaaa'.repeat(8) }, { id: 'aaaaa'.repeat(8), withAdded: ['id-of-Server'] }])
     } finally {
       Object.assign(engine, real)
     }

@@ -698,9 +698,9 @@ export class FakeEngine implements Engine {
     this.p2p.asking = null
     if (input.approve) this.p2p.peers.push({ id: ask.id, name: ask.name, connected: true, path: 'direct', version: null, added: [], older: false, files: 0, sources: [] })
   }
-  async removePeer(input: { id: string; code?: string; withAdded?: boolean }) {
+  async removePeer(input: { id: string; code?: string; withAdded?: string[] }) {
     if (this.p2p.recovery && input.code !== 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA') throw new Error('that is not the recovery code of this group')
-    const out = [input.id, ...(input.withAdded ? this.p2p.peers.filter((p) => this.p2p.peers.find((x) => x.id === input.id)?.added.includes(p.name)).map((p) => p.id) : [])]
+    const out = [input.id, ...(input.withAdded ?? [])]
     this.p2p.peers = this.p2p.peers.filter((p) => !out.includes(p.id))
   }
   async peerRecovery() {

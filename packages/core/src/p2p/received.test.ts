@@ -40,6 +40,9 @@ describe('a file from another device', () => {
     expect(sizeLimit(dir, 1000)).toBe(Math.min(free, 1000 + 256 * 1024 ** 2))
     expect(sizeLimit(dir, 1024 ** 3)).toBe(Math.min(free, 2 * 1024 ** 3))
     expect(sizeLimit(join(dir, 'missing'), 10)).toBe(10 + 256 * 1024 ** 2)
+    // What other copies have still to take is not promised to this one too.
+    expect(sizeLimit(dir, null, 1024 ** 3)).toBeLessThan(free)
+    expect(sizeLimit(dir, null, Number.MAX_SAFE_INTEGER)).toBe(0)
   })
 
   test.if(process.platform === 'darwin')('is marked for the system as having come from elsewhere', () => {
