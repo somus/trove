@@ -58,9 +58,13 @@ const USAGE = `Usage: trove <command> [options]
   search ... --local             Search this machine only, without asking the other devices in its group
   search ... --all               Also list results well below the best match
   peer invite                    Print a one-time invite into this device's group (the first one creates it)
-  peer join <invite>             Join the group of the device that printed the invite
+  peer join <invite>             Ask to join the group of the device that printed the invite. It shows six
+                                 digits and waits to be allowed
+  peer approve [digits]          Allow the device that asks to join, if it shows these digits
+  peer decline                   Turn it away, which ends the invite
   peer list                      Show this device and the others in its group
-  peer remove <id>               Take a device out of the group, for every member (an id prefix is enough)
+  peer remove <id>               Take a device out of the group, for every member (an id prefix is enough).
+                                 --with-added takes out the devices it let in too
   peer recovery on               Make a recovery code for the group. Removing a device then needs it, so a
                                  stolen device cannot remove the others. On the device that created the group
   peer leave                     Leave the group and turn device sharing off

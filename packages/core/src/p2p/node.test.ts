@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { isHostName, peerVersion, resolveAddress, sentVersion } from './node.ts'
+import { isHostName, joinCode, peerVersion, resolveAddress, sentVersion } from './node.ts'
 
 describe('a fixed address', () => {
   test('a name is one or more labels of letters, digits and hyphens, with a letter somewhere', () => {
@@ -13,6 +13,17 @@ describe('a fixed address', () => {
     expect(await resolveAddress('no-such-device.invalid:47610')).toBeNull()
     // Not a name: left for the dial to refuse.
     expect(await resolveAddress('[::1]:47610')).toBe('[::1]:47610')
+  })
+})
+
+describe('the digits two devices show while one waits to be let in', () => {
+  test('are the same on both, and other digits for another device or another invite', () => {
+    const code = joinCode('00ff', 'inviter', 'joiner')
+    expect(code).toMatch(/^\d{3} \d{3}$/)
+    expect(joinCode('00FF', 'inviter', 'joiner')).toBe(code)
+    expect(joinCode('00ff', 'inviter', 'another')).not.toBe(code)
+    expect(joinCode('00fe', 'inviter', 'joiner')).not.toBe(code)
+    expect(joinCode('00ff', 'joiner', 'inviter')).not.toBe(code)
   })
 })
 

@@ -29,6 +29,7 @@ Plain, calm and short. Write what you would say to someone sitting beside you.
 | file | item | One thing found. |
 | device | peer, machine | Another computer with Trove on it. |
 | group | | The devices that search each other. |
+| allow, don't allow | approve, accept, let in, decline | Answering a device that asks to join the group, as the system's own dialogs do. |
 | shortcut | hotkey, key | The keys that show the panel. |
 | show, hide | summon | What the shortcut does to the panel. |
 | Show in Finder | Reveal | Opening the file's folder. `FILE_MANAGER` names it on each system. |

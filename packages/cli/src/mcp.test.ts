@@ -199,12 +199,12 @@ describe('MCP server', () => {
 
   describe('other devices', () => {
     const peers = [
-      { id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct' as const, version: '0.3.10', older: false, files: 12, sources: [{ id: 1, name: 'Pottery', files: 10, kept: 0 }, { id: 2, name: 'Taxes', files: 2, kept: 0 }] },
-      { id: 'dev-b', name: 'Server', connected: true, path: 'direct' as const, version: '0.3.10', older: false, files: 3, sources: [{ id: 1, name: 'Logs', files: 3, kept: 0 }] },
+      { id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct' as const, version: '0.3.10', added: [], older: false, files: 12, sources: [{ id: 1, name: 'Pottery', files: 10, kept: 0 }, { id: 2, name: 'Taxes', files: 2, kept: 0 }] },
+      { id: 'dev-b', name: 'Server', connected: true, path: 'direct' as const, version: '0.3.10', added: [], older: false, files: 3, sources: [{ id: 1, name: 'Logs', files: 3, kept: 0 }] },
     ]
     function grouped() {
       const engine = createFakeEngine()
-      engine.p2pStatus = async () => ({ enabled: true, id: 'me', name: 'Laptop', relay: true, address: null, addressFound: false, addressOff: false, sharedSourceIds: [], keepText: false, recovery: false, founder: false, waiting: [], transfers: [], peers })
+      engine.p2pStatus = async () => ({ enabled: true, id: 'me', name: 'Laptop', relay: true, address: null, addressFound: false, addressOff: false, sharedSourceIds: [], keepText: false, recovery: false, founder: false, joining: null, asking: null, waiting: [], transfers: [], peers })
       engine.getRemoteText = async (input) => {
         engine.calls.push(['getRemoteText', input])
         if (input.itemId === 404) throw new Error('no such file')

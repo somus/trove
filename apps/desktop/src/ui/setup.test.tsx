@@ -189,7 +189,16 @@ describe('first-run setup', () => {
     expect(await m.text('setup-try-search')).toStartWith('There is nothing to search yet.')
     expect(await m.exists('setup-query')).toBe(false)
     m.calls.clipboard = ' trove2.fake-invite\n'
+    // The other device's user allows it; the digits to compare show until then.
+    m.engine.joinWaits = true
     await m.app.getByTestId('setup-join').click()
+    expect(await until(() => m.text('setup-join-state'), (d) => d.startsWith('Waiting'))).toBe('Waiting for Studio Mac. Allow this Mac there if it shows 482 915.')
+    await m.app.getByTestId('setup-join-cancel').click()
+    await until(() => m.exists('setup-join'), Boolean)
+    expect(await m.text('setup-join-state')).toContain('Optional.')
+    await m.app.getByTestId('setup-join').click()
+    await until(() => m.text('setup-join-state'), (d) => d.startsWith('Waiting'))
+    m.engine.letIn(true)
     await until(() => m.text('setup-join-state'), (d) => d.includes("Studio Mac's group"))
     expect(await m.exists('setup-join')).toBe(false)
     expect(await m.exists('setup-query')).toBe(true)

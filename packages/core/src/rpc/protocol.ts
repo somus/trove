@@ -39,6 +39,8 @@ export const ENGINE_METHODS: Record<Exclude<keyof Engine, 'subscribe'>, { input:
   p2pStatus: { input: false },
   peerInvite: { input: false },
   peerJoin: { input: true },
+  peerJoinCancel: { input: false },
+  peerAnswer: { input: true },
   removePeer: { input: true },
   peerRecovery: { input: false },
   leaveGroup: { input: false },

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto'
-import { type Group, type Signer, checkInfo, createGroup, isRemoved, members, merge, signAdd, signInfo, signRecovery, signRemoval } from './group.ts'
+import { type Group, type Signer, addedBy, checkInfo, cleanName, createGroup, isRemoved, members, merge, signAdd, signInfo, signRecovery, signRemoval } from './group.ts'
 
 /** A device: its id is its public key. */
 function device(): Signer {
@@ -30,6 +30,33 @@ test('any member can add, and the list is the same whichever way it is merged', 
   const viaB = add(base, b, d)
   expect(members(merge(viaA, viaB, a)).sort()).toEqual([a.id, b.id, c.id, d.id].sort())
   expect(merge(viaA, viaB, a)).toEqual(merge(viaB, viaA, d))
+})
+
+test('the devices a removed one let in stay unless they are taken out with it', () => {
+  const [a, b, c, d, e] = [device(), device(), device(), device(), device()]
+  // b let in c, c let in d; e came in through a.
+  const group = add(add(add(add(createGroup(a), a, b), b, c), c, d), a, e)
+  expect(addedBy(group, b.id).sort()).toEqual([c.id, d.id].sort())
+  expect(addedBy(group, a.id).sort()).toEqual([b.id, c.id, d.id, e.id].sort())
+  expect(addedBy(group, e.id)).toEqual([])
+  // What the asking device let in itself is not the removed one's: c approved d.
+  expect(addedBy(group, b.id, c.id)).toEqual([])
+  // Removed alone, b leaves the ones it let in where they are.
+  expect(members(remove(group, a, b)).sort()).toEqual([a.id, c.id, d.id, e.id].sort())
+  // Removed with them, none is vouched for by the removal of another.
+  const out = [b.id, c.id, d.id]
+  const without = with_(group, { removals: out.map((id) => signRemoval(a, group, id, out)) }, a)
+  expect(members(without).sort()).toEqual([a.id, e.id].sort())
+  // What b signs afterwards lets nobody in.
+  const late = device()
+  expect(members(with_(without, { adds: [signAdd(b, without, late.id)] }, a)).sort()).toEqual([a.id, e.id].sort())
+})
+
+test('a name is shown without what would break a line or turn the text around', () => {
+  expect(cleanName('Studio Mac')).toBe('Studio Mac')
+  expect(cleanName('Lap\u202etop\n2026-01-01 p2p: forged')).toBe('Laptop2026-01-01 p2p: forged')
+  expect(cleanName(' \u200b\t ')).toBe('Unnamed device')
+  expect(cleanName('x'.repeat(300)).length).toBe(100)
 })
 
 test('a device nobody in the group added is not a member', () => {

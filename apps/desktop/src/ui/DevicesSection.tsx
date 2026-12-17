@@ -65,7 +65,31 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
     )
   }
   const invite = () => run(async () => actions.copy((await engine.peerInvite()).invite), 'Copied the invite. Paste it on the other device within 10 minutes.')
-  const join = () => run(async () => engine.peerJoin({ invite: (await actions.paste()).trim() }).then((p) => onNotice({ text: `Joined ${p.name}'s group`, tone: 'info' })))
+  // Joining waits for the user of the other device. The digits to compare show meanwhile, from the status.
+  const join = () =>
+    run(async () => {
+      const asked = engine.peerJoin({ invite: (await actions.paste()).trim() })
+      setTimeout(refresh, 300)
+      // Stopping the wait is the user's own doing, not a failure to tell them of.
+      await asked.then((p) => onNotice({ text: `Joined ${p.name}'s group`, tone: 'info' }), (e) => (/stopped waiting/.test(String(e)) ? undefined : Promise.reject(e)))
+    })
+  const answer = (allow: boolean) => {
+    const ask = status.asking
+    if (ask) run(() => engine.peerAnswer({ id: ask.id, approve: allow }), allow ? `${ask.name} joined the group` : `Didn't allow ${ask.name}. To add a device, copy a new invite.`)
+  }
+  // A device with this Mac's invite waits here for a yes. The digits tie the request to the device in the user's
+  // hands: one that got hold of the invite shows others.
+  const asking = status.asking
+    ? [
+        <SectionTitle key="asking-title" t={t} title="A device is asking to join" />,
+        <Card key="asking" t={t}>
+          <SettingRow t={t} testId="devices-asking" title={`${status.asking.name} · ${status.asking.code}`} titleTestId="devices-asking-code" detail="Allow it only if it shows the same digits. If it shows others, or you didn't ask to add it, someone else has your invite.">
+            <Button t={t} testId="devices-decline" label="Don't Allow" onClick={() => answer(false)} />
+            <Button t={t} testId="devices-approve" tone="primary" label="Allow" onClick={() => answer(true)} />
+          </SettingRow>
+        </Card>,
+      ]
+    : []
   // The code is shown before it is copied, so that it is not lost if the clipboard fails: it is made only once.
   const makeRecovery = () =>
     run(async () => {
@@ -90,6 +114,17 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
       ]
     : []
 
+  if (status.joining) {
+    return [
+      <SectionTitle key="devices-title" t={t} title={`This ${MACHINE}`} />,
+      <Card key="devices-joining" t={t}>
+        <SettingRow t={t} title={`Waiting for ${status.joining.name} · ${status.joining.code}`} titleTestId="devices-state" detail={`On ${status.joining.name}, allow this ${MACHINE} if it shows the same digits.`}>
+          <Button t={t} testId="devices-join-cancel" label="Cancel" onClick={() => run(() => engine.peerJoinCancel())} />
+        </SettingRow>
+      </Card>,
+      ...givenOut,
+    ]
+  }
   if (!status.enabled) {
     return [
       <SectionTitle key="devices-title" t={t} title={`This ${MACHINE}`} />,
@@ -105,7 +140,9 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
   const shared = new Set(status.sharedSourceIds)
   const share = (id: number) => run(() => engine.setShared({ sourceIds: shared.has(id) ? [...shared].filter((x) => x !== id) : [...shared, id] }))
   const copies = [...status.transfers.map((x) => ({ ...x, running: true })), ...status.waiting.map((w) => ({ ...w, running: false, received: 0, size: 0 }))]
+  const list = (names: string[]) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
   return [
+    ...asking,
     <SectionTitle key="devices-title" t={t} title={`This ${MACHINE}`} />,
     <Card key="devices-self" t={t}>
       <SettingRow t={t} title={`${status.name} · ${status.relay ? 'reachable from anywhere' : 'reachable on this network only'}`} titleTestId="devices-state" detail="An invite lets one more device join the group. It works for 10 minutes.">
@@ -179,7 +216,12 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
 
     ...(status.peers.length ? [<SectionTitle key="peers-title" t={t} title="Other devices" />] : []),
     <Card key="peers" t={t}>
-      {status.peers.map((p) => (
+      {status.peers.flatMap((p) => {
+        // A device that was stolen may have let others in: they stay unless the user sends them out with it.
+        const withAdded = confirming === `${p.id}+`
+        const removing = confirming === p.id || withAdded
+        const gone = withAdded ? list([p.name, ...p.added]) : p.name
+        return [
         <SettingRow
           key={p.id}
           t={t}
@@ -188,21 +230,29 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
           detail={`${p.sources.length ? `Shares ${p.sources.map((s) => s.name).join(', ')} · ${formatCount(p.files)} ${p.files === 1 ? 'file' : 'files'}` : 'Shares no folders'}${p.older ? ` · Has an older Trove${p.version ? ` (${p.version})` : ''}. Update it to search everything` : ''}${p.connected && p.path === 'direct' && p.at ? ` · At ${p.at}` : ''}`}
         >
           <StatusDot t={t} tone={p.connected ? 'ok' : 'warn'} label={p.connected ? (p.path === 'relay' ? 'Connected indirectly' : 'Connected') : 'Not connected'} />
-          {confirming === p.id ? (
+          {removing ? (
             <>
               <Button t={t} testId={`device-cancel-${p.name}`} label="Cancel" onClick={() => onConfirm(null)} />
               {status.recovery ? (
                 // The code comes from the clipboard, as an invite does: it is long, and it is kept somewhere other than here.
-                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label="Paste Code and Remove" onClick={() => run(async () => engine.removePeer({ id: p.id, code: (await actions.paste()).trim() }), `Removed ${p.name} from the group`)} />
+                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label="Paste Code and Remove" onClick={() => run(async () => engine.removePeer({ id: p.id, code: (await actions.paste()).trim(), withAdded }), `Removed ${gone} from the group`)} />
               ) : (
-                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label="Remove" onClick={() => run(() => engine.removePeer({ id: p.id }), `Removed ${p.name} from the group`)} />
+                <Button t={t} testId={`device-confirm-${p.name}`} tone="danger" label="Remove" onClick={() => run(() => engine.removePeer({ id: p.id, withAdded }), `Removed ${gone} from the group`)} />
               )}
             </>
           ) : (
             <Button t={t} testId={`device-remove-${p.name}`} label={'Remove…'} onClick={() => onConfirm(p.id)} />
           )}
-        </SettingRow>
-      ))}
+        </SettingRow>,
+        ...(removing && p.added.length
+          ? [
+              <SettingRow key={`${p.id}-added`} t={t} title={`Also remove ${list(p.added)}`} detail={`${p.name} let ${p.added.length === 1 ? 'it' : 'them'} in. Turn this on if you don't know ${p.added.length === 1 ? 'it' : 'them'}.`}>
+                <Switch t={t} checked={withAdded} onToggle={() => onConfirm(withAdded ? p.id : `${p.id}+`)} testId={`device-with-added-${p.name}`} label={`Also remove ${list(p.added)}`} />
+              </SettingRow>,
+            ]
+          : []),
+        ]
+      })}
     </Card>,
 
     ...(copies.length ? [<SectionTitle key="copies-title" t={t} title="Copies" detail="Files being copied here from another device." />] : []),

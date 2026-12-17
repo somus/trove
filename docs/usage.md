@@ -43,7 +43,8 @@ all of it for later: folders are added from the panel, and the rest is in Settin
 4. **A first search.** A field searches what is indexed so far and shows the first few results, with
    searches that find something offered under it, and the step lists the keys the panel uses. Start
    Searching opens the panel on the same search. A device that is to search your other devices joins
-   their group here, with the invite copied on one of them.
+   their group here, with the invite copied on one of them. It shows six digits and waits until that
+   device allows it.
 
 On macOS the system asks before Trove may read Documents, Desktop and Downloads. A folder it was told
 not to let Trove into is named on every step, with a button to the Files and Folders pane of System

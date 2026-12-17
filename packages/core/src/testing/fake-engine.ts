@@ -256,7 +256,7 @@ export function createFakeEngine(): FakeEngine {
     },
     async warm() {},
     async p2pStatus() {
-      return { enabled: false, id: null, name: 'test', relay: true, address: null, addressFound: false, addressOff: false, sharedSourceIds: [], keepText: false, recovery: false, founder: false, waiting: [], transfers: [], peers: [] }
+      return { enabled: false, id: null, name: 'test', relay: true, address: null, addressFound: false, addressOff: false, sharedSourceIds: [], keepText: false, recovery: false, founder: false, joining: null, asking: null, waiting: [], transfers: [], peers: [] }
     },
     async peerInvite(): Promise<{ invite: string; expiresAt: number }> {
       throw new Error('device sharing is not available in the fake engine')
@@ -264,6 +264,8 @@ export function createFakeEngine(): FakeEngine {
     async peerJoin(): Promise<{ id: string; name: string }> {
       throw new Error('device sharing is not available in the fake engine')
     },
+    async peerJoinCancel() {},
+    async peerAnswer() {},
     async removePeer() {},
     async peerRecovery() {
       return { code: 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA' }

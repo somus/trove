@@ -748,9 +748,13 @@ export interface Engine {
   peerInvite(): Promise<{ invite: string; expiresAt: number }>
   /** Joins the group of the device that issued `invite`. A device is in one group at a time. */
   peerJoin(input: { invite: string }): Promise<{ id: string; name: string }>
+  /** Stops waiting for the other device to let this one in; the `peerJoin` that waits then fails. */
+  peerJoinCancel(): Promise<void>
+  /** Lets in the device that asks to join with the open invite (`P2pStatus.asking`), or turns it away. */
+  peerAnswer(input: { id: string; approve: boolean }): Promise<void>
   /** Takes a device out of the group, for every member. */
   /** In a group with a recovery code, `code` is needed to remove another device. */
-  removePeer(input: { id: string; code?: string }): Promise<void>
+  removePeer(input: { id: string; code?: string; /** Also the devices it let in. */ withAdded?: boolean }): Promise<void>
   /** Turns the group's recovery code on and returns it. Only on the device that created the group, and only once. */
   peerRecovery(): Promise<{ code: string }>
   /** Leaves the group and turns device sharing off. */
@@ -826,12 +830,16 @@ export interface P2pStatus {
   recovery: boolean
   /** Whether this device created the group it is in, which only that device can make a recovery code for. */
   founder: boolean
+  /** The device this one waits to be let in by, with the digits both show. `peerJoin` is still running. */
+  joining: { name: string; code: string } | null
+  /** The device that asks to join with this one's invite, until it is let in or turned away. */
+  asking: { id: string; name: string; code: string; /** Unix seconds. */ expiresAt: number } | null
   /** Files waiting to be copied from a device that is not connected. */
   waiting: Wanted[]
   /** Copies in progress. */
   transfers: Array<{ device: string; itemId: number; name: string; received: number; size: number }>
   /** The other devices in the group. */
-  peers: Array<{ id: string; name: string; connected: boolean; path: 'direct' | 'relay' | null; /** Where the connection goes now: the device's address on a direct path, the relay's on the other. */ at?: string; /** The Trove version it said it runs; null when it is not known. */ version: string | null; /** It runs an older Trove than this device, or sent no version since it connected, as releases up to 0.3.10 do. Not set for a device that has not connected since the daemon started. */ older: boolean; /** Files it shares, as known here by name. */ files: number; /** The sources those are in, and for how many of the files the text is kept here. */ sources: Array<{ id: number; name: string; files: number; kept: number }> }>
+  peers: Array<{ id: string; name: string; connected: boolean; path: 'direct' | 'relay' | null; /** Where the connection goes now: the device's address on a direct path, the relay's on the other. */ at?: string; /** The Trove version it said it runs; null when it is not known. */ version: string | null; /** The devices that are in the group only because this one let them in, by name. */ added: string[]; /** It runs an older Trove than this device, or sent no version since it connected, as releases up to 0.3.10 do. Not set for a device that has not connected since the daemon started. */ older: boolean; /** Files it shares, as known here by name. */ files: number; /** The sources those are in, and for how many of the files the text is kept here. */ sources: Array<{ id: number; name: string; files: number; kept: number }> }>
 }
 
 // ---------- paths ----------

@@ -369,6 +369,35 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('devices-address'), Boolean)
     },
   })
+  // A device with the invite waits for a yes, and both show the digits.
+  scenes.push({
+    name: `asking-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-devices').click()
+      await until(() => m.exists('devices-state'), Boolean)
+      await m.app.getByTestId('devices-invite').click()
+      await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac'))
+      m.engine.p2p.asking = { id: 'dev-p', name: 'Mira’s Laptop', code: '482 915', expiresAt: 0 }
+      await until(() => m.exists('devices-asking'), Boolean)
+    },
+  })
+  scenes.push({
+    name: `joining-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-devices').click()
+      await until(() => m.exists('devices-join'), Boolean)
+      m.calls.clipboard = 'trove2.fake-invite'
+      m.engine.joinWaits = true
+      await m.app.getByTestId('devices-join').click()
+      await until(() => m.text('devices-state'), (s) => s.startsWith('Waiting'))
+    },
+  })
   scenes.push({
     name: `recovery-${appearance}`,
     appearance,

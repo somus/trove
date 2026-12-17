@@ -171,7 +171,10 @@ export async function connectEngine(socketFile: string, opts: ConnectOptions = {
     thumbnail: (input) => call('thumbnail', input),
     p2pStatus: () => call('p2pStatus'),
     peerInvite: () => call('peerInvite'),
-    peerJoin: (input) => call('peerJoin', input),
+    // It waits for a person on the other device.
+    peerJoin: (input) => call('peerJoin', input, 0),
+    peerJoinCancel: () => call('peerJoinCancel'),
+    peerAnswer: (input) => call('peerAnswer', input),
     removePeer: (input) => call('removePeer', input),
     peerRecovery: () => call('peerRecovery'),
     leaveGroup: () => call('leaveGroup'),

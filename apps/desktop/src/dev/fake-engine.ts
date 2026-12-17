@@ -650,7 +650,7 @@ export class FakeEngine implements Engine {
 
   async warm() {}
   /** The device group, as far as the UI needs it: tests and the dev app set these directly. */
-  p2p: P2pStatus = { enabled: false, id: null, name: 'This Mac', relay: true, address: null, addressFound: false, addressOff: false, sharedSourceIds: [], keepText: false, recovery: false, founder: false, waiting: [], transfers: [], peers: [] }
+  p2p: P2pStatus = { enabled: false, id: null, name: 'This Mac', relay: true, address: null, addressFound: false, addressOff: false, sharedSourceIds: [], keepText: false, recovery: false, founder: false, joining: null, asking: null, waiting: [], transfers: [], peers: [] }
   async p2pStatus() {
     return structuredClone(this.p2p)
   }
@@ -659,14 +659,34 @@ export class FakeEngine implements Engine {
     Object.assign(this.p2p, { enabled: true, id: 'self', founder: this.p2p.founder || !this.p2p.enabled })
     return { invite: 'trove2.fake-invite', expiresAt: Math.floor(Date.now() / 1000) + 600 }
   }
+  /** Set by a test for the other device's user to take their time: `peerJoin` then waits for `letIn`. */
+  joinWaits = false
+  /** Answers the join that waits, as the user of the other device would. */
+  letIn: (allow: boolean) => void = () => {}
   async peerJoin(input: { invite: string }) {
     if (!input.invite.startsWith('trove')) throw new Error('that is not a trove invite')
-    Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', version: '0.3.10', older: false, files: 0, sources: [] }] })
+    if (this.joinWaits) {
+      Object.assign(this.p2p, { enabled: true, id: 'self', joining: { name: 'Studio Mac', code: '482 915' } })
+      const allowed = await new Promise<boolean | null>((done) => (this.letIn = done))
+      Object.assign(this.p2p, { enabled: false, id: null, joining: null })
+      if (!allowed) throw new Error(allowed === null ? 'stopped waiting to join' : 'the other device did not allow this one')
+    }
+    Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', version: '0.3.10', added: [], older: false, files: 0, sources: [] }] })
     return { id: 'dev-a', name: 'Studio Mac' }
   }
-  async removePeer(input: { id: string; code?: string }) {
+  async peerJoinCancel() {
+    ;(this.letIn as (allow: boolean | null) => void)(null)
+  }
+  async peerAnswer(input: { id: string; approve: boolean }) {
+    const ask = this.p2p.asking
+    if (!ask || ask.id !== input.id) throw new Error('no device is asking to join')
+    this.p2p.asking = null
+    if (input.approve) this.p2p.peers.push({ id: ask.id, name: ask.name, connected: true, path: 'direct', version: null, added: [], older: false, files: 0, sources: [] })
+  }
+  async removePeer(input: { id: string; code?: string; withAdded?: boolean }) {
     if (this.p2p.recovery && input.code !== 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA') throw new Error('that is not the recovery code of this group')
-    this.p2p.peers = this.p2p.peers.filter((p) => p.id !== input.id)
+    const out = [input.id, ...(input.withAdded ? this.p2p.peers.filter((p) => this.p2p.peers.find((x) => x.id === input.id)?.added.includes(p.name)).map((p) => p.id) : [])]
+    this.p2p.peers = this.p2p.peers.filter((p) => !out.includes(p.id))
   }
   async peerRecovery() {
     if (!this.p2p.founder) throw new Error('only the device that created the group can turn the recovery code on')

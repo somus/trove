@@ -5,6 +5,16 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- A device no longer joins your group with the invite alone. It shows six digits and waits; the device
+  that made the invite shows the same digits and asks whether to allow it, in Settings > Devices, in the
+  terminal that ran `trove peer invite`, or with the new `trove peer approve` and `trove peer decline`.
+  A device that got hold of the invite shows other digits, and a second device with the same invite is
+  told it was used. Both devices need this release: one on an older release cannot join one on this.
+- Every device now says when a device joins the group and which device allowed it, and when one leaves
+  or is removed.
+- Removing a device can take out the devices it let in as well: a switch in Settings > Devices, or
+  `trove peer remove <id> --with-added`. `trove peer list` says which devices each one let in.
+- A device's name is shown and logged without control characters or marks that reverse text.
 - A file copied from another device is saved under the name this device listed it by, not the name the
   other device sends with it, and is marked as having come from elsewhere, so macOS and Windows check it
   before running it. A file of a kind that runs when opened (a script, a shortcut, an installer), or one
