@@ -92,6 +92,8 @@ export interface EngineOptions {
   tailnet?: () => Promise<string | null>
   /** Test seam: the version this device tells the others in its group; null tells none. Default: VERSION. */
   peerVersion?: string | null
+  /** Test seam: false joins as a release from before a device was asked about did, with the invite alone. */
+  peerAsks?: boolean
   /** Log sink for model download and server messages. Default: stderr (the daemon's log file). */
   log?: (line: string) => void
 }
@@ -493,6 +495,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     getItemText: (input) => engine.getItemText(input),
     ...(opts.tailnet ? { tailnet: opts.tailnet } : {}),
     version: opts.peerVersion === undefined ? VERSION : opts.peerVersion,
+    asks: opts.peerAsks ?? true,
     warm: () => warmModels(),
   })
   function warmModels() {

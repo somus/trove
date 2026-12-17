@@ -15,6 +15,8 @@ import { dirname, join } from 'node:path'
 import { COMPILED } from '@trove/core/paths'
 import { ensureDaemon } from '@trove/core/rpc/index'
 import type { Engine } from '@trove/core/types'
+import { newerThan } from '@trove/core/update'
+import { VERSION } from '@trove/core/version'
 
 function daemonCommand(): string[] {
   if (COMPILED) return [join(dirname(process.execPath), process.platform === 'win32' ? 'trove.exe' : 'trove'), 'daemon']
@@ -27,5 +29,15 @@ export async function getEngine(): Promise<Engine> {
     const { FakeEngine } = await import('./dev/fake-engine')
     return new FakeEngine({ empty: fake === 'empty', simulate: true, embedderReadyAfterMs: 4000 })
   }
-  return ensureDaemon({ command: daemonCommand(), client: { reconnect: true } })
+  const connect = () => ensureDaemon({ command: daemonCommand(), client: { reconnect: true } })
+  const engine = await connect()
+  // A daemon left running from before an update does not know what this panel asks of it. It is stopped, once, and
+  // the one beside this panel takes its place. Not from source, where the daemon may be an installed one.
+  if (!COMPILED || restarted || !newerThan(VERSION, (await engine.status()).version)) return engine
+  restarted = true
+  await engine.shutdown().catch(() => {})
+  engine.close()
+  return connect()
 }
+
+let restarted = false

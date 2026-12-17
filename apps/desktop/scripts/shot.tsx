@@ -391,6 +391,23 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('devices-address'), Boolean)
     },
   })
+  // Another device runs a newer Trove: this one says it is the one to update.
+  scenes.push({
+    name: `behind-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-devices').click()
+      await until(() => m.exists('devices-state'), Boolean)
+      await m.app.getByTestId('devices-invite').click()
+      await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac'))
+      m.engine.p2p.peers = [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', version: '0.5.0', added: [], older: false, newer: true, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] }]
+      await until(() => m.exists('device-Studio Mac'), Boolean)
+      for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+      await sleep(400)
+    },
+  })
   // A device with the invite waits for a yes, and both show the digits.
   scenes.push({
     name: `asking-${appearance}`,

@@ -388,6 +388,7 @@ export const en = {
   'devices.peer.files': { one: '{count} file', other: '{count} files' },
   'devices.peer.older': 'Has an older Trove. Update it to search everything',
   'devices.peer.olderVersion': 'Has an older Trove ({version}). Update it to search everything',
+  'devices.peer.newer': 'Has a newer Trove ({version}). Update this {machine} to search everything',
   'devices.peer.at': 'At {address}',
   'devices.connected': 'Connected',
   'devices.connectedIndirectly': 'Connected indirectly',
@@ -592,6 +593,7 @@ export const en = {
   // The footer of the panel: Trove out of reach, and what came of a folder being added.
   'panel.unreachable': { one: "Trove isn't responding. Trying again in {count} second.", other: "Trove isn't responding. Trying again in {count} seconds." },
   'panel.connecting': 'Connecting',
+  'panel.behind': 'Trove was updated to {version}. Quit Trove and open it again.',
   'panel.added': 'Added {name}. Indexing starts now.',
   'panel.failed.addFolder': "Couldn't add the folder: {error}",
 

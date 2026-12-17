@@ -75,6 +75,8 @@ export interface P2pOptions {
   file(params: unknown, peer: Peer): Promise<{ path: string; name: string; sent(): void }>
   /** The version this device tells the others. null tells none, as releases up to 0.3.10 do. */
   version: string | null
+  /** Whether a join says that this device waits to be allowed. False is what releases up to 0.3.17 do. */
+  asks: boolean
   /** What each member said its version is, by id, kept for the life of the daemon. null: it said none. */
   versions: Map<string, string | null>
   log(line: string): void
@@ -154,11 +156,12 @@ export const sentVersion = (sent: unknown): string | null => (typeof sent === 's
 
 /**
  * A member's version as the status shows it, from what it sent (undefined: no exchange with it yet). One that sent
- * none runs a release from before devices said theirs, so it counts as older. One on a newer release is not flagged.
+ * none runs a release from before devices said theirs, so it counts as older. One on a newer release is newer: it
+ * is this device that is behind then.
  */
-export function peerVersion(sent: string | null | undefined, own: string): { version: string | null; older: boolean } {
-  if (sent === undefined) return { version: null, older: false }
-  return { version: sent, older: sent === null || newerThan(own, sent) }
+export function peerVersion(sent: string | null | undefined, own: string): { version: string | null; older: boolean; newer: boolean } {
+  if (sent === undefined) return { version: null, older: false, newer: false }
+  return { version: sent, older: sent === null || newerThan(own, sent), newer: sent !== null && newerThan(sent, own) }
 }
 
 /** The device's identity in its group. A device that leaves or is removed deletes it and joins again under a new one. */
@@ -355,13 +358,19 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
   async function dispatch(conn: Connection, method: string, params: unknown): Promise<unknown> {
     const remote = conn.remoteId().toString()
     if (method === 'join') {
-      const p = params as { token?: unknown; info?: unknown; version?: unknown }
+      const p = params as { token?: unknown; info?: unknown; version?: unknown; asks?: unknown }
       const token = typeof p?.token === 'string' ? Buffer.from(p.token, 'hex') : null
       const group = opts.group()
       if (declined === remote) throw new Error('the other device did not allow this one')
       if (!group || !inviteOpen() || !token || token.length !== pending!.token.length || !timingSafeEqual(token, pending!.token)) {
         opts.log('p2p: a device asked to join with an invite that is not valid or has expired')
         throw new Error('invite is not valid or has expired')
+      }
+      // A release from before the question would take "waiting" for a refusal and say something else went wrong.
+      // It is told what to do, and the invite stays good for when it has been updated.
+      if (p.asks !== true) {
+        opts.log('p2p: a device with an older trove asked to join, and was told to update first')
+        throw new Error(`that device has an older Trove${sentVersion(p.version) ? ` (${sentVersion(p.version)})` : ''}. Update Trove on it, then paste the invite again`)
       }
       // The info is dialled later: it must be this device's own, and its ticket must parse and name it.
       const info = checkInfo(p.info, signer)
@@ -625,7 +634,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
         return /Closed/.test((err as Error).message) ? new Error('invite is not valid or has expired') : (err as Error)
       }
       const info = await ownInfo()
-      const send = async () => (await timeout(request(conn, 'join', { token: parsed.s, info, ...ownVersion() }), GROUP_TIMEOUT_MS, 'joining')) as Answer
+      const send = async () => (await timeout(request(conn, 'join', { token: parsed.s, info, ...(opts.asks ? { asks: true } : {}), ...ownVersion() }), GROUP_TIMEOUT_MS, 'joining')) as Answer
       let res: Answer
       try {
         if (remote === id) throw new Error('that invite is from this device')

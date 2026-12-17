@@ -5,6 +5,15 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- A device on a release up to 0.3.17 that pastes an invite from this one is told to update first, where it
+  said the other device had not added it. The invite stays good until it expires. Update every device of a
+  group to this release before adding another.
+- Settings > Devices and `trove peer list` say when another device runs a newer Trove than this one, so the
+  device that is behind is the one that says so.
+- A search panel that finds a Trove from before an update still running in the background stops it and
+  starts the new one. A window left open across an update says to quit Trove and open it again.
+  `trove status` says when the daemon and the command are different versions, and a command the daemon does
+  not know says that and how to restart it.
 - Every sentence of the desktop app now comes from one file, `apps/desktop/src/i18n/en.ts`, so that Trove can
   be translated. Only English is there yet. Two things read differently: one file is "1 file" wherever a count
   is shown, and after changing a folder's own exclusions the notice says "Added Archive/**. Documents is being

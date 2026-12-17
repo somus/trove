@@ -2,6 +2,8 @@
 // that Trove is on screen, pausing, and adding a folder.
 import { useCallback, useEffect, useState } from 'react'
 import type { Engine } from '@trove/core/types'
+import { newerThan } from '@trove/core/update'
+import { VERSION } from '@trove/core/version'
 
 import { statusLine } from '../format'
 import { msg } from '../i18n'
@@ -27,6 +29,8 @@ export function useNotice(): [Notice | null, (notice: Notice | null) => void] {
 export function footerOf(conn: Connection, notice: Notice | null): FooterInfo {
   const shown: Notice | null = conn.engine || !conn.error ? notice : { text: msg('panel.unreachable', { count: conn.retryInSec ?? 1 }), tone: 'warn' }
   if (shown) return { text: shown.text, tone: shown.tone, busy: shown.working ?? false }
+  // A window left open across an update talks to a Trove newer than itself, and asks it things the old way.
+  if (conn.status && newerThan(conn.status.version, VERSION)) return { text: msg('panel.behind', { version: conn.status.version }), tone: 'warn', busy: false }
   return { text: conn.status ? statusLine(conn.status) : conn.engine ? '' : msg('panel.connecting'), tone: 'status', busy: conn.status?.indexing.active ?? false }
 }
 

@@ -10,6 +10,8 @@ import { usualFolders } from './folders'
 import { excerptOf, formatSize, givenDetail, givenLine, otherMatches, parseSnippet, shortWhere, splitMoment, statusLine, whereLine } from './format'
 import { mergeStable, SearchSession } from './ui/search-session'
 import { FakeEngine } from './dev/fake-engine'
+import type { Connection } from './ui/use-engine'
+import { footerOf } from './ui/use-shell'
 import { FIXED_NOW, sleep } from './testing/harness'
 
 const hit = (itemId: number, title = `item ${itemId}`) => ({ itemId, title, provenance: {} }) as SearchHit
@@ -171,6 +173,16 @@ describe('the footer while a model is on its way', () => {
     await engine.shutdown()
     const idle = { ...status, sources: status.sources.map((x) => ({ ...x, state: 'idle' as const })) }
     expect(statusLine({ ...idle, pictures: { state: 'downloading', received: 100_000_000, total: 555_000_000 } })).toBe('Downloading the search model for pictures, recordings and videos · 100 MB of 555 MB')
+  })
+
+  it('says so in a window left open across an update, which talks to a newer Trove', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW })
+    const status = await engine.status()
+    await engine.shutdown()
+    const conn = (version: string) => ({ engine, status: { ...status, version }, error: null }) as unknown as Connection
+    expect(footerOf(conn('99.0.0'), null)).toEqual({ text: 'Trove was updated to 99.0.0. Quit Trove and open it again.', tone: 'warn', busy: false })
+    expect(footerOf(conn(status.version), null).tone).toBe('status')
+    expect(footerOf(conn('0.0.1'), null).tone).toBe('status')
   })
 
   it('says so when indexing is slowed because the machine is warm', async () => {
