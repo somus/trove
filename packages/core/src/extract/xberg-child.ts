@@ -39,7 +39,10 @@ process.on('message', async (req: XbergRequest) => {
     const d = r.results?.[0]
     if (!d) throw new Error(r.errors?.[0] ? JSON.stringify(r.errors[0]) : 'no result')
     // Cut before sending, so a huge document never crosses the IPC channel whole.
-    const content = d.content ?? ''
+    // Markdown made from HTML starts with what its head says, between two lines of dashes. The title is kept apart,
+    // and left in the text the block would open every snippet. A rule at the top of a page has an empty line after it.
+    const whole = d.content ?? ''
+    const content = req.format === 'markdown' ? whole.replace(/^---\n(?:[^\n]+\n)+?---\n+/, '') : whole
     let truncated = false
     const pages: XbergDoc['pages'] = []
     let budget = req.maxChars

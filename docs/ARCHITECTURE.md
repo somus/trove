@@ -412,8 +412,5 @@ Known ranking weak spots seen in that run (not tuned yet):
 
 - Paraphrased questions find the right book, but neighbouring books that share common words can
   take second and third place (Frankenstein query: two War of the Worlds parts in the top three).
-- `screenshot from september` returns nothing: "from september" is not a date phrase, and images
-  have no text, so only their file names can match.
 - Cross-language paraphrase (an English question for a Hinglish note) did not surface the note;
   Hinglish keywords (`bijli ka bill`) do.
-- Snippets of HTML files start with Xberg's front matter (`--- title: ... ---`).

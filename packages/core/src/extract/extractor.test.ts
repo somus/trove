@@ -167,6 +167,13 @@ describe('extractor', () => {
     const r = (await run('sample.html'))!
     expect(r.title).toBe('Longbourn Letters')
     expect(r.text).toContain('## Elizabeth walks')
+    // What the head says is not written at the top of the text, where it would open every snippet.
+    expect(r.text).toStartWith('# Longbourn Letters')
+  })
+
+  test('a rule at the top of an HTML page with no head is kept', async () => {
+    writeFileSync(join(tmp, 'rule.html'), '<html><body><hr><p>key: value</p><hr><p>After the rules.</p></body></html>')
+    expect((await run('rule.html', tmp))!.text).toBe('---\n\nkey: value\n\n---\n\nAfter the rules.\n')
   })
 
   test.skipIf(!ocr)('scanned PDF pages are OCRed', async () => {
