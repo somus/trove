@@ -728,7 +728,8 @@ export function resultMeta(snap: SearchSnapshot, embedderReady: boolean): string
   const count = `${formatCount(snap.hits.length)}${snap.hits.length >= 200 ? '+' : ''} ${snap.hits.length === 1 ? 'result' : 'results'}`
   let semantic: string
   if (!embedderReady) semantic = 'semantic results warming up'
-  else if (snap.phase === 'hybrid') semantic = snap.keywordOnly ? 'keyword only' : 'keyword + semantic'
+  // While a newer query waits for its answer the results on screen are the old one's, and are not called settled.
+  else if (snap.phase === 'hybrid' && !snap.hybridPending) semantic = snap.keywordOnly ? 'keyword only' : 'keyword + semantic'
   else semantic = snap.hybridPending ? 'semantic pending' : 'keyword only'
   const weaker = snap.weaker ? ` · ${formatCount(snap.weaker)} weaker (${keys('.')})` : ''
   // A filter that matched nothing was searched as words: say so, or the results pass for that period's.
