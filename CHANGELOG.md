@@ -5,6 +5,10 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- On macOS the document parser and ffmpeg run in a sandbox that refuses whatever it does not name: they
+  read files and write temporary folders, and can ask nothing of the system's services or signal another
+  process. The system's readers keep the profile that refuses what it names, and can no longer signal
+  other processes either.
 - Removing a device with the devices it let in removes the ones you were shown and no others: a device
   let in between the question and your answer stays.
 - A device told that its invite was used by another is told not to allow the one asking, and the terminal

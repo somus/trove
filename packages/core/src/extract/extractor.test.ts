@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { chunkText } from './chunk.ts'
 import { classify } from './classify.ts'
 import { createExtractor, looksLikeData, sandboxCommand, Unreadable } from './extractor.ts'
-import { sandboxState, sandboxed, seccompFilter } from './sandbox.ts'
+import { sandboxState, sandboxed, seccompFilter, strictCommand } from './sandbox.ts'
 import { defaultOcr } from './ocr.ts'
 import { FfmpegPictures, jpegTaken, takenDay, VisionPictures } from './picture.ts'
 
@@ -320,6 +320,7 @@ describe.skipIf(process.platform !== 'darwin')('extractor sandbox', () => {
       const output = (cmd: string[]) => new Response(Bun.spawn(cmd, { stdout: 'pipe' }).stdout).text()
       expect(await output([process.execPath, script])).toContain('connected 200')
       expect(await output([...sandboxCommand(), process.execPath, script])).toContain('blocked')
+      expect(await output([...strictCommand(), process.execPath, script])).toContain('blocked')
     } finally {
       server.stop(true)
     }
@@ -340,9 +341,22 @@ for (const p of process.argv.slice(2)) { try { writeFileSync(p, 'x'); rmSync(p);
       expect(existsSync(inHome) || existsSync(shared)).toBe(false)
       // Not given the folder, it cannot write there either.
       expect(Bun.spawnSync([...sandboxCommand(), process.execPath, script, join(given, 'kept')]).stdout.toString()).toBe('refused EPERM\n')
+      // The parser's and ffmpeg's profile, which is the one `sandboxed` gives here, holds to the same.
+      expect(Bun.spawnSync([...strictCommand([given]), process.execPath, script, inHome, shared, join(tmp, 'allowed.txt'), join(given, 'kept')]).stdout.toString()).toBe('refused EPERM\nrefused EPERM\nwrote\nwrote\n')
+      expect(sandboxed()).toEqual(strictCommand())
     } finally {
       rmSync(given, { recursive: true, force: true })
     }
+  })
+
+  test('the parser and ffmpeg can signal no other process and ask no service of the system', () => {
+    const script = join(tmp, 'reach.ts')
+    writeFileSync(script, `try { process.kill(Number(process.argv[2]), 0); console.log('signalled') } catch (e) { console.log('refused', e.code) }
+console.log(Bun.spawnSync(['/usr/bin/open', '-g', '-a', 'Finder']).exitCode === 0 ? 'opened' : 'not opened')`)
+    expect(Bun.spawnSync([process.execPath, script, String(process.pid)]).stdout.toString()).toBe('signalled\nopened\n')
+    expect(Bun.spawnSync([...strictCommand(), process.execPath, script, String(process.pid)]).stdout.toString()).toBe('refused EPERM\nnot opened\n')
+    // The system's helper, in the other profile, is held from both as well.
+    expect(Bun.spawnSync([...sandboxCommand(), process.execPath, script, String(process.pid)]).stdout.toString()).toBe('refused EPERM\nnot opened\n')
   })
 
   test('the extractor child runs inside it with the model hub offline', async () => {

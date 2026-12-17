@@ -9,14 +9,47 @@ import { basename, join } from 'node:path'
  * but to temporary folders and the folders named. Xberg links a Hugging Face client and model download code; with
  * this profile they cannot reach the network even if a code path tried, and a parser or decoder taken over by a
  * crafted file cannot connect anywhere, have the browser do it, or change the user's files, the app or anything
- * another program would run. It can still read them: reading files is its work. It can also still talk to the
- * system's services, so this narrows what such a program can do and does not make it harmless. What it is given on
- * inherited pipes and sockets the profile does not affect.
+ * another program would run, or signal another process. It can still read them: reading files is its work. What
+ * it is given on inherited pipes and sockets the profile does not affect.
+ *
+ * This lenient profile, which allows what it does not name, is the one of the system's own helper. That one reads
+ * with Apple's frameworks (Vision, Core ML, the media decoders), which talk to services of the system whose names
+ * differ from one version of macOS to the next: a list of them would break it on the next one. So it can still
+ * talk to those services, which narrows what it can do and does not make it harmless.
  */
-const profile = (writable: number) =>
-  `(version 1)(allow default)(deny network*)(deny lsopen)(deny appleevent-send)(deny file-write*)(allow file-write* (subpath "/private/var/folders") (subpath "/private/tmp") (subpath "/dev")${Array.from({ length: writable }, (_, i) => ` (subpath (param "W${i}"))`).join('')})`
+const named = (writable: number) => Array.from({ length: writable }, (_, i) => ` (subpath (param "W${i}"))`).join('')
+const lenient = (writable: number) =>
+  `(version 1)(allow default)(deny network*)(deny lsopen)(deny appleevent-send)(deny signal)(allow signal (target same-sandbox))(deny file-write*)(allow file-write* (subpath "/private/var/folders") (subpath "/private/tmp") (subpath "/dev")${named(writable)})`
+/**
+ * The profile of the document parser and ffmpeg, which read the formats most often used against a reader: what is
+ * not named is refused. They read files, write the temporary folders, start programs that are held to the same,
+ * and ask the system the few things a program asks to start at all. No service of the system is open to them but
+ * those, so none can be asked to do what the profile refuses.
+ */
+const strict = (writable: number) =>
+  [
+    '(version 1)(deny default)',
+    '(allow process-fork)(allow process-exec)(allow signal (target same-sandbox))(allow process-info* (target same-sandbox))',
+    '(allow file-read*)',
+    `(allow file-write* (subpath "/private/var/folders") (subpath "/private/tmp") (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper")${named(writable)})`,
+    '(allow file-ioctl (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper"))',
+    '(allow sysctl-read)',
+  ].join('')
 const SANDBOX_EXEC = '/usr/bin/sandbox-exec'
-export const sandboxCommand = (writable: string[] = []) => [SANDBOX_EXEC, ...writable.flatMap((dir, i) => ['-D', `W${i}=${dir}`]), '-p', profile(writable.length)]
+const command = (profile: string, writable: string[]) => [SANDBOX_EXEC, ...writable.flatMap((dir, i) => ['-D', `W${i}=${dir}`]), '-p', profile]
+/** The lenient profile, which the system's own helper runs in: see `helperCommand`. */
+export const sandboxCommand = (writable: string[] = []) => command(lenient(writable.length), writable)
+export const strictCommand = (writable: string[] = []) => command(strict(writable.length), writable)
+
+let strictWorks: boolean | undefined
+/**
+ * Whether this system takes the strict profile: a version of macOS that does not know one of its words refuses
+ * all of it, and the readers then run in the lenient one. Tried once.
+ */
+function macSandbox(writable: string[]): string[] {
+  strictWorks ??= spawnSync(SANDBOX_EXEC, [...strictCommand().slice(1), '/usr/bin/true'], { stdio: 'ignore', timeout: 10_000 }).status === 0
+  return strictWorks ? strictCommand(writable) : sandboxCommand(writable)
+}
 
 // On Linux the same is done with bubblewrap, as Flatpak and the coding agents do: the program gets namespaces of
 // its own with no network in them, sees the files read-only but for the temporary folders and the folders named,
@@ -104,7 +137,7 @@ function linuxSandbox(): { bwrap: string; filter: string } | null {
  * are folders it may write in besides the temporary ones.
  */
 export function sandboxed(writable: string[] = []): string[] {
-  if (process.platform === 'darwin') return existsSync(SANDBOX_EXEC) ? sandboxCommand(writable) : []
+  if (process.platform === 'darwin') return existsSync(SANDBOX_EXEC) ? macSandbox(writable) : []
   const linux = process.platform === 'linux' ? linuxSandbox() : null
   return linux ? bubblewrapCommand(linux.bwrap, linux.filter, writable) : []
 }
@@ -119,4 +152,4 @@ export const sandboxState = (): 'on' | 'install' | 'none' => (process.platform =
  * The system's own helper in the sandbox. It reads pictures, PDF pages, sound and video with the system's decoders,
  * which keep the models they make ready in a folder named for the program: that one it may write.
  */
-export const helperCommand = (helperPath: string, cachesDir = join(homedir(), 'Library', 'Caches')) => [...sandboxed([join(cachesDir, basename(helperPath))]), helperPath]
+export const helperCommand = (helperPath: string, cachesDir = join(homedir(), 'Library', 'Caches')) => [...(process.platform === 'darwin' && existsSync(SANDBOX_EXEC) ? sandboxCommand([join(cachesDir, basename(helperPath))]) : []), helperPath]
