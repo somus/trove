@@ -383,6 +383,7 @@ export class FakeEngine implements Engine {
       ...this.mediaStatus(),
       version: VERSION,
       ...(this.diskEncrypted === undefined ? {} : { diskEncrypted: this.diskEncrypted }),
+      sandbox: this.sandbox,
       ...(this.latest ? { update: { ...this.latest, ...(this.autoUpdate ? { auto: true as const } : {}), ...(this.later === this.latest.version ? { later: true as const } : {}) } } : {}),
       ...(this.updated ? { updated: { version: this.updated, url: `https://github.com/somus/trove/releases/tag/v${this.updated}` } } : {}),
     }
@@ -662,6 +663,12 @@ export class FakeEngine implements Engine {
   }
   /** Whether the disk is encrypted, as the status says it; undefined where the system does not say. */
   diskEncrypted: boolean | undefined = true
+  /** Whether the programs that read files run in a sandbox. */
+  sandbox: 'on' | 'install' | 'none' = 'on'
+  setSandbox(state: 'on' | 'install' | 'none') {
+    this.sandbox = state
+    this.emitStatus()
+  }
   /** Says so to whoever shows the status. */
   setDiskEncrypted(is: boolean | undefined) {
     this.diskEncrypted = is

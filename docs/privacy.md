@@ -15,8 +15,11 @@ in the folders you share with them, and nothing else. See [What is and is not pr
   run under the same profile, which also lets them write the cache the system keeps for them. A reader
   taken over by a crafted file can therefore neither send what it reads nor change your files or the
   app; it can still read them, which is its job. The parser is stopped if one file takes more than 60
-  seconds or 4 GB of memory. On Linux and Windows there is no sandbox; ffmpeg is held to files and
-  pipes there, so a media file cannot make it connect anywhere.
+  seconds or 4 GB of memory. On Linux the parser and ffmpeg run in bubblewrap where it is installed and
+  may be used: no network, no new socket, no other process in sight, and no writing outside temporary
+  folders. Where it is not, `trove status` and Settings say that files are read without a sandbox. On
+  Windows there is no sandbox; ffmpeg is held to files and pipes on every system, so a media file cannot
+  make it connect anywhere.
 - iCloud Drive files that are stored only in the cloud ("Optimize Mac Storage") are not opened, so
   indexing never downloads them. See [Known limitations](limitations.md).
 - The data directory is set to mode 0700 every time the daemon starts, and the files it creates are
@@ -50,7 +53,7 @@ Building from source additionally downloads the SQLite amalgamation from `www.sq
 | A device you did not add | An invite lets nobody in by itself: the device that made it shows the same six digits as the one asking, and you allow it there. Every device is told when one joins. | A device you allowed is trusted for everything in the folders you share with the group. |
 | A device of yours that was lost or stolen | Remove it from any other device; with a recovery code it cannot remove the others first. The removal lists the devices it let in, to send out with it. | What it already copied or kept stays on it, and it can search and copy what is shared until you remove it. |
 | A file copied from another device that is not what it says | It is saved under the name your device listed, marked for macOS and Windows as having come from elsewhere, and not opened for you if it is a kind that runs. | Linux has no such mark. A document can still carry something that harms the program that opens it. |
-| A crafted file among your own, read during indexing | On macOS every reader runs in a sandbox with no network and no writing outside temporary folders. ffmpeg reads files and pipes only, on every system. | Linux and Windows have no sandbox yet. |
+| A crafted file among your own, read during indexing | On macOS, and on Linux with bubblewrap, every reader runs in a sandbox with no network and no writing outside temporary folders. ffmpeg reads files and pipes only, on every system. | Windows has no sandbox yet, nor does Linux without bubblewrap. A sandboxed reader can still read your files. |
 | Another user of the same machine | The data folder is entered by your user only (mode 0700), and the daemon listens on a Unix socket inside it. | A program running as you can read everything trove can. |
 | A machine that is off, lost or sold, or a copied disk | The disk's own encryption: FileVault, BitLocker or LUKS. trove says in Settings > General and in `trove status` when it is off. The device key is in the system's store of secrets where trove can use one. | trove does not encrypt its index. Without disk encryption, whoever has the disk reads the names and text of your files, and the text kept for other devices. |
 | A backup | On macOS the index, models, thumbnails and log stay out of Time Machine. | The settings are backed up. Other backup tools, and other systems, copy the whole data folder unless you exclude it. |

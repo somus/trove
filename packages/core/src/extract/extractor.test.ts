@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { chunkText } from './chunk.ts'
 import { classify } from './classify.ts'
 import { createExtractor, looksLikeData, sandboxCommand, Unreadable } from './extractor.ts'
+import { sandboxState, sandboxed, seccompFilter } from './sandbox.ts'
 import { defaultOcr } from './ocr.ts'
 import { FfmpegPictures, jpegTaken, takenDay, VisionPictures } from './picture.ts'
 
@@ -353,5 +354,57 @@ for (const p of process.argv.slice(2)) { try { writeFileSync(p, 'x'); rmSync(p);
     const pid = child!.trim().split(/\s+/)[0]!
     expect(Bun.spawnSync(['lsof', '-a', '-p', pid, '-i']).stdout.toString()).toBe('') // no network sockets
     expect(Bun.spawnSync(['ps', 'eww', '-o', 'command=', '-p', pid]).stdout.toString()).toContain('HF_HUB_OFFLINE=1')
+  })
+})
+
+test('the filter for Linux refuses a new socket and io_uring, and is made for the two processors Trove is built for', () => {
+  const x64 = seccompFilter('x64')!
+  expect(x64.length).toBe(9 * 8)
+  // The call numbers it names: socket and io_uring_setup.
+  expect([5, 6].map((i) => x64.readUInt32LE(i * 8 + 4))).toEqual([41, 425])
+  expect(seccompFilter('arm64')!.readUInt32LE(5 * 8 + 4)).toBe(198)
+  expect(seccompFilter('ia32')).toBeNull()
+})
+
+// Where bubblewrap is installed and may be used. Every extraction in this file then ran in it.
+describe.skipIf(process.platform !== 'linux' || sandboxState() !== 'on')('extractor sandbox on Linux', () => {
+  const script = (name: string, body: string) => {
+    writeFileSync(join(tmp, name), body)
+    return join(tmp, name)
+  }
+  const output = (cmd: string[]) => new Response(Bun.spawn(cmd, { stdout: 'pipe' }).stdout).text()
+
+  test('there is no network in it, and no socket in a file either', async () => {
+    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('ok') })
+    const socket = join(tmp, 'listening.sock')
+    const listener = Bun.listen({ unix: socket, socket: { data() {} } })
+    const net = script('net.ts', `try { const r = await fetch('http://127.0.0.1:${server.port}/'); console.log('connected', r.status) } catch (e) { console.log('blocked', e.code ?? e.message) }`)
+    const unix = script('unix.ts', `import { connect } from 'node:net'
+const s = connect(process.argv[2]); s.on('connect', () => { console.log('connected'); s.end() }); s.on('error', (e) => console.log('blocked', e.code))`)
+    try {
+      expect(await output([process.execPath, net])).toContain('connected 200')
+      expect(await output([...sandboxed(), process.execPath, net])).toContain('blocked')
+      expect(await output([process.execPath, unix, socket])).toContain('connected')
+      expect(await output([...sandboxed(), process.execPath, unix, socket])).toContain('blocked')
+    } finally {
+      server.stop(true)
+      listener.stop(true)
+    }
+  })
+
+  test('it writes only in temporary folders and the folders it is given, and sees no other process', async () => {
+    const write = script('write.ts', `import { writeFileSync, rmSync, readdirSync } from 'node:fs'
+for (const p of process.argv.slice(2)) { try { writeFileSync(p, 'x'); rmSync(p); console.log('wrote') } catch (e) { console.log('refused', e.code) } }
+console.log(readdirSync('/proc').filter((n) => /^\\d+$/.test(n)).length < 5 ? 'alone' : 'among others')`)
+    const inHome = join(homedir(), `.trove-sandbox-test-${process.pid}`)
+    const given = join(homedir(), `.trove-sandbox-given-${process.pid}`)
+    mkdirSync(given, { recursive: true })
+    try {
+      expect(await output([...sandboxed([given]), process.execPath, write, inHome, join(tmp, 'allowed.txt'), join(given, 'kept')])).toBe('refused EROFS\nwrote\nwrote\nalone\n')
+      expect(existsSync(inHome)).toBe(false)
+      expect(await output([...sandboxed(), process.execPath, write, join(given, 'kept')])).toBe('refused EROFS\nalone\n')
+    } finally {
+      rmSync(given, { recursive: true, force: true })
+    }
   })
 })

@@ -592,6 +592,21 @@ describe('sources view', () => {
     await until(() => m.exists('disk-state'), (there) => !there)
   })
 
+  it('says in the General pane when files are read without a sandbox, and what to do where something can be done', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-general')
+    await until(() => m.exists('show-setup'), Boolean)
+    expect(await m.exists('sandbox-state')).toBe(false)
+    m.engine.setSandbox('install')
+    expect(await until(() => m.exists('sandbox-state'), Boolean)).toBe(true)
+    expect(await m.text('sandbox-state')).toBe('Files are read without a sandbox')
+    expect(await until(() => m.text('sources-view'), (text) => text.includes('Install bubblewrap'))).toContain('restart Trove')
+    m.engine.setSandbox('none')
+    expect(await until(() => m.text('sources-view'), (text) => text.includes('no sandbox on this system'))).not.toContain('Install bubblewrap')
+    m.engine.setSandbox('on')
+    await until(() => m.exists('sandbox-state'), (there) => !there)
+  })
+
   it('asks for setup again from the General pane', async () => {
     const m = await setup({ view: 'sources', pane: 'general' })
     await until(() => m.exists('show-setup'), Boolean)

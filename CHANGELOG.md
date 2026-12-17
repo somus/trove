@@ -5,6 +5,10 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- On Linux the document parser and ffmpeg now run in a sandbox when bubblewrap is installed and may be
+  used: no network, no new socket, no other process in sight, and no writing outside temporary folders.
+  Where it is not, `trove status` and Settings > General say that files are read without a sandbox; on
+  Windows, which has none yet, Settings says so.
 - The privacy document no longer says that nothing leaves the Mac, which was not so once device sharing
   was on. It now has a table of what is protected and what is not, and SECURITY.md lists the known limits.
 - A device no longer joins your group with the invite alone. It shows six digits and waits; the device

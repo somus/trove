@@ -165,6 +165,7 @@ export function formatStatus(status: EngineStatus): string {
     `items ${st.items}  indexed ${st.indexed}  name-only ${st.metaOnly}  pending ${st.pending}  errors ${st.errors}  chunks ${st.chunks}  queued ${st.queued}  database ${bytes(st.dbBytes)}`,
   ]
   if (status.diskEncrypted === false) lines.push('This disk is not encrypted: whoever has it can read the index, which holds the names and text of your files.')
+  if (status.sandbox === 'install') lines.push('Files are read without a sandbox. Install bubblewrap and restart Trove, so that a damaged file cannot reach the network or change your files.')
   if (status.update) lines.push(`trove ${clean(status.update.version)} is out. ${status.update.auto ? 'It is installed by itself while the panel is not in use, or now with: trove update' : 'To install it: trove update'}`)
   // Pictures, recordings and videos share one download: said once, for the kinds that wait for it.
   const waiting = ([['pictures', status.pictures], ['recordings', status.audio], ['videos', status.video]] as const).filter(([, m]) => m?.state === 'downloading')

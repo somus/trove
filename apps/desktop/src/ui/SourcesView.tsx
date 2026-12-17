@@ -137,6 +137,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   const [installing, setInstalling] = useState(false)
   // Read again when the daemon's daily check finds a release.
   const found = conn.status?.update?.version
+  const unsandboxed = conn.status?.sandbox === 'install' || conn.status?.sandbox === 'none'
   useEffect(() => {
     engine?.updates({}).then(setUpdates, () => setUpdates(null))
   }, [engine, found, conn.status?.update?.auto])
@@ -500,13 +501,29 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
             )}
           </Card>
 
-          {conn.status?.diskEncrypted === false && (
+          {(conn.status?.diskEncrypted === false || unsandboxed) && (
             <>
               <SectionTitle t={t} title="Privacy" />
               <Card t={t}>
-                <SettingRow t={t} title="This disk isn't encrypted" titleTestId="disk-state" detail={`Trove's index holds the names and text of your files. Turn on ${DISK_ENCRYPTION} so a lost ${MACHINE} doesn't give them away.`}>
-                  <StatusDot t={t} tone="warn" label="Not encrypted" />
-                </SettingRow>
+                {conn.status?.diskEncrypted === false && (
+                  <SettingRow t={t} title="This disk isn't encrypted" titleTestId="disk-state" detail={`Trove's index holds the names and text of your files. Turn on ${DISK_ENCRYPTION} so a lost ${MACHINE} doesn't give them away.`}>
+                    <StatusDot t={t} tone="warn" label="Not encrypted" />
+                  </SettingRow>
+                )}
+                {unsandboxed && (
+                  <SettingRow
+                    t={t}
+                    title="Files are read without a sandbox"
+                    titleTestId="sandbox-state"
+                    detail={
+                      conn.status?.sandbox === 'install'
+                        ? "Install bubblewrap and restart Trove, so a damaged file can't reach the network or change your files."
+                        : 'Trove has no sandbox on this system yet. A damaged file could do what any of your programs can.'
+                    }
+                  >
+                    <StatusDot t={t} tone={conn.status?.sandbox === 'install' ? 'warn' : 'idle'} label="No sandbox" />
+                  </SettingRow>
+                )}
               </Card>
             </>
           )}

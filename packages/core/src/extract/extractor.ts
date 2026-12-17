@@ -1,7 +1,7 @@
 // Text extraction: direct reads for text-like files, Xberg in a supervised child process for documents, and OCR for
 // PDF pages without a text layer.
 import type { Subprocess } from 'bun'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { addonEnv, COMPILED } from '../paths.ts'
 import { type PageSpan, joinPages } from './chunk.ts'
@@ -204,6 +204,21 @@ type Pending = { resolve(d: XbergDoc): void; reject(e: Error): void; timer: Retu
 /** One long-lived Xberg child, started lazily and restarted after a crash or a timeout. */
 /** Memory a process holds, in kilobytes; 0 when it cannot be read. */
 function residentKb(pid: number): number {
+  // In bubblewrap the child is below the process that was started: the memory is that of all of them.
+  if (process.platform === 'linux') {
+    const all = readdirSync('/proc').flatMap((name) => {
+      if (!/^\d+$/.test(name)) return []
+      try {
+        const status = readFileSync(`/proc/${name}/status`, 'utf8')
+        return [{ pid: Number(name), parent: Number(/^PPid:\s+(\d+)/m.exec(status)?.[1]), kb: Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) }]
+      } catch {
+        return []
+      }
+    })
+    let kb = 0
+    for (let level = [pid]; level.length; level = all.filter((p) => level.includes(p.parent)).map((p) => p.pid)) kb += all.filter((p) => level.includes(p.pid)).reduce((sum, p) => sum + p.kb, 0)
+    return kb
+  }
   if (process.platform !== 'win32') return Number(Bun.spawnSync(['ps', '-o', 'rss=', '-p', String(pid)]).stdout.toString().trim()) || 0
   // "trove.exe","1234","Console","1","123,456 K": the last field, in the separators of the system's language.
   const row = Bun.spawnSync(['tasklist', '/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true }).stdout.toString()

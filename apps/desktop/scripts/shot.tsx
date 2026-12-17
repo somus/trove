@@ -290,6 +290,17 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('disk-state'), Boolean)
     },
   })
+  // The General pane on a Linux machine with no bubblewrap to use.
+  scenes.push({
+    name: `unsandboxed-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      m.engine.setSandbox('install')
+      await m.app.getByTestId('tab-general').click()
+      await until(() => m.exists('sandbox-state'), Boolean)
+    },
+  })
   scenes.push({
     name: `update-settings-${appearance}`,
     appearance,
