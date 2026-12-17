@@ -48,8 +48,10 @@ describe('small pictures', () => {
     await until(() => m.exists(`thumb-${pictures[0]}`), Boolean)
     expect(asked).toContain(hits[pictures[0]!]!.itemId)
 
+    // The count is the new query's: the line still reads as settled for the old results until the new ones land.
+    const budget = await expected(m.engine, 'budget')
     await m.input.fill('budget')
-    await until(() => m.text('meta'), settled)
+    await until(() => m.text('meta'), (s) => s.startsWith(countLabel(budget)) && settled(s))
     expect(await m.exists('thumb-0')).toBe(false)
   })
 
