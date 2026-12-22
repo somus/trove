@@ -182,7 +182,7 @@ describe('sources view', () => {
     await until(async () => m.calls.copy.length, (n) => n === 1)
     expect(m.calls.copy).toEqual(['sudo apt update && sudo apt install trove'])
     expect(m.calls.update).toBe(0)
-    expect(await m.text('status')).toBe('Copied the command. Run it in a terminal to install the update.')
+    await until(() => m.text('status'), (s) => s === 'Copied the command. Run it in a terminal to install the update.')
   })
 
   it('says it is up to date after a check that finds nothing, and stops looking when told', async () => {

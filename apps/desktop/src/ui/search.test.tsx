@@ -764,7 +764,7 @@ describe('a newer release', () => {
     await until(async () => m.calls.copy.length, (n) => n === 1)
     expect(m.calls.copy).toEqual(['sudo apt update && sudo apt install trove'])
     expect(m.calls.update).toBe(0)
-    expect(await m.text('status')).toBe('Copied the command. Run it in a terminal to install the update.')
+    await until(() => m.text('status'), (s) => s === 'Copied the command. Run it in a terminal to install the update.')
   })
 
   it('put off, is said in the footer only, and a click there opens Settings on it', async () => {
