@@ -111,7 +111,7 @@ Option+Space shows the panel. The `trove` command is inside the app, at
 **Linux**
 
 ```sh
-sudo apt install ./trove_0.4.2_amd64.deb                     # Debian, Ubuntu: updates come with the system's
+sudo apt install ./trove_*_amd64.deb                         # Debian, Ubuntu: updates come with the system's
 tar -xzf trove-linux-x64.tar.gz && ./linux-x64/install.sh    # any other: updates itself
 ```
 
