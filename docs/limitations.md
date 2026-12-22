@@ -1,7 +1,6 @@
 # Known limitations
 
-- The Mac app is for Apple silicon only, and is not notarised, so Gatekeeper blocks a downloaded
-  copy until its quarantine flag is removed (see the README).
+- The Mac app is for Apple silicon only.
 - Indexing speed is bound by the embedding model: about 11 to 15 chunks per second on an M1 Pro, so
   a large folder takes a while. Name search is available within seconds; content search fills in as
   files are embedded.
