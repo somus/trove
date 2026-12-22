@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.4.2
 
 - Linux has a Debian package and an apt repository. `trove_<version>_amd64.deb` and `_arm64.deb` are on the
   releases page; installing one with `sudo apt install ./trove_<version>_amd64.deb` puts Trove in place for
