@@ -6,7 +6,7 @@ import { openStore, type TroveStore } from '../db/store.ts'
 import { parseQuery } from '../query/parse.ts'
 import type { ChunkLoc, ItemKind, SearchFilters, SearchRequest } from '../types.ts'
 import { FakeEmbedder, hashEmbed } from '../testing/fake-embedder.ts'
-import { createSearcher, SCORING } from './searcher.ts'
+import { createSearcher, SCORING, type Scoring } from './searcher.ts'
 
 let dir: string
 let store: TroveStore
@@ -649,6 +649,23 @@ describe('pictures', () => {
       expect(hits[0]).toMatchObject({ itemId: picture, matchedIn: 'picture' })
       expect(itemIds(hits)).not.toContain(other)
     }
+  })
+
+  test('for a short query, a picture that shows the thing well stands above a recording where the word is said', async () => {
+    const walk = addItem(1, 'memos/walk.m4a', 'audio', T0, ['We saw a zzzheron by the lake this morning.'])
+    const named = addItem(1, 'memos/zzzheron.m4a', 'audio', T0, ['Notes from the lake.'])
+    const notes = addItem(1, 'notes/lake.txt', 'text', T0, ['The zzzheron count for the lake this year.'])
+    const good = addPicture('photos/IMG_0080.jpg', near('zzzheron', 0.36))
+    const faint = addPicture('photos/IMG_0081.jpg', near('zzzheron', 0.33))
+    const order = async (scoring: Partial<Scoring>) => itemIds((await createSearcher({ store, embedder, scoring: { ...lowFloor, ...scoring } }).search(req('zzzheron'))).hits)
+    const off = await order({ sightOverSaid: 0 })
+    const on = await order({})
+    expect(off.indexOf(walk)).toBeLessThan(off.indexOf(good))
+    expect(on.indexOf(good)).toBeLessThan(on.indexOf(walk))
+    // The picture takes the recording's place and no more: the document and the recording named with the word stay put.
+    expect(on.indexOf(good)).toBe(off.indexOf(walk))
+    for (const id of [named, notes]) expect(on.indexOf(id)).toBe(off.indexOf(id))
+    expect(on.indexOf(walk)).toBeLessThan(on.indexOf(faint))
   })
 
   test('pictures take no part in how text is judged, and their vectors go only to a device that asks for them', async () => {

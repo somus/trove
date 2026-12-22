@@ -313,7 +313,7 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
             : said === undefined
               ? undefined
               : { chunk: said, in: 'text' }
-        return [{ itemId, score, acc: a, coverage, shown }]
+        return [{ itemId, score, acc: a, coverage, nameCoverage, shown }]
       })
       scored.sort((a, b) => b.score - a.score || b.itemId - a.itemId)
       // A file with every word of the query together does not rank below one with few of them, however close in
@@ -326,6 +326,20 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
         let lift = 0
         for (const x of [...scored].reverse()) if (x.coverage > 0.999 && x.score <= lowBest) x.score = lowBest + ++lift * 1e-6
         scored.sort((a, b) => b.score - a.score || b.itemId - a.itemId)
+      }
+      // A short query names a thing, and a picture that shows it well answers it better than a recording where the
+      // word is said once. The two kinds trade places among themselves: documents and files found by their name stay
+      // where they are.
+      const sight = (x: (typeof scored)[number]) => x.shown?.in === 'picture' && likeness.get(x.itemId)! >= S.strongLikeness
+      if (scoringParts.length <= S.sightOverSaid && scored.some(sight)) {
+        const played = new Set((db.query("select id from items where kind in ('audio', 'video') and id in (select value from json_each(?))").values(JSON.stringify(scored.map((x) => x.itemId))) as number[][]).map((r) => r[0]!))
+        const said = (x: (typeof scored)[number]) => played.has(x.itemId) && x.shown?.in === 'text' && x.nameCoverage < S.coverageGate
+        const slots = scored.flatMap((x, i) => (sight(x) || said(x) ? [i] : []))
+        const order = [...slots.filter((i) => sight(scored[i]!)), ...slots.filter((i) => said(scored[i]!))].map((i) => scored[i]!)
+        const scores = slots.map((i) => scored[i]!.score)
+        slots.forEach((slot, k) => {
+          scored[slot] = { ...order[k]!, score: scores[k]! }
+        })
       }
       const top = scored[0]?.score ?? 0
       // Files with the same content show once, as the best scoring copy, with a count of the others.

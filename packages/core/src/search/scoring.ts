@@ -192,6 +192,15 @@ export const SCORING = {
   nearMissGap: 0.2,
   strongLikeness: STRONG_LIKENESS,
   saidMargin: SAID_MARGIN,
+  /**
+   * A query of at most this many words puts a picture that matches well above a recording or a video found by what
+   * is said in it: one said word scores its coverage in full, which a picture has no words to answer with. 0 turns
+   * it off. Measured on 80 one-word queries beside 5,000 photos and 152 recordings written down: a right photo came
+   * first for 45% and 55% of them (dev, test) at 0, and for 63% and 78% at 1; no document query and no other set
+   * moved. At 2, a query of two things gained a first place in each split and a six-word quote lost its recording
+   * to a video: the count is of the words left without the common ones. At 3, three such quotes did.
+   */
+  sightOverSaid: 1,
   longSound: LONG_SOUND,
 }
 export type Scoring = typeof SCORING
