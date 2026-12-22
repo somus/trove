@@ -10,7 +10,7 @@ Download `trove_<version>_amd64.deb` (or `_arm64`) from the
 [releases page](https://github.com/somus/trove/releases) and install it:
 
 ```bash
-sudo apt install ./trove_0.4.2_amd64.deb
+sudo apt install ./trove_*_amd64.deb
 ```
 
 The package names Trove's apt repository to the system (`/etc/apt/sources.list.d/trove.sources`), so the next
