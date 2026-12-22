@@ -5,6 +5,7 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- `trove peer list` says why device sharing could not start, where it used to show "starting" for good.
 - The Mac app is signed and notarised by Apple: it comes as a disk image, `Trove-macos-arm64.dmg`, and opens
   without a Terminal command.
 - On a Mac the device key is kept in the Keychain.

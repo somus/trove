@@ -287,6 +287,9 @@ describe('trove against a running daemon', () => {
       expect((await trove(['peer', 'remove', 'aaaaa'])).stdout).toBe('Removed Studio Mac from the group\nServer stays in the group (--with-added removes it too)\n')
       expect((await trove(['peer', 'remove', 'aaaaa', '--with-added'])).stdout).toBe('Removed Studio Mac, Server from the group\n')
       expect(removed).toEqual([{ id: 'aaaaa'.repeat(8) }, { id: 'aaaaa'.repeat(8), withAdded: ['id-of-Server'] }])
+      // Sharing that could not start says why, where the id would be.
+      engine.p2pStatus = async () => ({ ...(await real.p2pStatus()), enabled: true, id: null, error: 'the key is elsewhere' })
+      expect((await trove(['peer', 'list'])).stdout).toContain('  could not start: the key is elsewhere  ')
     } finally {
       Object.assign(engine, real)
     }

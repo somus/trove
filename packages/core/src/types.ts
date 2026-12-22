@@ -819,8 +819,10 @@ export interface Peer {
 
 export interface P2pStatus {
   enabled: boolean
-  /** This device's endpoint id; null while sharing is off. */
+  /** This device's endpoint id; null while sharing is off, is starting, or could not start. */
   id: string | null
+  /** Why sharing could not start, while it is on and not running. */
+  error?: string
   name: string
   /** False keeps traffic off the public relays and discovery servers (same network only). */
   relay: boolean
