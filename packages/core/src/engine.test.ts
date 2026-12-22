@@ -1422,6 +1422,10 @@ describe('releases', () => {
     expect((await engine.updates({})).panelShown).toBeUndefined()
     expect((await engine.updates({ panel: true })).panelShown).toBe(true)
     expect((await engine.updates({ panel: false })).panelShown).toBeUndefined()
+    // Settings and the panel each say it of themselves: the panel hiding leaves Settings on screen.
+    await engine.updates({ panel: true, window: 'settings' })
+    expect((await engine.updates({ panel: false, window: 'panel' })).panelShown).toBe(true)
+    expect((await engine.updates({ panel: false, window: 'settings' })).panelShown).toBeUndefined()
     expect((await engine.status()).updated).toEqual({ version: VERSION, url: 'https://example.test/this' })
     await engine.updates({ seen: true })
     expect((await engine.status()).updated).toBeUndefined()

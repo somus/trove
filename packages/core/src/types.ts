@@ -711,9 +711,10 @@ export interface Engine {
    * What is known about releases. `check` turns the daily check on or off, `auto` the installing of what it finds,
    * and `now` asks GitHub before answering. `later` puts off the panel's notice of that release, `seen` is the panel
    * having said that this build was installed by itself, and `panel` is the panel saying whether it is on screen,
-   * which it repeats every minute while it is.
+   * which it repeats every minute while it is. `window` tells the windows that say so apart: the daemon sets it to
+   * the connection the request came on, and a window whose connection closes is off the screen.
    */
-  updates(input: { check?: boolean; auto?: boolean; now?: boolean; later?: string; seen?: true; panel?: boolean }): Promise<UpdateStatus>
+  updates(input: { check?: boolean; auto?: boolean; now?: boolean; later?: string; seen?: true; panel?: boolean; window?: string }): Promise<UpdateStatus>
   status(): Promise<EngineStatus>
   /** Adds a folder (absolute path) as a source and starts scanning it. */
   /** `exclude`: patterns the folder leaves out from its first scan on, as `setSourceIgnore` sets them later. */

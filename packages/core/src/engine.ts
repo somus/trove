@@ -410,9 +410,12 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     }
     else rmSync(join(paths.dataDir, UPDATED_FILE), { force: true })
   } catch {}
-  /** When the panel last said it was on screen, in ms. It says so every minute, so one that died is not waited for. */
-  let panelSeenAt = 0
-  const panelShown = () => Date.now() - panelSeenAt < PANEL_SHOWN_MS
+  /**
+   * When each window last said it was on screen, in ms: the panel and Settings each say it of themselves, and one
+   * hiding says nothing of the other. Each says so every minute, so one that hangs is not waited for.
+   */
+  const windowsSeenAt = new Map<string, number>()
+  const panelShown = () => [...windowsSeenAt.values()].some((at) => Date.now() - at < PANEL_SHOWN_MS)
   /** The release that was not installed by itself: it is left to the user until the next daily check. */
   let notInstalled: string | undefined
   let installing = false
@@ -714,7 +717,11 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
         rmSync(join(paths.dataDir, UPDATED_FILE), { force: true })
         statusChanged()
       }
-      if (input.panel !== undefined) panelSeenAt = input.panel ? Date.now() : 0
+      if (input.panel !== undefined) {
+        const window = input.window ?? 'panel'
+        if (input.panel) windowsSeenAt.set(window, Date.now())
+        else windowsSeenAt.delete(window)
+      }
       if (input.now) await checkForUpdate()
       return { check: checkUpdates, current: VERSION, ...update, auto: autoUpdate, ...(panelShown() ? { panelShown: true as const } : {}) }
     },
