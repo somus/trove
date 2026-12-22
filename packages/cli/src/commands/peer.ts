@@ -60,7 +60,7 @@ export async function peer(rest: string[]): Promise<void> {
     return withEngine(async (e) => {
       const s = await e.p2pStatus()
       if (!s.enabled) return console.log('Device sharing is off. Run `trove peer invite` to add a device.')
-      console.log(`This device: ${clean(s.name)}  ${s.id?.slice(0, 10) ?? 'starting'}  ${s.relay ? 'relays on' : 'same network only'}${s.address ? `  at ${clean(s.address)}${s.addressFound ? ' (found on Tailscale)' : ''}` : ''}`)
+      console.log(`This device: ${clean(s.name)}  ${s.id?.slice(0, 10) ?? (s.error ? `could not start: ${clean(s.error)}` : 'starting')}  ${s.relay ? 'relays on' : 'same network only'}${s.address ? `  at ${clean(s.address)}${s.addressFound ? ' (found on Tailscale)' : ''}` : ''}`)
       const names = new Map((await e.status()).sources.map((x) => [x.source.id, x.source.name]))
       console.log(`Shared with the group: ${s.sharedSourceIds.map((i) => clean(names.get(i) ?? `source ${i}`)).join(', ') || 'nothing (trove peer share <sourceId...>)'}`)
       if (!s.peers.length) console.log('No other devices in the group')

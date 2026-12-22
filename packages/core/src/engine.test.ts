@@ -261,6 +261,16 @@ describe('engine', () => {
     expect(isJpeg(later!.path)).toBe(true)
   }, 60_000)
 
+  test('the status says why sharing could not start', async () => {
+    const a = workspace()
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: true, relay: false, name: 'Laptop' } }, a.dataDir)
+    // What a build that kept the key in the system's store leaves for one that cannot use it.
+    writeFileSync(join(a.dataDir, 'p2p.key'), 'keychain')
+    const e = await start(a.dataDir, a.volumes, undefined, undefined, { secrets: null })
+    await soon(async () => (await e.p2pStatus()).error !== undefined)
+    expect(await e.p2pStatus()).toMatchObject({ enabled: true, id: null, error: 'the device key is in the system keychain, which this build does not use' })
+  })
+
   test('a device about to be searched has the others start their query models', async () => {
     const [a, b] = [workspace(), workspace()]
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, a.dataDir)

@@ -104,6 +104,8 @@ export function createSharing(deps: SharingOptions) {
   }
   const address = () => p2p.address ?? (tailnet && node ? `${tailnet}:${node.port}` : undefined)
   let starting: Promise<P2pNode> | null = null
+  /** Why the last start failed, until one works: a status would otherwise say "not yet" for good. */
+  let startError: string | undefined
   // Closing an endpoint takes seconds, and the key of a device that left is deleted only after it. A start waits
   // for that: a device joining again straight away would otherwise come back under the key that was removed.
   let stopping: Promise<void> = Promise.resolve()
@@ -222,9 +224,11 @@ export function createSharing(deps: SharingOptions) {
       // there after it starts again, or any port when another program has that one.
       node = p2p.address ? await start(portOf(p2p.address)) : tailnet ? await start(P2P_PORT).catch(() => start()) : await start()
       if (tailnet) void node.announce().catch(() => {})
+      startError = undefined
       return node
     })().catch((err) => {
       starting = null
+      startError = (err as Error).message
       throw err
     }))
   /** The item another device asks for, if it is in a folder this device shares. Otherwise it does not exist. */
@@ -473,6 +477,7 @@ export function createSharing(deps: SharingOptions) {
       return {
         enabled: p2p.enabled,
         id: running?.id ?? null,
+        ...(running === null && startError !== undefined ? { error: startError } : {}),
         name: deviceName(),
         relay: p2p.relay !== false,
         address: address() ?? null,
