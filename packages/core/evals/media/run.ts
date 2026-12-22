@@ -4,12 +4,13 @@
 // Sets: pics things kinds dated none text audio video footage memos docs. Compare two --out files with evals/compare.ts.
 // The index is kept in .vendor/eval-media/data between runs (data-transcripts with --transcripts, where what is said
 // is written down too, started as a copy of the other), so only the first run, or --fresh, reads the corpus.
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { Database } from 'bun:sqlite'
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createEngine } from '../../src/engine.ts'
 import { SCORING } from '../../src/search/searcher.ts'
 import { updateSettings, writeSettings } from '../../src/settings.ts'
-import type { SearchHit } from '../../src/types.ts'
+import { type SearchHit, VECTOR_KIND } from '../../src/types.ts'
 import { photoDay } from './photos.ts'
 
 const here = import.meta.dir
@@ -50,7 +51,10 @@ for (const [k, v] of Object.entries(scoring)) if (!(k in SCORING) || !Number.isF
 // "last summer" is read by the day and the place: mid-January 2026 in India, after the last of the photos.
 const engine = await createEngine({ dataDir, power: null, log: () => {}, scoring, now: () => Date.UTC(2026, 0, 15, 12) / 1000, timeZone: 'Asia/Kolkata' })
 try {
-  if (!(await engine.status()).sources.length) {
+  // An index made in another checkout names that one's files: none is a right answer here, and every query scores 0%.
+  const folders = (await engine.status()).sources.map((s) => join(s.volume.mountPoint ?? '/', s.source.root))
+  for (const folder of folders.length ? [corpus, docs] : []) if (!folders.includes(folder)) throw new Error(`the index in ${dataDir} is of ${folders.join(' and ')}, not of ${folder}: run the eval from the checkout it was made in`)
+  if (!folders.length) {
     const media = await engine.addFolder({ path: corpus, name: 'media' })
     // Thousands of files named by number look like a dataset, whose media would be listed by name only.
     await engine.setSourceReadAnyway({ id: media.id, folders: ['pics/coco'] })
@@ -63,6 +67,15 @@ try {
     await Bun.sleep(1000)
   }
   while ((await engine.search({ query: 'warm up', limit: 1, local: true })).keywordOnly) await Bun.sleep(200)
+  // Pictures and recordings that were not read still leave an index that answers, with documents: every photo query
+  // then scores 0% and nothing says why.
+  const db = new Database(join(dataDir, 'index.db'), { readonly: true })
+  const read = (kind: string, vector: number) => (db.query('select count(distinct i.id) n from chunk_vec_bin b join chunks c on c.id = b.chunk_id join items i on i.id = c.item_id where i.kind = ? and b.kind = ?').get(kind, vector) as { n: number }).n
+  const files = (folder: string) => readdirSync(join(corpus, folder), { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith('.')).length
+  for (const [kind, vector, folder] of [['image', VECTOR_KIND.picture, 'pics'], ['audio', VECTOR_KIND.audio, 'rec']] as const) {
+    if (read(kind, vector) < 0.98 * files(folder)) throw new Error(`the index in ${dataDir} holds what ${read(kind, vector)} of the ${files(folder)} files in ${folder} show or sound like: read the corpus again with --fresh`)
+  }
+  db.close()
   const { stats } = await engine.status()
   console.log(`corpus: ${stats.items} files, ${stats.chunks} passages, ${stats.errors} errors${transcripts ? ', with transcripts' : ''}; split: ${split}`)
 
