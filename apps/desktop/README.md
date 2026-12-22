@@ -87,7 +87,7 @@ Backspace, an empty field with chips holds an invisible U+200B; deleting it is t
 dist/Trove.app/Contents/
   Info.plist                     LSUIElement, dev.trove.desktop, CFBundleExecutable trove-app
   MacOS/
-    trove-app                    compiled UI binary (Bun + GPUIX addon embedded)
+    trove-app                    compiled UI binary
     trove                        compiled CLI and daemon (packages/cli/src/compiled.ts); the UI
                                  starts `trove daemon` from here through ensureDaemon
     native/                      nativeDir() of @trove/core: `native/` next to both executables
@@ -96,6 +96,8 @@ dist/Trove.app/Contents/
       ocr-helper, volume-helper, trove-hotkey-helper
       watcher.node               @parcel/watcher addon
       xberg-node.darwin-arm64.node and its dylibs (onnxruntime, heif, de265, aom)
+      iroh.node                  @number0/iroh addon, for the devices of a group
+      gpuix-native.node          the toolkit's addon, loaded by trove-app
   Resources/licenses/            trove, Xberg and Xberg third-party licence texts
 ```
 

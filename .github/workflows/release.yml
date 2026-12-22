@@ -60,6 +60,8 @@ jobs:
     if: needs.draft.outputs.tag != '' || github.event_name == 'workflow_dispatch'
     env:
       TAG: ${{ needs.draft.outputs.tag }}
+      # With the certificate among the secrets the app is signed with it and notarised. Without it, signed for nobody.
+      SIGNED: ${{ secrets.MACOS_CERTIFICATE != '' && '1' || '' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,11 +69,33 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      # Signed ad hoc: no Developer ID, so the app is not notarised and a downloaded copy has to be let through.
+      # The Developer ID certificate and its key, into a keychain of this run alone.
+      - name: Take the signing certificate
+        if: env.SIGNED != ''
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -hex 24)"
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1)"
+          [ -n "$identity" ] || { echo "MACOS_CERTIFICATE holds no Developer ID Application certificate" >&2; exit 1; }
+          printf '%s' "$APPLE_API_KEY" > "$RUNNER_TEMP/api-key.p8"
+          echo "MAC_IDENTITY=$identity" >> "$GITHUB_ENV"
+      # Without a Developer ID the app is signed for nobody and not notarised: a downloaded copy has to be let through.
       - run: bun run package
         working-directory: apps/desktop
         env:
-          TROVE_SIGN_IDENTITY: '-'
+          TROVE_SIGN_IDENTITY: ${{ env.MAC_IDENTITY || '-' }}
       # The packaged daemon and CLI, away from the checkout: a folder added and a file found by its name. The model is
       # not fetched here; the Linux and Windows jobs test search with it.
       - name: Add a folder and search with the packaged trove
@@ -85,11 +109,23 @@ jobs:
           "$trove" status
           "$trove" search "budget" --keyword | grep budget-2025-26
           "$trove" stop
+      # After the packaged trove ran, so a build that does not start is not sent to Apple. The zip an update takes is
+      # made after, of the app with its ticket.
+      - name: Notarise the app and make the disk image
+        if: env.SIGNED != ''
+        env:
+          TROVE_SIGN_IDENTITY: ${{ env.MAC_IDENTITY }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/api-key.p8
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: bash apps/desktop/scripts/notarize.sh
       - run: mkdir -p dist && ditto -c -k --keepParent apps/desktop/dist/Trove.app dist/Trove-macos-arm64.zip
       # An older build of this code, its panel open, is given this app as the latest release and must install it by itself.
       - run: bash packages/cli/scripts/test-update.sh
       - if: env.TAG != ''
         run: gh release upload "$TAG" dist/Trove-macos-arm64.zip
+      - if: env.TAG != '' && env.SIGNED != ''
+        run: gh release upload "$TAG" apps/desktop/dist/Trove-macos-arm64.dmg
       - if: env.TAG == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -217,7 +253,8 @@ jobs:
         run: |
           mkdir files && cd files
           gh release download "$TAG"
-          ls | grep -c . | grep -qx 6
+          # The six archives, and the disk image of a Mac build that was notarised.
+          ls | grep -vc '\.dmg$' | grep -qx 6
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
           gh release upload "$TAG" SHA256SUMS
