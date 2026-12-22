@@ -5,6 +5,12 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- An update is installed only from a release signed with Trove's key. Each release now carries
+  `SHA256SUMS.sig`, the signature of its checksums and its version, and a Trove from this release on checks
+  it against the key it was built with before it downloads anything: files changed on the releases page, or
+  an older release offered under a newer number, are refused with "is not signed with Trove's key, so it is
+  not installed". Until now the checksums were all that was checked, and they come from the same page as the
+  archive.
 - The text beside an HTML file in the results no longer starts with `--- title: ... ---`, the head of the
   page as the reader wrote it down. An HTML file indexed before this keeps it until the file changes or its
   folder is indexed again (`trove rescan <id>`).

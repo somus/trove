@@ -40,8 +40,8 @@ A build also asks `api.github.com` once a day for the latest release of trove, a
 starts and every 24 hours after. The request names no machine and no file: it carries the address it comes
 from, as any request does, and the words `trove` as its client. Turn it off with `trove update off` or in the
 app's Settings; `"checkUpdates": false` in `settings.json` does the same. A release that is found, `trove update`
-and the app's Install button then download that release's archive and its `SHA256SUMS` from `github.com`, and the archive replaces
-nothing unless its size and SHA-256 match. `trove update auto off`, or `"autoUpdate": false`, leaves the
+and the app's Install button then download that release's archive, its `SHA256SUMS` and their signature from `github.com`, and the archive replaces
+nothing unless the sums are signed with the key this Trove was built with and the archive's size and SHA-256 match them. `trove update auto off`, or `"autoUpdate": false`, leaves the
 download to be asked for. A daemon run from source never asks.
 
 Building from source additionally downloads the SQLite amalgamation from `www.sqlite.org`, and
@@ -59,5 +59,5 @@ Building from source additionally downloads the SQLite amalgamation from `www.sq
 | Another user of the same machine | The data folder is entered by your user only (mode 0700), and the daemon listens on a Unix socket inside it. | A program running as you can read everything trove can. |
 | A machine that is off, lost or sold, or a copied disk | The disk's own encryption: FileVault, BitLocker or LUKS. trove says in Settings > General and in `trove status` when it is off. The device key is in the system's store of secrets where trove can use one. | trove does not encrypt its index. Without disk encryption, whoever has the disk reads the names and text of your files, and the text kept for other devices. |
 | A backup | On macOS the index, models, thumbnails and log stay out of Time Machine. | The settings are backed up. Other backup tools, and other systems, copy the whole data folder unless you exclude it. |
-| A release that is not ours | Every download is checked against its size and SHA-256, and a release replaces nothing unless they match. | The checksums come from the same GitHub release as the archive, and the builds are not yet signed: whoever controls the repository's releases controls what is installed. Signing is planned ([ROADMAP](ROADMAP.md)). |
+| A release that is not ours | An update installs a release only if its checksums are signed with the key built into the Trove that is running, for that version, and the archive matches them. Files changed on the releases page, or an older release offered as a newer one, are refused. | The key is a secret of the GitHub repository, used by a release the maintainer approves: whoever takes over the maintainer's account could sign. The first download is checked by you, against the release's checksums, not by a Trove. The builds themselves are not yet signed ([ROADMAP](ROADMAP.md)). |
 

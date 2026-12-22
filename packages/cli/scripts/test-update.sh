@@ -47,7 +47,10 @@ cp "$work/version.ts" "$repo/packages/core/src/version.ts"
 archive "$work/old"
 if [ $os = mac ]; then rm -rf "$repo/apps/desktop/dist/Trove.app" && ditto -x -k "$work/new/$asset" "$repo/apps/desktop/dist"; else cp "$work/new/$asset" "$repo/dist/$asset"; fi
 
-bun "$repo/packages/cli/scripts/serve-release.ts" "$work/new" "$version" > "$work/address" &
+# The stand-in signs its release with a key made here, which the Troves under test are told to trust beside its address.
+TROVE_RELEASE_KEY=$(bun "$repo/packages/cli/scripts/sign-release.ts" --new "$work/key.pem")
+export TROVE_RELEASE_KEY
+bun "$repo/packages/cli/scripts/serve-release.ts" "$work/new" "$version" "$work/key.pem" > "$work/address" &
 server=$!
 for _ in $(seq 1 50); do [ -s "$work/address" ] && break; sleep 0.2; done
 url=$(cat "$work/address")
@@ -78,9 +81,9 @@ linux)
   data="${XDG_DATA_HOME:-$HOME/.local/share}/trove"
   log() { journalctl --user -u trove.service --no-pager -n 40 2>/dev/null || true; }
   server2=
-  cleanup() { [ -z "$server2" ] || { kill "$server2" 2>/dev/null && wait "$server2" 2>/dev/null || true; }; pkill -f "^$HOME/.local/lib/trove/trove-app( |\$)" || true; "$work/old/linux-$arch/install.sh" --remove >/dev/null 2>&1 || true; systemctl --user unset-environment TROVE_RELEASE_URL || true; }
+  cleanup() { [ -z "$server2" ] || { kill "$server2" 2>/dev/null && wait "$server2" 2>/dev/null || true; }; pkill -f "^$HOME/.local/lib/trove/trove-app( |\$)" || true; "$work/old/linux-$arch/install.sh" --remove >/dev/null 2>&1 || true; systemctl --user unset-environment TROVE_RELEASE_URL TROVE_RELEASE_KEY || true; }
   # The service is given the address: it has the environment of the user's systemd, not of this shell.
-  systemctl --user set-environment TROVE_RELEASE_URL="$url"
+  systemctl --user set-environment TROVE_RELEASE_URL="$url" TROVE_RELEASE_KEY="$TROVE_RELEASE_KEY"
   tar -xzf "$work/old/$asset" -C "$work/old"
   "$work/old/linux-$arch/install.sh" >/dev/null
   becomes 0.0.1 30 || bad "the daemon of 0.0.1 did not start"
@@ -111,7 +114,7 @@ linux)
     [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || bad "no display for the panel: run this under xvfb-run where there is no desktop"
     panels() { pgrep -f "^$panel( |\$)" || true; }
     "$trove" update auto off >/dev/null
-    bun "$repo/packages/cli/scripts/serve-release.ts" "$work/new" 99.0.0 > "$work/address2" &
+    bun "$repo/packages/cli/scripts/serve-release.ts" "$work/new" 99.0.0 "$work/key.pem" > "$work/address2" &
     server2=$!
     for _ in $(seq 1 50); do [ -s "$work/address2" ] && break; sleep 0.2; done
     "$panel" > "$work/panel.log" 2>&1 &
@@ -136,10 +139,11 @@ mac)
   trove="$app/Contents/MacOS/trove"
   log() { tail -40 "$data/trove.log" 2>/dev/null || true; cat "$data/update.log" 2>/dev/null || true; }
   panels() { pgrep -f "^$app/Contents/MacOS/trove-app( |\$)" || true; }
-  cleanup() { pkill -f "^$app/Contents/MacOS/trove-app( |\$)" || true; "$trove" stop >/dev/null 2>&1 || true; launchctl unsetenv TROVE_RELEASE_URL; launchctl unsetenv TROVE_DATA_DIR; }
+  cleanup() { pkill -f "^$app/Contents/MacOS/trove-app( |\$)" || true; "$trove" stop >/dev/null 2>&1 || true; launchctl unsetenv TROVE_RELEASE_URL; launchctl unsetenv TROVE_RELEASE_KEY; launchctl unsetenv TROVE_DATA_DIR; }
   # An app that `open` starts has the environment of the user's session, not of this shell: the panel, and the one
   # the installer opens after.
   launchctl setenv TROVE_RELEASE_URL "$url"
+  launchctl setenv TROVE_RELEASE_KEY "$TROVE_RELEASE_KEY"
   export TROVE_RELEASE_URL="$url"
   launchctl setenv TROVE_DATA_DIR "$TROVE_DATA_DIR"
   mkdir "$work/app" && ditto -x -k "$work/old/$asset" "$work/app"
@@ -197,7 +201,7 @@ windows)
   # panel is opened for an update that is asked for, which closes it and must open the new one. The same archive is
   # the release again, under a later version, and nothing installs itself meanwhile.
   "$trove" update auto off >/dev/null
-  bun "$repo/packages/cli/scripts/serve-release.ts" "$work/new" 99.0.0 > "$work/address2" &
+  bun "$repo/packages/cli/scripts/serve-release.ts" "$work/new" 99.0.0 "$work/key.pem" > "$work/address2" &
   server2=$!
   for _ in $(seq 1 50); do [ -s "$work/address2" ] && break; sleep 0.2; done
   "$(dirname "$trove")/trove-app.exe" >/dev/null 2>&1 &

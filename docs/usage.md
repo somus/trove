@@ -77,7 +77,9 @@ trove update off | on   # never ask, or ask once a day again
 trove update auto off | on   # leave installing to you, or install what is found again
 ```
 
-The download is the archive from the releases page, kept only when it matches the release's `SHA256SUMS`. On
+The download is the archive from the releases page, kept only when it matches the release's `SHA256SUMS`, and
+those only when they are signed with the key this Trove was built with: a release that is not says "is not
+signed with Trove's key, so it is not installed". On
 macOS it replaces the Trove.app the command is in. On Linux and Windows it runs the archive's own installer,
 so it replaces an install made by `install.sh` or `install.ps1` and no other: a trove unpacked somewhere else
 says where to download the release. The daemon is stopped and started again by the installer, or on macOS by
