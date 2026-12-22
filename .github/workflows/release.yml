@@ -174,7 +174,8 @@ jobs:
           bash packages/cli/scripts/build-deb.sh ${{ matrix.arch }}
           bash packages/cli/scripts/test-deb.sh ${{ matrix.arch }}
       # And on this machine, which has systemd as the container does not: the service is on for the user, who turns
-      # it off and on. Removed again, so that the update test below starts from nothing.
+      # it off and on. Purged again, so that the update test below starts from nothing and apt no longer asks the
+      # repository, which holds no release before the first one with packages.
       - if: matrix.libc == 'gnu'
         name: Install the package here and turn its service off and on
         run: |
@@ -187,7 +188,7 @@ jobs:
           /usr/bin/trove config set startAtLogin on
           test "$(systemctl --user is-enabled trove.service)" = enabled
           /usr/bin/trove stop || true
-          sudo apt-get remove -y -qq trove
+          sudo apt-get purge -y -qq trove
           rm -rf "$HOME/.local/share/trove"
       # An older build of this code, running as the systemd service, is given this archive as the latest release and
       # must install it by itself. On the runner itself: a container has no systemd.

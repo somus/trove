@@ -44,7 +44,7 @@ grep -q '^URIs: https://' /etc/apt/sources.list.d/trove.sources && gpg --show-ke
   { echo "FAIL  the package does not name its repository and key"; exit 1; }
 echo "ok    the package names its repository and key"
 useradd -m u
-su u -c 'trove add /corpus --name NGO > /dev/null; for _ in $(seq 60); do trove search budget --keyword 2> /dev/null | grep -q budget-2025-26 && break; sleep 2; done; trove search budget --keyword | grep -q "^1\. budget-2025-26.md"' ||
+su u -c 'trove add /corpus --name NGO > /dev/null; for _ in $(seq 90); do trove search budget --keyword 2> /dev/null | grep -q "^1\. budget-2025-26.md" && exit 0; sleep 2; done; trove status; trove search budget --keyword; exit 1' ||
   { echo "FAIL  a file was not found by its name"; exit 1; }
 echo "ok    a user's trove found a file"
 su u -c 'trove update auto on' | grep -q 'installed as a package' || { echo "FAIL  trove does not leave updates to apt"; exit 1; }
