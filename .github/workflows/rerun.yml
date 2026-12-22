@@ -1,0 +1,42 @@
+name: Rerun
+
+# GitHub gives up on a job when it finds no machine for it, which happens to macOS jobs when many are asked for, and
+# the run fails without having tested anything. This starts such jobs again, up to three times. A run in which a job
+# ran and failed is left alone, and so is one that a newer push cancelled: started again, it would cancel the newer one.
+on:
+  # Runs from the default branch, and checks out nothing of the run it looks at.
+  workflow_run:
+    workflows: [CI, Update, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start the jobs again that no runner took
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.id) \(.conclusion) \(.name)"')
+          missed=0
+          while read -r id conclusion name; do
+            [ -n "$id" ] || continue
+            # The job's conclusion is the same as that of one cancelled by hand or by a newer push. Only its note differs.
+            notes=$(gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message')
+            case "$notes" in
+              *'was not acquired by Runner'*) missed=$((missed + 1)); echo "$name: no runner took it" ;;
+              *) echo "$name: $conclusion, so the run is left as it is"; exit 0 ;;
+            esac
+          done <<< "$jobs"
+          [ "$missed" -gt 0 ] || { echo 'no job was left without a runner'; exit 0; }
+          gh run rerun "$RUN" --failed
