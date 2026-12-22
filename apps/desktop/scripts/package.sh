@@ -1,7 +1,9 @@
 #!/bin/sh
 # Builds the native artifacts, the compiled UI binary and the compiled `trove` CLI/daemon, then assembles
 # apps/desktop/dist/Trove.app by hand (no Xcode). Unsigned apart from the linker's ad-hoc signatures, unless
-# TROVE_SIGN_IDENTITY names a code signing identity (see `security find-identity -v -p codesigning`).
+# TROVE_SIGN_IDENTITY names a code signing identity (see `security find-identity -v -p codesigning`). A
+# "Developer ID Application" identity signs for notarisation, which scripts/notarize.sh then asks for: with the
+# hardened runtime, a timestamp, and the entitlements of scripts/entitlements.plist on the two Bun programs.
 # The embedding model and llama-server are not bundled: the daemon downloads them on first run.
 # Layout: see apps/desktop/README.md.
 set -eu
@@ -14,7 +16,9 @@ bash "$repo/native/build.sh"
 mkdir -p "$desktop/dist"
 (cd "$desktop" && bun build --compile --minify src/entry.ts --outfile dist/trove-app)
 # Xberg's addon needs its sibling dylibs, so it stays external and ships in native/ (see packages/cli/src/compiled.ts).
-(cd "$repo/packages/cli" && bun build --compile --minify src/compiled.ts --external @xberg-io/xberg-darwin-arm64 --outfile "$desktop/dist/trove")
+# So does iroh's, and the toolkit's for the UI: an addon built into a binary is written to the folder for temporary
+# files before it is loaded, and a notarised program may only load libraries signed as it is.
+(cd "$repo/packages/cli" && bun build --compile --minify src/compiled.ts --external @xberg-io/xberg-darwin-arm64 --external '@number0/iroh-*' --outfile "$desktop/dist/trove")
 
 # Package directories of the native addons, resolved the way the runtime resolves them.
 resolve_pkg() {
@@ -24,6 +28,8 @@ resolve_pkg() {
 }
 xberg="$(resolve_pkg @xberg-io/xberg @xberg-io/xberg-darwin-arm64)"
 watcher="$(resolve_pkg @parcel/watcher @parcel/watcher-darwin-arm64)"
+iroh="$(resolve_pkg @number0/iroh @number0/iroh-darwin-arm64)"
+gpuix="$(cd "$desktop" && bun -e "console.log(require('path').dirname(require.resolve('@gpuix/native-darwin-arm64/package.json')))")"
 
 rm -rf "$app"
 macos="$app/Contents/MacOS"
@@ -35,6 +41,9 @@ for f in libsqlite3-trove.dylib libtrove-kernel.dylib ocr-helper volume-helper t
   cp "$repo/native/bin/$f" "$macos/native/$f"
 done
 cp "$watcher/watcher.node" "$macos/native/watcher.node"
+# Named as packages/core/src/p2p/node.ts and src/entry.ts look for them.
+cp "$iroh"/*.node "$macos/native/iroh.node"
+cp "$gpuix"/*.node "$macos/native/gpuix-native.node"
 for f in xberg-node.darwin-arm64.node libonnxruntime.1.dylib libheif.1.dylib libde265.0.dylib libaom.3.dylib; do
   cp "$xberg/$f" "$macos/native/$f"
 done
@@ -67,15 +76,25 @@ PLIST
 plutil -lint "$app/Contents/Info.plist"
 
 if [ -n "${TROVE_SIGN_IDENTITY:-}" ]; then
-  # Inside out: the helpers and libraries, then the CLI, then the bundle, which seals the rest.
+  # What Apple's notary asks of every program and library in the app. Only an identity Apple gave can sign so:
+  # under the hardened runtime a program loads the libraries of its own team alone, and a signature made for
+  # nobody, or with a certificate made on this Mac, names no team.
+  hardened=(--timestamp=none)
+  case "$TROVE_SIGN_IDENTITY" in "Developer ID Application:"*) hardened=(--timestamp --options runtime) ;; esac
+  # Inside out: the helpers and libraries, then the CLI, then the bundle, which signs trove-app and seals the rest.
   for f in "$macos"/native/* "$macos/trove"; do
     # ONNX Runtime comes signed by its maker, with a timestamp codesign rejects when it signs over it.
     codesign --remove-signature "$f" 2>/dev/null || true
+    more=()
     # The helper keeps the name native/ocr-helper/build.sh signs it with: the system keeps its models under it.
-    id=(); [ "$(basename "$f")" = ocr-helper ] && id=(--identifier dev.trove.ocr-helper)
-    codesign --force --timestamp=none --sign "$TROVE_SIGN_IDENTITY" ${id[@]+"${id[@]}"} "$f"
+    [ "$(basename "$f")" = ocr-helper ] && more=(--identifier dev.trove.ocr-helper)
+    # Bun makes machine code as it runs, which the hardened runtime refuses a program that does not ask for it.
+    [ "$f" = "$macos/trove" ] && [ "${hardened[0]}" = --timestamp ] && more=(--entitlements "$desktop/scripts/entitlements.plist")
+    codesign --force "${hardened[@]}" --sign "$TROVE_SIGN_IDENTITY" ${more[@]+"${more[@]}"} "$f"
   done
-  codesign --force --timestamp=none --sign "$TROVE_SIGN_IDENTITY" "$app"
-  codesign --verify --strict "$app"
+  # The bundle's signature is that of its main program, trove-app, which is the other Bun program.
+  more=(); [ "${hardened[0]}" = --timestamp ] && more=(--entitlements "$desktop/scripts/entitlements.plist")
+  codesign --force "${hardened[@]}" --sign "$TROVE_SIGN_IDENTITY" ${more[@]+"${more[@]}"} "$app"
+  codesign --verify --strict --deep "$app"
 fi
 du -sh "$app" "$macos/trove-app" "$macos/trove" "$macos/native"

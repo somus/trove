@@ -57,11 +57,13 @@ ditto dist/Trove.app /Applications/Trove.app
 ```
 
 
-The release build is signed ad hoc (`TROVE_SIGN_IDENTITY=-`), which is what the release workflow does.
-Notarisation is on the [roadmap](ROADMAP.md): it needs a Developer ID certificate, the hardened runtime
-with Bun's JIT entitlements (`com.apple.security.cs.allow-jit`,
-`com.apple.security.cs.allow-unsigned-executable-memory`) on both binaries, and the GPUIX addon shipped
-signed beside the binary instead of extracted to `$TMPDIR`, which library validation rejects.
+A release is signed with a Developer ID and notarised when the Release workflow has the secrets listed under
+[Releasing](#signing-the-mac-app). Without them it is signed ad hoc (`TROVE_SIGN_IDENTITY=-`), as a build of
+your own is. `package.sh` signs for notarisation when the identity is a `Developer ID Application`: with the
+hardened runtime, a timestamp, and the entitlements of `apps/desktop/scripts/entitlements.plist` on the two
+Bun programs. Under the hardened runtime a program loads only libraries signed by its own team, so every
+addon ships as a file in `native/` and none is built into a binary, which would write it to the folder for
+temporary files before loading it. An identity made on your own Mac names no team and is not signed that way.
 
 ## Run from source
 
@@ -138,3 +140,18 @@ contributions do not need it.
 
 If a build fails after the tag is made, run the failed jobs again. A fix that needs a new commit needs the tag
 and the draft release deleted first, or a new version.
+
+### Signing the Mac app
+
+With these repository secrets the Release workflow signs the Mac app with a Developer ID, has Apple notarise
+it (`apps/desktop/scripts/notarize.sh`), and adds a disk image, `Trove-macos-arm64.dmg`, to the release. The
+zip stays: it is what an update downloads. Without `MACOS_CERTIFICATE` the app is signed ad hoc and there is
+no disk image.
+
+| Secret | Holds |
+|---|---|
+| `MACOS_CERTIFICATE` | the Developer ID Application certificate with its private key, exported from Keychain Access as a `.p12` file, in base64 (`base64 -i certificate.p12`) |
+| `MACOS_CERTIFICATE_PASSWORD` | the password given when it was exported |
+| `APPLE_API_KEY` | an App Store Connect API key for the notary: the text of the `.p8` file |
+| `APPLE_API_KEY_ID` | the key ID of that key |
+| `APPLE_API_ISSUER` | the issuer ID shown above the keys in App Store Connect |
