@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { extname } from 'node:path'
 import { runsWhenOpened } from '@trove/core/p2p/received'
 import type { Engine, SearchHit } from '@trove/core/types'
+import { PACKAGE_UPDATE_COMMAND } from '@trove/core/update'
 
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
@@ -143,6 +144,8 @@ export function App(props: AppProps) {
   const [installing, setInstalling] = useState(false)
   const fail = (e: unknown) => setNotice({ text: msg('panel.failed.install', { error: e instanceof Error ? e.message : String(e) }), tone: 'error' })
   const installUpdate = () => {
+    // A package is the system's to update: the command that does it now is copied.
+    if (found?.packaged) return void actions.copy(PACKAGE_UPDATE_COMMAND).then(() => setNotice({ text: msg('panel.update.copied'), tone: 'info' }), fail)
     setInstalling(true)
     setNotice({ text: msg('panel.installing'), tone: 'info', working: true })
     actions.update().catch((e) => {
@@ -291,7 +294,7 @@ export function App(props: AppProps) {
           onAddFolder={addFolder}
           onEscapeEmpty={onDismiss}
           onOpenSources={() => onOpenSettings()}
-          update={found && !found.auto ? { version: found.version, later: found.later ?? false, installing } : null}
+          update={found && !found.auto ? { version: found.version, later: found.later ?? false, installing, packaged: found.packaged ?? false } : null}
           updated={updatedNote?.version ?? null}
           onOpenUpdate={() => onOpenSettings('general')}
           onInstallUpdate={installUpdate}

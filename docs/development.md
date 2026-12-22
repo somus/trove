@@ -137,7 +137,8 @@ contributions do not need it.
 2. Merge. The Release workflow sees the new version on `master`, tags the commit `v<version>`, and builds and
    tests the archives. A `v<version>` tag pushed by hand releases the same way.
 3. Approve the `publish` job when GitHub asks (Actions, the run, "Review deployments"). It adds the SHA-256
-   sums and their signature and publishes the GitHub release, with the changelog section as notes.
+   sums and their signature and publishes the GitHub release, with the changelog section as notes, and then
+   puts the release in the apt repository.
 
 If a build fails after the tag is made, run the failed jobs again. A fix that needs a new commit needs the tag
 and the draft release deleted first, or a new version.
@@ -156,6 +157,29 @@ Trove in use installs another update by itself, since a new key is not the one t
 installed again by hand. To change the key, `bun packages/cli/scripts/sign-release.ts --new <file>` makes a pair
 and prints the public half for `release-key.ts`; releases must be signed with the old key until every Trove
 in use has a build that pins the new one.
+
+### The apt repository
+
+The Debian packages write `https://apt.oksomu.com` into the sources of the systems they are installed on, so
+that address does not move. It is a Cloudflare Pages project, `trove-apt`, with that domain, and holds only
+what `build-apt-repo.sh` makes of a release: the index of its two packages (`dists/stable`), signed, the
+public key (`trove.asc`), and `_redirects`, which sends `apt` to the GitHub release for each package, as they
+are larger than Pages serves. The `publish` job deploys it after the release is published, with these secrets
+of the `release` environment, and stops before publishing if one is missing:
+
+| Secret | What it is |
+| --- | --- |
+| `APT_SIGNING_KEY` | The private half, armoured, of the OpenPGP key in `packages/cli/scripts/apt-key.asc` |
+| `CLOUDFLARE_API_TOKEN` | A token that may edit Cloudflare Pages on the account |
+| `CLOUDFLARE_ACCOUNT_ID` | That account |
+
+The public half goes into every package as `/usr/share/keyrings/trove-archive-keyring.gpg`, and
+`build-apt-repo.sh` fails the release if the index is not signed with it. Keep a copy of the private key
+outside GitHub. If it is lost, a new key reaches no system that has the old one: each would have to install a
+package by hand once more. The index names the latest release only.
+
+To set the project up once: `bunx wrangler pages project create trove-apt --production-branch main`, then add
+the domain to it in the Cloudflare dashboard (Workers & Pages, the project, Custom domains).
 
 ### Signing the Mac app
 

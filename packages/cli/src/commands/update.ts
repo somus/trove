@@ -6,8 +6,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { COMPILED, trovePaths } from '@trove/core/paths'
-import { type Release, UPDATED_FILE, downloadRelease, latestRelease, newerThan } from '@trove/core/update'
+import { COMPILED, PACKAGED, trovePaths } from '@trove/core/paths'
+import { PACKAGE_UPDATE_COMMAND, type Release, UPDATED_FILE, downloadRelease, latestRelease, newerThan } from '@trove/core/update'
 import { VERSION } from '@trove/core/version'
 import { clean } from '../format.ts'
 import { UsageError, args, engine, runningEngine, withEngine } from './shared.ts'
@@ -248,6 +248,8 @@ async function install(background = false): Promise<void> {
   if (!COMPILED) throw new Error('this trove runs from its source: update it with git pull')
   const release = await newer()
   if (!release) return
+  // What apt installed is apt's to replace: it is in the system's folders, and the package says which version is there.
+  if (PACKAGED) return console.log(`trove ${release.version} is out (this is ${VERSION}). This trove was installed as a package, so apt updates it: ${PACKAGE_UPDATE_COMMAND}\nWhat changed: ${release.url}`)
   const where = installed()
   if (!where) throw new Error(`trove ${release.version} is out, but this trove is not where its installer puts it, so it is not replaced. Download it from ${release.url}`)
 
@@ -302,7 +304,7 @@ export async function update(rest: string[]): Promise<void> {
     if (more.length || values.check || values.background || (to !== 'on' && to !== 'off')) throw usage
     return withEngine(async (e) => {
       const u = await e.updates({ auto: to === 'on' })
-      console.log(!u.auto ? 'trove says when a new release is out, and leaves installing it to you: trove update' : u.check ? 'trove installs a new release by itself, while the panel is not in use.' : 'trove installs a new release by itself once it looks for one: trove update on')
+      console.log(u.packaged ? `This trove was installed as a package, so apt installs a new release: ${PACKAGE_UPDATE_COMMAND}` : !u.auto ? 'trove says when a new release is out, and leaves installing it to you: trove update' : u.check ? 'trove installs a new release by itself, while the panel is not in use.' : 'trove installs a new release by itself once it looks for one: trove update on')
     })
   }
   const [action, ...more] = positionals
@@ -319,6 +321,6 @@ export async function update(rest: string[]): Promise<void> {
     const u = await e.updates({ now: true })
     if (u.error) throw new Error(`could not ask for the latest release: ${u.error}`)
     if (!u.latest) return console.log(`trove ${clean(u.current)} is the latest.`)
-    console.log(`trove ${clean(u.latest.version)} is out (this is ${clean(u.current)}). ${u.auto && !u.autoError ? 'It is installed by itself while the panel is not in use, or now with: trove update' : 'To install it: trove update'}\nWhat changed: ${clean(u.latest.url)}`)
+    console.log(`trove ${clean(u.latest.version)} is out (this is ${clean(u.current)}). ${u.packaged ? `To install it: ${PACKAGE_UPDATE_COMMAND}` : u.auto && !u.autoError ? 'It is installed by itself while the panel is not in use, or now with: trove update' : 'To install it: trove update'}\nWhat changed: ${clean(u.latest.url)}`)
   })
 }

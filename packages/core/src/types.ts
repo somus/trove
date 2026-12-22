@@ -617,7 +617,7 @@ export interface EngineStatus {
    * A release newer than this build, once the daily check found one. `auto`: it is installed by itself once the
    * panel is not in use. `later`: its notice in the panel was put off.
    */
-  update?: { version: string; url: string; auto?: true; later?: true }
+  update?: { version: string; url: string; auto?: true; later?: true; packaged?: true }
   /** This build was installed by itself, and the panel has not said so yet. */
   updated?: { version: string; url: string }
 }

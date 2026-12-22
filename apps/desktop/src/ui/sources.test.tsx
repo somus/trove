@@ -171,6 +171,20 @@ describe('sources view', () => {
     expect(await m.text('status')).toBe("Downloading the update. Trove reopens when it's installed.")
   })
 
+  it('leaves a Trove that came as a package to the system, and copies the command that updates it now', async () => {
+    const m = await setup({ view: 'sources', engineOptions: { update: '0.2.0', packaged: true } })
+    await click(m, 'tab-general')
+    await until(() => m.exists('update-state'), Boolean)
+    expect(await m.text('update-state')).toBe('Trove 0.2.0 is available')
+    for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+    expect(await m.exists('update-auto')).toBe(false)
+    await click(m, 'update-install')
+    await until(async () => m.calls.copy.length, (n) => n === 1)
+    expect(m.calls.copy).toEqual(['sudo apt update && sudo apt install trove'])
+    expect(m.calls.update).toBe(0)
+    expect(await m.text('status')).toBe('Copied the command. Run it in a terminal to install the update.')
+  })
+
   it('says it is up to date after a check that finds nothing, and stops looking when told', async () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-general')

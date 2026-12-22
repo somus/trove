@@ -3,6 +3,16 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- Linux has a Debian package and an apt repository. `trove_<version>_amd64.deb` and `_arm64.deb` are on the
+  releases page; installing one with `sudo apt install ./trove_<version>_amd64.deb` puts Trove in place for
+  every user of the machine and names the repository to the system, so the next release comes with the
+  system's other updates. A Trove installed this way does not install releases itself: Settings and the row
+  above the results still say when an update is out, with Copy Command in place of Install, and
+  `trove update` says the command (`sudo apt update && sudo apt install trove`). Starting at sign-in is turned
+  off and on as before, for each user. The archives and their `install.sh` stay, and update themselves as before.
+
 ## 0.4.1
 
 - An update is installed only from a release signed with Trove's key. Each release now carries

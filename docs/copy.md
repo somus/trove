@@ -60,6 +60,7 @@ Plain, calm and short. Write what you would say to someone sitting beside you.
 | search model | model, embedder | What lets Trove find files by meaning. Say it once where it is introduced; after that "the download". |
 | Trove | daemon, indexer, engine, core | The program, including the part that runs in the background. |
 | update | release, version (as a noun for the thing installed) | A newer Trove. |
+| package | deb, apt install | A Trove that the system's package manager installed and updates. |
 | this Mac / this computer | this machine | Write `this {machine}`. |
 
 Words a person should not need to know: daemon, indexer, embedder, OCR, MCP, relay, tailnet, glob, dataset,

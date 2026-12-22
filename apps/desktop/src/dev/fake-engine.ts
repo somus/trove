@@ -58,6 +58,8 @@ export type FakeEngineOptions = {
   update?: string
   /** False: a release that is found is left to the user. Default: it installs by itself, as in a build. */
   autoUpdate?: boolean
+  /** This Trove came as the system's package, which installs its updates. */
+  packaged?: boolean
   /** The version this build was installed as by itself, which the panel has yet to say. */
   updated?: string
 }
@@ -384,7 +386,7 @@ export class FakeEngine implements Engine {
       version: VERSION,
       ...(this.diskEncrypted === undefined ? {} : { diskEncrypted: this.diskEncrypted }),
       sandbox: this.sandbox,
-      ...(this.latest ? { update: { ...this.latest, ...(this.autoUpdate ? { auto: true as const } : {}), ...(this.later === this.latest.version ? { later: true as const } : {}) } } : {}),
+      ...(this.latest ? { update: { ...this.latest, ...(this.autoUpdate && !this.opts.packaged ? { auto: true as const } : {}), ...(this.opts.packaged ? { packaged: true as const } : {}), ...(this.later === this.latest.version ? { later: true as const } : {}) } } : {}),
       ...(this.updated ? { updated: { version: this.updated, url: `https://github.com/somus/trove/releases/tag/v${this.updated}` } } : {}),
     }
   }
@@ -578,7 +580,7 @@ export class FakeEngine implements Engine {
       this.latest = this.opts.update ? { version: this.opts.update, url: `https://github.com/somus/trove/releases/tag/v${this.opts.update}` } : null
       for (const l of this.listeners) l({ type: 'status', status: await this.status() })
     }
-    return { check: this.checkUpdates, auto: this.autoUpdate, current: VERSION, ...(this.latest ? { latest: this.latest } : {}), ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}) }
+    return { check: this.checkUpdates, auto: this.autoUpdate, ...(this.opts.packaged ? { packaged: true as const } : {}), current: VERSION, ...(this.latest ? { latest: this.latest } : {}), ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}) }
   }
 
   /** What was given out, newest first: empty unless a test or a preview fills it. */

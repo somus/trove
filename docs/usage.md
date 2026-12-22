@@ -70,6 +70,10 @@ release is available, with What's New, Later and Install. Later puts the row awa
 has What's New and Install. In a group, each device is told which of the others runs an older release
 ([devices](devices.md)).
 
+A Trove installed from the Debian package or the apt repository ([Linux](linux.md)) is updated by the system
+with its other software, and installs nothing itself. It still says when a release is out; Copy Command, in
+place of Install, copies the command that installs it now, and `trove update` prints it.
+
 ```sh
 trove update            # download the latest release, check it and install it in place of this one
 trove update --check    # only say whether there is one

@@ -450,6 +450,9 @@ export const en = {
   'general.update.upToDate': 'Trove is up to date.',
   'general.update.auto': 'You have {version}. Trove installs the update once this window and the search panel are closed. Indexing continues where it stopped.',
   'general.update.manual': 'You have {version}. Installing restarts Trove. Indexing continues where it stopped.',
+  'general.update.packaged': 'You have {version}. Trove was installed as a package, so your system installs the update with its others. To install it now, copy the command and run it in a terminal.',
+  'general.update.copyCommand': 'Copy Command',
+  'general.update.copied': 'Copied the command. Run it in a terminal to install the update.',
   'general.update.notes': "What's New",
   'general.update.install': 'Install',
   'general.update.installing': 'Installing…',
@@ -461,6 +464,7 @@ export const en = {
   'general.update.autoInstall': 'Install updates automatically',
   'general.update.autoInstall.on': 'Trove installs an update while none of its windows are open, then restarts. Indexing continues where it stopped.',
   'general.update.autoInstall.off': 'Trove tells you when an update is out and leaves installing it to you.',
+  'general.update.autoInstall.packaged': 'Trove was installed as a package, so your system installs its updates.',
   'general.setup': 'Setup',
   'general.setup.again': 'Go through setup again',
   'general.setup.detail': 'Folders, what Trove looks for, the shortcut and a first search. Nothing changes until you change it there.',
@@ -553,6 +557,7 @@ export const en = {
   'search.update.notes': "What's New",
   'search.update.later': 'Later',
   'search.update.install': 'Install',
+  'search.update.copyCommand': 'Copy Command',
   'search.update.installing': 'Installing…',
   'search.update.updateTo': 'Update to {version}',
   'search.update.updateToLabel': 'Update to Trove {version}',
@@ -615,6 +620,7 @@ export const en = {
 
   // Other messages in the footer of the panel.
   'panel.failed.install': "Couldn't install the update: {error}",
+  'panel.update.copied': 'Copied the command. Run it in a terminal to install the update.',
   'panel.installing': "Downloading the update. Trove reopens when it's installed.",
   'panel.failed.pause': "Couldn't pause indexing: {error}",
   'panel.failed.resume': "Couldn't resume indexing: {error}",

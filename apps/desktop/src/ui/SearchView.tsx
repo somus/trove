@@ -73,7 +73,7 @@ type Props = {
    * A release newer than this one that is left to the user to install: one that installs by itself is not said. It
    * is offered in a row above the results until it is put off, and after that in the footer.
    */
-  update: { version: string; later: boolean; installing: boolean } | null
+  update: { version: string; later: boolean; installing: boolean; packaged: boolean } | null
   /** The version this build was installed as by itself, said once in the footer. */
   updated: string | null
   onOpenUpdate: () => void
@@ -659,7 +659,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
           <text testId="update-banner-text" style={{ color: t.text, fontSize: TYPE.body, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{msg('search.update.available', { version: update.version })}</text>
           <Button t={t} testId="update-banner-notes" label={msg('search.update.notes')} onClick={onUpdateNotes} />
           <Button t={t} testId="update-banner-later" label={msg('search.update.later')} onClick={onUpdateLater} />
-          <Button t={t} testId="update-banner-install" tone="primary" label={update.installing ? msg('search.update.installing') : msg('search.update.install')} disabled={update.installing} onClick={onInstallUpdate} />
+          <Button t={t} testId="update-banner-install" tone="primary" label={update.packaged ? msg('search.update.copyCommand') : update.installing ? msg('search.update.installing') : msg('search.update.install')} disabled={update.installing} onClick={onInstallUpdate} />
         </div>
       )}
       <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{body}</div>

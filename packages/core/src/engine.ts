@@ -88,6 +88,8 @@ export interface EngineOptions {
    * which stops this daemon when it does. Rejects with why it did not. Absent, a release is never installed by itself.
    */
   installUpdate?: () => Promise<void>
+  /** This trove came as the system's package, which installs its releases. */
+  packaged?: boolean
   /** This device's address on its tailnet, or null: the daemon asks the Tailscale client. Absent, it is never looked for. */
   tailnet?: () => Promise<string | null>
   /** Test seam: the version this device tells the others in its group; null tells none. Default: VERSION. */
@@ -392,7 +394,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       version: VERSION,
       ...(diskIsEncrypted === null ? {} : { diskEncrypted: diskIsEncrypted }),
       sandbox,
-      ...(update.latest ? { update: { ...update.latest, ...(installsItself() ? { auto: true as const } : {}), ...(updateLater === update.latest.version ? { later: true as const } : {}) } } : {}),
+      ...(update.latest ? { update: { ...update.latest, ...(installsItself() ? { auto: true as const } : {}), ...(opts.packaged ? { packaged: true as const } : {}), ...(updateLater === update.latest.version ? { later: true as const } : {}) } } : {}),
       ...(updated ? { updated } : {}),
     }
   }
@@ -716,7 +718,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       }
       if (input.panel !== undefined) panelSeenAt = input.panel ? Date.now() : 0
       if (input.now) await checkForUpdate()
-      return { check: checkUpdates, current: VERSION, ...update, auto: autoUpdate, ...(panelShown() ? { panelShown: true as const } : {}) }
+      return { check: checkUpdates, current: VERSION, ...update, auto: autoUpdate, ...(opts.packaged ? { packaged: true as const } : {}), ...(panelShown() ? { panelShown: true as const } : {}) }
     },
 
     async setPaused(input) {

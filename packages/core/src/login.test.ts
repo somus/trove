@@ -90,4 +90,23 @@ describe('starting at sign-in', () => {
     item.set(true)
     expect(item.state()).toBe(true)
   })
+
+  it('on Linux the package\'s service, which is on for every user, is masked by the one who turns it off', () => {
+    const calls: string[] = []
+    let state = 'enabled'
+    const run = (cmd: string[]) => {
+      calls.push(cmd.slice(2).join(' '))
+      if (cmd[2] === 'mask') state = 'masked'
+      if (cmd[2] === 'unmask') state = 'enabled'
+      return { code: 0, out: cmd[2] === 'is-enabled' ? `${state}\n` : '' }
+    }
+    const item = loginItem({ platform: 'linux', execPath: '/usr/lib/trove/trove', home: temp(), run })
+    expect(item.state()).toBe(true)
+    item.set(false)
+    expect(calls.slice(-2)).toEqual(['disable trove.service', 'mask trove.service'])
+    expect(item.state()).toBe(false)
+    item.set(true)
+    expect(calls.slice(-2)).toEqual(['unmask trove.service', 'enable trove.service'])
+    expect(item.state()).toBe(true)
+  })
 })
