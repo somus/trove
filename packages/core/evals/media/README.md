@@ -65,7 +65,7 @@ First result right, `dev` then `test`:
 | | Sound and sight | With transcripts |
 |---|---|---|
 | photo by caption (fits) | 55% (83%), 54% (80%) | 55% (82%), 54% (79%) |
-| a thing: first right, of 5 | 63% 93%, 85% 93% | 48% 94%, 55% 93% |
+| a thing: first right, of 5 | 63% 93%, 85% 93% | 63% 94%, 78% 93% |
 | two things: of 5 | 70%, 54% | 69%, 54% |
 | a thing from a year, a thing and a bare year | 90% 95%, 95% 93% | the same |
 | a thing from last summer, a thing and a bare "last summer" | 90% 93%, 76% 71% | the same |
