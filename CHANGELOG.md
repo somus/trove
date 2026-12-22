@@ -3,7 +3,7 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
-## Unreleased
+## 0.4.1
 
 - An update is installed only from a release signed with Trove's key. Each release now carries
   `SHA256SUMS.sig`, the signature of its checksums and its version, and a Trove from this release on checks
