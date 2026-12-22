@@ -6,6 +6,8 @@ desktop interface consistent. Read it before changing anything under `apps/deskt
 ## Words
 
 [docs/copy.md](docs/copy.md) decides every string a person reads. Read it before writing or changing one.
+It covers interface strings only. Pull request descriptions, commit messages, code comments and developer
+docs use ordinary engineering terms, such as daemon, temp directory and fetch.
 
 - Every sentence lives in `apps/desktop/src/i18n/en.ts` and a view reads it with `msg('area.thing', { name })`.
   Do not write a sentence, label or placeholder in a view. An entry is one whole sentence: choose between
