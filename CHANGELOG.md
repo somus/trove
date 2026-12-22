@@ -5,6 +5,8 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- A one-word search ("dog") shows a photo of the thing above a recording or a video in which the word is only
+  said.
 - On a Mac, the models the system keeps for reading text in pictures and scanned pages are removed only when the
   system itself fails to read text, and once. Any failed warm-up used to remove them, after every slow read, which
   made the next read slow as well.
