@@ -9,7 +9,8 @@
 // --image: a picture in any format the system reads, turned upright and made a JPEG of at most --size pixels a
 // side, with the lines of text in it: {"jpeg":"<base64>","lines":[{"text":"...","confidence":1}],"width":4032,"height":3024}
 // and "taken":"2024:06:14 10:22:01" when the picture says when it was taken
-// --warm: reads text it draws itself, which has the system make its models for reading text ready: {"lines":3}
+// --warm: reads text it draws itself, which has the system make its models for reading text ready: {"lines":3}.
+// Exits 3 when the system could not read it, which is what the caller removes the kept models for.
 // --audio <file> [--from <seconds>]: the sound of a recording or a film, from that second on, written to stdout as it
 // is decoded: one channel of 16-bit little-endian samples, 16,000 a second, with no header. Before it, stderr says
 // how long the file is where that is known ("duration 1849.9", in seconds); so does --frames.
@@ -29,9 +30,9 @@ import PDFKit
 import Quartz
 import Vision
 
-func fail(_ m: String) -> Never {
+func fail(_ m: String, code: Int32 = 2) -> Never {
   FileHandle.standardError.write((m + "\n").data(using: .utf8)!)
-  exit(2)
+  exit(code)
 }
 
 var args = Array(CommandLine.arguments.dropFirst())
@@ -348,7 +349,7 @@ if warm {
     NSAttributedString(string: line, attributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black]).draw(at: NSPoint(x: 40, y: 60))
     NSGraphicsContext.current = nil
     guard let img = ctx.makeImage() else { fail("no picture to draw on") }
-    do { read += try recognise(img).lines.count } catch { fail("no text could be read: \(error)") }
+    do { read += try recognise(img).lines.count } catch { fail("no text could be read: \(error)", code: 3) }
   }
   emitLine(["lines": read])
   exit(0)

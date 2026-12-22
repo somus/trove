@@ -3,6 +3,12 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- On a Mac, the models the system keeps for reading text in pictures and scanned pages are removed only when the
+  system itself fails to read text, and once. Any failed warm-up used to remove them, after every slow read, which
+  made the next read slow as well.
+
 ## 0.4.2
 
 - Linux has a Debian package and an apt repository. `trove_<version>_amd64.deb` and `_arm64.deb` are on the

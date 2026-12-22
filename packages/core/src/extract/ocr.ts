@@ -77,6 +77,9 @@ export class TextTimeout extends Error {
   }
 }
 
+/** The helper's exit when the system itself could not read text: see `--warm` in native/ocr-helper/main.swift. */
+const MODELS_FAILED = 3
+
 /** How long the system is given to make all its models ready ahead of the first file: two minutes was seen on a quiet machine. */
 const WARM_MS = 600_000
 
@@ -147,8 +150,11 @@ export class TextReading {
   /**
    * Where the system keeps the models it made ready for the helper. What is kept can stop being usable: on one Mac
    * every read took a minute, each making the models anew, and making them ready ahead failed with the system's
-   * error 13 for a day, until the folder was gone and made again. It is safe to remove: the system fills it again.
+   * error 13 for a day, until the folder was gone and made again. It is safe to remove: the system fills it again,
+   * a minute or more of work, so it is removed once, and only for that failure. A helper that fails another way (one
+   * built before `--warm`) had every slow read remove the models, which made the next read slow.
    */
+  private removed = false
   private kept(helperPath: string): string {
     return join(this.cachesDir, basename(helperPath), 'com.apple.e5rt.e5bundlecache')
   }
@@ -164,7 +170,7 @@ export class TextReading {
       if (pid && !alive(Number(pid))) rmSync(join(kept, rel), { recursive: true, force: true })
     }
   }
-  private async warmUp(helperPath: string, log: (line: string) => void, again = false): Promise<void> {
+  private async warmUp(helperPath: string, log: (line: string) => void): Promise<void> {
     const started = Date.now()
     this.sweep(helperPath)
     const proc = Bun.spawn([...helperCommand(helperPath, this.cachesDir), '--warm'], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' })
@@ -175,11 +181,11 @@ export class TextReading {
       // What the helper said is the system's own error, the only word there is on why.
       const why = said.trim().split('\n').at(-1) || (proc.signalCode ? `stopped after ${Math.round((Date.now() - started) / 1000)} s` : `exit ${code}`)
       log(`the system's models for reading text were not made ready ahead of the first file: ${why}`)
-      // Not for one that ran out of time: the system was still at work on them.
-      if (again || proc.signalCode || !existsSync(this.kept(helperPath))) return
+      if (this.removed || code !== MODELS_FAILED || !existsSync(this.kept(helperPath))) return
+      this.removed = true
       rmSync(this.kept(helperPath), { recursive: true, force: true })
       log('what the system had kept of those models is removed, and they are made ready once more')
-      return this.warmUp(helperPath, log, true)
+      return this.warmUp(helperPath, log)
     }
     this.warm = true
     this.timeouts = 0
