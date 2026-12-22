@@ -5,6 +5,9 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- The Mac app is signed and notarised by Apple: it comes as a disk image, `Trove-macos-arm64.dmg`, and opens
+  without a Terminal command.
+- On a Mac the device key is kept in the Keychain.
 - A one-word search ("dog") shows a photo of the thing above a recording or a video in which the word is only
   said.
 - On a Mac, the models the system keeps for reading text in pictures and scanned pages are removed only when the

@@ -55,8 +55,7 @@ button are there (see [usage.md](usage.md#updates)); what is left:
   signature does not cover. The key is a secret of the repository, read only by a release the maintainer
   approves: whoever takes over the maintainer's GitHub account could still sign. A key held outside
   GitHub, and published build provenance, would close that. The first install is not checked against the
-  key, only an update. macOS builds get a Developer ID signature and notarization, which also lets the
-  device key move into the Keychain.
+  key, only an update.
 - The iroh binding predates fixes for several availability faults (see [SECURITY.md](../SECURITY.md)); it
   is replaced when a fixed one is published, and relays older than protocol version 3 are then refused.
 - Every device of a group may search and copy alike. A device that may search and not copy, or that
