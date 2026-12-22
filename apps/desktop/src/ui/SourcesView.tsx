@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { keys, MAC, mod, SHORTCUT_ELSEWHERE } from '../platform'
 import type { KeyEvent } from '@gpuix/react'
 import type { Context, HistoryStatus, SourceStatus } from '@trove/core/types'
-import type { UpdateStatus } from '@trove/core/update'
+import { PACKAGE_UPDATE_COMMAND, type UpdateStatus } from '@trove/core/update'
 
 import { sourceLocation, sourceStateLabel } from '../format'
 import { msg } from '../i18n'
@@ -149,6 +149,8 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       void conn.refreshStatus()
     }, fail)
   const install = () => {
+    // A package is the system's to update: the command that does it now is copied.
+    if (updates?.packaged) return void actions.copy(PACKAGE_UPDATE_COMMAND).then(() => onNotice({ text: msg('general.update.copied'), tone: 'info' }), fail)
     setInstalling(true)
     onNotice({ text: msg('general.update.downloading'), tone: 'info', working: true })
     actions.update().catch((e) => {
@@ -537,11 +539,11 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                 t={t}
                 titleTestId="update-state"
                 title={updates.latest ? msg('general.update.available', { version: updates.latest.version }) : msg('general.update.current', { version: updates.current })}
-                detail={updates.latest ? (updates.auto && !updates.autoError ? msg('general.update.auto', { version: updates.current }) : msg('general.update.manual', { version: updates.current })) : updates.checkedAt ? msg('general.update.upToDate') : undefined}
+                detail={updates.latest ? (updates.packaged ? msg('general.update.packaged', { version: updates.current }) : updates.auto && !updates.autoError ? msg('general.update.auto', { version: updates.current }) : msg('general.update.manual', { version: updates.current })) : updates.checkedAt ? msg('general.update.upToDate') : undefined}
               >
                 {updates.latest && <Button t={t} testId="update-notes" label={msg('general.update.notes')} onClick={() => actions.browse(updates.latest!.url).catch(fail)} />}
                 {updates.latest ? (
-                  <Button t={t} testId="update-install" tone="primary" label={installing ? msg('general.update.installing') : msg('general.update.install')} disabled={installing} onClick={install} />
+                  <Button t={t} testId="update-install" tone="primary" label={updates.packaged ? msg('general.update.copyCommand') : installing ? msg('general.update.installing') : msg('general.update.install')} disabled={installing} onClick={install} />
                 ) : (
                   <Button t={t} testId="update-check" label={msg('general.update.check')} onClick={checkNow} />
                 )}
@@ -559,14 +561,16 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               </SettingRow>
             )}
             {updates && (
-              <SettingRow t={t} indent dim={!updates.check} title={msg('general.update.autoInstall')} detail={updates.auto ? msg('general.update.autoInstall.on') : msg('general.update.autoInstall.off')}>
-                <Checkbox
-                  t={t}
-                  testId="update-auto"
-                  label={msg('general.update.autoInstall')}
-                  checked={updates.auto}
-                  onToggle={() => engine?.updates({ auto: !updates.auto }).then(setUpdates, fail)}
-                />
+              <SettingRow t={t} indent dim={!updates.check || !!updates.packaged} title={msg('general.update.autoInstall')} detail={updates.packaged ? msg('general.update.autoInstall.packaged') : updates.auto ? msg('general.update.autoInstall.on') : msg('general.update.autoInstall.off')}>
+                {!updates.packaged && (
+                  <Checkbox
+                    t={t}
+                    testId="update-auto"
+                    label={msg('general.update.autoInstall')}
+                    checked={updates.auto}
+                    onToggle={() => engine?.updates({ auto: !updates.auto }).then(setUpdates, fail)}
+                  />
+                )}
               </SettingRow>
             )}
           </Card>

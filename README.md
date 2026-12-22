@@ -111,10 +111,11 @@ Option+Space shows the panel. The `trove` command is inside the app, at
 **Linux**
 
 ```sh
-tar -xzf trove-linux-x64.tar.gz && ./linux-x64/install.sh
+sudo apt install ./trove_0.4.2_amd64.deb                     # Debian, Ubuntu: updates come with the system's
+tar -xzf trove-linux-x64.tar.gz && ./linux-x64/install.sh    # any other: updates itself
 ```
 
-There are archives for arm64 and for Alpine (musl) as well. See [docs/linux.md](docs/linux.md).
+There are packages and archives for arm64, and archives for Alpine (musl) as well. See [docs/linux.md](docs/linux.md).
 
 **Windows**
 

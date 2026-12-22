@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { formatEtaLater, formatReading } from '@trove/core/eta'
 import { formatChipDate } from '@trove/core/query/index'
+import { PACKAGE_UPDATE_COMMAND } from '@trove/core/update'
 import type { EngineStatus, Given, ParsedQuery, Provenance, SearchResponse, SkipReason } from '@trove/core/types'
 
 const BOLD = '\x1b[1m'
@@ -166,7 +167,7 @@ export function formatStatus(status: EngineStatus): string {
   ]
   if (status.diskEncrypted === false) lines.push('This disk is not encrypted: whoever has it can read the index, which holds the names and text of your files.')
   if (status.sandbox === 'install') lines.push('Files are read without a sandbox. Install bubblewrap and restart Trove, so that a damaged file cannot reach the network or change your files.')
-  if (status.update) lines.push(`trove ${clean(status.update.version)} is out. ${status.update.auto ? 'It is installed by itself while the panel is not in use, or now with: trove update' : 'To install it: trove update'}`)
+  if (status.update) lines.push(`trove ${clean(status.update.version)} is out. ${status.update.packaged ? `To install it: ${PACKAGE_UPDATE_COMMAND}` : status.update.auto ? 'It is installed by itself while the panel is not in use, or now with: trove update' : 'To install it: trove update'}`)
   // Pictures, recordings and videos share one download: said once, for the kinds that wait for it.
   const waiting = ([['pictures', status.pictures], ['recordings', status.audio], ['videos', status.video]] as const).filter(([, m]) => m?.state === 'downloading')
   const shared = waiting[0]?.[1]

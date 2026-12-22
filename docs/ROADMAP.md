@@ -26,8 +26,7 @@ whether trove ships its own OAuth client or asks you to bring one.
 ### Signed installers
 
 - A notarised Mac app in a disk image.
-- Packages for Linux (`.deb`, and a repository) and an installer for Windows in place of the archives
-  and their scripts.
+- An installer for Windows in place of the archive and its script.
 - A Mac build for Intel is not planned.
 
 ### Updates
@@ -37,8 +36,8 @@ archive again. The daily check, installing what it finds by itself, `trove updat
 button are there (see [usage.md](usage.md#updates)); what is left:
 
 - A Mac update is also checked for the Developer ID of the app it replaces, once builds carry one.
-- An install from a package manager (Homebrew, `apt`) is left to that manager: trove says a version is
-  there and how to get it.
+- An install from Homebrew is left to it, as one from `apt` is: trove says a version is there and how to
+  get it.
 
 ### Multi-device hardening
 

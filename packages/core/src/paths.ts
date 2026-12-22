@@ -24,6 +24,15 @@ export function trovePaths(dataDir = process.env.TROVE_DATA_DIR): TrovePaths {
 /** Whether this is a binary made by `bun build --compile`: its entry is in Bun's own filesystem, `B:\\~BUN` on Windows. */
 export const COMPILED = Bun.main.startsWith('/$bunfs/') || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(Bun.main)
 
+/** Where the Debian package puts the programs. */
+export const PACKAGE_DIR = '/usr/lib/trove'
+
+/**
+ * Whether this trove came as the system's package: apt put it there and apt replaces it, so it does not install
+ * releases itself.
+ */
+export const PACKAGED = COMPILED && process.platform === 'linux' && dirname(process.execPath) === PACKAGE_DIR
+
 const repoRoot = resolve(import.meta.dir, '..', '..', '..')
 
 /**

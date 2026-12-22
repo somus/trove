@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, win32 } from 'node:path'
+import { PACKAGE_DIR } from './paths.ts'
 
 export interface LoginItem {
   /** Null where this run cannot be started at sign-in: one from source, or Linux without a systemd user session. */
@@ -75,16 +76,23 @@ function windowsItem(execPath: string, run: Run, exists: (path: string) => boole
   }
 }
 
-/** Linux: the user service the installer wrote, enabled or not. A daemon that runs is left running either way. */
-function linuxItem(home: string, run: Run): LoginItem {
+/**
+ * Linux: the user service the installer wrote, enabled or not. A daemon that runs is left running either way.
+ * The package's service is the system's and is on for every user, so there one user turns it off by masking it.
+ */
+function linuxItem(execPath: string, home: string, run: Run): LoginItem {
+  const packaged = dirname(execPath) === PACKAGE_DIR
   const unit = join(home, '.config', 'systemd', 'user', SERVICE)
-  const session = () => existsSync(unit) && run(['systemctl', '--user', 'show-environment']).code === 0
+  const session = () => (packaged || existsSync(unit)) && run(['systemctl', '--user', 'show-environment']).code === 0
   return {
     state: () => (session() ? run(['systemctl', '--user', 'is-enabled', SERVICE]).out.trim() === 'enabled' : null),
     set(on) {
       if (!session()) throw new Error('trove is not installed as a systemd user service here')
-      const r = run(['systemctl', '--user', on ? 'enable' : 'disable', SERVICE])
-      if (r.code !== 0) throw new Error(`could not change the service: ${r.out.trim()}`)
+      const steps = !packaged ? [on ? 'enable' : 'disable'] : on ? ['unmask', 'enable'] : ['disable', 'mask']
+      for (const step of steps) {
+        const r = run(['systemctl', '--user', step, SERVICE])
+        if (r.code !== 0) throw new Error(`could not change the service: ${r.out.trim()}`)
+      }
     },
   }
 }
@@ -96,7 +104,7 @@ export function loginItem(opts: { platform?: NodeJS.Platform; execPath?: string;
   const run = opts.run ?? runProgram
   if (platform === 'darwin') return macItem(execPath, home)
   if (platform === 'win32') return windowsItem(execPath, run, opts.exists ?? existsSync)
-  if (platform === 'linux') return linuxItem(home, run)
+  if (platform === 'linux') return linuxItem(execPath, home, run)
   return { state: () => null, set() {
     throw new Error('starting at sign-in is not known for this system')
   } }
