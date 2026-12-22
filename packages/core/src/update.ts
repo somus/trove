@@ -42,7 +42,12 @@ export interface UpdateStatus {
   panelShown?: true
   /** Why the release found was not installed by itself. It is tried again at the next daily check. */
   autoError?: string
+  /** This trove came as the system's package: the package manager installs releases, and trove only says one is out. */
+  packaged?: true
 }
+
+/** What updates a trove that came as the system's package. */
+export const PACKAGE_UPDATE_COMMAND = 'sudo apt update && sudo apt install trove'
 
 /** Where `trove update --background` notes the release it installed, for the panel to say so once. */
 export const UPDATED_FILE = 'updated.json'

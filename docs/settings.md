@@ -89,7 +89,7 @@ is so. It is not kept in `settings.json`: the system holds it.
 |---|---|---|---|
 | macOS | The app, in the menu bar without its panel, and with it the daemon | A LaunchAgent, `~/Library/LaunchAgents/dev.trove.desktop.plist` | Off until setup is finished with it on, or it is turned on. The menu bar item has it as Start at Login |
 | Windows | The daemon | A value named `trove` under the user's `Run` key | On: the installer turns it on |
-| Linux | The daemon, as the systemd user service `trove` | Whether that service is enabled | On: the installer enables it. Without a systemd user session there is nothing to turn on |
+| Linux | The daemon, as the systemd user service `trove` | Whether that service is enabled. The Debian package's service is on for every user, so there it is whether this user has masked it | On: the installer enables it. Without a systemd user session there is nothing to turn on |
 
 Turned off, the daemon starts with the first `trove` command or when the app is opened, and one that runs is
 left running. An update leaves it as you have it. A copy of Trove run from source cannot be started this way.

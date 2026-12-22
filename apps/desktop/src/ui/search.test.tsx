@@ -757,6 +757,16 @@ describe('a newer release', () => {
     expect(await m.text('status')).toBe("Downloading the update. Trove reopens when it's installed.")
   })
 
+  it('of a Trove that came as a package is offered with the command that installs it, which is copied', async () => {
+    const m = await setup({ engineOptions: { update: '0.2.0', packaged: true } })
+    await until(() => m.exists('update-banner'), Boolean)
+    await m.app.getByTestId('update-banner-install').click()
+    await until(async () => m.calls.copy.length, (n) => n === 1)
+    expect(m.calls.copy).toEqual(['sudo apt update && sudo apt install trove'])
+    expect(m.calls.update).toBe(0)
+    await until(() => m.text('status'), (s) => s === 'Copied the command. Run it in a terminal to install the update.')
+  })
+
   it('put off, is said in the footer only, and a click there opens Settings on it', async () => {
     const m = await setup({ engineOptions: { update: '0.2.0', autoUpdate: false } })
     await until(() => m.exists('update-banner'), Boolean)

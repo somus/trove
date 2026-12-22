@@ -2,7 +2,31 @@
 
 On Linux (x64 or arm64, glibc) the daemon and the CLI do what they do on a Mac: index folders, share
 them with the group, search the other devices and copy files from them. Scanned PDF pages are read by PaddleOCR, whose models (54 MB) come in the
-archive, so nothing is fetched for it. The x64 build also has the search panel, `trove-app`. Download the archive for your machine from the
+archive, so nothing is fetched for it. The x64 build also has the search panel, `trove-app`.
+
+## Debian and Ubuntu
+
+Download `trove_<version>_amd64.deb` (or `_arm64`) from the
+[releases page](https://github.com/somus/trove/releases) and install it:
+
+```bash
+sudo apt install ./trove_0.4.2_amd64.deb
+```
+
+The package names Trove's apt repository to the system (`/etc/apt/sources.list.d/trove.sources`), so the next
+release comes with the system's other updates, or at once with `sudo apt update && sudo apt install trove`.
+Trove says when one is out and installs nothing itself. The index the repository serves is signed with the key in
+the package; the packages are the files of the GitHub release, which the repository sends `apt` to.
+
+The package installs for every user of the machine: the programs in `/usr/lib/trove`, `trove` and `trove-app`
+on the `PATH`, the panel in the launcher, and the systemd user service `trove`, which starts each user's own
+daemon when they next sign in (until then it starts with the first `trove` command). Each user's index is
+their own, in `~/.local/share/trove`, and `sudo apt remove trove` leaves it there.
+`trove config set startAtLogin off` turns the service off for the user who says it.
+
+## Any other system
+
+Download the archive for your machine from the
 [releases page](https://github.com/somus/trove/releases) (`trove-linux-x64.tar.gz`, `-arm64`, and `-musl` variants
 for Alpine), or build it yourself, and unpack it:
 
@@ -52,6 +76,8 @@ again.
 ```bash
 bash packages/cli/scripts/build-linux.sh [x64|arm64] [gnu|musl]   # writes dist/trove-linux-<arch>[-musl].tar.gz; musl needs Docker
 bash packages/cli/scripts/test-linux.sh [x64|arm64] [gnu|musl]    # installs it in a clean container, indexes the test corpus and searches it
+bash packages/cli/scripts/build-deb.sh [x64|arm64]                # the Debian package of the glibc build: dist/trove_<version>_<arch>.deb
+bash packages/cli/scripts/test-deb.sh [x64|arm64]                 # installs it with apt from a repository served here, upgrades and removes it
 ```
 
 The build runs on a Mac or on Linux. The release workflow builds and tests all four.

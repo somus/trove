@@ -1,6 +1,7 @@
 name: Release
 
-# Builds and tests the Linux and Windows archives and the Mac app, and publishes them as a GitHub release with their
+# Builds and tests the Linux and Windows archives, the Debian packages and the Mac app, and publishes them as a GitHub
+# release with their
 # SHA-256 sums and that version's section of CHANGELOG.md. A release is a push to the default branch that changes the
 # version to one with no tag yet, which this tags v<version>, or a pushed tag v<version>. Run by hand, the archives are
 # kept with the run for a day and nothing is published.
@@ -166,6 +167,29 @@ jobs:
       - run: mkdir -p "$RUNNER_TEMP/trove-data/models" && ln -s "$RUNNER_TEMP/trove-data/models" dist/.models
       # Installs the archive in a clean container, indexes the test corpus and searches it.
       - run: bash packages/cli/scripts/test-linux.sh ${{ matrix.arch }} ${{ matrix.libc }}
+      # The Debian package of the same build, installed from a repository as apt would on a user's system.
+      - if: matrix.libc == 'gnu'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils
+          bash packages/cli/scripts/build-deb.sh ${{ matrix.arch }}
+          bash packages/cli/scripts/test-deb.sh ${{ matrix.arch }}
+      # And on this machine, which has systemd as the container does not: the service is on for the user, who turns
+      # it off and on. Purged again, so that the update test below starts from nothing and apt no longer asks the
+      # repository, which holds no release before the first one with packages.
+      - if: matrix.libc == 'gnu'
+        name: Install the package here and turn its service off and on
+        run: |
+          sudo apt-get install -y -qq ./dist/trove_*.deb
+          test "$(systemctl --user is-enabled trove.service)" = enabled
+          /usr/bin/trove config | grep -E '^  startAtLogin +on '
+          /usr/bin/trove config set startAtLogin off
+          /usr/bin/trove config | grep -E '^  startAtLogin +off '
+          test "$(systemctl --user is-enabled trove.service || true)" = masked
+          /usr/bin/trove config set startAtLogin on
+          test "$(systemctl --user is-enabled trove.service)" = enabled
+          /usr/bin/trove stop || true
+          sudo apt-get purge -y -qq trove
+          rm -rf "$HOME/.local/share/trove"
       # An older build of this code, running as the systemd service, is given this archive as the latest release and
       # must install it by itself. On the runner itself: a container has no systemd.
       # The x64 build has the panel, which the test opens: a display that is not there, and Vulkan drawn by the
@@ -184,6 +208,8 @@ jobs:
           key: ${{ steps.models.outputs.cache-primary-key }}
       - if: env.TAG != ''
         run: gh release upload "$TAG" dist/trove-linux-*.tar.gz
+      - if: env.TAG != '' && matrix.libc == 'gnu'
+        run: gh release upload "$TAG" dist/trove_*.deb
       - if: env.TAG == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -259,11 +285,22 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.draft.outputs.tag }}
           TROVE_RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          TROVE_APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          # The packages name the apt repository to the systems they are installed on, so no release goes out that
+          # the repository cannot be given.
+          for secret in TROVE_APT_SIGNING_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            [ -n "${!secret}" ] || { echo "the release environment has no ${secret#TROVE_}"; exit 1; }
+          done
           mkdir "$RUNNER_TEMP/files" && cd "$RUNNER_TEMP/files"
           gh release download "$TAG"
-          # The six archives, and the disk image of a Mac build that was notarised.
-          ls | grep -vc '\.dmg$' | grep -qx 6
+          # The six archives and the two packages, and the disk image of a Mac build that was notarised.
+          ls | grep -vc '\.dmg$' | grep -qx 8
+          # Made before anything is published: a key that is not the one the packages ship stops the release here.
+          sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils
+          bash "$GITHUB_WORKSPACE/packages/cli/scripts/build-apt-repo.sh" "$RUNNER_TEMP/apt" *.deb
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
           # An update installs nothing these sums do not name, and takes them only under this signature. It fails
@@ -271,3 +308,5 @@ jobs:
           bun "$GITHUB_WORKSPACE/packages/cli/scripts/sign-release.ts" SHA256SUMS "${TAG#v}"
           gh release upload "$TAG" SHA256SUMS SHA256SUMS.sig
           gh release edit "$TAG" --draft=false --latest
+          # After the release, where the repository sends apt for the packages. The index is of this release alone.
+          bunx wrangler@4.176.2 pages deploy "$RUNNER_TEMP/apt" --project-name trove-apt --branch main
