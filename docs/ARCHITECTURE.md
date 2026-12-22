@@ -46,100 +46,135 @@ Under `packages/core/src`:
    volume-relative root, so a drive mounted elsewhere later still matches.
 2. A scan walks the tree (skipping dotfiles, `node_modules`, VCS folders, bundles, user globs),
    upserts one metadata row per file and queues changed files. Names are searchable right away.
-3. The queue loop drains what is quickest to read first (text under 1 MB, larger files, pictures, then
-   recordings and videos), the newest of each first: hash (skip unchanged bytes), extract (direct read for
-   text, Xberg for documents, Vision OCR for PDF pages without text, with side-by-side columns of prose read one after the
-   other and not line by line across the page), chunk (about 480 tokens with
-   15% overlap, headings and pages kept), embed in batches of 32 (a passage whose file name and
-   text the index already holds takes the stored vector: copies of a file, the unchanged parts of
-   an edited one and a long file's second pass are not embedded again), then replace the item's chunks and
-   vectors in one transaction (a document of more than 500 passages is written 250 at a time, so
-   search is never blocked for long; it counts as pending until the last slice). A failing file backs off exponentially and is dropped from the queue
-   after 5 attempts; it stays in state `error` until it changes again or its source is rescanned. When
-   the embedder itself is unavailable, no file is blamed: the queue pauses (status shows indexing
-   paused and the embedder not ready) and retries with backoff. Dataless iCloud placeholders are
-   catalogued as `meta_only` without being read, and text past 20 million characters is dropped.
+3. The queue loop drains what is quickest to read first: text under 1 MB, larger files, pictures, then
+   recordings and videos. Within each of those groups, the newest go first. The steps are:
+   - Hash: skip unchanged bytes.
+   - Extract: direct read for text, Xberg for documents, Vision OCR for PDF pages without text. Side-by-side
+     columns of prose are read one after the other, not line by line across the page.
+   - Chunk: about 480 tokens with 15% overlap, headings and pages kept.
+   - Embed in batches of 32. A passage whose file name and text the index already holds takes the stored
+     vector. So copies of a file, the unchanged parts of an edited one and a long file's second pass are not
+     embedded again.
+   - Replace the item's chunks and vectors in one transaction. A document of more than 500 passages is
+     written 250 at a time, so search is never blocked for long. It counts as pending until the last slice.
+
+   A failing file backs off exponentially and is dropped from the queue after 5 attempts. It stays in state
+   `error` until it changes again or its source is rescanned. When the embedder itself is unavailable, no
+   file is blamed: the queue pauses and retries with backoff. Status then shows indexing paused and the
+   embedder not ready.
+
+   Dataless iCloud placeholders are catalogued as `meta_only` without being read, and text past 20 million
+   characters is dropped.
 4. FSEvents (through @parcel/watcher, debounced 500 ms) feed changed paths back into step 2 for
-   single files; new, moved or vanished folders go through the same batched scan. Volume mount and
-   unmount events mark volumes online or offline; a mount or a volume rename rescans.
+   single files. New, moved or vanished folders go through the same batched scan. Volume mount and
+   unmount events mark volumes online or offline, and a mount or a volume rename rescans.
+
    An item is deleted only when its exact path returns ENOENT (or a different real casing) while the
    source root exists, is readable and its volume is online. Unreadable folders, a vanished root or an
-   unplugged drive leave items in place; a root that comes back is picked up within 30 s.
+   unplugged drive leave items in place. A root that comes back is picked up within 30 s.
 5. `search` parses the query into free text, filters and chips, intersects the filters with any
    caller filters (the MCP allow-list), and runs the searcher.
 
 On start the engine compares the stored embedding model id with the current one. On a mismatch it
 drops every vector, marks indexed items pending and queues them again, so vectors from two models
-are never mixed. Keyword search works the whole time; the model is downloaded in the
-background once there is a folder to read or a group to search, and `status().embedder.ready` turns true once the server has warmed up.
+are never mixed.
+
+Keyword search works the whole time. The model is downloaded in the background once there is a folder to
+read or a group to search. `status().embedder.ready` turns true once the server has warmed up.
 
 ## Schema (SQLite 3.54 with FTS5, WAL)
 
 - `volumes` (uuid, name, mount point, online), `sources` (volume uuid + relative root, config JSON),
   `contexts` and `context_sources`.
 - `items`: one row per file: kind, path, title, ext, size, mtime, birthtime, inode, content hash,
-  state (`pending`, `indexed`, `meta_only`, `error`). `items_fts` indexes title, path and the words inside a run-together name.
+  state (`pending`, `indexed`, `meta_only`, `error`). `items_fts` indexes title, path and the words inside a
+  run-together name.
 - `chunks` (text, location JSON with page and character range) with `chunks_fts` (unicode61, diacritics
   removed, prefix indexes 2 and 3).
 - `chunk_vec_bin` (96-byte sign bits) and `chunk_vec_i8` (768-byte int8) per chunk, and
   `chunk_tombstones` so the in-memory binary index can follow deletions incrementally.
 - `index_queue`, coalesced per (source, path), with attempts and backoff.
 - `item_dates`: the dates written in a file's text, with how often and whether they lead the file.
-- `opens`: which file was opened from which search, and at what position (see History).
-- `given`: what was given out, to a device of the group (the text of a file, a file) or to an agent
-  through MCP (a search, the text of a file, a file). Written where the device is served (`sharing.ts`)
-  and by the MCP server through `recordGiven`; the newest 10,000 of the last 90 days are kept.
+- `opens`: which file was opened from which search, and at what position (see [History](#history)).
+- `given`: what was given out, to a device of the group or to an agent through MCP. A device gets the text
+  of a file or a file; an agent gets a search, the text of a file or a file. It is written where the device is served
+  (`sharing.ts`) and by the MCP server through `recordGiven`. The newest 10,000 of the last 90 days are kept.
 - `meta`: schema version, embedding model id.
 
 ## Settings
 
-`settings.ts` is the one place for what the user can change, validated on read and on write so a misspelt key is
-an error and not a setting left at its default. Its sections are `indexing`, `mcp`, `p2p` and the two top-level
-keys of the app. `INDEXING_DEFAULTS` holds every default, the lists of ignored names among them, and
-`indexingInForce` lays what the file says over it: a list in the file replaces its default whole, so an entry can
-be removed as well as added. The engine keeps the section in memory and hands it to the indexer as a function, so
-a change (`setIndexing`) takes effect at once: battery, heat and hours are read again, and a change to the ignore
-lists rescans every source, which also drops what the rules now leave out.
+`settings.ts` is the one place for what the user can change. Settings are validated on read and on write, so a
+misspelt key is an error and not a setting left at its default. The sections are `indexing`, `mcp`, `p2p` and
+the two top-level keys of the app.
 
-The indexer waits for one of four reasons, shown in the status: the user paused it, the battery (under 20%, or
-`onBattery`), heat (`notifyutil -g com.apple.system.thermalpressurelevel` at 2 or more), or the hours set. With
-`onBattery: recent`, the default, a round takes only removals and files changed in the last day; each
+`INDEXING_DEFAULTS` holds every default, the lists of ignored names among them. `indexingInForce` lays what the
+file says over it. A list in the file replaces its default whole, so an entry can be removed as well as added.
+
+The engine keeps the section in memory and hands it to the indexer as a function, so a change (`setIndexing`)
+takes effect at once. On a change, battery, heat and hours are read again. A change to the ignore lists
+rescans every source, which also drops what the rules now leave out.
+
+### When the indexer waits
+
+The indexer waits for one of four reasons, shown in the status:
+
+- the user paused it
+- the battery: under 20%, or `onBattery`
+- heat: `notifyutil -g com.apple.system.thermalpressurelevel` at 2 or more
+- the hours set.
+
+With `onBattery: recent`, the default, a round takes only removals and files changed in the last day. Each
 group of the queue is newest first, so those are at its head.
+
+### Ignored paths
 
 `makeIgnore` returns the reason a path is left out, and a scan of a whole source counts them (`leftOut` in the
 status). `listSkipped` walks the source again to name the paths: nothing about them is stored.
 
-A source's own patterns (`config.excludeGlobs` on its row, set by `setSourceIgnore`) are added to `exclude.patterns`
-for that source's walks and watcher. They are part of the source, not of `settings.json`, so they go when it does.
+A source's own patterns (`config.excludeGlobs` on its row, set by `setSourceIgnore`) are added to
+`exclude.patterns` for that source's walks and watcher. They are part of the source, not of `settings.json`, so
+they go when it does.
+
+### Datasets
 
 A folder that looks like a dataset (`index/dataset.ts`) has its pictures, recordings and videos listed by name.
-The walk hands each folder's file names to `onFolder` before it yields them, so the folder is judged before its
-files are noted, from names alone; the watcher judges a folder again from a listing when a media file in it comes
-or goes. The answer is kept in memory per source with the files it lists, reported as `leftOut.dataset` and first
-in `listSkipped`, and a folder that changes either way goes through the same reclassify path a settings change
+The walk hands each folder's file names to `onFolder` before it yields them. So the folder is judged before its
+files are noted, from names alone. The watcher judges a folder again from a listing when a media file in it
+comes or goes.
+
+The answer is kept in memory per source with the files it lists. It is reported as `leftOut.dataset` and first
+in `listSkipped`. A folder that changes either way goes through the same reclassify path a settings change
 uses. Folders the user has read anyway are `config.readAnyway` on the source row (`setSourceReadAnyway`).
 
 ## Text and scripts
 
 Every keyword index uses `FTS_TOKENIZER` (`search/query-text.ts`): SQLite's `unicode61` with marks counted as
-letters, since the vowel signs of the Indic scripts are marks and the default splits a word at each one. Text goes
-into the index, and a query is matched, as `searchText` leaves it: soft hyphens, joiners and direction marks
-dropped, ligatures and Arabic presentation forms as plain letters, Arabic without short vowels and with one alef,
-yeh, heh and kaf. A passage whose text that changes keeps the changed form in `chunks.norm`, and `chunks_fts` reads
-`coalesce(norm, text)` through the view `chunks_search`; the text itself is stored and shown as written. A word in
-an Indic or Arabic script, or in Korean, is also matched as the start of a longer word, since those attach endings.
-The tokenizer setting and those rules are DigUp's (MIT), narrowed to what changes a match.
+letters. Marks count as letters because the vowel signs of the Indic scripts are marks, and the default splits a
+word at each one.
+
+Text goes into the index, and a query is matched, as `searchText` leaves it:
+
+- soft hyphens, joiners and direction marks dropped
+- ligatures and Arabic presentation forms as plain letters
+- Arabic without short vowels and with one alef, yeh, heh and kaf.
+
+A passage whose text that changes keeps the changed form in `chunks.norm`. `chunks_fts` reads
+`coalesce(norm, text)` through the view `chunks_search`. The text itself is stored and shown as written. A word
+in an Indic or Arabic script, or in Korean, is also matched as the start of a longer word, since those attach
+endings. The tokenizer setting and those rules are DigUp's (MIT), narrowed to what changes a match.
 
 Chinese, Japanese, Thai, Lao, Khmer and Burmese are written without spaces, and the tokenizer would keep a
 sentence as one word. `searchText` puts a space at each word break the runtime's dictionary finds
-(`Intl.Segmenter`, which is ICU), for the index and the query alike, so both hold the same words; a word of those
-scripts also matches the start of a longer one, for where the dictionary cut a compound shorter in the query.
-Hebrew loses its points. The evals have a `script` tag: 19 queries over ten notes in Kannada, Tamil, Bengali,
-Arabic, Chinese, Japanese, Korean, Thai, Hebrew and hyphenated English, all found in keyword mode alone.
+(`Intl.Segmenter`, which is ICU). It does so for the index and the query alike, so both hold the same words. A
+word of those scripts also matches the start of a longer one, for where the dictionary cut a compound shorter
+in the query. Hebrew loses its points.
 
-`MODEL_ID` names the vectors, not the llama.cpp build. A new build keeps the id while
-`embedder.real.test.ts` (run with `TROVE_REAL_EMBEDDER=1`, as CI does on Linux) reproduces `reference-vectors.json`,
-so updating the runtime does not make every device embed everything again.
+The evals have a `script` tag: 19 queries over ten notes in Kannada, Tamil, Bengali, Arabic, Chinese,
+Japanese, Korean, Thai, Hebrew and hyphenated English, all found in keyword mode alone.
+
+`MODEL_ID` names the vectors, not the llama.cpp build. `embedder.real.test.ts` runs with `TROVE_REAL_EMBEDDER=1`,
+as CI does on Linux. A new build keeps the id while that test reproduces `reference-vectors.json`, so updating
+the runtime does not make every device embed everything again.
 
 ## Search ranking
 
@@ -151,62 +186,83 @@ Three arms produce candidate files:
   in that OR query. Queries made only of very common terms rank the newest matches (up to 300 items
   or 500 chunks) instead of scoring every match.
 - Semantic: the query embedding scans the in-memory sign-bit index (Hamming distance, native kernel)
-  for the nearest chunks of the nearest items (at most 2 per item), which are rescored with int8 dot
+  for the nearest chunks of the nearest items, at most 2 per item. Those chunks are rescored with int8 dot
   products.
 - Name: BM25 over title, path and name words, weighted 10, 1 and 5. If fewer than 5 names have every word,
   names with some of the words are added: a file with no text indexed can only be found this way.
 
-A query word also matches its other spellings, when the index has them: the singular or plural
-(`agreements`, `agreement`), letters and digits apart (`form16`, `form 16`), the word joined with
-its neighbour or split in two (`pitchdeck`, `pitch deck`), and for a word no file has, up to three
-words from file and folder names one typing slip away (`rentel`, `rental`). A word in at most three
-places is treated the same way when the name word is in ten times as many: other people's typos
-are in the index too. The forms are tried at
-query time, so the index holds only what the files say. The last word, while it still matches as
-the start of a word, is left alone. Quoted phrases match exactly.
+Filters apply inside every arm. If the embedder is not ready or fails, the semantic part is skipped and the
+response says `keywordOnly`. Queries use a model server of their own (see [Processes](#processes)), so they
+never wait behind an indexing batch.
 
-One spelling is handled when indexing instead: the words inside a name written as one
-(`QuickTerminalScreen`, `Form16`) are stored in `items.words` and indexed next to the name, since
-no query-time form can find the middle of a word.
+### Other spellings of a query word
+
+A query word also matches its other spellings, when the index has them:
+
+- the singular or plural (`agreements`, `agreement`)
+- letters and digits apart (`form16`, `form 16`)
+- the word joined with its neighbour or split in two (`pitchdeck`, `pitch deck`)
+- for a word no file has, up to three words from file and folder names one typing slip away (`rentel`,
+  `rental`).
+
+A word in at most three places is treated the same way when the name word is in ten times as many. This is
+because other people's typos are in the index too.
+
+The forms are tried at query time, so the index holds only what the files say. The last word, while it still
+matches as the start of a word, is left alone. Quoted phrases match exactly.
+
+One spelling is handled when indexing instead: the words inside a name written as one (`QuickTerminalScreen`,
+`Form16`). They are stored in `items.words` and indexed next to the name, since no query-time form can find
+the middle of a word.
+
+### Relevance score
 
 Each candidate gets a relevance score, and a file must clear a bar to appear at all:
 
 - Semantic part: the best passage's cosine as a z-score against a random sample of up to 2,000
   vectors scored with the same query. It counts when z is at least 2 and the cosine is at least
   0.66. The floor was set on the eval corpus for EmbeddingGemma 2; another model needs its own.
-- Word part: the share of the query's meaningful words found together in the file's best single
-  passage or its name, cubed and weighted 2, plus the share found in the name with its folders
-  weighted 2. Words are weighted by rarity (a word few passages have counts for more), and a word no
-  file has counts as an average one. A file with at least half the weight counts on this alone;
-  when the words are in its text and the model has found the text unrelated, it needs 0.7, since
-  half the words of "cat vaccination schedule" are in any insurance policy.
-  Words scattered across a long document do not add up: an insurance policy has most common words
-  somewhere.
-- Name part: the share of the words in the file's own name, folders aside, cubed and weighted 9. A
-  file named with every word of the query ranks with the best matches by meaning, whether or not
-  it has text; a name with only some of the words gets little.
+- Word part: the share of the query's meaningful words found together in the file's best single passage or
+  its name, cubed and weighted 2. Added to it is the share found in the name with its folders, weighted 2.
+  Words are weighted by rarity (a word few passages have counts for more), and a word no file has counts as
+  an average one.
+
+  A file with at least half the weight counts on this alone. When the words are in its text and the model
+  has found the text unrelated, it needs 0.7. That is because half the words of "cat vaccination schedule"
+  are in any insurance policy. Words scattered across a long document do not add up: an insurance policy has
+  most common words somewhere.
+- Name part: the share of the words in the file's own name, folders aside, cubed and weighted 9. A file named
+  with every word of the query ranks with the best matches by meaning, whether or not it has text. A name
+  with only some of the words gets little.
 - An exact identifier match (`INV-2024-00157`) or exact phrase adds a fixed bonus, and BM25 order
-  breaks ties. A file of a period the query prefers (see Dates) gets 1.5. For queries made only of identifiers the word part is doubled and the semantic part
-  halved.
+  breaks ties. A file of a period the query prefers (see [Dates](#dates)) gets 1.5. For queries made only
+  of identifiers, the word part is doubled and the semantic part halved.
 
 A file with every meaningful word of the query together, in one passage or its name, is never ranked below a
-file with less than half of them, however close in meaning that one is. The keyword-only results that the panel
-shows first put such a file at the top, and the full results must not take it away.
+file with less than half of them. That holds however close in meaning that other file is. The keyword-only
+results that the panel shows first put such a file at the top, and the full results must not take it away.
 
 Files with the same content hash show once, as the best scoring copy, with the number of other
 copies on the hit (`copies`). Files with no text indexed have no hash and are never folded.
 
-Results below 0.6 of the best score are marked `weak`; clients fold them as weaker matches. So is a near
-miss, whatever it scores: a file whose name has 0.45 of the query's words by weight and that has nowhere,
-in its name or its text, a word worth 0.2 of them. A file of the period the query names is exempt, and
-so are words no file has and words first read as a filter that left nothing ("last week"). Filters
-apply inside every arm. If the embedder is not ready or fails, the semantic part is skipped and the
-response says `keywordOnly`. Queries use a model server of their own, so they never wait behind an
-indexing batch.
+### Weak matches
 
-These numbers are fitted, not chosen: `evals/tune.ts` fits them on the `dev` queries, and a change is kept
-only if `evals/compare.ts` shows no loss on the `test` queries, which are never tuned on. (A fit that raised
-the similarity floor to 0.68 gained on `dev` and lost a tenth of the natural-language questions on `test`.)
+Results below 0.6 of the best score are marked `weak`, and clients fold them as weaker matches. A near miss is
+marked the same way, whatever it scores. A near miss is a file with both of these:
+
+- its name has 0.45 of the query's words by weight
+- it has nowhere, in its name or its text, a word worth 0.2 of them.
+
+A file of the period the query names is exempt, and so are words no file has and words first read as a filter
+that left nothing ("last week").
+
+### Tuning
+
+These numbers are fitted, not chosen. `evals/tune.ts` fits them on the `dev` queries. A change is kept only if
+`evals/compare.ts` shows no loss on the `test` queries, which are never tuned on. A fit that raised the
+similarity floor to 0.68, for instance, gained on `dev` and lost a tenth of the natural-language questions on
+`test`.
+
 `bun run eval` scores the fictional set in `packages/core/evals`: 120 files, 160 hand-written queries and 160
 generated ones, half of those held out.
 
@@ -217,14 +273,25 @@ monday`, `after:2026-01-01`) is a filter. A file is in a period when any of its 
 or the date in its name (`2024-03-15 bill.pdf`, `Receipt_15Aug2026`; stored in `items.name_date`). A scan
 named for a day and touched a year later still belongs to that day.
 
-A bare period (`taxes 2023`, `march 2024 budget`, `report q1 2024`, `audit 2023-24`) is not a filter: it is
-as often what the file is about as when it was changed. Its words stay in the search and files of the period
-score higher, by their own dates or by the dates written in their text. Those are read by rules when a file
-is indexed (`12 August 2025`, `2024-03-18`, `15-Aug-26`, `March 2024`; `05/03/2024` in the order the
-document's other dates show, else the region's)
-and kept in `item_dates`. A written date counts when it is one of the first two in the file, where a letter
-or an invoice carries its own date, or when the period holds a fifth of all the dates the file mentions: a
-diary names every month and is about none. Written dates only ever prefer; they never filter.
+A bare period (`taxes 2023`, `march 2024 budget`, `report q1 2024`, `audit 2023-24`) is not a filter. That is
+because it is as often what the file is about as when it was changed. Its words stay in the search, and files
+of the period score higher, by their own dates or by the dates written in their text.
+
+### Dates written in the text
+
+Written dates are read by rules when a file is indexed and kept in `item_dates`. The rules read forms such as
+`12 August 2025`, `2024-03-18`, `15-Aug-26` and `March 2024`. `05/03/2024` is read in the order the document's
+other dates show, else the region's.
+
+A written date counts in two cases:
+
+- it is one of the first two in the file, where a letter or an invoice carries its own date
+- the period holds a fifth of all the dates the file mentions, so a diary that names every month is about
+  none.
+
+Written dates only ever prefer; they never filter.
+
+### Ordering and dropped filters
 
 `latest`, `newest`, `most recent`, `oldest` or `earliest` at the start of a query orders the matches above
 the weak fold by modified date. When a filter leaves nothing, its words are searched instead and the answer
@@ -233,21 +300,25 @@ lists the filter in `parsed.dropped`, which the panel and the CLI show.
 ## History
 
 When a result is opened or revealed from the panel, the engine records the search text, the file and its
-position in the `opens` table (the newest 20,000 are kept). A later search by the same user that is the same
-text, or the start of it while it is typed, adds 3 per earlier open of a file from that search, halving every
-60 days, up to 4. Opens from other searches add nothing: in a replay of 208 opens on real files, a general
-boost for opened files took unrelated searches from 82% right-first to 77%, while the same-search boost took
+position in the `opens` table. The newest 20,000 are kept.
+
+A later search by the same user counts when it is the same text, or the start of it while it is typed. It
+adds 3 per earlier open of a file from that search, halving every 60 days, up to 4.
+
+Opens from other searches add nothing, and a replay of 208 opens on real files shows why. In it, a general
+boost for opened files took unrelated searches from 82% right-first to 77%. The same-search boost took
 repeated searches from 93% to 98% and changed nothing else.
 
 Only searches marked `personal` (the panel and the CLI) are ranked this way. Other devices and the MCP server
-never are, so their results do not show what this user opens. The record stays in the index database, is
-turned off with `trove history off` (`history: false` in settings) and forgotten with `trove history clear`.
-It is also the log of which results were right, which is what the evals lack. The panel shows it under Sources,
-with the same switch and a Clear button.
+never are, so their results do not show what this user opens.
+
+The record stays in the index database. It is turned off with `trove history off` (`history: false` in
+settings) and forgotten with `trove history clear`. It is also the log of which results were right, which is
+what the evals lack. The panel shows it under Sources, with the same switch and a Clear button.
 
 ## Device group
 
-`p2p/node.ts` is the transport (iroh: QUIC connections dialled by public key, one stream per request) and
+`p2p/node.ts` is the transport (iroh: QUIC connections dialled by public key, one stream per request), and
 `p2p/group.ts` decides who is answered. There is no server, so the group is a set of signed records that every
 member keeps in `settings.json` and exchanges on each connection:
 
@@ -257,49 +328,83 @@ member keeps in `settings.json` and exchanges on each connection:
 - an info: a device's own name, address ticket and fixed addresses, newest wins.
 
 Records are only added, never changed, so two copies merge to the same list in any order. A removal names the
-members its signer knew of: adds signed by the removed device count only for those, which stops a removed device
-from letting others in afterwards, and the signer vouches for them, which keeps the group whole when the devices
-that invited others are gone. Any device that was ever a member can remove others; a stolen device can so break
-the group up, but gains no access.
+members its signer knew of, which has two effects:
 
-A recovery code closes that. The device that created the group turns it on once (`trove peer recovery on`): 25
-random characters, shown once and stored nowhere, from which an ed25519 key is made. Its public half goes into the
-group, signed by the founder, with the list of devices already removed. From then on a removal counts only if the
-device signed it for itself (it left), if that key signed it, or if it is for a device on that list; so a member
-removes nobody, and whoever has the code removes anyone, from any device. Each device keeps the first recovery key
-it is given and ignores any other, so a stolen founder cannot swap it. There is no way to change the code.
+- Adds signed by the removed device count only for those members. This stops a removed device from letting
+  others in afterwards.
+- The signer vouches for them. This keeps the group whole when the devices that invited others are gone.
+
+Any device that was ever a member can remove others. A stolen device can so break the group up, but gains no
+access.
+
+### Recovery code
+
+A recovery code stops a stolen device from breaking the group up. The device that created the group turns it
+on once (`trove peer recovery on`). The code is 25 random characters, shown once and stored nowhere, from which
+an ed25519 key is made. Its public half goes into the group, signed by the founder, with the list of devices
+already removed.
+
+From then on a removal counts only in these cases:
+
+- the device signed it for itself (it left)
+- that key signed it
+- it is for a device on that list.
+
+So a member removes nobody, and whoever has the code removes anyone, from any device. Each device keeps the
+first recovery key it is given and ignores any other, so a stolen founder cannot swap it. There is no way to
+change the code.
 
 Two devices that remove each other both end up out. That is deliberate: with no server and no owner's secret,
-nothing tells a stolen device from an honest one, and any rule that kept one of them (the first heard, the older
+nothing tells a stolen device from an honest one. Any rule that kept one of them (the first heard, the older
 member) would in some order of events keep the stolen one.
 
-Joining: the invite carries the inviter, a one-time token and the group's id. With relays on the inviter is
-found by its id and the invite is those three packed into about 75 characters; with relays off it carries the
-inviter's addresses as a ticket and is several times as long. The joiner sends the token
-and its signed info, gets the group back with an add for itself, and checks that the records lead from the
-founder named in the invite to both devices. Members connect to each other in the background and pass changes on.
-A device that calls after it was removed is sent the group, so it turns sharing off.
+### Joining
 
-What a member may ask for: `search`, `text` (the extracted text of one item) and `file`. All three see only the
-sources listed in `p2p.sharedSourceIds`, which starts empty; an item outside them is reported as not existing.
-A search from another device runs with the shared sources as its filter and as its whole vocabulary, so a query
-cannot name the others.
+The invite carries the inviter, a one-time token and the group's id. Its form depends on relays:
 
-`file` is answered with the file itself (`p2p/transfer.ts`): a header with name, size, mtime and starting
-offset, the bytes in 256 KB writes, then a SHA-256 of the whole file. The asker writes to
-`<dataDir>/transfers/<device>-<item>.part` and notes size and mtime beside it. If the connection drops, the next
-request carries what it holds and the sender continues from there, or from 0 if the file has changed. The part is
-moved into place only when its hash matches. The iroh binding passes bytes as arrays of numbers, which caps a
-transfer at about 29 MB/s on one machine; real links between devices have been far slower than that.
+- With relays on, the inviter is found by its id, and the invite is those three packed into about 75
+  characters.
+- With relays off, the invite carries the inviter's addresses as a ticket and is several times as long.
+
+The joiner sends the token and its signed info, and gets the group back with an add for itself. It then checks
+that the records lead from the founder named in the invite to both devices. Members connect to each other in
+the background and pass changes on. A device that calls after it was removed is sent the group, so it turns
+sharing off.
+
+### What a member may ask for
+
+A member may ask for `search`, `text` (the extracted text of one item) and `file`. All three see only the
+sources listed in `p2p.sharedSourceIds`, which starts empty. An item outside them is reported as not existing.
+A search from another device runs with the shared sources as its filter and as its whole vocabulary, so a
+query cannot name the others.
+
+### File transfer
+
+`file` is answered with the file itself (`p2p/transfer.ts`):
+
+1. a header with name, size, mtime and starting offset
+2. the bytes in 256 KB writes
+3. a SHA-256 of the whole file.
+
+The asker writes to `<dataDir>/transfers/<device>-<item>.part` and notes size and mtime beside it. If the
+connection drops, the next request carries what it holds, and the sender continues from there. It starts from
+0 instead if the file has changed. The part is moved into place only when its hash matches.
+
+The iroh binding passes bytes as arrays of numbers, which caps a transfer at about 29 MB/s on one machine. Real
+links between devices have been far slower than that.
 
 ### MCP and other devices
 
-`mcp.allowedDevices` lists the devices the MCP server may reach, each wholly or only in some of its sources;
-absent, it reaches none. `search` passes them to the engine as `devices`, which is also how a search with local
-filters gets to ask other devices at all. The source limit is sent to the device with the search, and checked
-again here against the results and, for `fetch` and `get_file`, against the catalog.
-`fetch` takes the `device` of a result and reads its text; `get_file` copies the file through the same wanted
-list as `trove get`. A device not on the list is answered as if the item did not exist.
+`mcp.allowedDevices` lists the devices the MCP server may reach, each wholly or only in some of its sources.
+When it is absent, the server reaches none. `search` passes them to the engine as `devices`, which is also how
+a search with local filters gets to ask other devices at all.
+
+The source limit is sent to the device with the search. It is checked again here against the results and, for
+`fetch` and `get_file`, against the catalog.
+
+`fetch` takes the `device` of a result and reads its text. `get_file` copies the file through the same wanted
+list as `trove get` (see [Waiting copies](#waiting-copies)). A device not on the list is answered as if the
+item did not exist.
 
 ### Linux, and client mode
 
@@ -320,77 +425,126 @@ On Linux with glibc the engine is the same as on a Mac, with these parts swapped
 watcher beside it in `native/`. The core and CLI tests run on Linux in CI.
 
 llama.cpp publishes no server for musl, so the musl build carries one built from the same tag with the same
-flags (`build-llama-musl.sh`), found in `native/llama-<tag>/` before any download. A build for a platform with
-no extractor or watcher is made with `TROVE_CLIENT` set, and `createEngine` then runs as a client (`client: true`): no embedding model for documents, extractor, volume
-service or power check is started, and `addFolder` is refused. The store, the device group, the catalog copies
-and the transfers work as elsewhere.
+flags (`build-llama-musl.sh`). It is found in `native/llama-<tag>/` before any download.
+
+A build for a platform with no extractor or watcher is made with `TROVE_CLIENT` set. `createEngine` then runs
+as a client (`client: true`). No embedding model for documents, extractor, volume service or power check is
+started, and `addFolder` is refused. The store, the device group, the catalog copies and the transfers work as
+elsewhere.
 
 ### Catalog and waiting copies
 
-Each device keeps a copy of what the others share, by name: `remote_items` holds id, source, path, name, kind,
-size, mtime and when its text was last indexed, and `remote_fts` indexes names and folders. A search asks the
-connected devices as before; a member that does not answer is searched in this copy. A file with every query
-word in its name or folders scores as a full name match; with fewer the score falls with the square of the
-share, and under half is no match. Such hits have `online: false` unless the device is connected.
+Each device keeps a copy of what the others share, by name. `remote_items` holds id, source, path, name, kind,
+size, mtime and when its text was last indexed. `remote_fts` indexes names and folders.
 
-The copy is kept current without the sender tracking changes (`p2p/catalog.ts`). Items fall into buckets of 512
-by id. The asker requests one hash per bucket (`catalog`), hashes its own rows the same way, and fetches only the
-buckets that differ (`catalogPage`). This runs when a device connects, every ten minutes while it stays
-connected, and when it says that what it shares has changed: every 30 seconds a device compares a cheap stamp
-of its shared items (count, newest id, sums of size and dates) and tells the others when it moved.
+A search asks the connected devices as before, and a member that does not answer is searched in this copy. A
+file with every query word in its name or folders scores as a full name match. With fewer, the score falls
+with the square of the share, and under half is no match. Such hits have `online: false` unless the device is
+connected.
 
-A device with `p2p.keepText` also fetches the text of each catalog item whose index time is newer than the text
-it holds (`remote_text`, an FTS5 table keyed by the catalog row). It searches that text for members that do not
-answer, and, when another member searches, adds those hits to its own answer marked `onBehalf` of the device they
-belong to. The asker accepts them only for a member that did not answer itself. A request for the text of a
-device that is away is passed to the others with `of`, and a device that keeps it answers. These hits are found
-by keyword, with all words in the text.
+#### Keeping the catalog current
 
-The same device fetches the vectors of those items (`vectors`, 400 passages a reply: the int8 vector and the
-first 240 characters of each passage) into `remote_vec`, and only from a device on its own model id, since
-vectors of two models cannot be compared; `vec_at` on the catalog row says which index time they are from, and
-a change of model here drops them all. `p2p/vectors.ts` holds them in memory as one block and scans it whole
-for each query, with no native code. A passage counts under the rules of the local search: the similarity floor
-and the z-score against all kept passages. A device built as a client runs the model for queries only (no
-document server), and starts it when keeping text is turned on.
+The copy is kept current without the sender tracking changes (`p2p/catalog.ts`):
 
-A file of a device that did not answer is scored once, from all that is known of it here (`p2p/away-hits.ts`), by the formula of the local search: the z-score of its best kept passage, the word term (every
-word in its kept text, or else the share of them in its name and folders), the name term and the title term. So
-it sorts among the local results as the same file on this device would, short of the weighting of words by
+1. Items fall into buckets of 512 by id.
+2. The asker requests one hash per bucket (`catalog`) and hashes its own rows the same way.
+3. It fetches only the buckets that differ (`catalogPage`).
+
+This runs when a device connects, every ten minutes while it stays connected, and when it says that what it
+shares has changed. It says so this way: every 30 seconds a device compares a cheap stamp of its shared items
+(count, newest id, sums of size and dates). It tells the others when the stamp moved.
+
+#### Kept text
+
+A device with `p2p.keepText` also fetches the text of each catalog item whose index time is newer than the
+text it holds. It stores it in `remote_text`, an FTS5 table keyed by the catalog row. It searches that text for
+members that do not answer. When another member searches, it adds those hits to its own answer, marked
+`onBehalf` of the device they belong to.
+
+The asker accepts them only for a member that did not answer itself. A request for the text of a device that
+is away is passed to the others with `of`, and a device that keeps it answers. These hits are found by
+keyword, with all words in the text.
+
+#### Kept vectors
+
+A device with `p2p.keepText` also fetches the vectors of the catalog items (`vectors`) into `remote_vec`. A
+reply holds 400 passages: the int8 vector and the first 240 characters of each passage. It fetches them only
+from a device on its own model id, since vectors of two models cannot be compared. `vec_at` on the catalog row
+says which index time they are from, and a change of model here drops them all.
+
+`p2p/vectors.ts` holds them in memory as one block and scans it whole for each query, with no native code. A
+passage counts under the rules of the local search: the similarity floor and the z-score against all kept
+passages. A device built as a client runs the model for queries only (no document server), and starts it when
+keeping text is turned on.
+
+#### Scoring files of devices that are away
+
+A file of a device that did not answer is scored once, from all that is known of it here
+(`p2p/away-hits.ts`). The score uses the formula of the local search:
+
+- the z-score of its best kept passage
+- the word term: every word in its kept text, or else the share of them in its name and folders
+- the name term
+- the title term.
+
+So it sorts among the local results as the same file on this device would, short of the weighting of words by
 rarity. A device that answers for one that is away sends those scores with its own.
 
+#### Thumbnails
+
 A picture or a video that can go away keeps a small picture, a JPEG of 256 pixels a side (a video's first
-frame). For a file on an external or removable volume it is in `thumbs`, made by the engine a little after
-the status last changed (`Store.thumbsDue`: mounted such volumes, no row for the file as it is now); a row
-with no data says none could be made. For a file of another device it is asked of that device (`thumbnail`)
-when the result is first shown and kept in `remote_thumbs`, with the time of the file it was made of, and
-asked for again once the catalog has a newer one. An answer with no picture is kept too, so a device that could
-not try (no decoder yet, or the file not there) answers with an error, and is asked again. The panel is given either as a file in `thumbs/`.
+frame).
+
+- For a file on an external or removable volume, it is in `thumbs`. The engine makes it a little after the
+  status last changed (`Store.thumbsDue`: mounted such volumes, no row for the file as it is now). A row with
+  no data says none could be made.
+- For a file of another device, it is asked of that device (`thumbnail`) when the result is first shown. It
+  is kept in `remote_thumbs` with the time of the file it was made of, and asked for again once the catalog
+  has a newer one. An answer with no picture is kept too. So a device that could not try (no decoder yet, or
+  the file not there) answers with an error, and is asked again.
+
+The panel is given either as a file in `thumbs/`.
+
+#### Waiting copies
 
 A file asked for is first written to the `wanted` table. If the device cannot be reached or the transfer is cut
 short, the row stays and the copy is tried again each time that device connects. A refusal (not shared, gone,
-damaged in transit) or a cancel removes it. A copy that was waiting ends with a macOS notification. Progress of
-running copies is in `p2pStatus().transfers`. Parts nobody is waiting for are deleted after a week.
+damaged in transit) or a cancel removes it.
+
+A copy that was waiting ends with a macOS notification. Progress of running copies is in
+`p2pStatus().transfers`. Parts nobody is waiting for are deleted after a week.
 
 ## Desktop window workarounds (GPUIX 0.11.0)
 
 GPUIX has no API to hide, position or float a window and always shows a Dock icon. The app keeps one
 window for its whole life and drives the `NSWindow` through `bun:ffi` and the Objective-C runtime
-(`apps/desktop/src/macos-window.ts`): accessory activation policy (no Dock icon), hidden traffic
-lights, status-window level, `orderOut:` to hide and `makeKeyAndOrderFront:` to show. Focus loss is
-detected through the helper's `NSWorkspace` activation events, because GPUIX has no blur event.
+(`apps/desktop/src/macos-window.ts`):
+
+- accessory activation policy (no Dock icon)
+- hidden traffic lights
+- status-window level
+- `orderOut:` to hide and `makeKeyAndOrderFront:` to show.
+
+Focus loss is detected through the helper's `NSWorkspace` activation events, because GPUIX has no blur event.
 GPUIX's text input swallows Backspace, so an invisible U+200B in an empty field marks "Backspace on
 empty", which removes the last chip. The compiled UI embeds the GPUIX addon as a file asset and sets
 `NAPI_RS_NATIVE_LIBRARY_PATH` before loading the app.
 
 ## Measurements
 
-Manual run on 2026-11-25, Apple M1 Pro, macOS, Bun 1.4.4, real daemon (`bun packages/cli/src/main.ts
-daemon`), real model, fresh temporary data directory. Corpus: 357 files (25 MB) outside an ignored
-`node_modules` of 3,000 tiny files: eight public-domain novels split into about 14 KB parts as txt, md
-and html, some converted to docx and rtf with `textutil` and to PDF with the fixture generator, three
-rasterised "scanned" PDFs, office fixtures (xlsx, pptx, docx, epub, an arXiv PDF, a Hindi PDF and a
-Hindi scan), dated notes, Hinglish notes, 24 images and 3 zips.
+These numbers come from a manual run on 2026-11-25:
+
+- Apple M1 Pro, macOS, Bun 1.4.4
+- real daemon (`bun packages/cli/src/main.ts daemon`), real model, fresh temporary data directory
+- corpus: 357 files (25 MB) outside an ignored `node_modules` of 3,000 tiny files.
+
+The corpus held:
+
+- eight public-domain novels split into about 14 KB parts as txt, md and html. Some were converted to docx
+  and rtf with `textutil` and to PDF with the fixture generator.
+- three rasterised "scanned" PDFs
+- office fixtures (xlsx, pptx, docx, epub, an arXiv PDF, a Hindi PDF and a Hindi scan)
+- dated notes, Hinglish notes, 24 images and 3 zips.
 
 | Measure | Value |
 |---|---|
@@ -410,7 +564,7 @@ Hindi scan), dated notes, Hinglish notes, 24 images and 3 zips.
 
 Known ranking weak spots seen in that run (not tuned yet):
 
-- Paraphrased questions find the right book, but neighbouring books that share common words can
+- Paraphrased questions find the right book. But neighbouring books that share common words can
   take second and third place (Frankenstein query: two War of the Worlds parts in the top three).
 - Cross-language paraphrase (an English question for a Hinglish note) did not surface the note;
   Hinglish keywords (`bijli ka bill`) do.
