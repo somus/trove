@@ -135,7 +135,7 @@ describe('the text kept from a picture', () => {
       const kept = join(dir, 'caches', 'ocr-helper', 'com.apple.e5rt.e5bundlecache')
       mkdirSync(join(kept, 'stale'), { recursive: true })
       const out = JSON.stringify({ jpeg: '', lines: [{ text: 'read at last', confidence: 1 }], width: 640, height: 480 })
-      writeFileSync(helper, `#!/bin/sh\nif [ "$1" = --warm ]; then [ -e "${kept}" ] && { echo "no text could be read: error 13" >&2; exit 1; }; exit 0; fi\ncat <<'EOF'\n${out}\nEOF\n`)
+      writeFileSync(helper, `#!/bin/sh\nif [ "$1" = --warm ]; then [ -e "${kept}" ] && { echo "no text could be read: error 13" >&2; exit 3; }; exit 0; fi\ncat <<'EOF'\n${out}\nEOF\n`)
       chmodSync(helper, 0o755)
       const logged: string[] = []
       const reading = new TextReading(5000, join(dir, 'caches'))

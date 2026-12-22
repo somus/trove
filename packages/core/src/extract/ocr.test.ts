@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Unreadable } from './extractor.ts'
@@ -40,3 +40,43 @@ test.skipIf(process.platform === 'win32')('the first page, the first after one r
     rmSync(dir, { recursive: true, force: true })
   }
 }, 15_000)
+
+test.skipIf(process.platform === 'win32')('the models the system kept are removed once, and only when it is the system that could not read text', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trove-ocr-'))
+  try {
+    // A stand-in that counts its runs and exits with what `code` holds.
+    const helper = join(dir, 'ocr-helper')
+    writeFileSync(helper, `#!/bin/sh\necho run >> "${dir}/runs"\necho 'Error Domain=com.apple.Vision Code=13' >&2\nexit $(cat "${dir}/code")\n`)
+    chmodSync(helper, 0o755)
+    const kept = join(dir, 'caches', 'ocr-helper', 'com.apple.e5rt.e5bundlecache')
+    const keep = () => mkdirSync(kept, { recursive: true })
+    const runs = () => readFileSync(join(dir, 'runs'), 'utf8').trim().split('\n').length
+    const said: string[] = []
+    const reading = new TextReading(undefined, join(dir, 'caches'))
+    const warm = () => reading.ready(helper, undefined, (line) => said.push(line))
+
+    // A helper that fails for a reason of its own, such as one built before --warm, costs the models nothing.
+    keep()
+    writeFileSync(join(dir, 'code'), '2')
+    await warm()
+    expect(existsSync(kept)).toBe(true)
+    expect(runs()).toBe(1)
+
+    // The system could not read text: what it kept goes, and it is asked once more.
+    reading.timedOut('slow')
+    writeFileSync(join(dir, 'code'), '3')
+    await warm()
+    expect(existsSync(kept)).toBe(false)
+    expect(runs()).toBe(3)
+    expect(said).toContain('what the system had kept of those models is removed, and they are made ready once more')
+
+    // That did not help, so what it has made since is left alone.
+    keep()
+    reading.timedOut('slow')
+    await warm()
+    expect(existsSync(kept)).toBe(true)
+    expect(runs()).toBe(4)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
