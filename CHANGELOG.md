@@ -3,6 +3,16 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- Install in Settings or the search panel works while an update waits to install by itself. The waiting
+  update held on to the install and Install said "another update is being installed"; it now lets go while
+  it waits, and stops when it finds the release installed. A failed install in Settings now says "Couldn't
+  install the update", where it said "Couldn't save the change".
+- An update that installs by itself goes ahead as soon as Settings and the search panel are closed. Closing
+  Settings said nothing to Trove, which waited two and a half minutes to be sure the window was gone, and the
+  panel hiding while Settings stayed open was taken for both being gone.
+
 ## 0.4.1
 
 - An update is installed only from a release signed with Trove's key. Each release now carries
