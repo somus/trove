@@ -1,10 +1,11 @@
 # Trove desktop
 
 The search panel: a floating window summoned by a global hotkey (Option+Space by default), built
-with GPUIX 0.11.0 (React on Zed's GPUI, no web view). The window is created once at launch and
-shown or hidden through Objective-C runtime calls (`src/macos-window.ts`); a small Swift helper
-(`native/hotkey-helper`) owns the hotkey, the menu bar item, the folder picker and workspace
-events. GPUIX workarounds are listed in
+with GPUIX 0.11.0 (React on Zed's GPUI, no web view).
+
+The window is created once at launch and shown or hidden through Objective-C runtime calls
+(`src/macos-window.ts`). A small Swift helper (`native/hotkey-helper`) owns the hotkey, the menu
+bar item, the folder picker and workspace events. GPUIX workarounds are listed in
 `docs/ARCHITECTURE.md`.
 
 ## Commands
@@ -23,10 +24,14 @@ Run from `apps/desktop` (after `bun install` at the repo root):
 | `bun run live-check` | Drives the real app (helper and window) with GPUIX automation |
 | `bun run package` | Builds `dist/Trove.app` |
 
-Environment: `TROVE_FAKE=1` (fake engine) or `TROVE_FAKE=empty` (fake, first run),
-`TROVE_THEME=dark|light`, `TROVE_BENCH=20` (summon latency and memory,
-then exit), `TROVE_HOTKEY_HELPER` (helper path override). `kill -USR1 <pid>` toggles the panel
-through the same path as the hotkey.
+Environment:
+
+- `TROVE_FAKE=1` (fake engine) or `TROVE_FAKE=empty` (fake, first run)
+- `TROVE_THEME=dark|light`
+- `TROVE_BENCH=20` (summon latency and memory, then exit)
+- `TROVE_HOTKEY_HELPER` (helper path override)
+
+`kill -USR1 <pid>` toggles the panel through the same path as the hotkey.
 
 ## Source map
 
@@ -63,21 +68,32 @@ through the same path as the hotkey.
 | Escape | Clear the query, then hide |
 | Cmd+, | Settings, in a window of their own (also from the menu bar); there Cmd+1 to Cmd+6 or the arrows switch the panes, typing finds a setting by its name, and Tab goes through the controls of a pane |
 
-Layout: the results are a list on the left, and the selected one is shown at length on the right:
-what it is, where it is, and the passage that found it with more of the file after it
-(`getItemText`, asked for 120 ms after the selection settles). With nothing typed the list is the
-files opened most recently (`recentOpens`), or searches to try while there are none. The look is
-set in `src/theme.ts`: the colours of both appearances, five text sizes and four radii. On macOS
-the surface is slightly see-through over the blurred window.
+## Layout
 
-Query model: filters the parser recognises become chips once followed by a space and leave the
-text field; the engine receives `chip raws + text`. Clicking a chip (or Backspace in an empty
-field) turns it back into literal text with `removeChip` from `@trove/core/query`, which wraps the
-raw text in quotes (an exact phrase, never parsed as a filter). A kind of file is shown by its tab
-instead of a chip, and a tab puts the same filter in the query. If the committed raws stop parsing
-as the same filters once more text follows (`code` then `of conduct`), the chips return to the text.
-`src/ui/real-parser.test.ts` checks this against the real parser. Because GPUIX's `<input>` swallows
-Backspace, an empty field with chips holds an invisible U+200B; deleting it is the signal.
+The results are a list on the left, and the selected one is shown at length on the right. The right
+side shows what the result is, where it is, and the passage that found it with more of the file
+after it. That text is `getItemText`, asked for 120 ms after the selection settles.
+
+With nothing typed the list is the files opened most recently (`recentOpens`), or searches to try
+while there are none.
+
+The look is set in `src/theme.ts`: the colours of both appearances, five text sizes and four radii.
+On macOS the surface is slightly see-through over the blurred window.
+
+## Query model
+
+Filters the parser recognises become chips once followed by a space and leave the text field. The
+engine receives `chip raws + text`. A kind of file is shown by its tab instead of a chip, and a tab
+puts the same filter in the query.
+
+Clicking a chip (or Backspace in an empty field) turns it back into literal text with `removeChip`
+from `@trove/core/query`. `removeChip` wraps the raw text in quotes: an exact phrase, never parsed
+as a filter. Because GPUIX's `<input>` swallows Backspace, an empty field with chips holds an
+invisible U+200B; deleting it is the signal.
+
+If the committed raws stop parsing as the same filters once more text follows (`code` then
+`of conduct`), the chips return to the text. `src/ui/real-parser.test.ts` checks this against the
+real parser.
 
 ## Bundle layout
 
@@ -103,5 +119,7 @@ dist/Trove.app/Contents/
 
 The two binaries cannot both be called `trove`: the default APFS volume is case-insensitive, so the
 UI is `trove-app`. The model and llama-server are not bundled; the daemon downloads them into the
-data directory on first run. Signing: sign inside out (`native/*`, then the binaries, then the
-bundle). What notarisation needs is in `docs/development.md`.
+data directory on first run.
+
+Signing: sign inside out (`native/*`, then the binaries, then the bundle). What notarisation needs
+is in `docs/development.md`.
