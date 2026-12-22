@@ -28,7 +28,8 @@ trove reads private files and can share them between devices, so these are the r
 - Another local user reading the index, the socket or the device key.
 - File contents, names or queries leaving the device by any path not listed in
   [docs/privacy.md](docs/privacy.md).
-- A download that is not checked against its pinned checksum.
+- A download that is not checked against its pinned checksum, or an update installed from a release that
+  the pinned key did not sign.
 
 ## Known limits
 
@@ -36,7 +37,8 @@ These are known, and listed in [docs/privacy.md](docs/privacy.md#what-is-and-is-
 what covers them. A report that only restates one is not a vulnerability; a way around what does cover
 them is.
 
-- Releases are checked against checksums from the same GitHub release, and the builds are not signed.
+- The key that signs a release's checksums is a secret of the GitHub repository, and the builds
+  themselves are not signed. The first install is not checked against the key.
 - The index, and the text kept for other devices, are not encrypted by trove: the disk's encryption is
   what protects them.
 - A device allowed into the group is trusted for everything in the folders shared with the group.

@@ -134,12 +134,28 @@ contributions do not need it.
 
 1. Set the version in `packages/core/src/version.ts` (`VERSION`) and the three `package.json` files, and add a
    section for it to `CHANGELOG.md`.
-2. Merge. The Release workflow sees the new version on `master`, tags the commit `v<version>`, builds and
-   tests the archives, and publishes a GitHub release with them, their SHA-256 sums and the changelog section
-   as notes. A `v<version>` tag pushed by hand releases the same way.
+2. Merge. The Release workflow sees the new version on `master`, tags the commit `v<version>`, and builds and
+   tests the archives. A `v<version>` tag pushed by hand releases the same way.
+3. Approve the `publish` job when GitHub asks (Actions, the run, "Review deployments"). It adds the SHA-256
+   sums and their signature and publishes the GitHub release, with the changelog section as notes.
 
 If a build fails after the tag is made, run the failed jobs again. A fix that needs a new commit needs the tag
 and the draft release deleted first, or a new version.
+
+### The key releases are signed with
+
+An update installs a release only if `SHA256SUMS.sig` is the signature, by the key pinned in
+`packages/core/src/release-key.ts`, of the release's version and its `SHA256SUMS` (`signedBytes` in
+`update.ts`). The private half is the secret `RELEASE_SIGNING_KEY` of the repository's `release` environment
+(PEM, PKCS #8, Ed25519). That environment needs the maintainer's approval and is open to `master` and `v*`
+tags only, so no other branch or pull request can read the key. `sign-release.ts` signs, and fails the
+release if the key is not the pinned one's other half.
+
+Keep a copy of the private key somewhere safe outside GitHub: a secret cannot be read back. If it is lost, no
+Trove in use installs another update by itself, since a new key is not the one they pin; they would have to be
+installed again by hand. To change the key, `bun packages/cli/scripts/sign-release.ts --new <file>` makes a pair
+and prints the public half for `release-key.ts`; releases must be signed with the old key until every Trove
+in use has a build that pins the new one.
 
 ### Signing the Mac app
 

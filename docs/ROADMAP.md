@@ -36,8 +36,7 @@ The app and the `trove` command learn of a new release and install it, in place 
 archive again. The daily check, installing what it finds by itself, `trove update` and the app's Install
 button are there (see [usage.md](usage.md#updates)); what is left:
 
-- A download is verified against the release's signature once builds are signed. Until then it is
-  verified against the release's checksums, which come from the same place as the archive.
+- A Mac update is also checked for the Developer ID of the app it replaces, once builds carry one.
 - An install from a package manager (Homebrew, `apt`) is left to that manager: trove says a version is
   there and how to get it.
 
@@ -53,10 +52,12 @@ button are there (see [usage.md](usage.md#updates)); what is left:
 - The parser process has no sandbox on Windows, nor on Linux where bubblewrap is missing or may not make
   namespaces. On macOS the system's readers of pictures, PDF pages, sound and video run in a
   profile that allows what it does not name, as Apple's frameworks need services whose names change.
-- Releases are not signed: the checksums an update is checked against come from the same release. The
-  plan is to sign them with a key kept outside GitHub and pinned in the binary, and to publish build
-  provenance. macOS builds get a Developer ID signature and notarization, which also lets the device key
-  move into the Keychain.
+- A release's checksums are signed with a key pinned in the binary, and an update installs nothing that
+  signature does not cover. The key is a secret of the repository, read only by a release the maintainer
+  approves: whoever takes over the maintainer's GitHub account could still sign. A key held outside
+  GitHub, and published build provenance, would close that. The first install is not checked against the
+  key, only an update. macOS builds get a Developer ID signature and notarization, which also lets the
+  device key move into the Keychain.
 - The iroh binding predates fixes for several availability faults (see [SECURITY.md](../SECURITY.md)); it
   is replaced when a fixed one is published, and relays older than protocol version 3 are then refused.
 - Every device of a group may search and copy alike. A device that may search and not copy, or that

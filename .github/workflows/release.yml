@@ -244,18 +244,30 @@ jobs:
   publish:
     if: needs.draft.outputs.tag != ''
     needs: [draft, macos, linux, windows]
+    # The key releases are signed with is a secret of this environment, which waits for the maintainer to approve
+    # the run and is open to the default branch and to v* tags alone.
+    environment: release
     runs-on: ubuntu-latest
     steps:
-      - name: Add the SHA-256 sums and publish
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Add the SHA-256 sums and their signature, and publish
         env:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.draft.outputs.tag }}
+          TROVE_RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
-          mkdir files && cd files
+          mkdir "$RUNNER_TEMP/files" && cd "$RUNNER_TEMP/files"
           gh release download "$TAG"
           # The six archives, and the disk image of a Mac build that was notarised.
           ls | grep -vc '\.dmg$' | grep -qx 6
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
-          gh release upload "$TAG" SHA256SUMS
+          # An update installs nothing these sums do not name, and takes them only under this signature. It fails
+          # here if the key is not the one the code pins.
+          bun "$GITHUB_WORKSPACE/packages/cli/scripts/sign-release.ts" SHA256SUMS "${TAG#v}"
+          gh release upload "$TAG" SHA256SUMS SHA256SUMS.sig
           gh release edit "$TAG" --draft=false --latest

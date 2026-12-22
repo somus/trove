@@ -1,13 +1,21 @@
 // Learning of a new release and fetching it. The check asks GitHub for the latest release and sends nothing about
 // this machine or its files. The archive is the one a person would download, verified against the release's
-// SHA256SUMS before anything is unpacked.
+// SHA256SUMS before anything is unpacked, and those against the signature made with the key this build pins.
+import { createPublicKey, verify } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type DownloadProgress, downloadVerified, ffmpegIsStatic } from './embed/model.ts'
+import { RELEASE_KEY } from './release-key.ts'
 
 const REPO = 'somus/trove'
 /** TROVE_RELEASE_URL names another place that answers as GitHub does, which the update test stands in for a release with. */
 export const LATEST_RELEASE_URL = process.env.TROVE_RELEASE_URL || `https://api.github.com/repos/${REPO}/releases/latest`
+/**
+ * The key a release must be signed with. The stand-in of the update test signs with a key of its own, which
+ * TROVE_RELEASE_KEY names, and only together with its address: the key of GitHub's releases is the pinned one. Either
+ * variable is the word of whoever starts Trove, who can as well start another program in its place.
+ */
+const TRUSTED_KEY = (process.env.TROVE_RELEASE_URL && process.env.TROVE_RELEASE_KEY) || RELEASE_KEY
 
 export interface Release {
   /** Without the tag's `v`. */
@@ -85,22 +93,46 @@ export function sumOf(sums: string, name: string): string | null {
 }
 
 /**
+ * What is signed for a release: its version, then its SHA256SUMS. With the version in it, the sums of an older
+ * release offered under a newer number are not taken for that release's.
+ */
+export const signedBytes = (version: string, sums: string): Buffer => Buffer.from(`trove ${version}\n${sums}`)
+
+/** Whether `signature` (base64, Ed25519) over a release's version and SHA256SUMS was made with the other half of `key`. */
+export function signedBy(key: string, version: string, sums: string, signature: string): boolean {
+  try {
+    return verify(null, signedBytes(version, sums), createPublicKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'spki' }), Buffer.from(signature.trim(), 'base64'))
+  } catch {
+    return false
+  }
+}
+
+/**
  * Downloads this machine's archive of `release` into `dir` and returns its path. It is there only once its size
- * and SHA-256 match what the release says; an interrupted download is carried on.
+ * and SHA-256 match what the release says, and the release says so under the signature of `key`; an interrupted
+ * download is carried on.
  */
 export async function downloadRelease(
   release: Release,
   dir: string,
-  opts: { asset?: string | null; onProgress?: (p: DownloadProgress) => void; signal?: AbortSignal } = {},
+  opts: { asset?: string | null; key?: string; onProgress?: (p: DownloadProgress) => void; signal?: AbortSignal } = {},
 ): Promise<string> {
   const name = opts.asset === undefined ? assetName() : opts.asset
   if (!name) throw new Error(`there is no build of trove for ${process.platform} on ${process.arch}`)
   const asset = release.assets.find((a) => a.name === name)
   const sums = release.assets.find((a) => a.name === 'SHA256SUMS')
+  const signature = release.assets.find((a) => a.name === 'SHA256SUMS.sig')
   if (!asset || !sums) throw new Error(`release ${release.version} has no ${asset ? 'SHA256SUMS' : name}`)
-  const res = await fetch(sums.url, { signal: opts.signal })
-  if (!res.ok) throw new Error(`download ${sums.url} failed: HTTP ${res.status}`)
-  const sha256 = sumOf(await res.text(), name)
+  if (!signature) throw new Error(`release ${release.version} is not signed, so it is not installed`)
+  const text = async (url: string) => {
+    const res = await fetch(url, { signal: opts.signal })
+    if (!res.ok) throw new Error(`download ${url} failed: HTTP ${res.status}`)
+    return res.text()
+  }
+  const listed = await text(sums.url)
+  // Before a byte of the archive is fetched: sums that are not ours say nothing about it.
+  if (!signedBy(opts.key ?? TRUSTED_KEY, release.version, listed, await text(signature.url))) throw new Error(`release ${release.version} is not signed with Trove's key, so it is not installed`)
+  const sha256 = sumOf(listed, name)
   if (!sha256) throw new Error(`release ${release.version} gives no checksum for ${name}`)
   mkdirSync(dir, { recursive: true })
   const dest = join(dir, name)
