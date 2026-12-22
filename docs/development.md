@@ -189,6 +189,10 @@ it (`apps/desktop/scripts/notarize.sh`), and adds a disk image, `Trove-macos-arm
 zip stays: it is what an update downloads. Without `MACOS_CERTIFICATE` the app is signed ad hoc and there is
 no disk image.
 
+The notary is waited on for an hour for the app and again for the image (`TROVE_NOTARY_WAIT`). A new team's
+first submissions can take hours: the step then fails and names the submission, which goes on at Apple. Run the
+release again once `xcrun notarytool info <id>` says it is accepted.
+
 | Secret | Holds |
 |---|---|
 | `MACOS_CERTIFICATE` | the Developer ID Application certificate with its private key, exported from Keychain Access as a `.p12` file, in base64 (`base64 -i certificate.p12`) |

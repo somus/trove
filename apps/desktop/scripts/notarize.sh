@@ -6,6 +6,7 @@
 #   APPLE_API_KEY_PATH    an App Store Connect API key, as the .p8 file Apple gave
 #   APPLE_API_KEY_ID      its key ID
 #   APPLE_API_ISSUER      the issuer ID of the team
+#   TROVE_NOTARY_WAIT     how long to wait for the notary's answer to each of the two; default 60m
 set -euo pipefail
 desktop="$(cd "$(dirname "$0")/.." && pwd)"
 app="$desktop/dist/Trove.app"
@@ -14,17 +15,32 @@ dmg="$desktop/dist/Trove-macos-arm64.dmg"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# Waits for the notary's answer. One that is not "Accepted" prints what the notary found and stops.
+# Waits for the notary's answer, for as long as TROVE_NOTARY_WAIT (an hour). A team's first submissions can stay
+# with Apple for hours; the job would hold a runner until it was ended, and say nothing of which submission it was.
+# One that is not "Accepted" prints what the notary found and stops.
+notary=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER")
+limit="${TROVE_NOTARY_WAIT:-60m}"
 notarize() {
-  local id
-  xcrun notarytool submit "$1" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --output-format json > "$work/answer.json" || true
-  cat "$work/answer.json"
+  local id status
+  xcrun notarytool submit "$1" "${notary[@]}" --output-format json > "$work/answer.json"
   id="$(plutil -extract id raw -o - "$work/answer.json")"
-  if [ "$(plutil -extract status raw -o - "$work/answer.json")" != Accepted ]; then
-    xcrun notarytool log "$id" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" >&2 || true
-    echo "the notary did not accept $(basename "$1")" >&2
-    exit 1
-  fi
+  echo "$(basename "$1") is submission $id"
+  xcrun notarytool wait "$id" "${notary[@]}" --timeout "$limit" > /dev/null || true
+  xcrun notarytool info "$id" "${notary[@]}" --output-format json > "$work/answer.json"
+  cat "$work/answer.json"
+  status="$(plutil -extract status raw -o - "$work/answer.json")"
+  case "$status" in
+    Accepted) ;;
+    Invalid | Rejected)
+      xcrun notarytool log "$id" "${notary[@]}" >&2 || true
+      echo "the notary did not accept $(basename "$1")" >&2
+      exit 1
+      ;;
+    *)
+      echo "the notary has not answered for $(basename "$1") in $limit. Submission $id goes on at Apple: see it with 'xcrun notarytool info $id', and run the release again once it is accepted" >&2
+      exit 1
+      ;;
+  esac
 }
 
 # The notary takes an archive, not a folder. A ticket is attached to the app itself: a zip can carry none.
