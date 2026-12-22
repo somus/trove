@@ -199,6 +199,20 @@ describe('serveEngine and connectEngine', () => {
     await until(() => engine.listenerCount() === 0)
   })
 
+  test('a window is told apart by its connection, and is off the screen once that connection closes', async () => {
+    const { engine } = await serve()
+    const shown = () => engine.calls.filter(([m]) => m === 'updates').map(([, input]) => input)
+    const settings = await connectEngine(socketFile)
+    await settings.updates({ panel: true })
+    await settings.updates({ check: true })
+    const panel = await client()
+    await panel.updates({ panel: true })
+    expect(shown()).toEqual([{ panel: true, window: 'connection 1' }, { check: true }, { panel: true, window: 'connection 2' }])
+    settings.close()
+    await until(() => shown().length === 4)
+    expect(shown()[3]).toEqual({ panel: false, window: 'connection 1' })
+  })
+
   test('malformed messages get errors and never kill the connection', async () => {
     await serve()
     const r = await raw()

@@ -68,9 +68,15 @@ export async function serveEngine(made: Engine | Promise<Engine>, socketFile: st
   await claimSocket(socketFile)
 
   const connections = new Set<Socket>()
+  let connected = 0
   const server = createServer((sock) => {
     connections.add(sock)
     let unsubscribe: (() => void) | null = null
+    // A window says on its connection whether it is on screen, and a window that closes ends that connection
+    // without a word: the toolkit exits the process as the window goes. So what it said is kept by connection, and
+    // taken back when the connection closes.
+    const window = `connection ${++connected}`
+    let saidShown = false
 
     const send = (msg: unknown) => {
       if (sock.destroyed) return
@@ -112,9 +118,14 @@ export async function serveEngine(made: Engine | Promise<Engine>, socketFile: st
       if (takesInput ? !isObject(params) : params !== undefined && !isObject(params)) {
         return fail(id, ErrorCode.invalidParams, `${method}: params must be an object`)
       }
+      let input = takesInput ? params : undefined
+      if (method === 'updates' && isObject(params) && typeof params.panel === 'boolean') {
+        input = { ...params, window }
+        saidShown = params.panel
+      }
       try {
         const fn = engine[method] as (input?: unknown) => Promise<unknown>
-        const result = await fn.call(engine, takesInput ? params : undefined)
+        const result = await fn.call(engine, input)
         reply(id, result)
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
@@ -134,6 +145,7 @@ export async function serveEngine(made: Engine | Promise<Engine>, socketFile: st
       unsubscribe?.()
       unsubscribe = null
       connections.delete(sock)
+      if (saidShown && got) void got.updates({ panel: false, window }).catch(() => {})
     })
   })
 

@@ -126,6 +126,7 @@ and videos. `packages/core/bench/search-bench.ts` and the Bench workflow measure
 | `windows.yml` | by hand | the engine and CLI tests on Windows, then the archive built, installed and searched |
 | `release.yml` | a new version on `master`, a `v*` tag, or by hand | builds and tests every archive and the Mac app, and publishes the GitHub release |
 | `bench.yml` | by hand | indexing speed for pictures, recordings and videos on runners without a graphics chip |
+| `rerun.yml` | when `ci.yml`, `update.yml` or `release.yml` ends without success | starts the jobs again that GitHub found no runner for, up to three times; a run with a job that ran and failed is left alone |
 
 The maintainer's pull requests also carry evidence from Boat sandboxes (`.boat/`), a private tool; outside
 contributions do not need it.

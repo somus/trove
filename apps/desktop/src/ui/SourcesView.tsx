@@ -155,7 +155,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     onNotice({ text: msg('general.update.downloading'), tone: 'info', working: true })
     actions.update().catch((e) => {
       setInstalling(false)
-      fail(e)
+      onNotice({ text: msg('panel.failed.install', { error: e instanceof Error ? e.message : String(e) }), tone: 'error' })
     })
   }
 

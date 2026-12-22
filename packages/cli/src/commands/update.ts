@@ -216,6 +216,12 @@ async function installWindows(dest: string, archive: string, work: string, backg
   return log
 }
 
+export class UpdateRunning extends Error {
+  constructor(pid: number) {
+    super(`another update is being installed (pid ${pid})`)
+  }
+}
+
 /**
  * Holds the data directory's updates for this process, and returns what lets go of them. Two updates at once (one
  * asked for while the daemon installs the same release by itself) unpack into the same folder, and each clears away
@@ -230,7 +236,7 @@ export function lockUpdate(dataDir: string): () => void {
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || tries) throw err
       const pid = Number(readFileSync(lock, 'utf8'))
-      if (pid > 0 && pid !== process.pid && alive(pid)) throw new Error(`another update is being installed (pid ${pid})`)
+      if (pid > 0 && pid !== process.pid && alive(pid)) throw new UpdateRunning(pid)
       rmSync(lock, { force: true })
     }
   }
@@ -253,38 +259,51 @@ async function install(background = false): Promise<void> {
   const where = installed()
   if (!where) throw new Error(`trove ${release.version} is out, but this trove is not where its installer puts it, so it is not replaced. Download it from ${release.url}`)
 
-  mkdirSync(trovePaths().dataDir, { recursive: true })
-  const unlock = lockUpdate(trovePaths().dataDir)
+  const dataDir = trovePaths().dataDir
+  mkdirSync(dataDir, { recursive: true })
+  let unlock = lockUpdate(dataDir)
   try {
-    await installRelease(release, where, background)
+    const root = join(dataDir, 'update')
+    const work = join(root, release.version)
+    // What an earlier update left behind.
+    if (existsSync(root)) for (const name of readdirSync(root)) if (name !== release.version) rmSync(join(root, name), { recursive: true, force: true })
+    mkdirSync(work, { recursive: true })
+    const tty = process.stderr.isTTY
+    let shown = -1
+    const archive = await downloadRelease(release, work, {
+      onProgress: (p) => {
+        const percent = Math.floor((100 * p.received) / p.total)
+        if (percent === shown) return
+        shown = percent
+        if (tty) process.stderr.write(`\rDownloading trove ${release.version}: ${percent}%`)
+      },
+    })
+    if (tty && shown >= 0) process.stderr.write('\n')
+
+    if (background) {
+      // Let go of while the panel is in use, which may be for hours: an Install asked for meanwhile goes ahead, and
+      // this one finds the release installed when it comes back.
+      unlock()
+      unlock = () => {}
+      if (!(await panelOutOfUse(release.version))) return console.log(`trove ${release.version} is not installed by itself: that was turned off, or it was installed meanwhile.`)
+      try {
+        unlock = lockUpdate(dataDir)
+      } catch (err) {
+        if (err instanceof UpdateRunning) return console.log(`trove ${release.version} is not installed by itself: ${err.message}.`)
+        throw err
+      }
+      // An install that ran meanwhile clears away what was downloaded.
+      if (!existsSync(archive)) return console.log(`trove ${release.version} is not installed by itself: it was installed meanwhile.`)
+      // For the panel of the new version to say once that it was installed. A build that is not that version drops it.
+      writeFileSync(join(dataDir, UPDATED_FILE), JSON.stringify({ version: release.version, url: release.url }), { mode: 0o600 })
+    }
+    await installRelease(release, where, root, work, archive, background)
   } finally {
     unlock()
   }
 }
 
-async function installRelease(release: Release, where: NonNullable<ReturnType<typeof installed>>, background: boolean): Promise<void> {
-  const root = join(trovePaths().dataDir, 'update')
-  const work = join(root, release.version)
-  // What an earlier update left behind.
-  if (existsSync(root)) for (const name of readdirSync(root)) if (name !== release.version) rmSync(join(root, name), { recursive: true, force: true })
-  mkdirSync(work, { recursive: true })
-  const tty = process.stderr.isTTY
-  let shown = -1
-  const archive = await downloadRelease(release, work, {
-    onProgress: (p) => {
-      const percent = Math.floor((100 * p.received) / p.total)
-      if (percent === shown) return
-      shown = percent
-      if (tty) process.stderr.write(`\rDownloading trove ${release.version}: ${percent}%`)
-    },
-  })
-  if (tty && shown >= 0) process.stderr.write('\n')
-
-  if (background) {
-    if (!(await panelOutOfUse(release.version))) return console.log(`trove ${release.version} is not installed by itself: that was turned off, or it was installed meanwhile.`)
-    // For the panel of the new version to say once that it was installed. A build that is not that version drops it.
-    writeFileSync(join(trovePaths().dataDir, UPDATED_FILE), JSON.stringify({ version: release.version, url: release.url }), { mode: 0o600 })
-  }
+async function installRelease(release: Release, where: NonNullable<ReturnType<typeof installed>>, root: string, work: string, archive: string, background: boolean): Promise<void> {
   if (where.kind === 'windows') {
     const log = await installWindows(where.dest, archive, work, background)
     console.log(`trove ${release.version} is downloaded and is being installed. What the installer did is written to ${log}`)

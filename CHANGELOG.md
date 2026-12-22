@@ -12,6 +12,13 @@ the index format and settings can change in any release.
   above the results still say when an update is out, with Copy Command in place of Install, and
   `trove update` says the command (`sudo apt update && sudo apt install trove`). Starting at sign-in is turned
   off and on as before, for each user. The archives and their `install.sh` stay, and update themselves as before.
+- Install in Settings or the search panel works while an update waits to install by itself. The waiting
+  update held on to the install and Install said "another update is being installed"; it now lets go while
+  it waits, and stops when it finds the release installed. A failed install in Settings now says "Couldn't
+  install the update", where it said "Couldn't save the change".
+- An update that installs by itself goes ahead as soon as Settings and the search panel are closed. Closing
+  Settings said nothing to Trove, which waited two and a half minutes to be sure the window was gone, and the
+  panel hiding while Settings stayed open was taken for both being gone.
 
 ## 0.4.1
 

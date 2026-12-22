@@ -568,7 +568,7 @@ export class FakeEngine implements Engine {
   /** What the panel said of being on screen, in order. */
   readonly panel: boolean[] = []
 
-  async updates(input: { check?: boolean; auto?: boolean; now?: boolean; later?: string; seen?: true; panel?: boolean }): Promise<UpdateStatus> {
+  async updates(input: { check?: boolean; auto?: boolean; now?: boolean; later?: string; seen?: true; panel?: boolean; window?: string }): Promise<UpdateStatus> {
     if (input.check !== undefined) this.checkUpdates = input.check
     if (input.panel !== undefined) this.panel.push(input.panel)
     if (input.auto !== undefined) this.autoUpdate = input.auto
