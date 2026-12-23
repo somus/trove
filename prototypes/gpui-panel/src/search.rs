@@ -446,6 +446,7 @@ fn hint(label: &'static str, keys: &'static str) -> Div {
             .flex()
             .items_center()
             .justify_center()
+            .text_left()
             .rounded(radius::BADGE)
             .line_height(phi())
             .text_size(ty::CAPTION)
