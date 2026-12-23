@@ -85,7 +85,7 @@ bun run test:unit     # the engine and the CLI, which is what runs on Linux and 
 bun run test:real     # the tests against the real models, with TROVE_DATA_DIR naming a folder that holds them
 ```
 
-Tests sit beside the code they cover as `*.test.ts`, and `*.real.test.ts` for those that need the models. Fakes
+Tests sit beside the code they cover as `*.test.ts`, and `*.real.test.ts` for those that need the models or a server. Fakes
 shared between tests are in `packages/core/src/testing/` (and `apps/desktop/src/testing/` for the app's harness);
 sample files are in `packages/core/test-fixtures/`. Some tests need more than the checkout and skip themselves
 without it:
@@ -93,6 +93,7 @@ without it:
 | Needs | How it is given | Tests |
 |---|---|---|
 | The embedding models and llama-server | `TROVE_REAL_EMBEDDER=1`, with `TROVE_DATA_DIR` naming a data folder that holds them (`bun packages/cli/scripts/fetch-media-models.ts <ffmpeg dir>` fetches them, about 2 GB) | `packages/core/src/embed/*.real.test.ts` |
+| An IMAP server | `TROVE_REAL_IMAP=1`, with Docker: the test starts Dovecot in a container and removes it | `packages/core/src/source/imap/plugin.real.test.ts` |
 | PaddleOCR models (Linux, Windows) | `TROVE_OCR_MODELS=<dir>`, filled by `packages/cli/scripts/fetch-ocr-models.sh <dir>` | `extract/ocr-xberg.test.ts` |
 | ffmpeg (Linux, Windows) | on the `PATH` | picture, audio, video and thumbnail tests |
 | The native helpers (macOS) | `bun run build:native` | extraction, volumes, thumbnails |

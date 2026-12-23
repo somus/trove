@@ -38,8 +38,10 @@ Mail over IMAP is the first account.
 
 - **Sign-in:** a password or an app password. Browser sign-in comes with Google Drive.
 - **Scope:** every mailbox but junk, trash and drafts, any of which can be ticked. All of it, newest first.
+  Mailboxes that repeat mail held elsewhere, such as all mail and flagged, are left unticked too.
 - **Items:** a message is an item, and each attachment is an item whose parent is the message.
-- **Body:** quoted earlier messages and signatures are left out where they can be told apart.
+- **Body:** quoted earlier messages and signatures are left out where they can be told apart. A message with
+  no plain text is handed over as an HTML file, which trove reads already.
 - **Search:** mail ranks among files in one list, and the query understands a sender (`invoice from Priya`).
   Mail queries go into the eval before any scoring is tuned for them.
 - **Opening:** a message opens at its link. An attachment is fetched and opened as a file.
@@ -90,15 +92,20 @@ that uses it.
 
 ### New dependencies
 
-The IMAP work adds three packages, each to be confirmed under Bun in that change:
+The IMAP plugin uses two packages:
 
 | Package | For | Alternative |
 | --- | --- | --- |
 | `imapflow` | IMAP, with CONDSTORE, QRESYNC and IDLE | Writing a client. No other maintained IMAP client exists for TypeScript. |
-| `postal-mime` | Parsing a message into text and attachments; no dependencies | `mailparser`, which brings nine. The document parser reads `.eml` too, but not as separate attachments. |
 | `email-reply-parser` | Telling quoted text and signatures from new text | Rules of our own. |
 
+No message parser is needed. The server describes a message's parts, and `imapflow` fetches and decodes one
+part at a time, so the text of a message is read without downloading its attachments.
+
 ### What is not decided
+
+- Gmail keeps archived mail only in All Mail, which is unticked because it repeats every other mailbox. Until
+  Gmail is read by its own ids and labels, archived mail is found only by ticking All Mail.
 
 - How Google Drive signs in. An app that reads all of Drive may need Google's yearly security review, or
   each user brings an OAuth client of their own. The research is in

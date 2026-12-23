@@ -12,6 +12,8 @@
   "dependencies": {
     "@number0/iroh": "1.2.0",
     "@parcel/watcher": "2.6.0",
-    "@xberg-io/xberg": "1.5.5"
+    "@xberg-io/xberg": "1.5.5",
+    "email-reply-parser": "3.0.1",
+    "imapflow": "2.15.1"
   }
 }

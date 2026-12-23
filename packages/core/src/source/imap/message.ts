@@ -1,0 +1,114 @@
+// What a message in a mailbox is to trove: the items it makes, which of its parts is its text, and the text of a
+// reply without what it quotes. Nothing here talks to a server.
+import EmailReplyParser from 'email-reply-parser'
+import type { FetchMessageObject, MessageAddressObject, MessageStructureObject } from 'imapflow'
+import type { Item, Person } from '../plugin.ts'
+
+/** Raised when a message would be read differently, so that every one is read again. */
+const VERSION = '1'
+
+export interface ItemRef {
+  /** The mailbox's UIDVALIDITY: a UID names a message only while this holds. */
+  validity: string
+  uid: number
+  /** The part of the message an attachment is, null for the message. */
+  part: string | null
+  path: string
+}
+
+// The path comes last: it is the one field that may hold a colon.
+export const itemId = (r: ItemRef): string => (r.part === null ? `m:${r.validity}:${r.uid}:${r.path}` : `a:${r.validity}:${r.uid}:${r.part}:${r.path}`)
+
+export function parseItemId(id: string): ItemRef | null {
+  const m = /^m:(\d+):(\d+):(.*)$/s.exec(id)
+  if (m) return { validity: m[1]!, uid: Number(m[2]), part: null, path: m[3]! }
+  const a = /^a:(\d+):(\d+):([\d.]+):(.*)$/s.exec(id)
+  return a ? { validity: a[1]!, uid: Number(a[2]), part: a[3]!, path: a[4]! } : null
+}
+
+export interface Parts {
+  /** The part that is the message's words: its plain text, or its HTML when it has no plain text. */
+  body: { part: string; html: boolean } | null
+  attachments: Array<{ part: string; name: string; mime: string; size?: number }>
+}
+
+export function partsOf(structure: MessageStructureObject | undefined): Parts {
+  const parts: Parts = { body: null, attachments: [] }
+  let html: string | null = null
+  const walk = (node: MessageStructureObject) => {
+    // A message with one part does not number it.
+    const part = node.part ?? '1'
+    const type = node.type.toLowerCase()
+    const name = node.dispositionParameters?.filename ?? node.parameters?.name
+    // A message sent along inside this one is a file of its own, not more of this one's text.
+    if (type === 'message/rfc822' && node.part) return void parts.attachments.push({ part, name: name ?? 'message.eml', mime: type, ...(node.size === undefined ? {} : { size: node.size }) })
+    if (node.childNodes?.length) return node.childNodes.forEach(walk)
+    const attached = node.disposition?.toLowerCase() === 'attachment'
+    // A picture the HTML shows in place (a logo, a signature) is part of how the message looks.
+    const shownInPlace = type.startsWith('image/') && node.id !== undefined && !attached
+    if (attached || (name && !shownInPlace)) return void parts.attachments.push({ part, name: name ?? 'attachment', mime: type, ...(node.size === undefined ? {} : { size: node.size }) })
+    if (type === 'text/plain') parts.body ??= { part, html: false }
+    else if (type === 'text/html') html ??= part
+  }
+  if (structure) walk(structure)
+  if (!parts.body && html !== null) parts.body = { part: html, html: true }
+  return parts
+}
+
+const person = (a: MessageAddressObject): Person => ({ ...(a.name ? { name: a.name } : {}), ...(a.address ? { address: a.address } : {}) })
+
+/** Opens the message in the mail application: Mail on a Mac takes `message:`, others the standard `mid:`. */
+function linkTo(messageId: string | undefined, platform: NodeJS.Platform): string | undefined {
+  const id = messageId?.trim().replace(/^<|>$/g, '')
+  if (!id) return undefined
+  return platform === 'darwin' ? `message://${encodeURIComponent(`<${id}>`)}` : `mid:${encodeURIComponent(id)}`
+}
+
+/** The message as an item, then each of its attachments as an item that came with it. */
+export function itemsOf(box: { path: string; delimiter: string; validity: string }, m: FetchMessageObject, platform: NodeJS.Platform = process.platform): Item[] {
+  const ref = { validity: box.validity, uid: m.uid, path: box.path }
+  const trail = box.path.split(box.delimiter || '/').map((part, i) => (i === 0 && part.toUpperCase() === 'INBOX' ? 'Inbox' : part))
+  const parts = partsOf(m.bodyStructure)
+  const name = m.envelope?.subject?.trim() || 'No subject'
+  const date = m.envelope?.date ?? m.internalDate
+  const from = m.envelope?.from?.[0]
+  const recipients = [...(m.envelope?.to ?? []), ...(m.envelope?.cc ?? [])].map(person)
+  const link = linkTo(m.envelope?.messageId, platform)
+  const shared = {
+    version: VERSION,
+    collection: box.path,
+    modifiedAt: date ? new Date(date).getTime() : 0,
+    ...(from ? { author: person(from) } : {}),
+    ...(recipients.length ? { recipients } : {}),
+    ...(link ? { link } : {}),
+  }
+  const message: Item = {
+    ...shared,
+    id: itemId({ ...ref, part: null }),
+    name,
+    trail,
+    ...(m.size === undefined ? {} : { size: m.size }),
+    mime: 'message/rfc822',
+    content: parts.body ? (parts.body.html ? 'file' : 'text') : 'none',
+  }
+  return [
+    message,
+    ...parts.attachments.map((a): Item => ({
+      ...shared,
+      id: itemId({ ...ref, part: a.part }),
+      name: a.name,
+      trail: [...trail, name],
+      ...(a.size === undefined ? {} : { size: a.size }),
+      mime: a.mime,
+      parent: message.id,
+      content: 'file',
+    })),
+  ]
+}
+
+/** The words the sender wrote: without the earlier messages a reply quotes, and without a signature. */
+export function visibleText(text: string): string {
+  const visible = new EmailReplyParser().read(text).getVisibleText().trim()
+  // Nothing left: all of it was taken for a quotation, as when a message is only one that was sent on.
+  return visible || text.trim()
+}
