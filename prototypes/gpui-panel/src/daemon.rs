@@ -108,8 +108,9 @@ fn call<T: DeserializeOwned>(method: &str, params: Option<Value>) -> Result<T, S
     }
 }
 
+/// `local` keeps the search on this machine: the other devices write down what they give out.
 pub fn search(query: &str, limit: usize) -> Result<Vec<Hit>, String> {
-    let found: Found = call("search", Some(json!({ "query": query, "limit": limit })))?;
+    let found: Found = call("search", Some(json!({ "query": query, "limit": limit, "local": true })))?;
     Ok(found.hits.into_iter().map(hit).collect())
 }
 

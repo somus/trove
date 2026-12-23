@@ -180,8 +180,8 @@ fn panel_options(show: bool, cx: &App) -> WindowOptions {
     let bounds = display.map(|d| d.visible_bounds()).unwrap_or_default();
     let panel = size(layout::PANEL_WIDTH, layout::PANEL_HEIGHT);
     let origin = point(
-        bounds.left() + (bounds.size.width - panel.width) / 2.,
-        bounds.top() + bounds.size.height * (1. - layout::PANEL_RISE) - panel.height / 2.,
+        (bounds.left() + (bounds.size.width - panel.width) / 2.).round(),
+        (bounds.top() + bounds.size.height * (1. - layout::PANEL_RISE) - panel.height / 2.).round(),
     );
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(origin, panel))),

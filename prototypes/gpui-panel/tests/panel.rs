@@ -1,8 +1,8 @@
 //! Headless: `TestAppContext` for behaviour, `HeadlessAppContext` with the system's text and Metal for the picture.
 
 use gpui_kit::prelude::*;
-use gpui_kit::test::{TestInput, TestWindowExt};
-use gpui_kit::{AnyWindowHandle, Bounds, Entity, TestAppContext, WindowBounds, WindowOptions, size};
+use gpui_kit::test::{TestEventExt, TestInput, TestWindowExt};
+use gpui_kit::{AnyWindowHandle, Bounds, Entity, MouseButton, TestAppContext, WindowBounds, WindowOptions, point, px, size};
 use gpui_panel::panel::PanelView;
 use gpui_panel::search::{self, SearchView, Source};
 use gpui_panel::settings::{self, Settings};
@@ -106,6 +106,24 @@ fn the_field_edits(cx: &mut TestAppContext) {
     // Backspace in an empty field reaches the view as a key: GPUIX swallows it.
     press(window, &["cmd-a", "backspace"], cx);
     assert_eq!(field(&search, cx).0, "");
+}
+
+#[gpui_kit::test]
+fn the_mouse_selects_in_the_field(cx: &mut TestAppContext) {
+    let (window, search) = mount(cx, 10, "budget");
+    cx.update_window(window, |_, window, cx| {
+        let field = window.find("query").bounds();
+        let y = field.center().y;
+        window.pointer_down(point(field.left() + px(1.), y), MouseButton::Left, cx);
+        window.pointer_move(point(field.left() + px(30.), y), Some(MouseButton::Left), cx);
+        window.pointer_up(point(field.left() + px(30.), y), MouseButton::Left, cx);
+    })
+    .unwrap();
+    let selected = field(&search, cx).1;
+    assert!(selected.start == 0 && (1..6).contains(&selected.end), "{selected:?}");
+    cx.update_window(window, |_, window, cx| window.double_click("query", cx)).unwrap();
+    // Past the end of the text the double click finds the last word.
+    assert_eq!(field(&search, cx).1, 0..6);
 }
 
 #[gpui_kit::test]

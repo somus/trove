@@ -527,11 +527,14 @@ static PAGE_PICTURE: LazyLock<Arc<Image>> = LazyLock::new(|| Arc::new(Image::fro
 pub fn apply_theme(cx: &mut App) {
     use gpui_kit::component::{Theme, ThemeMode};
     Theme::change(ThemeMode::Dark, None, cx);
-    let theme = Theme::global_mut(cx);
-    theme.font_family = crate::theme::FONT.into();
-    theme.foreground = color::TEXT.into();
-    theme.muted_foreground = color::TERTIARY.into();
-    theme.caret = color::ACCENT.into();
-    theme.selection = color::SELECTION.into();
-    theme.background = gpui_kit::transparent_black();
+    // `update` and not `global_mut`: it also carries the colours to the tokens Kit's `Root` paints the window with.
+    Theme::update(cx, |theme| {
+        theme.font_family = crate::theme::FONT.into();
+        let colors = &mut theme.colors;
+        colors.foreground = color::TEXT.into();
+        colors.muted_foreground = color::TERTIARY.into();
+        colors.caret = color::ACCENT.into();
+        colors.selection = color::SELECTION.into();
+        colors.background = gpui_kit::transparent_black();
+    });
 }
