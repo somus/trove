@@ -5,7 +5,12 @@
  * chip parser, keyword and "semantic" search with configurable latency, an
  * embedder that warms up, and status events that simulate indexing progress.
  */
+import { SOURCE_API, type Collection, type Manifest } from '@trove/core/source/plugin'
+import { readFields } from '@trove/core/source/fields'
 import type {
+  AccountDetails,
+  AccountSource,
+  AccountStatus,
   Context,
   Engine,
   EngineEvent,
@@ -38,6 +43,8 @@ export type FakeEngineOptions = {
   seed?: number
   /** Approximate number of items across the default sources. */
   itemCount?: number
+  /** Start with two made-up mail accounts, the second signed out. */
+  accounts?: boolean
   /** Start with no sources (first run). */
   empty?: boolean
   /** Unix seconds used for dates and relative date chips. */
@@ -78,6 +85,34 @@ type SourceRuntime = {
   errors: number
 }
 
+type AccountRuntime = { source: AccountSource; items: number; signedOut: boolean }
+
+/** The one password the made-up mail server refuses. */
+export const REFUSED_PASSWORD = 'wrong-password'
+
+/** The mail kind, with the fields of packages/source-imap. */
+const MAIL: Manifest = {
+  id: 'imap',
+  name: 'Mail (IMAP)',
+  api: SOURCE_API,
+  fields: [
+    { key: 'host', type: 'text', label: 'Server', placeholder: 'imap.example.org' },
+    { key: 'port', type: 'number', label: 'Port', default: 993 },
+    { key: 'user', type: 'text', label: 'User name', placeholder: 'you@example.org' },
+    { key: 'password', type: 'secret', label: 'Password or app password' },
+  ],
+  watches: true,
+}
+const REFUSAL = 'the server refused the user name or password (Invalid credentials)'
+const MAILBOXES: Collection[] = [
+  { id: 'INBOX', name: 'INBOX' },
+  { id: 'Archive', name: 'Archive' },
+  { id: 'Newsletters', name: 'Newsletters' },
+  { id: 'Sent', name: 'Sent' },
+  { id: 'Junk', name: 'Junk', offByDefault: true },
+  { id: 'Trash', name: 'Trash', offByDefault: true },
+]
+
 const DAY = 86_400
 const VERSION = '0.1.0-fake'
 const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
@@ -91,6 +126,7 @@ export class FakeEngine implements Engine {
   private readonly volumes = new Map<string, Volume>()
   private readonly sources = new Map<number, SourceRuntime>()
   private readonly items = new Map<number, FakeItem[]>()
+  private readonly accounts = new Map<number, AccountRuntime>()
   private contexts: Context[] = []
   private paused = false
   private embedderReady: boolean
@@ -118,6 +154,10 @@ export class FakeEngine implements Engine {
       t.unref?.()
     }
     if (!opts.empty) this.seedDefaults(opts.itemCount ?? 3200)
+    if (opts.accounts) {
+      this.createAccount('sam@example.org', { host: 'imap.example.org', port: 993, user: 'sam@example.org' }, 12_480)
+      this.createAccount('office@example.com', { host: 'mail.example.com', port: 993, user: 'office@example.com' }, 3_206).signedOut = true
+    }
     this.autoUpdate = opts.autoUpdate ?? true
     this.updated = opts.updated
     if (opts.update) this.latest = { version: opts.update, url: `https://github.com/somus/trove/releases/tag/v${opts.update}` }
@@ -158,6 +198,13 @@ export class FakeEngine implements Engine {
     const rt: SourceRuntime = { source, indexedCount: 0, scanning: 0, errors: 0 }
     this.sources.set(source.id, rt)
     this.items.set(source.id, [])
+    return rt
+  }
+
+  private createAccount(name: string, settings: AccountSource['config']['settings'], items: number): AccountRuntime {
+    const source: AccountSource = { id: this.nextSourceId++, kind: 'account', plugin: MAIL.id, name, enabled: true, config: { settings, collections: {} }, createdAt: this.now }
+    const rt: AccountRuntime = { source, items, signedOut: false }
+    this.accounts.set(source.id, rt)
     return rt
   }
 
@@ -223,7 +270,7 @@ export class FakeEngine implements Engine {
 
   private vocabulary() {
     return {
-      sources: [...this.sources.values()].map((s) => ({ id: s.source.id, name: s.source.name })),
+      sources: [...this.sources.values(), ...this.accounts.values()].map((s) => ({ id: s.source.id, name: s.source.name })),
       contexts: this.contexts.map((c) => ({ id: c.id, name: c.name })),
       now: this.now,
     }
@@ -355,7 +402,7 @@ export class FakeEngine implements Engine {
   }
 
   private buildStatus(): EngineStatus {
-    const sources: FolderStatus[] = []
+    const sources: Array<FolderStatus | AccountStatus> = []
     let active = false
     let currentPath: string | null = null
     const stats = { items: 0, indexed: 0, metaOnly: 0, pending: 0, errors: 0, chunks: 0, queued: 0, dbBytes: 0 }
@@ -377,6 +424,12 @@ export class FakeEngine implements Engine {
       stats.indexed += rt.indexedCount
       stats.pending += pending
       stats.chunks += rt.indexedCount * 3
+    }
+    for (const { source, items, signedOut } of this.accounts.values()) {
+      sources.push({ source: structuredClone(source), volume: null, items, indexed: items, pending: 0, errors: 0, state: signedOut ? 'error' : 'idle', lastError: signedOut ? REFUSAL : null, ...(signedOut ? { signedOut: true as const } : {}) })
+      stats.items += items
+      stats.indexed += items
+      stats.chunks += items * 3
     }
     stats.queued = stats.pending
     stats.dbBytes = stats.chunks * 3_400
@@ -499,7 +552,7 @@ export class FakeEngine implements Engine {
   }
 
   async removeSource(input: { id: number }): Promise<void> {
-    if (!this.sources.delete(input.id)) throw new Error(`no source ${input.id}`)
+    if (!this.sources.delete(input.id) && !this.accounts.delete(input.id)) throw new Error(`no source ${input.id}`)
     this.items.delete(input.id)
     this.contexts = this.contexts.map((c) => ({ ...c, sourceIds: c.sourceIds.filter((id) => id !== input.id) }))
     this.emitStatus()
@@ -507,6 +560,7 @@ export class FakeEngine implements Engine {
 
   async rescanSource(input: { id: number }): Promise<void> {
     const rt = this.sources.get(input.id)
+    if (this.accounts.has(input.id)) return void this.rescanned.push(input.id)
     if (!rt) throw new Error(`no source ${input.id}`)
     if (!this.volumes.get(rt.source.volumeUuid)!.online) throw new Error(`${rt.source.name} is offline`)
     rt.indexedCount = 0
@@ -514,19 +568,58 @@ export class FakeEngine implements Engine {
     this.ensureTimer()
   }
 
-  async accountKinds(): Promise<[]> {
-    return []
+  /** The kinds of account there are: a test adds one of its own. */
+  kinds: Manifest[] = [MAIL]
+  /** The accounts asked to be indexed again. */
+  readonly rescanned: number[] = []
+  /** Set by a test for the mail server to take its time: a sign-in then waits for it. */
+  signInWaits: Promise<void> | null = null
+
+  async accountKinds(): Promise<Manifest[]> {
+    return this.kinds
   }
 
-  async addAccount(input: { plugin: string }): Promise<never> {
-    throw new Error(`this build has no plugin named ${input.plugin}`)
+  /** What the real engine does before it stores anything: checks the fields and signs in. */
+  private async signIn(plugin: string, given: Record<string, unknown>) {
+    const kind = this.kinds.find((k) => k.id === plugin)
+    if (!kind) throw new Error(`this build has no plugin named ${plugin}`)
+    const { settings, secrets } = readFields(kind, given)
+    await this.signInWaits
+    if (secrets.password === REFUSED_PASSWORD) throw new Error(REFUSAL)
+    return settings
   }
 
-  async getAccount(input: { id: number }): Promise<never> {
-    throw new Error(`no source ${input.id}`)
+  private accountOf(id: number): AccountRuntime {
+    const rt = this.accounts.get(id)
+    if (!rt) throw new Error(`no account ${id}`)
+    return rt
   }
 
-  async updateAccount(): Promise<void> {}
+  async addAccount(input: { plugin: string; name?: string; fields: Record<string, unknown> }): Promise<AccountSource> {
+    const settings = await this.signIn(input.plugin, input.fields)
+    const same = [...this.accounts.values()].find((a) => JSON.stringify(a.source.config.settings) === JSON.stringify(settings))
+    if (same) throw new Error(`${same.source.name} is already added`)
+    const { source } = this.createAccount(input.name ?? String(settings.user), settings, 860)
+    source.plugin = input.plugin
+    this.emitStatus()
+    return structuredClone(source)
+  }
+
+  async getAccount(input: { id: number }): Promise<AccountDetails> {
+    const { source, signedOut } = this.accountOf(input.id)
+    return { source: structuredClone(source), collections: MAILBOXES.map((c) => ({ ...c, read: source.config.collections[c.id] ?? !c.offByDefault })), signedOut, complete: true, error: signedOut ? REFUSAL : null, syncedAt: this.now }
+  }
+
+  async updateAccount(input: { id: number; collections?: Record<string, boolean>; fields?: Record<string, unknown> }): Promise<void> {
+    const rt = this.accountOf(input.id)
+    if (input.fields) {
+      rt.source.config.settings = await this.signIn(rt.source.plugin, { ...rt.source.config.settings, ...input.fields })
+      rt.signedOut = false
+    }
+    Object.assign(rt.source.config.collections, input.collections)
+    this.emitStatus()
+  }
+
   getAccountFile: Engine['getAccountFile'] = async (input) => {
     throw new Error(`no file of an account with id ${input.itemId}`)
   }
