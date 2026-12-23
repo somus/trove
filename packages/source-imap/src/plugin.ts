@@ -1,11 +1,11 @@
-// Mail over IMAP as a source of items (../plugin.ts). A message is an item, and each attachment an item that came
+// Mail over IMAP as a source of items (packages/core/src/source/plugin.ts). A message is an item, and each attachment an item that came
 // with it. Only envelopes and structures are fetched to list a mailbox; a body or an attachment is fetched when its
 // content is asked for.
 import { createWriteStream } from 'node:fs'
 import { basename, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { ImapFlow, type ListResponse } from 'imapflow'
-import { type Change, type Collection, type Content, type Session, SignInFailed, SOURCE_API, type SourcePlugin, StaleCursor, type SyncRequest, type SyncResult, Unreachable } from '../plugin.ts'
+import { type Change, type Collection, type Content, type Session, SignInFailed, SOURCE_API, type SourcePlugin, StaleCursor, type SyncRequest, type SyncResult, Unreachable } from '@trove/core/source/plugin'
 import { itemId, itemsOf, parseItemId, partsOf, visibleText } from './message.ts'
 import { formatUids, parseUids } from './uids.ts'
 

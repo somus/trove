@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { ImapFlow } from 'imapflow'
-import { type Change, type Item, type Session, SignInFailed, StaleCursor, Unreachable } from '../plugin.ts'
+import { type Change, type Item, type Session, SignInFailed, StaleCursor, Unreachable } from '@trove/core/source/plugin'
 import { imap } from './plugin.ts'
 
 const enabled = process.env.TROVE_REAL_IMAP === '1'

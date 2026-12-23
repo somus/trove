@@ -1,0 +1,13 @@
+{
+  "name": "@trove/source-imap",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/plugin.ts"
+  },
+  "dependencies": {
+    "@trove/core": "workspace:*",
+    "email-reply-parser": "3.0.1",
+    "imapflow": "2.15.1"
+  }
+}

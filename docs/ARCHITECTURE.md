@@ -33,13 +33,16 @@ Under `packages/core/src`:
 | `embed/` | The pinned models and their download (`model.ts`), llama-server (`server.ts`), the embedder and transcriber, and how the engine runs them (`background.ts`) |
 | `query/` | The query parser: filters, dates, seasons, chips |
 | `search/` | The searcher (`searcher.ts`), its arms (`arms.ts`), constants (`scoring.ts`), filter SQL, result building, the in-memory binary index |
-| `source/` | What a source of items is to trove (`plugin.ts`, see [ADR 1](adr/0001-source-plugins.md)), and the plugins that ship with it: mail over IMAP (`imap/`) |
+| `source/` | What a source of items is to trove (`plugin.ts`, see [ADR 1](adr/0001-source-plugins.md)) |
 | `p2p/` | The device group: the endpoint (`node.ts`), what the engine does with it (`sharing.ts`), catalogs, kept vectors, transfers, search of devices that are away (`away-hits.ts`) |
 | `rpc/` | The socket protocol, server and client, and `ensureDaemon` |
 | `testing/` | Fakes shared by the tests |
 
 `packages/cli/src` has the entry (`main.ts`), one module per group of commands (`commands/`), output formatting
 (`format.ts`) and the MCP server (`mcp.ts`).
+
+A source plugin that ships with Trove is a package of its own: `packages/source-imap` is mail over IMAP. It
+imports the plugin interface from core and nothing else of it.
 
 ## Data flow
 

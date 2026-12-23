@@ -90,6 +90,12 @@ catalog in `apps/desktop/src/i18n/en.ts`, under the plugin's id and the field's 
 are shown as it gives them. "Account" joins the vocabulary table in `docs/copy.md` with the first string
 that uses it.
 
+### A plugin is a package
+
+A plugin that ships with trove is a workspace package of its own, such as `packages/source-imap`. It imports
+the interface from core and nothing else, as a user's plugin would. Core does not import a plugin: whatever
+starts the engine hands it the plugins. A plugin's dependencies stay out of core.
+
 ### New dependencies
 
 The IMAP plugin uses two packages:

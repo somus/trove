@@ -2,7 +2,7 @@
 // reply without what it quotes. Nothing here talks to a server.
 import EmailReplyParser from 'email-reply-parser'
 import type { FetchMessageObject, MessageAddressObject, MessageStructureObject } from 'imapflow'
-import type { Item, Person } from '../plugin.ts'
+import type { Item, Person } from '@trove/core/source/plugin'
 
 /** Raised when a message would be read differently, so that every one is read again. */
 const VERSION = '1'

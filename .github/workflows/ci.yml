@@ -81,6 +81,6 @@ jobs:
           TROVE_DATA_DIR: ${{ runner.temp }}/trove-data
       # The mail plugin against Dovecot in a container.
       - if: always()
-        run: bun test packages/core/src/source/imap/plugin.real.test.ts
+        run: bun test packages/source-imap/src/plugin.real.test.ts
         env:
           TROVE_REAL_IMAP: 1
