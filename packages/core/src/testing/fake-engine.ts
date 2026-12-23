@@ -3,7 +3,7 @@
 import { parseQuery } from '../query/index.ts'
 import { narrowFilters, scopedVocabulary } from '../search/filters.ts'
 import { type IndexingSettings, indexingInForce } from '../settings.ts'
-import type { Context, Engine, EngineEvent, EngineStatus, FolderSource, Given, Item, Provenance, SearchHit, Source, SourceStatus, Volume } from '../types.ts'
+import type { AccountSource, Context, Engine, EngineEvent, EngineStatus, FolderSource, Given, Item, Provenance, SearchHit, Source, SourceStatus, Volume } from '../types.ts'
 
 export interface FakeEngine extends Engine {
   /** Every call as [method, input]. */
@@ -29,6 +29,8 @@ const volume: Volume = {
   lastSeenAt: 1_790_000_000,
 }
 const backup: Volume = { ...volume, uuid: 'VOL-2', name: 'Backup', mountPoint: null, isExternal: true, online: false }
+
+const ACCOUNT: AccountSource = { id: 9, kind: 'account', plugin: 'imap', name: 'me@example.org', enabled: true, createdAt: 1_780_000_000, config: { settings: { host: 'imap.example.org', port: 993, user: 'me@example.org' }, collections: {} } }
 
 function source(id: number, name: string, vol: Volume, root: string): FolderSource {
   return { id, kind: 'folder', name, volumeUuid: vol.uuid, root, enabled: true, config: { includeCode: false, excludeGlobs: [] }, createdAt: 1_780_000_000 }
@@ -59,11 +61,13 @@ function item(id: number, sourceId: number, path: string, mtime: number): Item {
   }
 }
 
-export function createFakeEngine(): FakeEngine {
-  const sources = [
+/** `account`: there is also a mail account, source 9, holding one message. */
+export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
+  const sources: Source[] = [
     source(1, 'Documents', volume, 'Users/me/Documents'),
     source(2, 'NGO Drive', volume, 'Users/me/NGO'),
     source(3, 'Old Backup', backup, 'Archive'),
+    ...(opts.account ? [ACCOUNT] : []),
   ]
   const volumes = new Map([volume, backup].map((v) => [v.uuid, v]))
   let contexts: Context[] = [{ id: 10, name: 'NGO', sourceIds: [2] }]
@@ -71,14 +75,16 @@ export function createFakeEngine(): FakeEngine {
     item(100, 1, 'tax/2026 budget.pdf', 1_773_446_400), // 14 Mar 2026
     item(200, 2, 'grants/budget plan.pdf', 1_773_446_400),
     item(300, 3, 'old/budget 2019.pdf', 1_560_000_000),
+    ...(opts.account ? [{ ...item(900, 9, 'Inbox/Re: budget for the offsite', 1_773_446_400), kind: 'message' as const, ext: '', inode: null, externalId: 'm1', version: '1' }] : []),
   ]
   const listeners = new Set<(e: EngineEvent) => void>()
   let paused = false
 
   const provenance = (it: Item): Provenance => {
     const s = sources.find((x) => x.id === it.sourceId)!
-    const v = volumes.get(s.volumeUuid)!
     const folder = it.path.includes('/') ? it.path.slice(0, it.path.lastIndexOf('/')) : ''
+    if (s.kind === 'account') return { sourceId: s.id, sourceName: s.name, volumeUuid: '', volumeName: '', online: true, folder, absolutePath: null }
+    const v = volumes.get(s.volumeUuid)!
     return {
       sourceId: s.id,
       sourceName: s.name,
@@ -93,14 +99,13 @@ export function createFakeEngine(): FakeEngine {
   const status = (): EngineStatus => ({
     sources: sources.map(
       (s): SourceStatus => ({
-        source: s,
-        volume: volumes.get(s.volumeUuid)!,
+        ...(s.kind === 'folder' ? { source: s, volume: volumes.get(s.volumeUuid)! } : { source: s, volume: null }),
         items: items.filter((i) => i.sourceId === s.id).length,
         indexed: items.filter((i) => i.sourceId === s.id).length,
         metaOnly: 0,
         pending: 0,
         errors: 0,
-        state: volumes.get(s.volumeUuid)!.online ? 'idle' : 'offline',
+        state: s.kind === 'account' || volumes.get(s.volumeUuid)!.online ? 'idle' : 'offline',
         lastError: null,
       }),
     ),
@@ -215,13 +220,13 @@ export function createFakeEngine(): FakeEngine {
     async setSourceIgnore(input) {
       engine.calls.push(['setSourceIgnore', input])
       const s = sources.find((x) => x.id === input.id)
-      if (!s) throw new Error(`no source with id ${input.id}`)
+      if (s?.kind !== 'folder') throw new Error(`no source with id ${input.id}`)
       s.config.excludeGlobs = input.patterns
     },
     async setSourceReadAnyway(input) {
       engine.calls.push(['setSourceReadAnyway', input])
       const s = sources.find((x) => x.id === input.id)
-      if (!s) throw new Error(`no source with id ${input.id}`)
+      if (s?.kind !== 'folder') throw new Error(`no source with id ${input.id}`)
       s.config.readAnyway = input.folders
     },
     async listSkipped(input) {

@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import { readSettings, updateSettings } from '@trove/core/settings'
 import { DISABLED_MESSAGE, runMcp } from '../mcp.ts'
-import { args, engine, id, UsageError, withEngine } from './shared.ts'
+import { args, engine, id, runningEngine, UsageError, withEngine } from './shared.ts'
 
 export async function mcp(rest: string[]): Promise<void> {
   const [sub, ...more] = rest
@@ -17,11 +17,23 @@ export async function mcp(rest: string[]): Promise<void> {
     })
     return console.log(`MCP access ${sub}d`)
   }
-  if (sub === 'allow-context' || sub === 'allow-source') {
+  if (sub === 'allow-context' || sub === 'allow-source' || sub === 'allow-account') {
     const { values, positionals } = args(more, { clear: { type: 'boolean' } })
-    const field = sub === 'allow-context' ? 'allowedContextIds' : 'allowedSourceIds'
+    const field = sub === 'allow-context' ? 'allowedContextIds' : sub === 'allow-source' ? 'allowedSourceIds' : 'allowedAccountIds'
     if (!values.clear && positionals.length === 0) throw new UsageError(`usage: trove mcp ${sub} <id...> | --clear`)
     const ids = positionals.map((p) => id(p))
+    if (sub !== 'allow-context' && ids.length) {
+      // Each list opens one kind of source, so an id of the other kind would silently open nothing.
+      // Checked against a daemon that is running. One is not started for it: the list is a setting, read later.
+      const running = await runningEngine()
+      const sources = running ? await running.status().then((st) => st.sources).finally(() => running.close()) : []
+      for (const sid of ids) {
+        const source = sources.find((s) => s.source.id === sid)?.source
+        if (!source) continue
+        if (sub === 'allow-source' && source.kind === 'account') throw new Error(`${source.name} is an account: allow it with \`trove mcp allow-account ${sid}\``)
+        if (sub === 'allow-account' && source.kind !== 'account') throw new Error(`${source.name} is a folder: allow it with \`trove mcp allow-source ${sid}\``)
+      }
+    }
     updateSettings((s) => {
       if (values.clear) delete s.mcp[field]
       else s.mcp[field] = ids
@@ -55,15 +67,16 @@ export async function mcp(rest: string[]): Promise<void> {
     return mcpStatus()
   }
   if (sub === 'status') return mcpStatus()
-  throw new UsageError('usage: trove mcp [enable | disable | status | allow-context <id...> | allow-source <id...> | allow-device <id...> | save-to <folder>]')
+  throw new UsageError('usage: trove mcp [enable | disable | status | allow-context <id...> | allow-source <id...> | allow-account <id...> | allow-device <id...> | save-to <folder>]')
 }
 
 export function mcpStatus(): void {
   const { mcp } = readSettings()
   console.log(`MCP access: ${mcp.enabled ? 'enabled' : 'disabled'}`)
-  if (!mcp.allowedContextIds && !mcp.allowedSourceIds) console.log('Scope: all sources')
+  if (!mcp.allowedContextIds && !mcp.allowedSourceIds) console.log('Scope: all folders')
   if (mcp.allowedContextIds) console.log(`Allowed contexts: ${mcp.allowedContextIds.join(', ') || 'none'}`)
   if (mcp.allowedSourceIds) console.log(`Allowed sources: ${mcp.allowedSourceIds.join(', ') || 'none'}`)
+  if (mcp.allowedAccountIds) console.log(`Allowed accounts: ${mcp.allowedAccountIds.join(', ') || 'none'}`)
   if (mcp.allowedDevices) console.log(`Other devices: ${mcp.allowedDevices.map((d) => `${d.id.slice(0, 10)}${d.sourceIds ? ` (sources ${d.sourceIds.join(', ')})` : ''}`).join(', ') || 'none'}`)
   if (mcp.saveTo) console.log(`Copies are saved to: ${mcp.saveTo}`)
 }

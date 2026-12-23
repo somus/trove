@@ -15,7 +15,7 @@ afterEach(() => {
 describe('parseSettings', () => {
   test('rejects unknown keys under mcp, so a typo cannot lift the allow-list', () => {
     expect(() => parseSettings({ mcp: { enabled: true, allowedSourceIDs: [1] } })).toThrow(
-      'settings: unknown key under mcp: allowedSourceIDs (expected enabled, allowedContextIds, allowedSourceIds, allowedDevices, saveTo)',
+      'settings: unknown key under mcp: allowedSourceIDs (expected enabled, allowedContextIds, allowedSourceIds, allowedAccountIds, allowedDevices, saveTo)',
     )
     // The folder MCP copies into is a full path: a relative one would depend on where the server was started.
     expect(parseSettings({ mcp: { enabled: true, saveTo: '/Users/me/Inbox' } }).mcp.saveTo).toBe('/Users/me/Inbox')
@@ -40,6 +40,11 @@ describe('pruneMcpAllowList', () => {
     writeSettings({ paused: true, mcp: { enabled: true, allowedSourceIds: [2, 5], allowedContextIds: [7] } }, dir)
     pruneMcpAllowList({ sourceIds: [2] }, dir)
     expect(stored()).toEqual({ paused: true, mcp: { enabled: true, allowedSourceIds: [5], allowedContextIds: [7] } })
+    // An account that was removed is no longer named either.
+    writeSettings({ paused: true, mcp: { enabled: true, allowedSourceIds: [5], allowedAccountIds: [9, 11], allowedContextIds: [7] } }, dir)
+    pruneMcpAllowList({ sourceIds: [9] }, dir)
+    expect(stored()).toEqual({ paused: true, mcp: { enabled: true, allowedSourceIds: [5], allowedAccountIds: [11], allowedContextIds: [7] } })
+    writeSettings({ paused: true, mcp: { enabled: true, allowedSourceIds: [5], allowedContextIds: [7] } }, dir)
     pruneMcpAllowList({ contextIds: [7] }, dir)
     pruneMcpAllowList({ sourceIds: [5] }, dir)
     expect(stored()).toEqual({ paused: true, mcp: { enabled: true, allowedSourceIds: [], allowedContextIds: [] } })

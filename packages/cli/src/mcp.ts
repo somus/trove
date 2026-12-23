@@ -1,5 +1,6 @@
 // MCP server over stdio. Off unless settings.json has mcp.enabled, and limited to
-// mcp.allowedContextIds / mcp.allowedSourceIds when set. It stays on this machine unless
+// mcp.allowedContextIds / mcp.allowedSourceIds when set. An account is reached only when
+// mcp.allowedAccountIds names it. It stays on this machine unless
 // mcp.allowedDevices names devices of the group: those it may search, read text from and copy files from,
 // wholly or only in some of the sources each shares.
 // Everything is read-only except get_file, which saves a copy of another device's file on this one.
@@ -32,14 +33,21 @@ const FILTER_HELP = [
 
 /**
  * Existing source ids the MCP client may see, or null when unrestricted. Allow-listed ids that no longer exist
- * are ignored; an allow-list that resolves to nothing is an empty set, which allows nothing.
+ * are ignored; an allow-list that resolves to nothing is an empty set, which allows nothing. An account is seen
+ * only when `allowedAccountIds` names it: the lists of sources and contexts open folders alone, and so does
+ * having no list.
  */
 async function allowedSources(engine: Engine, mcp: McpSettings): Promise<Set<number> | null> {
-  if (!mcp.allowedContextIds && !mcp.allowedSourceIds) return null
-  const [status, contexts] = await Promise.all([engine.status(), engine.listContexts()])
+  const restricted = mcp.allowedContextIds !== undefined || mcp.allowedSourceIds !== undefined
+  const status = await engine.status()
+  const accounts = status.sources.filter((s) => s.source.kind === 'account').map((s) => s.source.id)
+  if (!restricted && !accounts.length) return null
+  const folders = status.sources.filter((s) => s.source.kind !== 'account').map((s) => s.source.id)
+  const open = new Set(accounts.filter((id) => mcp.allowedAccountIds?.includes(id)))
+  if (!restricted) return new Set([...folders, ...open])
   const wanted = new Set(mcp.allowedSourceIds ?? [])
-  for (const c of contexts) if (mcp.allowedContextIds?.includes(c.id)) c.sourceIds.forEach((id) => wanted.add(id))
-  return new Set(status.sources.map((s) => s.source.id).filter((id) => wanted.has(id)))
+  for (const c of await engine.listContexts()) if (mcp.allowedContextIds?.includes(c.id)) c.sourceIds.forEach((id) => wanted.add(id))
+  return new Set([...folders.filter((id) => wanted.has(id)), ...open])
 }
 
 /** The devices of the group the MCP client may reach: the allow-listed ones that are members now, each with the sources it is limited to. */
