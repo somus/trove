@@ -450,7 +450,7 @@ describe('keyboard navigation and actions', () => {
     await until(async () => m.calls.reveal.length, (n) => n === 1)
     expect(m.calls.reveal).toEqual(['/data/opened/1/1-abc/budget.command'])
     expect(m.calls.open).toEqual([])
-    expect(await m.text('status')).toBe("Trove doesn't open this kind of file from a message. It is in Finder.")
+    expect(await until(() => m.text('status'), (s) => s.startsWith('Trove'))).toBe("Trove doesn't open this kind of file from a message. It is in Finder.")
     await m.input.press('enter')
     await until(async () => m.calls.open.length, (n) => n === 1)
     expect(m.calls.open).toEqual(['/data/opened/1/1-abc/budget.xlsx'])
