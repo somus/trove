@@ -89,6 +89,11 @@ describe('MCP server', () => {
     expect(await ids({ allowedSourceIds: [1, 9] })).toEqual({ found: [100], listed: ['Documents'], fetch: true })
     expect(await ids({ allowedAccountIds: [9] })).toEqual({ found: [100, 200, 300, 900], listed: ['Documents', 'NGO Drive', 'Old Backup', 'me@example.org'], fetch: false })
     expect(await ids({ allowedSourceIds: [], allowedAccountIds: [9] })).toEqual({ found: [900], listed: ['me@example.org'], fetch: false })
+    // A message says who sent it.
+    const open = await connect(enabled({ allowedSourceIds: [], allowedAccountIds: [9] }), createFakeEngine({ account: true }))
+    expect((await open.call('search', { query: 'budget' })).json().results).toEqual([
+      { itemId: 900, title: 'Re: budget for the offsite', kind: 'message', location: 'me@example.org › Inbox', modified: '2026-03-14', from: 'Priya Nair <priya@example.org>', online: true, snippet: 'the budget for Re: budget for the offsite' },
+    ])
     // Naming an account by its place in a query does not open it.
     const { call } = await connect(enabled(), createFakeEngine({ account: true }))
     expect((await call('search', { query: 'budget in:"me@example.org"' })).json().results).toEqual([])

@@ -27,7 +27,8 @@ const FILTER_HELP = [
   'dates on modified time ("today", "last week", "this month", "in March 2024", "2023", "from last summer", "last 7 days", "since monday", "before 2024", "between jan and mar", or after:2026-01-01, before:2026-03-01, newer_than:7d, older_than:2m);',
   'file kinds ("pdf", "spreadsheet", "slides", "image", "screenshot", "code", or type:docx, ext:md);',
   'places by name from list_sources ("in NGO", "from the backup drive", in:"Work Docs");',
-  'path:<text> for a folder or file name fragment.',
+  'path:<text> for a folder or file name fragment;',
+  'for mail the user let this server read, "email" or type:mail, and a sender ("from Priya", from:priya@example.org).',
   'Put exact phrases in double quotes; quoted text is never treated as a filter.',
 ].join(' ')
 
@@ -89,6 +90,8 @@ function hitSummary(hit: SearchHit) {
     kind: hit.kind,
     location: location(hit.provenance),
     modified: day(hit.mtime),
+    // For a message, or a file that came with one: who sent it. `modified` is then when it was sent.
+    ...(hit.author ? { from: clean([hit.author.name, hit.author.address && `<${hit.author.address}>`].filter(Boolean).join(' ')) } : {}),
     online: hit.provenance.online,
     // Set for a file on another device: pass it to fetch or get_file with the itemId.
     ...(hit.provenance.device ? { device: hit.provenance.device.id } : {}),

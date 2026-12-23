@@ -281,6 +281,11 @@ export interface AccountStore {
   resetAccountItems(sourceId: number): void
   /** Deletes the items of an account that were not named since `resetAccountItems`; returns how many. */
   sweepAccountItems(sourceId: number): number
+  /**
+   * What the sender `words` name is called, the one most items are from, or null when no item is from such a
+   * sender. `sourceIds`: only among the items of these sources.
+   */
+  senderNamed(words: string, sourceIds?: number[]): string | null
   /** The items of an account that could not be read wait to be fetched again. */
   retryAccountItems(sourceId: number): void
 }
@@ -481,6 +486,11 @@ export interface SearchFilters {
   modified?: DateRange
   /** Substring that must appear in the item path (case-insensitive). */
   pathContains?: string
+  /**
+   * Who an item is from: it passes when its author matches any of these, by whole words of the name or by the
+   * address (see senderMatches in search/filter-sql.ts).
+   */
+  from?: string[]
   /** false hides items whose volume is not mounted. Default true. */
   includeOffline?: boolean
 }
@@ -549,6 +559,10 @@ export interface SearchHit {
   weak?: boolean
   /** Other files with the same content, which the results leave out. */
   copies?: number
+  /** Who an account's item is from: the sender of a message, or of the message an attachment came with. */
+  author?: Person
+  /** Opens an account's item where it lives. Never set for a result from another device. */
+  link?: string
   provenance: Provenance
 }
 
@@ -565,7 +579,7 @@ export interface Searcher {
 
 // ---------- query parsing ----------
 
-export type ChipKind = 'date' | 'kind' | 'ext' | 'source' | 'context' | 'path' | 'sort'
+export type ChipKind = 'date' | 'kind' | 'ext' | 'source' | 'context' | 'path' | 'sort' | 'from'
 
 /**
  * A parsed filter shown next to the query. removeChip() neutralises one by wrapping its `raw` text in double
@@ -609,6 +623,13 @@ export interface ParserVocabulary {
   now: number
   /** IANA zone used for "last week" boundaries. */
   timeZone: string
+  /**
+   * Asked for the words after "from": what the sender they name is called, or null when nothing is from such a
+   * sender, and the words are then left in the search. Absent: no sender is known.
+   */
+  sender?: (words: string) => string | null
+  /** The index holds mail: "email" and "mail" then ask for messages. */
+  mail?: boolean
 }
 
 // ---------- engine (what the daemon exposes over RPC) ----------

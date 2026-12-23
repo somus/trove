@@ -174,6 +174,9 @@ An account is read in two steps, and only the second goes through the queue loop
   is indexed. A refused sign-in is not tried again until the user signs in or asks for a rescan.
 - **Agents** reach an account only when `mcp.allowedAccountIds` names it. With no allow-list MCP sees every
   folder and no account, and the lists of sources and contexts open folders alone.
+- **A sender** is a filter (`from`). `from:` always filters. Plain "from Priya" filters only when a sender in
+  scope has those words as whole words of its name or address, so "from scratch" stays text. A scoped caller's
+  lookup sees its own accounts alone.
 - **Secrets** go to the system keychain under `account <id> (<data folder>)`. Where the keychain cannot be used,
   as for the device key, they are in `account-secrets.json`, readable by this user only.
 

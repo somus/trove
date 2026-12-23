@@ -49,6 +49,8 @@ export function narrowFilters(parsed: SearchFilters, caller: SearchFilters | und
     // Two unrelated substrings cannot be expressed as one: match nothing rather than widen.
     else out.sourceIds = []
   }
+  const from = intersect(parsed.from, caller.from)
+  if (from) out.from = from
   if (caller.includeOffline === false) out.includeOffline = false
   return out
 }

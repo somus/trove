@@ -7,6 +7,8 @@ the index format and settings can change in any release.
 
 - Trove reads mail over IMAP: `trove account add imap` adds an account, and its messages and attachments
   are found among your files.
+- A search can name a sender, as in `invoice from Priya` or `from:acme.example`, and `email` asks for
+  messages.
 - An agent reaches an account only once `trove mcp allow-account` names it, and `trove mcp status` says
   "all folders" where it said "all sources".
 - The Devices tab says why this device could not connect to its group.

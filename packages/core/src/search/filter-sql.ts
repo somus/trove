@@ -20,6 +20,21 @@ export function datedIn(range: { from?: number; to?: number }): { where: string;
   }
 }
 
+/**
+ * A condition on `items i`: its author is the one `words` name. A name matches by whole words of it ("priya",
+ * "nair", "priya nair"), an address by its part before the @, by its domain or its domain's first part, or whole.
+ * Never by the start of a word: "from work" would otherwise be whoever's name begins with it.
+ */
+export function senderMatches(words: string): { where: string; params: string[] } {
+  // LIKE is case-insensitive for ASCII only.
+  const w = words.trim().replace(/\s+/g, ' ').replace(/[\\%_]/g, '\\$&')
+  const like = (column: string) => `${column} like ? escape '\\'`
+  return {
+    where: `(${like(`(' ' || replace(replace(i.author_name, ',', ' '), '"', ' ') || ' ')`)} or ${like('i.author_address')} or ${like('i.author_address')} or ${like('i.author_address')} or ${like('i.author_address')})`,
+    params: [`% ${w} %`, w, `${w}@%`, `%@${w}`, `%@${w}.%`],
+  }
+}
+
 /** Hard filters as a condition on `items i`. Every filter is exact and they combine with AND. */
 export function buildFilter(f: SearchFilters): Filter {
   const conds: string[] = []
@@ -50,6 +65,12 @@ export function buildFilter(f: SearchFilters): Filter {
     // LIKE is case-insensitive for ASCII only.
     conds.push(`i.path like ? escape '\\'`)
     params.push(`%${f.pathContains.replace(/[\\%_]/g, '\\$&')}%`)
+  }
+  if (f.from) {
+    const each = f.from.map(senderMatches)
+    // No sender named allows nothing, as an empty list of sources does.
+    conds.push(each.length ? `(${each.map((e) => e.where).join(' or ')})` : '0')
+    params.push(...each.flatMap((e) => e.params))
   }
   if (f.includeOffline === false) {
     // A folder on a mounted volume, or an account whose last sync worked.

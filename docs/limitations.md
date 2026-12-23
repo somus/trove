@@ -32,7 +32,8 @@
   mailbox. Archived mail is found once `trove account read <id> "[Gmail]/All Mail"` is run, and every
   message then appears once for each label it has.
 - A recording or a video attached to a message is found by its name, not by what is in it.
-- A query cannot name a sender yet: `invoice from Priya` looks for those words in the text.
+- A sender is matched by name or address as the message gives them. A query cannot name who a message
+  was sent to.
 - An account is not shared with the other devices of a group.
 - Only Dovecot has been tested. Other servers follow the same protocol, and none was run.
 

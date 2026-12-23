@@ -240,6 +240,45 @@ describe('sources and contexts', () => {
   for (const c of cases) test(c.q, () => check(KOLKATA, c))
 })
 
+describe('mail', () => {
+  // An index that holds mail from two people.
+  const people = ['Priya Nair', 'May Chen', 'billing@acme.example']
+  const sender = (words: string) => people.find((p) => ` ${p.toLowerCase().replace('@', ' ')} `.includes(` ${words.toLowerCase()} `) || p === words) ?? null
+  const MAIL: ParserVocabulary = { ...KOLKATA, mail: true, sender }
+  const cases: Case[] = [
+    { q: 'invoice from priya', text: 'invoice', labels: ['From: Priya Nair'], filters: { from: ['priya'] } },
+    { q: 'invoice from Priya Nair last week', text: 'invoice', labels: ['From: Priya Nair', 'Last week'], modified: ['2026-11-16T00:00:00+05:30', '2026-11-23T00:00:00+05:30'], filters: { from: ['priya nair'] } },
+    // The words after the name are left alone: only what names a sender is taken.
+    { q: 'from priya about the borewell', text: 'about the borewell', labels: ['From: Priya Nair'], filters: { from: ['priya'] } },
+    { q: 'receipt from billing@acme.example', text: 'receipt', labels: ['From: billing@acme.example'], filters: { from: ['billing@acme.example'] } },
+    // Nobody is called that: the words stay in the search.
+    { q: 'notes from the offsite', text: 'notes from the offsite' },
+    { q: 'letter from grandma', text: 'letter from grandma' },
+    // The start of a name is not the name, and some words never name anyone.
+    { q: 'notes from pri', text: 'notes from pri' },
+    { q: 'copied from the nair file', text: 'copied from the nair file' },
+    { q: 'from 2019', text: '', labels: ['2019'], modified: ['2019-01-01T00:00:00+05:30', '2020-01-01T00:00:00+05:30'] },
+    // Asked for outright, it filters whoever is named.
+    { q: 'from:grandma letter', text: 'letter', labels: ['From: grandma'], filters: { from: ['grandma'] } },
+    { q: 'from:"priya nair"', text: '', labels: ['From: Priya Nair'], filters: { from: ['priya nair'] } },
+    // A place and a date are still what they were, whoever is called May.
+    { q: 'from the backup drive', text: '', labels: ['In: Backup Drive'], filters: { sourceIds: [1] } },
+    { q: 'budget from may', text: 'budget', labels: ['May 2026'], modified: ['2026-05-01T00:00:00+05:30', '2026-06-01T00:00:00+05:30'] },
+    { q: 'email from priya', text: '', labels: ['Mail', 'From: Priya Nair'], filters: { kinds: ['message'], from: ['priya'] } },
+    { q: 'emails about the audit', text: 'about the audit', labels: ['Mail'], filters: { kinds: ['message'] } },
+    { q: 'type:mail audit', text: 'audit', labels: ['Mail'], filters: { kinds: ['message'] } },
+    // Part of a file's name or an address, not a kind.
+    { q: 'mail-merge template', text: 'mail-merge template' },
+    { q: 'priya@mail.example', text: 'priya@mail.example' },
+  ]
+  for (const c of cases) test(c.q, () => check(MAIL, c))
+
+  test('without mail in the index the same words are words', () => {
+    check(KOLKATA, { q: 'email from priya', text: 'email from priya' })
+    check(KOLKATA, { q: 'mail merge template', text: 'mail merge template' })
+  })
+})
+
 describe('false-positive guards', () => {
   const cases: Case[] = [
     { q: 'I may need this', text: 'I may need this' },

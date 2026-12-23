@@ -37,11 +37,15 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
   return async function search(input) {
     const node = runningNode()
     worked()
-    const sources = store.listSources().map((s) => ({ id: s.id, name: s.name }))
+    const all = store.listSources()
+    const sources = all.map((s) => ({ id: s.id, name: s.name }))
     const contexts = store.listContexts()
     // A scoped caller (the MCP server) may only resolve and see names inside its own filters.
     const vocab = scopedVocabulary(input.scopeVocabulary ? input.filters : undefined, sources, contexts)
-    let parsed = parseQuery(input.query, { ...vocab, now: now(), timeZone })
+    // The same for senders: a caller kept to some sources learns of no sender outside them.
+    const scope = input.scopeVocabulary && input.filters ? vocab.sources.map((s) => s.id) : undefined
+    const accounts = all.filter((s) => s.kind === 'account' && (!scope || scope.includes(s.id)))
+    let parsed = parseQuery(input.query, { ...vocab, now: now(), timeZone, ...(accounts.length ? { mail: true, sender: (words: string) => store.senderNamed(words, scope) } : {}) })
     const limit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(input.limit ?? DEFAULT_LIMIT)))
     const started = performance.now()
     // A caller that narrows the search (the MCP allow-list) stays on this machine unless it names devices: the
