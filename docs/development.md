@@ -182,6 +182,18 @@ package by hand once more. The index names the latest release only.
 To set the project up once: `bunx wrangler pages project create trove-apt --production-branch main`, then add
 the domain to it in the Cloudflare dashboard (Workers & Pages, the project, Custom domains).
 
+### The Homebrew tap
+
+[somus/homebrew-trove](https://github.com/somus/homebrew-trove) holds one cask, `Casks/trove.rb`, which installs
+the disk image of a release and links the `trove` command. It is marked `auto_updates`, because the app updates
+itself. The `publish` job writes the new version and the image's SHA-256 into it after the release is published
+(`packages/cli/scripts/update-homebrew-tap.sh`). Without the secret, or for a release with no disk image, the
+cask stays as it is and the release goes out.
+
+| Secret | What it is |
+| --- | --- |
+| `HOMEBREW_TAP_TOKEN` | A fine-grained token with read and write access to the contents of `somus/homebrew-trove` alone, in the `release` environment |
+
 ### Signing the Mac app
 
 With these repository secrets the Release workflow signs the Mac app with a Developer ID, has Apple notarise

@@ -324,3 +324,13 @@ jobs:
           gh release edit "$TAG" --draft=false --latest
           # After the release, where the repository sends apt for the packages. The index is of this release alone.
           bunx wrangler@4.176.2 pages deploy "$RUNNER_TEMP/apt" --project-name trove-apt --branch main
+      # After the release too: the cask names the disk image by its sum. A build with no Developer ID has no image,
+      # and a repository with no token for the tap leaves the cask as it is.
+      - name: Point the Homebrew cask at the release
+        env:
+          TAG: ${{ needs.draft.outputs.tag }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          image="$RUNNER_TEMP/files/Trove-macos-arm64.dmg"
+          if [ -z "$HOMEBREW_TAP_TOKEN" ] || [ ! -f "$image" ]; then echo "::notice::the Homebrew cask was not updated"; exit 0; fi
+          bash packages/cli/scripts/update-homebrew-tap.sh "${TAG#v}" "$image"
