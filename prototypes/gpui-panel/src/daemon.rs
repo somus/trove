@@ -2,8 +2,6 @@
 //! connection a call. The shapes are written by hand from `packages/core/src/types.ts`.
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -11,6 +9,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::hit::{Hit, Marked, parse_snippet};
+use crate::platform;
 use crate::search::grouped;
 
 #[derive(Deserialize)]
@@ -80,20 +79,13 @@ struct Indexing {
     paused: bool,
 }
 
-fn socket() -> PathBuf {
-    let dir = std::env::var_os("TROVE_DATA_DIR").map(PathBuf::from);
-    let home = || PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Trove");
-    dir.unwrap_or_else(home).join("core.sock")
-}
-
 fn call<T: DeserializeOwned>(method: &str, params: Option<Value>) -> Result<T, String> {
     let mut request = json!({ "jsonrpc": "2.0", "id": 1, "method": method });
     if let Some(params) = params {
         request["params"] = params;
     }
     let ask = || -> std::io::Result<String> {
-        let mut stream = UnixStream::connect(socket())?;
-        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+        let mut stream = platform::connect(Duration::from_secs(30))?;
         stream.write_all(format!("{request}\n").as_bytes())?;
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line)?;
