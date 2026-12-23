@@ -1,0 +1,107 @@
+# 1. Sources are plugins behind one interface
+
+Status: accepted, 23 December 2026. The interface is in `packages/core/src/source/plugin.ts`.
+
+## Context
+
+Trove indexes folders, and the roadmap adds mail and cloud accounts. The indexer assumes a disk throughout:
+a source has a volume and a root, an item is named by its path, extractors take a path, and opening a result
+needs a local file. A second kind of source built beside that would double the indexer.
+
+Users also have accounts trove will never support itself. They should be able to add one without a change to
+trove.
+
+## Decision
+
+Everything items come from is a source plugin: folders, mail, cloud drives, and what users write. All of them
+implement the same interface.
+
+| Question | Decision | Why |
+| --- | --- | --- |
+| What a plugin adds | Sources only | File formats and result actions would each be a second interface to keep stable. |
+| How it runs | A user plugin is a process speaking JSON-RPC over stdio. A plugin that ships with trove runs in the daemon. | A process can be in any language and cannot crash or stall the daemon. Folders send too many changes to push through a pipe. |
+| Who reads content | The plugin gives text or a file, per item. Trove extracts, chunks, embeds and stores. | An attachment is a file trove reads already. A message body is text the plugin has. |
+| What an item is | A name, a trail of containers, a time and a kind, with optional author, recipients, link and parent | Mail without a sender or a way to open it would be half a result. Fields a plugin defines would make search depend on each plugin. |
+| Who drives a sync | Trove asks with the last cursor. A plugin may say that something changed. | Pausing, power rules and progress stay in one place. |
+| What is kept | Text, vectors and thumbnails. An original is fetched when opened, into a cache with a size limit. | A full mirror is a second copy of someone's mail to protect. |
+| Secrets | A plugin declares its fields. Trove asks for them and keeps secrets in the system keychain. | No plugin decides where a password is stored. |
+| Settings | Fields declared as data, drawn by trove | Every account looks the same, and no plugin runs interface code. |
+| Writing | Never. A plugin only reads. | The worst a bad plugin does is a wrong result. |
+| Other devices | Stay their own system | They search another index live and carry the group and its keys. |
+
+The interface stays internal until a second, different source has been built on it. It opens to users then,
+with how a plugin is installed, what its process may touch, and how it is trusted decided at that point.
+
+### Mail
+
+Mail over IMAP is the first account.
+
+- **Sign-in:** a password or an app password. Browser sign-in comes with Google Drive.
+- **Scope:** every mailbox but junk, trash and drafts, any of which can be ticked. All of it, newest first.
+- **Items:** a message is an item, and each attachment is an item whose parent is the message.
+- **Body:** quoted earlier messages and signatures are left out where they can be told apart.
+- **Search:** mail ranks among files in one list, and the query understands a sender (`invoice from Priya`).
+  Mail queries go into the eval before any scoring is tuned for them.
+- **Opening:** a message opens at its link. An attachment is fetched and opened as a file.
+- **Sharing:** an account is not shared with other devices or with agents until that is turned on. A folder
+  is open to agents when no list restricts them; an account is not.
+- **Words:** the interface calls it an account. Connector and plugin are developer terms.
+
+### Order of work
+
+1. This record and the interface.
+2. IMAP on the interface, beside the folder indexer.
+3. Folders moved onto it, as one plugin. What differs by system (volumes, file flags, cloud placeholders)
+   stays as parts inside it.
+4. Google Drive, once Google's rules for an app that reads all of Drive are settled.
+5. The interface opened to users.
+
+## Consequences
+
+### The schema changes
+
+The IMAP work carries a migration:
+
+- `sources.volume_uuid` and `sources.root` become optional, and a source names its plugin. An account's
+  config goes in the existing `config` column. Queries that join `volumes` have to take a source with none.
+- `items` gains an id the plugin gave, a parent item, an author, a link and the plugin's version string.
+  `path` holds the trail and name for an account's item, so name search and path filters work unchanged.
+- A table for recipients, and one for each source's cursor and sign-in state.
+- "Online" comes to mean mounted for a folder and reachable for an account.
+
+### The pipeline splits where content is handed over
+
+Everything after extraction is free of paths today. Extraction has to take text a plugin gives, and a file
+that is not at its final path. The folder indexer's assumption that a file missing from disk is a deleted
+item belongs to the folder plugin alone.
+
+### Results without a path
+
+Open, reveal, copy path, preview and thumbnails need a local path today. Results from other devices already
+have none and are fetched before they open; an account's items follow that route. Reveal and copy path do
+not apply to them and say so.
+
+### Wording
+
+A plugin's field labels are strings a person reads. For a plugin that ships with trove they come from the
+catalog in `apps/desktop/src/i18n/en.ts`, under the plugin's id and the field's key. A user plugin's labels
+are shown as it gives them. "Account" joins the vocabulary table in `docs/copy.md` with the first string
+that uses it.
+
+### New dependencies
+
+The IMAP work adds three packages, each to be confirmed under Bun in that change:
+
+| Package | For | Alternative |
+| --- | --- | --- |
+| `imapflow` | IMAP, with CONDSTORE, QRESYNC and IDLE | Writing a client. No other maintained IMAP client exists for TypeScript. |
+| `postal-mime` | Parsing a message into text and attachments; no dependencies | `mailparser`, which brings nine. The document parser reads `.eml` too, but not as separate attachments. |
+| `email-reply-parser` | Telling quoted text and signatures from new text | Rules of our own. |
+
+### What is not decided
+
+- How Google Drive signs in. An app that reads all of Drive may need Google's yearly security review, or
+  each user brings an OAuth client of their own. The research is in
+  [research/connectors-sync-and-auth.md](../research/connectors-sync-and-auth.md).
+- A message that sits in several mailboxes, as with Gmail's labels, has one trail in the interface.
+- Where a user plugin is installed from, its sandbox and its permissions.

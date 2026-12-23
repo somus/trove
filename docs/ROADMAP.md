@@ -9,15 +9,20 @@ not a schedule. What does not work today is in [limitations.md](limitations.md).
 ### Connectors
 
 Mail and cloud accounts as sources beside folders, starting with IMAP mail and Google Drive, indexed on
-your own device like a folder is. The research on incremental sync and on authentication for an open
-source desktop app is in [research/connectors-sync-and-auth.md](research/connectors-sync-and-auth.md).
-The open question it leaves is Google's verification of apps that read mail and Drive, which decides
-whether trove ships its own OAuth client or asks you to bring one.
+your own device like a folder is. Every source, folders included, is a plugin behind one interface, so an
+account trove does not support can be added by a plugin of your own once the interface opens. What was
+decided and why is in [adr/0001-source-plugins.md](adr/0001-source-plugins.md). The research on incremental
+sync and on authentication for an open source desktop app is in
+[research/connectors-sync-and-auth.md](research/connectors-sync-and-auth.md). The open question it leaves
+is Google's verification of apps that read Drive, which decides whether trove ships its own OAuth client or
+asks you to bring one.
 
 - A message's attachments are files. The PDF inside an email is found by the same filters as a PDF on
   disk (`invoice pdf last month`), shows in the same result row, opens and previews the same way, and is
-  left out by the same exclusions. The message is where it came from, as a folder is. Mail and cloud
-  accounts get no search mode or filters of their own.
+  left out by the same exclusions. The message is where it came from, as a folder is.
+- Mail ranks among files in one list, with no search mode of its own. A query can name a sender
+  (`invoice from Priya`).
+- An account is shared with your other devices and with agents only once you turn that on.
 - A connector's content is indexed on the device, never searched through the service's own search,
   which would send your queries to it.
 - The tokens that let a connector read an account are kept in the system's keychain (the macOS
