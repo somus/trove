@@ -287,6 +287,18 @@ describe('sources view', () => {
     expect(await until(() => m.text('status'), (s) => s.includes('Studio Mac'))).toBe('Removed Studio Mac and Old Laptop from the group')
   })
 
+  it('says why this device could not connect to its group', async () => {
+    const m = await setup({ view: 'sources' })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-invite'), Boolean)
+    await click(m, 'devices-invite')
+    await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac · reachable'))
+    expect(await m.exists('devices-start-error')).toBe(false)
+
+    Object.assign(m.engine.p2p, { id: null, error: 'the device key is in the system keychain, which this build does not use' })
+    expect(await until(() => m.exists('devices-start-error').then((on) => (on ? m.text('devices-start-error') : '')), Boolean)).toBe("Couldn't connect to the group: the device key is in the system keychain, which this build does not use")
+  })
+
   it('asks before a device with the invite is let in, and shows the digits to compare', async () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-devices')

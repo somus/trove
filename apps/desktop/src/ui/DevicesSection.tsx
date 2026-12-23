@@ -157,6 +157,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
           </>
         )}
       </SettingRow>
+      {status.error && <SettingRow t={t} title={msg('devices.startFailed', { error: status.error })} titleTestId="devices-start-error" detail={msg('devices.startFailed.detail')} />}
       {(status.address || status.addressOff) && (
         <SettingRow
           t={t}

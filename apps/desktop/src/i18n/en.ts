@@ -345,6 +345,8 @@ export const en = {
   'devices.pasteInvite': 'Paste Invite',
   'devices.copyInvite': 'Copy Invite',
   'devices.invite.detail': 'An invite lets one more device join the group. It works for 10 minutes.',
+  'devices.startFailed': "Couldn't connect to the group: {error}",
+  'devices.startFailed.detail': "The other devices can't search this {machine}, and it can't search theirs.",
   'devices.reach.anywhere': 'reachable from anywhere',
   'devices.reach.network': 'reachable on this network only',
   'devices.leave': 'Leave Group',
