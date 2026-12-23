@@ -1128,7 +1128,8 @@ describe('engine', () => {
     const logs: string[] = []
     const [ea, eb] = [await start(a.dataDir, a.volumes, undefined, undefined, { log: (l) => logs.push(l) }), await start(b.dataDir, b.volumes)]
     await expect(ea.setPeerAddress({ address: 'not a name' })).rejects.toThrow(/IPv4 address or a name/)
-    const port = 20_000 + Math.floor(Math.random() * 20_000)
+    // Below the ports a system hands out by itself (from 32,768 on Linux): another endpoint of this run may hold one.
+    const port = 20_000 + Math.floor(Math.random() * 12_000)
     await ea.setPeerAddress({ address: `LocalHost:${port}` })
     const { invite } = await ea.peerInvite()
     expect(await ea.p2pStatus()).toMatchObject({ address: `localhost:${port}`, addressFound: false, addressOff: false })
