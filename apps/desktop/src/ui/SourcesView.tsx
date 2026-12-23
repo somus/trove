@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { keys, MAC, mod, SHORTCUT_ELSEWHERE } from '../platform'
 import type { KeyEvent } from '@gpuix/react'
-import type { Context, HistoryStatus, SourceStatus } from '@trove/core/types'
+import type { Context, FolderStatus, HistoryStatus } from '@trove/core/types'
 import { PACKAGE_UPDATE_COMMAND, type UpdateStatus } from '@trove/core/update'
 
-import { sourceLocation, sourceStateLabel } from '../format'
+import { folderSources, sourceLocation, sourceStateLabel } from '../format'
 import { msg } from '../i18n'
 import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { FooterInfo, HotkeyInfo, Notice } from './App'
@@ -102,7 +102,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   const [menuFor, setMenuFor] = useState<number | null>(null)
   const [picked, setPicked] = useState<number[]>([])
   const [contextName, setContextName] = useState('')
-  const sources = conn.status?.sources ?? []
+  const sources = folderSources(conn.status)
   const engine = conn.engine
   const [history, setHistory] = useState<HistoryStatus | null>(null)
   useEffect(() => {
@@ -169,7 +169,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     }
   }
 
-  const remove = (s: SourceStatus) => {
+  const remove = (s: FolderStatus) => {
     if (!engine) return
     setConfirmRemove(null)
     setPicked((ids) => ids.filter((id) => id !== s.source.id))
@@ -187,12 +187,12 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       (e) => onNotice({ text: e instanceof Error ? e.message : String(e), tone: 'error' }),
     )
   /** The patterns one source leaves out on top of the shared rules. The list under it is read again with them. */
-  const setOwnPatterns = (s: SourceStatus, patterns: string[], done: string) =>
+  const setOwnPatterns = (s: FolderStatus, patterns: string[], done: string) =>
     engine && run(() => engine.setSourceIgnore({ id: s.source.id, patterns }).then(() => showLeftOut(s.source.id)), done)
   /** The folders of one source read although they look like a dataset. */
-  const setReadAnyway = (s: SourceStatus, folders: string[], done: string) =>
+  const setReadAnyway = (s: FolderStatus, folders: string[], done: string) =>
     engine && run(() => engine.setSourceReadAnyway({ id: s.source.id, folders }).then(() => showLeftOut(s.source.id)), done)
-  const addOwnPatterns = async (s: SourceStatus) => {
+  const addOwnPatterns = async (s: FolderStatus) => {
     // From the clipboard, as the shared lists are: one a line, or separated by commas.
     const names = (await actions.paste()).split(/[\n,]/).map((x) => x.trim()).filter(Boolean)
     if (!names.length) return onNotice({ text: msg('folders.own.pasteNothing'), tone: 'error' })
@@ -249,7 +249,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   const subRow = { display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 30, paddingLeft: SPACE.wide + SPACE.large, paddingRight: SPACE.medium } as const
 
   /** What is listed under a source: the files it could not read, then what it leaves out and its own exclusions. */
-  const under = (s: SourceStatus) => {
+  const under = (s: FolderStatus) => {
     const id = s.source.id
     const first = msg('folders.list.first', { count: LEFT_OUT_SHOWN })
     const notRead = failed?.id !== id ? [] : [
@@ -658,7 +658,7 @@ const STATE_TONE = { idle: 'ok', scanning: 'busy', indexing: 'busy', offline: 'w
 
 function SourceRow({ t, s, confirming, onCancelRemove, onRemove, menu, menuOpen, onMenu }: {
   t: Theme
-  s: SourceStatus
+  s: FolderStatus
   confirming: boolean
   onCancelRemove: () => void
   onRemove: () => void

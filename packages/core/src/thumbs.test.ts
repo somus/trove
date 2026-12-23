@@ -14,7 +14,7 @@ const fixtures = join(import.meta.dir, '..', 'test-fixtures')
 const dir = mkdtempSync(join(tmpdir(), 'trove-thumbs-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-const item = (over: Partial<Item>): Item => ({ id: 1, sourceId: 1, kind: 'image', path: 'a.jpg', title: 'a.jpg', ext: 'jpg', size: 50_000, mtime: 1, birthtime: null, inode: null, contentHash: null, state: 'indexed', error: null, indexedAt: 1, ...over })
+const item = (over: Partial<Item>): Item => ({ id: 1, sourceId: 1, kind: 'image', path: 'a.jpg', title: 'a.jpg', ext: 'jpg', size: 50_000, mtime: 1, birthtime: null, inode: null, contentHash: null, state: 'indexed', error: null, indexedAt: 1, externalId: null, version: null, parentId: null, author: null, link: null, ...over })
 const noVideo: VideoReader = { exts: new Set(), command: () => [] }
 
 describe('small pictures', () => {

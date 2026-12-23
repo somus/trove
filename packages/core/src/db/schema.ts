@@ -609,6 +609,120 @@ const MIGRATIONS: Array<string | ((db: Database) => void)> = [
     n     integer not null
   ) strict;
   `,
+  // Sources that are accounts read through a plugin (docs/adr/0001-source-plugins.md): one has no volume and no
+  // root. Its items are named by the id the plugin gave, and several may share a path, as two messages with one
+  // subject do. SQLite cannot drop NOT NULL or a table's unique constraint, so both tables are made again.
+  (db) => {
+    // Dropping a table forgets how far its ids had counted; a removed source's id must not come back.
+    const seq = db.query("select seq from sqlite_sequence where name = 'sources'").get() as { seq: number } | null
+    db.run(`
+      create table sources_v3 (
+        id          integer primary key autoincrement,
+        kind        text not null check (kind in ('folder', 'account')),
+        name        text not null,
+        plugin      text not null,          -- the id in the manifest of the plugin that reads it
+        volume_uuid text references volumes(uuid),
+        root        text,                   -- relative to the volume mount point, no leading slash
+        enabled     integer not null default 1,
+        config      text not null,          -- JSON SourceConfig, or AccountConfig for an account
+        created_at  integer not null,
+        unique (volume_uuid, root),
+        check ((kind = 'folder') = (volume_uuid is not null and root is not null))
+      ) strict;
+      insert into sources_v3(id, kind, name, plugin, volume_uuid, root, enabled, config, created_at)
+        select id, kind, name, 'folder', volume_uuid, root, enabled, config, created_at from sources;
+      drop table sources;
+      alter table sources_v3 rename to sources;
+      create trigger sources_count_ad after delete on sources begin
+        delete from item_counts where source_id = old.id;
+      end;
+
+      create table items_v2 (
+        id             integer primary key,
+        source_id      integer not null references sources(id) on delete cascade,
+        kind           text not null,
+        path           text not null,       -- relative to the source root, '/' separated; an account's item: its trail and name
+        title          text not null,
+        ext            text not null,
+        size           integer not null,
+        mtime          integer not null,
+        birthtime      integer,
+        inode          integer,
+        content_hash   blob,
+        state          text not null check (state in ('pending', 'indexed', 'meta_only', 'error')),
+        error          text,
+        indexed_at     integer,
+        words          text not null default '',
+        name_date      integer,
+        listened       integer not null default 0,
+        external_id    text,                -- the id a plugin gave; null for a file of a folder
+        version        text,                -- what the plugin said the content was at
+        parent_id      integer references items(id) on delete cascade,
+        author_name    text,
+        author_address text,
+        link           text
+      ) strict;
+      insert into items_v2(id, source_id, kind, path, title, ext, size, mtime, birthtime, inode, content_hash, state, error, indexed_at, words, name_date, listened)
+        select id, source_id, kind, path, title, ext, size, mtime, birthtime, inode, content_hash, state, error, indexed_at, words, name_date, listened from items;
+      drop table items;
+      alter table items_v2 rename to items;
+      -- One file per path in a folder; an account's items are told apart by their ids. Lookups by path read it too.
+      create unique index items_path on items(source_id, path, coalesce(external_id, ''));
+      create unique index items_external on items(source_id, external_id) where external_id is not null;
+      create index items_parent on items(parent_id) where parent_id is not null;
+      create index items_mtime on items(mtime);
+      create index items_state on items(state);
+      create index items_unheard on items(kind) where listened = 0 and kind in ('audio', 'video');
+      create trigger items_ai after insert on items begin
+        insert into items_fts(rowid, title, path, words) values (new.id, new.title, new.path, new.words);
+      end;
+      create trigger items_ad after delete on items begin
+        insert into items_fts(items_fts, rowid, title, path, words) values ('delete', old.id, old.title, old.path, old.words);
+      end;
+      create trigger items_au after update of title, path, words on items
+      when old.title is not new.title or old.path is not new.path or old.words is not new.words begin
+        insert into items_fts(items_fts, rowid, title, path, words) values ('delete', old.id, old.title, old.path, old.words);
+        insert into items_fts(rowid, title, path, words) values (new.id, new.title, new.path, new.words);
+      end;
+      create trigger items_count_ai after insert on items begin
+        insert into item_counts(source_id, state, n) select new.source_id, new.state, 0
+          where not exists (select 1 from item_counts where source_id = new.source_id and state = new.state);
+        update item_counts set n = n + 1 where source_id = new.source_id and state = new.state;
+      end;
+      create trigger items_count_ad after delete on items begin
+        update item_counts set n = n - 1 where source_id = old.source_id and state = old.state;
+      end;
+      create trigger items_count_au after update of source_id, state on items
+        when old.source_id is not new.source_id or old.state is not new.state begin
+        update item_counts set n = n - 1 where source_id = old.source_id and state = old.state;
+        insert into item_counts(source_id, state, n) select new.source_id, new.state, 0
+          where not exists (select 1 from item_counts where source_id = new.source_id and state = new.state);
+        update item_counts set n = n + 1 where source_id = new.source_id and state = new.state;
+      end;
+
+      create table recipients (
+        item_id integer not null references items(id) on delete cascade,
+        ord     integer not null,
+        name    text,
+        address text,
+        primary key (item_id, ord)
+      ) strict, without rowid;
+      -- Where reading an account stands: see SyncState in types.ts.
+      create table source_sync (
+        source_id      integer primary key references sources(id) on delete cascade,
+        cursor         text,
+        complete       integer not null default 0,
+        account        text,                -- JSON Account, as the last sign-in found it
+        error          text,
+        sign_in_failed integer not null default 0,
+        synced_at      integer
+      ) strict;
+    `)
+    if (seq) {
+      db.run("delete from sqlite_sequence where name = 'sources'")
+      db.query("insert into sqlite_sequence(name, seq) values ('sources', ?)").run(seq.seq)
+    }
+  },
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

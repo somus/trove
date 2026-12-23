@@ -372,8 +372,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       const counts = store.sourceStats(source.id)
       const s = ix.sources[source.id] ?? { state: 'idle' as const, lastError: null }
       return {
-        source,
-        volume: store.getVolume(source.volumeUuid)!,
+        ...(source.kind === 'folder' ? { source, volume: store.getVolume(source.volumeUuid)! } : { source, volume: null }),
         items: counts.items,
         indexed: counts.indexed,
         pending: counts.pending,
@@ -603,6 +602,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     async setSourceIgnore(input) {
       const source = store.getSource(input.id)
       if (!source) throw new Error(`no source with id ${input.id}`)
+      if (source.kind !== 'folder') throw new Error(`${source.name} is an account, not a folder`)
       if (!Array.isArray(input.patterns) || input.patterns.length > 200 || input.patterns.some((p) => typeof p !== 'string' || !p.trim())) throw new Error('patterns must be a list of up to 200 glob patterns')
       store.updateSource(source.id, { config: { ...source.config, excludeGlobs: [...new Set(input.patterns.map((p) => p.trim()))] } })
       log(`source ${source.name} has ${new Set(input.patterns.map((p) => p.trim())).size} exclusions now`)
@@ -613,6 +613,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     async setSourceReadAnyway(input) {
       const source = store.getSource(input.id)
       if (!source) throw new Error(`no source with id ${input.id}`)
+      if (source.kind !== 'folder') throw new Error(`${source.name} is an account, not a folder`)
       // As `trove excluded` prints them: relative to the source's root, with a slash after the name. Its root is never a dataset.
       const folders = Array.isArray(input.folders) ? [...new Set(input.folders.map((f) => (typeof f === 'string' ? f.trim().replace(/^\.\/|\/+$/g, '') : '')))] : []
       if (!Array.isArray(input.folders) || folders.length > 200 || folders.some((f) => !f || f.startsWith('/'))) throw new Error('folders must be a list of up to 200 folders inside the source, relative to its root')

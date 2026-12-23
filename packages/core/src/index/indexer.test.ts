@@ -9,6 +9,7 @@ import { type IndexingSettings, indexingInForce } from '../settings.ts'
 import { createIndexer, SPEECH_REASON, type Indexer, type IndexerOptions, OCR_OFF_NOTE } from './indexer.ts'
 import { withinHours } from './power.ts'
 import { FakeStore } from '../testing/fake-store.ts'
+import type { FolderSource } from '../types.ts'
 import { FakeEmbedder, FakeVolumes, fakeVolume } from '../testing/fakes.ts'
 
 const cleanups: (() => Promise<void> | void)[] = []
@@ -215,7 +216,8 @@ describe('volumes', () => {
     const { dir, store, source, indexer, write } = setup()
     write('sub/a.txt', 'inside')
     store.updateSource(source.id, {})
-    store.sources.get(source.id)!.root = 'sub'
+    const held = store.sources.get(source.id) as FolderSource
+    held.root = 'sub'
     await indexer.scanSource(source.id)
     rmSync(join(dir, 'sub'), { recursive: true })
     const r = await indexer.scanSource(source.id)

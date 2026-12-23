@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite'
 import { nameDate, nameWords, searchText } from '../search/query-text.ts'
 import { existsSync, statSync } from 'node:fs'
 import type {
+  AccountStore,
   ChunkLoc,
   ChunkInput,
   Context,
@@ -16,7 +17,9 @@ import type {
   Store,
   StoreStats,
   StoredVector,
+  SyncState,
 } from '../types.ts'
+import type { Account, Person } from '../source/plugin.ts'
 import { EMBEDDING_DIM, MAX_QUEUE_ATTEMPTS, VECTOR_KIND } from '../types.ts'
 import { passageHash, writeItemDates } from './schema.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
@@ -30,7 +33,7 @@ const MAX_GIVEN = 10_000
 const GIVEN_KEPT_S = 90 * 86_400
 
 /** The Store plus its connection, which the searcher queries directly. */
-export interface TroveStore extends Store {
+export interface TroveStore extends Store, AccountStore {
   readonly db: Database
   readonly readonly: boolean
 }
@@ -140,12 +143,13 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     },
 
     addSource(s) {
+      const folder = s.kind === 'folder'
       const r = db
         .query(
-          `insert into sources(kind, name, volume_uuid, root, enabled, config, created_at)
-           values (?, ?, ?, ?, ?, ?, ?) returning *`,
+          `insert into sources(kind, name, plugin, volume_uuid, root, enabled, config, created_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?) returning *`,
         )
-        .get(s.kind, s.name, s.volumeUuid, s.root, +s.enabled, JSON.stringify(s.config), now()) as SourceRow
+        .get(s.kind, s.name, folder ? 'folder' : s.plugin, folder ? s.volumeUuid : null, folder ? s.root : null, +s.enabled, JSON.stringify(s.config), now()) as SourceRow
       return toSource(r)
     },
     listSources() {
@@ -211,6 +215,78 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     thumb(itemId) {
       return db.query('select mtime, data from thumbs where item_id = ?').get(itemId) as { mtime: number; data: Uint8Array } | null
     },
+    syncState(sourceId) {
+      const r = db.query('select * from source_sync where source_id = ?').get(sourceId) as
+        | { cursor: string | null; complete: number; account: string | null; error: string | null; sign_in_failed: number; synced_at: number | null }
+        | null
+      if (!r) return { cursor: null, complete: false, account: null, error: null, signInFailed: false, syncedAt: null }
+      return { cursor: r.cursor, complete: r.complete === 1, account: r.account === null ? null : (JSON.parse(r.account) as Account), error: r.error, signInFailed: r.sign_in_failed === 1, syncedAt: r.synced_at }
+    },
+    setSyncState(sourceId, patch) {
+      const s: SyncState = { ...store.syncState(sourceId), ...patch }
+      db.query(
+        `insert or replace into source_sync(source_id, cursor, complete, account, error, sign_in_failed, synced_at) values (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(sourceId, s.cursor, +s.complete, s.account === null ? null : JSON.stringify(s.account), s.error, +s.signInFailed, s.syncedAt)
+    },
+    upsertAccountItem(sourceId, item, as) {
+      return tx(() => {
+        let parentId: number | null = null
+        if (item.parent !== undefined) {
+          const parent = db.query('select id from items where source_id = ? and external_id = ?').get(sourceId, item.parent) as { id: number } | null
+          if (!parent) throw new Error(`item ${item.id} came with ${item.parent}, which is not stored`)
+          parentId = parent.id
+        }
+        // A slash inside a name would read as one more folder of the trail.
+        const path = [...item.trail, item.name].map((part) => part.replaceAll('/', '-')).join('/')
+        const { id } = db
+          .query(
+            `insert into items(source_id, kind, path, title, words, name_date, ext, size, mtime, birthtime, state, external_id, version, parent_id, author_name, author_address, link)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
+             on conflict(source_id, external_id) where external_id is not null do update set
+               state = case when items.version is not excluded.version then 'pending' else items.state end,
+               error = case when items.version is not excluded.version then null else items.error end,
+               kind = excluded.kind, path = excluded.path, title = excluded.title, words = excluded.words,
+               name_date = excluded.name_date, ext = excluded.ext, size = excluded.size, mtime = excluded.mtime,
+               birthtime = excluded.birthtime, version = excluded.version, parent_id = excluded.parent_id,
+               author_name = excluded.author_name, author_address = excluded.author_address, link = excluded.link
+             returning id`,
+          )
+          .get(
+            sourceId,
+            as.kind,
+            path,
+            item.name,
+            nameWords(item.name),
+            nameDate(item.name),
+            as.ext,
+            item.size ?? 0,
+            Math.floor(item.modifiedAt / 1000),
+            item.createdAt === undefined ? null : Math.floor(item.createdAt / 1000),
+            item.id,
+            item.version,
+            parentId,
+            item.author?.name ?? null,
+            item.author?.address ?? null,
+            item.link ?? null,
+          ) as { id: number }
+        db.query('delete from recipients where item_id = ?').run(id)
+        const add = db.query('insert into recipients(item_id, ord, name, address) values (?, ?, ?, ?)')
+        item.recipients?.forEach((p, ord) => add.run(id, ord, p.name ?? null, p.address ?? null))
+        return id
+      })
+    },
+    getItemByExternalId(sourceId, externalId) {
+      const r = db.query('select * from items where source_id = ? and external_id = ?').get(sourceId, externalId) as ItemRow | null
+      return r ? toItem(r) : null
+    },
+    deleteAccountItem(sourceId, externalId) {
+      // What came with it goes too, through parent_id.
+      removed += tx(() => db.query('delete from items where source_id = ? and external_id = ?').run(sourceId, externalId).changes)
+    },
+    recipients(itemId) {
+      const rows = db.query('select name, address from recipients where item_id = ? order by ord').all(itemId) as Array<{ name: string | null; address: string | null }>
+      return rows.map((r): Person => ({ ...(r.name === null ? {} : { name: r.name }), ...(r.address === null ? {} : { address: r.address }) }))
+    },
     getItem(id) {
       const r = db.query('select * from items where id = ?').get(id) as ItemRow | null
       return r ? toItem(r) : null
@@ -230,7 +306,7 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
         .query(
           `insert into items(source_id, kind, path, title, words, name_date, ext, size, mtime, birthtime, inode, state)
            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-           on conflict(source_id, path) do update set
+           on conflict(source_id, path, coalesce(external_id, '')) do update set
              title = case when ${STAT_CHANGED} then excluded.title else items.title end,
              words = case when ${STAT_CHANGED} then excluded.words else items.words end,
              name_date = case when ${STAT_CHANGED} then excluded.name_date else items.name_date end,

@@ -1,5 +1,5 @@
 // Rows of the volumes, sources and items tables, and what the store hands out for them.
-import type { Item, ItemKind, ItemState, Source, SourceConfig, SourceKind, Volume } from '../types.ts'
+import type { AccountConfig, Item, ItemKind, ItemState, Source, SourceConfig, Volume } from '../types.ts'
 
 export type VolumeRow = {
   uuid: string
@@ -15,8 +15,9 @@ export type SourceRow = {
   id: number
   kind: string
   name: string
-  volume_uuid: string
-  root: string
+  plugin: string
+  volume_uuid: string | null
+  root: string | null
   enabled: number
   config: string
   created_at: number
@@ -36,6 +37,12 @@ export type ItemRow = {
   state: string
   error: string | null
   indexed_at: number | null
+  external_id: string | null
+  version: string | null
+  parent_id: number | null
+  author_name: string | null
+  author_address: string | null
+  link: string | null
 }
 
 export const toVolume = (r: VolumeRow): Volume => ({
@@ -49,16 +56,11 @@ export const toVolume = (r: VolumeRow): Volume => ({
   lastSeenAt: r.last_seen_at,
 })
 
-export const toSource = (r: SourceRow): Source => ({
-  id: r.id,
-  kind: r.kind as SourceKind,
-  name: r.name,
-  volumeUuid: r.volume_uuid,
-  root: r.root,
-  enabled: r.enabled === 1,
-  config: JSON.parse(r.config) as SourceConfig,
-  createdAt: r.created_at,
-})
+export const toSource = (r: SourceRow): Source => {
+  const base = { id: r.id, name: r.name, enabled: r.enabled === 1, createdAt: r.created_at }
+  if (r.kind === 'account') return { ...base, kind: 'account', plugin: r.plugin, config: JSON.parse(r.config) as AccountConfig }
+  return { ...base, kind: 'folder', volumeUuid: r.volume_uuid!, root: r.root!, config: JSON.parse(r.config) as SourceConfig }
+}
 
 export const toItem = (r: ItemRow): Item => ({
   id: r.id,
@@ -75,4 +77,9 @@ export const toItem = (r: ItemRow): Item => ({
   state: r.state as ItemState,
   error: r.error,
   indexedAt: r.indexed_at,
+  externalId: r.external_id,
+  version: r.version,
+  parentId: r.parent_id,
+  author: r.author_name === null && r.author_address === null ? null : { ...(r.author_name === null ? {} : { name: r.author_name }), ...(r.author_address === null ? {} : { address: r.author_address }) },
+  link: r.link,
 })

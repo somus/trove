@@ -1,6 +1,6 @@
 // In-memory Store for indexer tests. Follows the contract in types.ts; search-side methods are not needed here.
 import type {
-  ChunkInput, Context, Item, ItemKind, ItemStat, ItemState, NewItem, QueueEntry, QueueOp, Source, SourceStats, Store, StoreStats, Volume,
+  ChunkInput, Context, Item, ItemKind, ItemStat, ItemState, NewItem, NewSource, QueueEntry, QueueOp, Source, SourceStats, Store, StoreStats, Volume,
 } from '../types.ts'
 import { MAX_QUEUE_ATTEMPTS } from '../types.ts'
 
@@ -50,7 +50,7 @@ export class FakeStore implements Store {
     if (v.online) v.lastSeenAt = Math.floor(this.now() / 1000)
   }
 
-  addSource(s: Omit<Source, 'id' | 'createdAt'>) {
+  addSource(s: NewSource) {
     const src: Source = { ...s, id: this.nextId++, createdAt: Math.floor(this.now() / 1000) }
     this.sources.set(src.id, src)
     return src
@@ -64,7 +64,7 @@ export class FakeStore implements Store {
   updateSource(id: number, patch: Partial<Pick<Source, 'name' | 'enabled' | 'config'>>) {
     const s = this.sources.get(id)
     // A new object, as the database hands out: a caller holding the old one sees it as it was.
-    if (s) this.sources.set(id, { ...s, ...patch })
+    if (s) this.sources.set(id, { ...s, ...patch } as Source)
   }
   removeSource(id: number) {
     this.sources.delete(id)
@@ -108,7 +108,7 @@ export class FakeStore implements Store {
     }
     const id = this.nextId++
     this.items.set(id, {
-      ...n, id, contentHash: null, state: 'pending', error: null, indexedAt: null,
+      ...n, id, contentHash: null, state: 'pending', error: null, indexedAt: null, externalId: null, version: null, parentId: null, author: null, link: null,
     })
     return id
   }

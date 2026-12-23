@@ -32,6 +32,7 @@ export async function exclude(rest: string[]): Promise<void> {
   return withEngine(async (e) => {
     const source = (await e.status()).sources.find((s) => s.source.id === sid)?.source
     if (!source) throw new Error(`no source with id ${sid}`)
+    if (source.kind !== 'folder') throw new Error(`${source.name} is an account, not a folder`)
     const now = source.config.excludeGlobs
     if (!action) return console.log(now.length ? now.map((p) => clean(p)).join('\n') : `${clean(source.name)} has no exclusions of its own. Add one with: trove exclude ${sid} add 'Archive/**'`)
     await e.setSourceIgnore({ id: sid, patterns: action === 'add' ? [...new Set([...now, ...patterns])] : now.filter((p) => !patterns.includes(p)) })
@@ -46,6 +47,7 @@ export async function read(rest: string[]): Promise<void> {
   return withEngine(async (e) => {
     const source = (await e.status()).sources.find((s) => s.source.id === sid)?.source
     if (!source) throw new Error(`no source with id ${sid}`)
+    if (source.kind !== 'folder') throw new Error(`${source.name} is an account, not a folder`)
     const now = source.config.readAnyway ?? []
     if (!action) return console.log(now.length ? now.map((f) => clean(f)).join('\n') : `${clean(source.name)} reads no folder that looks like a dataset. \`trove excluded ${sid}\` lists them.`)
     // As `trove excluded` prints a folder: with a slash after it.

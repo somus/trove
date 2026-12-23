@@ -52,7 +52,9 @@ export function buildFilter(f: SearchFilters): Filter {
     params.push(`%${f.pathContains.replace(/[\\%_]/g, '\\$&')}%`)
   }
   if (f.includeOffline === false) {
-    conds.push('i.source_id in (select s.id from sources s join volumes v on v.uuid = s.volume_uuid where v.online = 1)')
+    // A folder on a mounted volume, or an account whose last sync worked.
+    conds.push(`i.source_id in (select s.id from sources s left join volumes v on v.uuid = s.volume_uuid
+      where case when s.kind = 'folder' then v.online = 1 else not exists (select 1 from source_sync y where y.source_id = s.id and y.error is not null) end)`)
   }
   return { where: conds.length ? conds.join(' and ') : '1', params, active: conds.length > 0 }
 }

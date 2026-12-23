@@ -1,7 +1,7 @@
 // The device group in the Sources view: this Mac's place in it, what it shares, the other devices, copies that
 // are running or waiting, and what this Mac gave out. The titles and cards of the Devices tab.
 import { useEffect, useState } from 'react'
-import type { Engine, Given, P2pStatus, SourceStatus } from '@trove/core/types'
+import type { Engine, FolderStatus, Given, P2pStatus } from '@trove/core/types'
 
 import type { Actions } from '../actions'
 import { givenDetail, givenLine, sourceLocation } from '../format'
@@ -42,7 +42,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
   status: P2pStatus | null
   /** What this Mac gave out, newest first. */
   given: Given[]
-  sources: SourceStatus[]
+  sources: FolderStatus[]
   actions: Actions
   /** The row whose destructive button was pressed once: a device id, 'leave' or 'recovery'. */
   confirming: string | null

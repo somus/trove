@@ -2,6 +2,7 @@
 // Times are unix seconds unless a name ends in Ms. Ids are SQLite rowids.
 import type { CatalogItem } from './p2p/catalog.ts'
 import type { IgnoreSettings, IndexingSettings, UnreadSettings } from './settings.ts'
+import type { Account, Config, Item as SourceItem, Person } from './source/plugin.ts'
 import type { UpdateStatus } from './update.ts'
 
 // ---------- volumes, sources, contexts ----------
@@ -18,8 +19,8 @@ export interface Volume {
   lastSeenAt: number
 }
 
-/** Only 'folder' so far. Connectors ('gdrive', 'gmail', 'imap') come later. */
-export type SourceKind = 'folder'
+/** A folder on a volume, or an account read through a source plugin (source/plugin.ts). */
+export type SourceKind = 'folder' | 'account'
 
 export interface SourceConfig {
   /** Index source code files as text. Off by default. */
@@ -30,16 +31,51 @@ export interface SourceConfig {
   readAnyway?: string[]
 }
 
-export interface Source {
+export interface AccountConfig {
+  /** What the plugin's fields were filled in with. Its secrets are in the system keychain. */
+  settings: Config
+  /** Collections ticked or unticked against what the plugin leaves out by default, by id. */
+  collections: Record<string, boolean>
+}
+
+interface SourceBase {
   id: number
-  kind: SourceKind
   name: string
+  enabled: boolean
+  createdAt: number
+}
+
+export interface FolderSource extends SourceBase {
+  kind: 'folder'
   volumeUuid: string
   /** Path relative to the volume mount point, without a leading slash. '' is the volume root. */
   root: string
-  enabled: boolean
   config: SourceConfig
-  createdAt: number
+}
+
+export interface AccountSource extends SourceBase {
+  kind: 'account'
+  /** The id in the manifest of the plugin that reads it. */
+  plugin: string
+  config: AccountConfig
+}
+
+export type Source = FolderSource | AccountSource
+export type NewSource = Omit<FolderSource, 'id' | 'createdAt'> | Omit<AccountSource, 'id' | 'createdAt'>
+
+/** Where reading an account stands. */
+export interface SyncState {
+  /** What the plugin's last answer gave, null before the first and after it called the cursor stale. */
+  cursor: string | null
+  /** The answers since a null cursor have named every item of the account. */
+  complete: boolean
+  /** What the last sign-in found, kept so its collections can be listed while signed out. */
+  account: Account | null
+  /** Why the last sync failed, null when it worked. */
+  error: string | null
+  /** The account refused the sign-in: nothing is tried until the user signs in again. */
+  signInFailed: boolean
+  syncedAt: number | null
 }
 
 /** A named group of sources, e.g. "NGO" = two folders and (later) two accounts. */
@@ -76,9 +112,9 @@ export interface Item {
   id: number
   sourceId: number
   kind: ItemKind
-  /** Path relative to the source root, '/' separated. */
+  /** Path relative to the source root, '/' separated. For an account's item, its trail and name. */
   path: string
-  /** The file name. A document's own title is not used: it is often missing, wrong or unrecognisable ("Microsoft Word - Document1"). */
+  /** The file name, or what an account's item is called. A document's own title is not used: it is often missing, wrong or unrecognisable ("Microsoft Word - Document1"). */
   title: string
   /** Lowercase extension without the dot, '' if none. */
   ext: string
@@ -90,6 +126,15 @@ export interface Item {
   state: ItemState
   error: string | null
   indexedAt: number | null
+  /** The id a plugin gave an account's item. Null for a file of a folder, as are the four below. */
+  externalId: string | null
+  /** What the plugin said its content was at, compared to tell a change. */
+  version: string | null
+  /** The item this one came with: the message of an attachment. */
+  parentId: number | null
+  author: Person | null
+  /** Opens the item where it lives. */
+  link: string | null
 }
 
 export interface ItemStat {
@@ -204,6 +249,22 @@ export interface StoreStats {
   dbBytes: number
 }
 
+/** What the store keeps for accounts, apart from the folder indexer's Store. */
+export interface AccountStore {
+  /** Where reading an account stands. One never read has no cursor and no error. */
+  syncState(sourceId: number): SyncState
+  setSyncState(sourceId: number, patch: Partial<SyncState>): void
+  /**
+   * Insert or update an account's item as its plugin gave it. Sets state 'pending' when the version changed;
+   * returns the id. A parent has to be stored before what came with it.
+   */
+  upsertAccountItem(sourceId: number, item: SourceItem, as: { kind: ItemKind; ext: string }): number
+  getItemByExternalId(sourceId: number, externalId: string): Item | null
+  /** Deletes an account's item, and what came with it. */
+  deleteAccountItem(sourceId: number, externalId: string): void
+  recipients(itemId: number): Person[]
+}
+
 /**
  * The single owner of the SQLite file. Synchronous, like bun:sqlite.
  * One writer process (the core daemon); readers open their own Store read-only.
@@ -218,7 +279,7 @@ export interface Store {
   getVolume(uuid: string): Volume | null
   setVolumeMount(uuid: string, mountPoint: string | null): void
 
-  addSource(s: Omit<Source, 'id' | 'createdAt'>): Source
+  addSource(s: NewSource): Source
   listSources(): Source[]
   getSource(id: number): Source | null
   updateSource(id: number, patch: Partial<Pick<Source, 'name' | 'enabled' | 'config'>>): void
@@ -435,7 +496,7 @@ export interface Provenance {
   sourceName: string
   volumeUuid: string
   volumeName: string
-  /** False when the item's volume is not mounted right now. */
+  /** False when the item's volume is not mounted right now, or its account's last sync failed. */
   online: boolean
   /** Folder of the item relative to the source root, '' at the root. */
   folder: string
@@ -538,9 +599,12 @@ export interface ParserVocabulary {
  */
 export const NOT_ALLOWED = 'not allowed to read'
 
-export interface SourceStatus {
-  source: Source
-  volume: Volume
+/** A folder with the volume it is on, or an account, which is on none. */
+export type FolderStatus = SourceProgress & { source: FolderSource; volume: Volume }
+export type AccountStatus = SourceProgress & { source: AccountSource; volume: null }
+export type SourceStatus = FolderStatus | AccountStatus
+
+export interface SourceProgress {
   items: number
   indexed: number
   /** Items catalogued by name only (SourceStats.metaOnly). Optional so older engines still type-check. */
@@ -718,7 +782,7 @@ export interface Engine {
   status(): Promise<EngineStatus>
   /** Adds a folder (absolute path) as a source and starts scanning it. */
   /** `exclude`: patterns the folder leaves out from its first scan on, as `setSourceIgnore` sets them later. */
-  addFolder(input: { path: string; name?: string; includeCode?: boolean; exclude?: string[] }): Promise<Source>
+  addFolder(input: { path: string; name?: string; includeCode?: boolean; exclude?: string[] }): Promise<FolderSource>
   removeSource(input: { id: number }): Promise<void>
   rescanSource(input: { id: number }): Promise<void>
   listContexts(): Promise<Context[]>
