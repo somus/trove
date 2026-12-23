@@ -1,12 +1,15 @@
-//! Writes `screenshots/search-dark.png`, the scene of `shot.tsx`, with no window: the system's text, drawn by Metal.
+//! Writes `screenshots/search-dark.png`, the scene of `shot.tsx`, and that scene with the tooltip and the menu, with no window: the system's text, drawn by Metal.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{HeadlessAppContext, size};
+use gpui_kit::test::TestWindowExt;
+use gpui_kit::{AnyWindowHandle, HeadlessAppContext, size};
 use gpui_panel::panel::PanelView;
+use gpui_panel::platform::ACTIONS_KEYS;
 use gpui_panel::search::{self, Source};
-use gpui_panel::theme::layout;
+use gpui_panel::theme::{self, layout};
 
 // Not under Rust's test harness: GPUI makes its Mac platform on the main thread only.
 fn main() {
@@ -15,7 +18,7 @@ fn main() {
     cx.update(|cx| {
         gpui_kit::init(cx);
         cx.bind_keys(search::key_bindings());
-        search::apply_theme(cx);
+        theme::apply(cx);
     });
     let mut shown = None;
     let window = cx
@@ -26,11 +29,35 @@ fn main() {
         })
         .unwrap();
     cx.run_until_parked();
-    cx.update(|cx| shown.unwrap().update(cx, |search, cx| search.select(2, cx)));
+    cx.update_window(window.into(), |_, window, cx| shown.unwrap().update(cx, |search, cx| search.select(2, window, cx))).unwrap();
     cx.run_until_parked();
-    let picture = cx.capture_screenshot(window.into()).unwrap();
-    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/screenshots/search-dark.png");
-    std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/screenshots")).unwrap();
-    picture.save(file).unwrap();
-    println!("wrote {file} {:?}", picture.dimensions());
+    save("search-dark", window.into(), &mut cx);
+
+    // The tooltip, then the menu: no picture of today's has either.
+    cx.update_window(window.into(), |_, window, cx| window.hover("actions", cx)).unwrap();
+    cx.advance_clock(layout::TIP_DELAY * 2);
+    cx.run_until_parked();
+    cx.advance_clock(FADE);
+    save("tooltip", window.into(), &mut cx);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.press(ACTIONS_KEYS, cx);
+        window.render_frame(cx);
+        window.simulate_next_frame(cx);
+        window.simulate_next_frame(cx);
+    })
+    .unwrap();
+    cx.advance_clock(FADE);
+    save("actions", window.into(), &mut cx);
+}
+
+/// Longer than Kit's fades.
+const FADE: Duration = Duration::from_secs(1);
+
+fn save(name: &str, window: AnyWindowHandle, cx: &mut HeadlessAppContext) {
+    cx.run_until_parked();
+    let picture = cx.capture_screenshot(window).unwrap();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/screenshots");
+    std::fs::create_dir_all(dir).unwrap();
+    picture.save(format!("{dir}/{name}.png")).unwrap();
+    println!("wrote {name}.png {:?}", picture.dimensions());
 }

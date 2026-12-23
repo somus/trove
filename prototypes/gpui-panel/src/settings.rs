@@ -1,70 +1,40 @@
 //! A second window in the same process: one switch and one field, each a stop for Tab.
 
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    AnyWindowHandle, App, Context, Entity, FocusHandle, Task, TestSupportExt, Window, WindowBounds, WindowOptions,
-    TitlebarOptions, div, size,
-};
+use gpui_kit::{AnyWindowHandle, App, Context, Entity, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, div, size};
 
-use crate::theme::{FONT, color, layout, radius, space, ty};
+use crate::theme::{color, layout, space, ty};
 
 pub struct Settings {
     pub on: bool,
-    pub switch: FocusHandle,
     pub name: Entity<InputState>,
 }
 
 impl Settings {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("A name, such as NGO"));
-        let switch = cx.focus_handle().tab_stop(true);
-        switch.focus(window, cx);
-        Self { on: false, switch, name }
+        Self { on: false, name: cx.new(|cx| InputState::new(window, cx).placeholder("A name, such as NGO")) }
     }
 }
 
 impl Render for Settings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let row = || div().flex().items_center().justify_between().gap(space::MEDIUM).text_size(ty::BODY).font_weight(ty::MEDIUM);
-        let knob = div().size(layout::SWITCH_KNOB).rounded_full().bg(color::KNOB);
-        let switch = div()
-            .id("switch")
-            .test_support()
-            .role(gpui_kit::Role::Switch)
-            .aria_label("Start at login")
-            .track_focus(&self.switch)
-            .flex()
-            .items_center()
-            .when(self.on, |s| s.justify_end())
-            .p(space::HAIR)
-            .w(layout::SWITCH_WIDTH)
-            .h(layout::SWITCH_HEIGHT)
-            .rounded_full()
-            .bg(if self.on { color::ACCENT } else { color::TRACK })
-            .focus_visible(|s| s.shadow(vec![ring()]))
-            // Enter and Space press it too: GPUI makes a click of them where the element has the keys.
-            .on_click(cx.listener(|view, _, _, cx| {
-                view.on = !view.on;
-                cx.notify();
-            }))
-            .child(knob);
-        div()
+        let row = |label: &'static str| h_flex().justify_between().gap(space::MEDIUM).text_size(ty::BODY).font_weight(ty::MEDIUM).child(label);
+        let switch = Switch::new("switch").accessibility_label("Start at login").checked(self.on).on_click(cx.listener(|view, on: &bool, _, cx| {
+            view.on = *on;
+            cx.notify();
+        }));
+        v_flex()
             .size_full()
-            .flex()
-            .flex_col()
             .gap(space::LARGE)
             .p(space::LARGE)
-            .font_family(FONT)
             .bg(color::SURFACE)
-            .text_color(color::TEXT)
-            .child(row().child("Start at login").child(switch))
-            .child(row().child("Name").child(div().w(layout::LIST_WIDTH).bg(color::CHIP).rounded(radius::CONTROL).child(Input::new(&self.name).id("name").appearance(false))))
+            .text_color(cx.theme().foreground)
+            .child(row("Start at login").child(switch))
+            .child(row("Name").child(div().w(layout::LIST_WIDTH).child(Input::new(&self.name).id("name"))))
     }
-}
-
-fn ring() -> gpui_kit::BoxShadow {
-    gpui_kit::BoxShadow { color: color::ACCENT.into(), offset: Default::default(), blur_radius: gpui_kit::px(0.), spread_radius: space::HAIR, inset: false }
 }
 
 pub fn open(cx: &mut App) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<Settings>)>> {

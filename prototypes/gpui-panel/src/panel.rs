@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use crate::platform;
 use crate::search::{SearchEvent, SearchView, Source};
-use crate::theme::{FONT, color, layout};
+use crate::theme::{color, layout};
 
 /// How the panel goes away. GPUI hides an app, not a window, so there are three ways to try.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -39,7 +39,8 @@ impl PanelView {
 
 impl Render for PanelView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().font_family(FONT).bg(if self.glass { color::GLASS } else { color::SURFACE }).child(self.search.clone())
+        // Kit's `Root` paints the glass, from the theme.
+        div().size_full().when(!self.glass, |panel| panel.bg(color::SURFACE)).child(self.search.clone())
     }
 }
 
@@ -134,6 +135,10 @@ impl Panel {
             SearchEvent::Dismissed => panel.hide(cx),
             SearchEvent::Opened(title) => {
                 eprintln!("open {title}");
+                panel.hide(cx);
+            }
+            SearchEvent::Revealed(title) => {
+                eprintln!("show {title}");
                 panel.hide(cx);
             }
         });

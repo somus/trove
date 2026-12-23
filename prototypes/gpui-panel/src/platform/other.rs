@@ -6,6 +6,9 @@ use std::time::Duration;
 
 use gpui_kit::{App, PlatformDisplay, Window};
 
+pub const REVEAL_KEYS: &str = "ctrl-enter";
+pub const ACTIONS_KEYS: &str = "ctrl-k";
+
 pub fn hide(_: &Window) {}
 
 pub fn place(_: &Window) {}

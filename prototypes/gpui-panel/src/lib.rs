@@ -3,6 +3,7 @@ pub mod hit;
 pub mod marked;
 pub mod panel;
 pub mod platform;
+pub mod results;
 pub mod search;
 pub mod settings;
 pub mod theme;

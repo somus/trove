@@ -15,6 +15,7 @@ use gpui_kit::{App, AsyncApp, Entity, QuitMode, WindowingRequest};
 use gpui_panel::panel::{BENCH_PAUSE, Hiding, Panel};
 use gpui_panel::search::{self, Source};
 use gpui_panel::settings;
+use gpui_panel::theme;
 
 enum Asked {
     Toggle(Instant),
@@ -39,7 +40,7 @@ fn main() {
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             cx.bind_keys(search::key_bindings());
-            search::apply_theme(cx);
+            theme::apply(cx);
 
             let (asks, mut asked) = unbounded();
             let hotkeys = GlobalHotKeyManager::new().expect("the shortcut manager");
@@ -89,7 +90,7 @@ fn state(panel: &Entity<Panel>, cx: &App) {
     let input = search.input.read(cx);
     println!(
         "visible {} text {:?} selection {:?} row {} of {} latencies {:?}",
-        panel.visible, input.value(), input.selected_range(), search.selected, search.hits.len(), panel.latencies
+        panel.visible, input.value(), input.selected_range(), search.selected(cx), search.hits(cx).len(), panel.latencies
     );
 }
 

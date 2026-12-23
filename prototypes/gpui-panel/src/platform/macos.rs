@@ -15,6 +15,9 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::theme::layout;
 
+pub const REVEAL_KEYS: &str = "cmd-enter";
+pub const ACTIONS_KEYS: &str = "cmd-k";
+
 fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
     let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw() else { return None };
     // SAFETY: GPUI's handle is its live NSView, and this runs on the main thread.
