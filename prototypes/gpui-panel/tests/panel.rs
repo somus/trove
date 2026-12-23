@@ -103,7 +103,6 @@ fn the_field_edits(cx: &mut TestAppContext) {
     assert_eq!(field(&search, cx).0, "budXge");
     press(window, &["cmd-shift-z"], cx);
     assert_eq!(field(&search, cx).0, "budXgebudXge");
-    // Backspace in an empty field reaches the view as a key: GPUIX swallows it.
     press(window, &["cmd-a", "backspace"], cx);
     assert_eq!(field(&search, cx).0, "");
 }
