@@ -188,7 +188,8 @@ export function App(props: AppProps) {
     (kind: FileAction, hit: SearchHit | null) => {
       if (!hit) return
       const p = hit.provenance
-      const fail = (e: unknown) => setNotice({ text: msg(FAILED[kind], { error: e instanceof Error ? e.message : String(e) }), tone: 'error' })
+      const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+      const fail = (e: unknown) => setNotice({ text: msg(FAILED[kind], { error: message(e) }), tone: 'error' })
       if (p.device) {
         // A file on another device is copied here first, into Downloads, and then opened like any other.
         const from = p.device
@@ -207,6 +208,34 @@ export function App(props: AppProps) {
           }
           setNotice({ text: msg('panel.remote.copied'), tone: 'info' })
           if (kind === 'quickLook') return actions.quickLook(got.path, hit.loc ?? undefined).catch(fail)
+          onDismiss()
+          return (kind === 'open' ? actions.open(got.path, hit.loc?.second) : actions.reveal(got.path)).catch(fail)
+        }, fail)
+        return
+      }
+      if (p.account) {
+        const link = hit.link
+        // A message is in no folder, and its text is beside the list already.
+        if (hit.kind === 'message' && (kind === 'reveal' || kind === 'quickLook')) return
+        if (kind === 'copy' || hit.kind === 'message') {
+          // A message is opened where it is read: the link tells the mail app which one.
+          if (!link) return setNotice({ text: msg('panel.mail.noLink'), tone: 'warn' })
+          if (kind === 'copy') return void actions.copy(link).then(() => setNotice({ text: msg('panel.copiedLink'), tone: 'info' }), (e) => setNotice({ text: msg('panel.failed.copyLink', { error: message(e) }), tone: 'error' }))
+          session.opened(hit)
+          onDismiss()
+          return void actions.browse(link).catch((e) => setNotice({ text: msg('panel.failed.openMessage', { error: message(e) }), tone: 'error' }))
+        }
+        if (!conn.engine) return
+        setNotice({ text: msg('panel.mail.downloading', { account: p.sourceName }), tone: 'info', working: true })
+        conn.engine.getAccountFile({ itemId: hit.itemId }).then((got) => {
+          // What came by mail is not run on the sender's word: a file of a kind that runs is shown in its folder.
+          if (kind !== 'reveal' && runsWhenOpened(got.path)) {
+            setNotice({ text: msg('panel.mail.notOpened'), tone: 'warn' })
+            return actions.reveal(got.path).catch(fail)
+          }
+          setNotice(null)
+          if (kind === 'quickLook') return actions.quickLook(got.path, hit.loc ?? undefined).catch(fail)
+          session.opened(hit)
           onDismiss()
           return (kind === 'open' ? actions.open(got.path, hit.loc?.second) : actions.reveal(got.path)).catch(fail)
         }, fail)

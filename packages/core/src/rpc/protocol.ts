@@ -21,6 +21,7 @@ export const ENGINE_METHODS: Record<Exclude<keyof Engine, 'subscribe'>, { input:
   addAccount: { input: true },
   getAccount: { input: true },
   updateAccount: { input: true },
+  getAccountFile: { input: true },
   listContexts: { input: false },
   saveContext: { input: true },
   removeContext: { input: true },

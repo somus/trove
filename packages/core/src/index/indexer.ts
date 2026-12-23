@@ -1520,6 +1520,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     status,
 
     forgetAccount: async (sourceId) => accounts?.forget(sourceId),
+    accountContent: async (item) => accounts?.content(item) ?? null,
 
     async removeSource(sourceId) {
       await unwatch(sourceId)

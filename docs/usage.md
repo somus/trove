@@ -52,6 +52,10 @@ trove sources | remove 3 | rescan 3
   as they are. `from:` always filters.
 - **A message** is one result, found by its subject and its text. What it quotes from earlier messages
   and its signature are left out. Each attachment is a result of its own, read as a file is.
+- **Opening a message** in the panel opens it in your mail app, when that app answers `message:` links
+  (Mail on a Mac) or `mid:` links (Thunderbird).
+- **Opening an attachment** in the panel downloads it first. It is kept in Trove's data folder under
+  `opened`, up to 500 MB. A program or script is shown in its folder and not opened.
 - **New mail** is found within seconds in the inbox, and within a quarter of an hour elsewhere.
 - **Nothing is changed** in the account: trove only reads, and marks no message as read.
 - **Agents and other devices:** an account is not open to MCP until `trove mcp allow-account` names it

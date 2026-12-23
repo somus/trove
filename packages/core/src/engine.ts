@@ -1,6 +1,6 @@
 // The core engine: one per data directory, run by the daemon (`trove daemon`) and exposed over RPC.
 // It owns the store, the indexer with its watchers, the searcher and the embedding model.
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { openStore } from './db/store.ts'
 import { EmbedderUnavailableError } from './embed/embedder.ts'
@@ -28,6 +28,7 @@ import { createEngineSearch } from './engine-search.ts'
 import { diskEncrypted, excludeFromBackups } from './disk.ts'
 import { type SecretStore, systemStore } from './p2p/key.ts'
 import { createSharing } from './p2p/sharing.ts'
+import { openedFiles } from './source/opened.ts'
 import { readFields } from './source/fields.ts'
 import type { SourcePlugin } from './source/plugin.ts'
 import { accountSecrets } from './source/secrets.ts'
@@ -132,7 +133,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   let diskIsEncrypted: boolean | null = null
   const sandbox = opts.sandbox ?? sandboxState()
   void (opts.diskEncrypted ?? (() => diskEncrypted(paths.dataDir)))().then((is) => (diskIsEncrypted = is), () => {})
-  void excludeFromBackups([paths.dbFile, `${paths.dbFile}-wal`, `${paths.dbFile}-shm`, paths.modelsDir, paths.logFile, join(paths.dataDir, 'update.log'), join(paths.dataDir, 'thumbs'), join(paths.dataDir, 'transfers')])
+  void excludeFromBackups([paths.dbFile, `${paths.dbFile}-wal`, `${paths.dbFile}-shm`, paths.modelsDir, paths.logFile, join(paths.dataDir, 'update.log'), join(paths.dataDir, 'thumbs'), join(paths.dataDir, 'transfers'), join(paths.dataDir, 'opened')])
   const listeners = new Set<(e: EngineEvent) => void>()
   let closing: Promise<void> | null = null
   const emit = (e: EngineEvent) => {
@@ -337,6 +338,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     if (!plugin) throw new Error(`this build has no plugin named ${id}`)
     return plugin
   }
+  const opened = openedFiles(join(paths.dataDir, 'opened'))
   const accountOf = (id: number) => {
     const source = store.getSource(id)
     if (!source) throw new Error(`no source with id ${id}`)
@@ -583,7 +585,10 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       const gone = store.getSource(input.id)
       if (!gone) throw new Error(`no source with id ${input.id}`)
       await indexer.removeSource(input.id)
-      if (gone.kind === 'account') await secrets.delete(input.id)
+      if (gone.kind === 'account') {
+        await secrets.delete(input.id)
+        opened.forget(input.id)
+      }
       log(`source ${gone.name} was removed`)
       pruneAllowList({ sourceIds: [input.id] })
       statusChanged()
@@ -694,6 +699,24 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
         complete: sync.complete,
         error: sync.error,
         syncedAt: sync.syncedAt,
+      }
+    },
+
+    async getAccountFile(input) {
+      const item = typeof input.itemId === 'number' ? store.getItem(input.itemId) : null
+      const source = item && store.getSource(item.sourceId)
+      if (!item || source?.kind !== 'account' || (input.sourceIds && !input.sourceIds.includes(source.id))) throw new Error(`no file of an account with id ${input.itemId}`)
+      if (item.kind === 'message') throw new Error(`${item.title} is a message, not a file`)
+      const held = opened.held(item)
+      if (held) return { path: held, size: statSync(held).size }
+      const got = await indexer.accountContent(item)
+      if (!got) throw new Error(`${source.name} cannot be reached now`)
+      try {
+        if (!('file' in got)) throw new Error(`${item.title} is not a file`)
+        const path = opened.keep(item, got.file)
+        return { path, size: statSync(path).size }
+      } finally {
+        got.done()
       }
     },
 

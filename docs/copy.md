@@ -48,6 +48,8 @@ Plain, calm and short. Write what you would say to someone sitting beside you.
 | found by name only | name-only, listed by name | A file Trove knows the name of and not the contents. |
 | exclude, exclusion, excluded | skip, leave out, left out | Keeping files or folders out of the index. |
 | file | item | One thing found. |
+| account | mailbox, source, connector | A place Trove searches that is signed in to, such as a mail account. |
+| message | email, mail (for one of them) | One piece of mail in an account. A file that came with it is a file. |
 | device | peer, machine | Another computer with Trove on it. |
 | group | | The devices that search each other. |
 | allow, don't allow | approve, accept, let in, decline | Answering a device that asks to join the group, as the system's own dialogs do. |

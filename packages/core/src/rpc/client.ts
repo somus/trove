@@ -154,6 +154,7 @@ export async function connectEngine(socketFile: string, opts: ConnectOptions = {
     addAccount: (input) => call('addAccount', input),
     getAccount: (input) => call('getAccount', input),
     updateAccount: (input) => call('updateAccount', input),
+    getAccountFile: (input) => call('getAccountFile', input, 0),
     listContexts: () => call('listContexts'),
     saveContext: (input) => call('saveContext', input),
     removeContext: (input) => call('removeContext', input),

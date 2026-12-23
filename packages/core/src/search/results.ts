@@ -118,6 +118,7 @@ export function createResults({ db }: { db: Database }) {
             online,
             folder: slash < 0 ? '' : r.path.slice(0, slash),
             absolutePath: online && !account ? join(r.mount_point!, r.root!, r.path) : null,
+            ...(account ? { account: true as const } : {}),
           },
         },
       ]

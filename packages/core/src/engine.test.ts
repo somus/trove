@@ -2,7 +2,7 @@
 import { afterAll, afterEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { openStore } from './db/store.ts'
 import { createEngine, type EngineOptions } from './engine.ts'
 import { FakeEmbedder as ScriptedEmbedder, FakeVolumes, fakeVolume } from './testing/fakes.ts'
@@ -11,7 +11,7 @@ import { FakeEmbedder, hashEmbed } from './testing/fake-embedder.ts'
 import { ffmpegPath } from './embed/model.ts'
 import { nativeDir } from './paths.ts'
 import { readSettings, writeSettings } from './settings.ts'
-import { SignInFailed } from './source/plugin.ts'
+import { SignInFailed, Unreachable } from './source/plugin.ts'
 import { FakeAccount } from './testing/fake-plugin.ts'
 import type { Release } from './update.ts'
 import { VERSION } from './version.ts'
@@ -1571,6 +1571,36 @@ describe('accounts', () => {
     for (const query of ['invoice from:priya', 'invoice type:email']) {
       expect((await engine.search({ query, filters: { sourceIds: [folder] }, scopeVocabulary: true })).parsed.filters).toEqual({})
     }
+  })
+
+  test('a file that came with a message is fetched once to be opened, and goes with its account', async () => {
+    const w = workspace()
+    const account = new FakeAccount()
+    account.put('m1', { name: 'Invoice for the borewell', mime: 'message/rfc822', text: 'Please pay the invoice by Friday.', link: 'mid:m1' })
+    account.put('m1/a', { name: '../invoice.txt', parent: 'm1', trail: ['Inbox', 'Invoice for the borewell'], file: { name: 'invoice.txt', body: 'Invoice total: forty thousand.' }, link: 'mid:m1' })
+    const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: keychain().store })
+    const source = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await settled(engine)
+    const hits = (await engine.search({ query: 'invoice' })).hits
+    const file = hits.find((h) => h.kind !== 'message')!
+    const message = hits.find((h) => h.kind === 'message')!
+    expect(file.provenance).toMatchObject({ account: true, absolutePath: null })
+    expect(file.link).toBe('mid:m1')
+
+    const got = await engine.getAccountFile({ itemId: file.itemId })
+    // Kept under the data folder by a name that cannot leave it.
+    expect(got.path.startsWith(join(w.dataDir, 'opened', String(source.id)) + sep)).toBe(true)
+    expect(basename(got.path)).toBe('invoice.txt')
+    expect(readFileSync(got.path, 'utf8')).toBe('Invoice total: forty thousand.')
+    expect(got.size).toBe(30)
+    // The second time it is not asked of the account, which cannot be reached now.
+    account.failCall = new Unreachable('the server is away')
+    expect(await engine.getAccountFile({ itemId: file.itemId })).toEqual(got)
+
+    await expect(engine.getAccountFile({ itemId: message.itemId })).rejects.toThrow('is a message, not a file')
+    await expect(engine.getAccountFile({ itemId: file.itemId, sourceIds: [] })).rejects.toThrow('no file of an account')
+    await engine.removeSource({ id: source.id })
+    expect(existsSync(got.path)).toBe(false)
   })
 
   test('without a keychain the secrets are in a file only this user reads, and an account is read again after a restart', async () => {
