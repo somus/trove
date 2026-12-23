@@ -66,7 +66,7 @@ Environment:
 | Cmd+. | Show or hide the weaker matches |
 | Backspace in an empty field | Remove the last chip |
 | Escape | Clear the query, then hide |
-| Cmd+, | Settings, in a window of their own (also from the menu bar); there Cmd+1 to Cmd+6 or the arrows switch the panes, typing finds a setting by its name, and Tab goes through the controls of a pane |
+| Cmd+, | Settings, in a window of their own (also from the menu bar); there Cmd+1 to Cmd+7 or the arrows switch the panes, typing finds a setting by its name, and Tab goes through the controls of a pane |
 
 ## Layout
 

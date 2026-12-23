@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
-import { FakeEngine } from '../src/dev/fake-engine'
+import { FakeEngine, REFUSED_PASSWORD } from '../src/dev/fake-engine'
 import type { Appearance } from '../src/theme'
 import { FIXED_NOW, mount, sleep, until } from '../src/testing/harness'
 
@@ -329,7 +329,7 @@ for (const appearance of ['dark', 'light'] as const) {
     view: 'sources',
     run: async (m) => {
       await until(() => m.exists('source-1'), Boolean)
-      await m.key('cmd-3')
+      await m.key('cmd-4')
       await until(() => m.text('pane-title'), (s) => s === 'Indexing')
       // Tab from the field: the control that has the keys wears the ring.
       for (let i = 0; i < 3; i++) await m.key('tab')
@@ -504,6 +504,63 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
 }
+
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `accounts-${appearance}`,
+    appearance,
+    view: 'sources',
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true }),
+    run: async (m) => {
+      await m.app.getByTestId('tab-accounts').click()
+      await until(() => m.exists('more-6'), Boolean)
+      await m.app.getByTestId('more-6').click()
+      await m.app.getByTestId('menu-mailboxes-6').click()
+      await until(() => m.exists('mailbox-6-INBOX'), Boolean)
+    },
+  })
+  scenes.push({
+    name: `accounts-empty-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await m.app.getByTestId('tab-accounts').click()
+      await until(() => m.exists('accounts-empty'), Boolean)
+    },
+  })
+  // The card with what is typed in it, after a sign-in was refused.
+  scenes.push({
+    name: `accounts-add-${appearance}`,
+    appearance,
+    view: 'sources',
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true }),
+    run: async (m) => {
+      await m.app.getByTestId('tab-accounts').click()
+      await until(() => m.exists('source-6'), Boolean)
+      // The kinds of account are asked for as the tab opens: until they are here the button does nothing.
+      await until(async () => (await m.app.getByTestId('add-account').click(), m.exists('account-card')), Boolean)
+      await m.app.getByTestId('account-field-host').fill('imap.example.org')
+      await m.app.getByTestId('account-field-user').fill('mira@example.org')
+      await m.app.getByTestId('account-field-password').click()
+      await m.key([...REFUSED_PASSWORD].join(' '))
+      await m.key('enter')
+      await until(() => m.exists('account-error'), Boolean)
+    },
+  })
+}
+scenes.push({
+  name: 'accounts-remove-dark',
+  appearance: 'dark',
+  view: 'sources',
+  engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true }),
+  run: async (m) => {
+    await m.app.getByTestId('tab-accounts').click()
+    await until(() => m.exists('more-6'), Boolean)
+    await m.app.getByTestId('more-6').click()
+    await m.app.getByTestId('remove-6').click()
+    await until(() => m.exists('confirm-remove-6'), Boolean)
+  },
+})
 
 scenes.push({
   name: 'unreachable-dark',

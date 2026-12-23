@@ -1,16 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { keys, MAC, mod, SHORTCUT_ELSEWHERE } from '../platform'
 import type { KeyEvent } from '@gpuix/react'
-import type { Context, FolderStatus, HistoryStatus } from '@trove/core/types'
+import type { FolderStatus, HistoryStatus, SourceStatus } from '@trove/core/types'
 import { PACKAGE_UPDATE_COMMAND, type UpdateStatus } from '@trove/core/update'
 
-import { folderSources, sourceLocation, sourceStateLabel } from '../format'
+import { accountSources, folderSources, sourceLocation, sourceStateLabel } from '../format'
 import { msg } from '../i18n'
 import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { FooterInfo, HotkeyInfo, Notice } from './App'
-import { Badge, Button, Card, Checkbox, EmptyState, Footer, Hint, MoreMenu, ProgressBar, SectionTitle, SettingRow, StatusDot, Switch, type MenuItem } from './components'
+import { Badge, Button, Card, Checkbox, EmptyState, Footer, Hint, Muted, SectionTitle, SettingRow, SourceRow, StatusDot, Switch, TextField } from './components'
 import type { Connection } from './use-engine'
 import type { Actions } from '../actions'
+import { AccountsPane, kindName } from './AccountsSection'
 import { deviceRows, useDevices } from './DevicesSection'
 import { audioCost, indexingRows, PICTURES_COST, TRANSCRIPTS_COST, useIndexing, videoCost } from './IndexingSection'
 
@@ -35,7 +36,7 @@ type Props = {
 
 /** How far a pane's words stand from its sides: where a row of a card puts them, so the heading lines up with the rows. */
 const EDGE = SPACE.small + SPACE.medium
-export const PANES = ['sources', 'contexts', 'indexing', 'exclusions', 'devices', 'general'] as const
+export const PANES = ['sources', 'accounts', 'contexts', 'indexing', 'exclusions', 'devices', 'general'] as const
 export type Pane = (typeof PANES)[number]
 const paneLabel = (pane: Pane) => msg(`settings.pane.${pane}`)
 const SIDEBAR_WIDTH = 172
@@ -48,6 +49,10 @@ const FINDABLE: Array<{ pane: Pane; title: string; words?: string }> = [
   { pane: 'sources', title: msg('find.removeFolder'), words: msg('find.removeFolder.words') },
   { pane: 'sources', title: msg('find.notIndexed'), words: msg('find.notIndexed.words') },
   { pane: 'sources', title: msg('find.ownExclusions'), words: msg('find.ownExclusions.words') },
+  { pane: 'accounts', title: msg('find.addAccount'), words: msg('find.addAccount.words') },
+  { pane: 'accounts', title: msg('find.signInAgain'), words: msg('find.signInAgain.words') },
+  { pane: 'accounts', title: msg('find.mailboxes'), words: msg('find.mailboxes.words') },
+  { pane: 'accounts', title: msg('find.removeAccount'), words: msg('find.removeAccount.words') },
   { pane: 'contexts', title: msg('find.context'), words: msg('find.context.words') },
   { pane: 'indexing', title: msg('indexing.battery.title'), words: msg('find.battery.words') },
   { pane: 'indexing', title: msg('indexing.hours.title'), words: msg('find.hours.words') },
@@ -103,6 +108,9 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   const [picked, setPicked] = useState<number[]>([])
   const [contextName, setContextName] = useState('')
   const sources = folderSources(conn.status)
+  const accounts = accountSources(conn.status)
+  /** What a context can hold: folders, then accounts. */
+  const all: SourceStatus[] = [...sources, ...accounts]
   const engine = conn.engine
   const [history, setHistory] = useState<HistoryStatus | null>(null)
   useEffect(() => {
@@ -169,11 +177,11 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     }
   }
 
-  const remove = (s: FolderStatus) => {
+  const remove = (s: SourceStatus) => {
     if (!engine) return
     setConfirmRemove(null)
     setPicked((ids) => ids.filter((id) => id !== s.source.id))
-    run(() => engine.removeSource({ id: s.source.id }), msg('folders.notice.removed', { name: s.source.name }))
+    run(() => engine.removeSource({ id: s.source.id }), s.volume ? msg('folders.notice.removed', { name: s.source.name }) : msg('accounts.notice.removed', { name: s.source.name }))
   }
 
   const showLeftOut = (id: number) =>
@@ -241,7 +249,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     : null
   const ix = tab !== 'indexing' && tab !== 'exclusions' ? null : indexingRows({ t, engine, settings: indexing.settings, pictures: conn.status?.pictures, audio: conn.status?.audio, video: conn.status?.video, transcripts: conn.status?.transcripts, actions, open: openList, onOpen: setOpenList, onNotice, refresh: () => (indexing.refresh(), void conn.refreshStatus()) })
 
-  const sourceName = (id: number) => sources.find((s) => s.source.id === id)?.source.name ?? msg('folders.removed')
+  const sourceName = (id: number) => all.find((s) => s.source.id === id)?.source.name ?? msg('folders.removed')
 
   const list = { flexGrow: 1, minHeight: 0, paddingTop: SPACE.hair, paddingBottom: SPACE.medium, scrollbarColor: t.scrollbar, scrollbarWidth: 5 } as const
   const sub = { color: t.secondary, fontSize: TYPE.small, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' } as const
@@ -358,6 +366,10 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                   <SourceRow
                     t={t}
                     s={s}
+                    beside={sourceLocation(s)}
+                    detail={folderDetail(s)}
+                    state={sourceStateLabel(s.state)}
+                    ask={msg('folders.remove.ask')}
                     confirming={confirmRemove === id}
                     onCancelRemove={() => setConfirmRemove(null)}
                     onRemove={() => remove(s)}
@@ -380,6 +392,24 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
         )}
       </>
     )
+  } else if (tab === 'accounts') {
+    pane = (
+      <AccountsPane
+        t={t}
+        engine={engine}
+        accounts={accounts}
+        actions={actions}
+        heading={heading}
+        listStyle={list}
+        run={run}
+        onNotice={onNotice}
+        confirming={confirmRemove}
+        onConfirm={setConfirmRemove}
+        onRemove={remove}
+        menuFor={menuFor}
+        onMenu={setMenuFor}
+      />
+    )
   } else if (tab === 'contexts') {
     pane = (
       <>
@@ -394,33 +424,23 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               ))}
             </Card>
           )}
-          <SectionTitle t={t} title={msg('contexts.new')} detail={sources.length ? undefined : msg('contexts.addFirst')} />
-          {sources.length > 0 && (
+          <SectionTitle t={t} title={msg('contexts.new')} detail={all.length ? undefined : msg('contexts.addFirst')} />
+          {all.length > 0 && (
             <Card t={t}>
               <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minHeight: 44, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
-                <div style={{ flexGrow: 1, minWidth: 0, height: 26, borderRadius: RADIUS.control, backgroundColor: t.raised, borderWidth: 1, borderColor: t.border, display: 'flex', alignItems: 'center', paddingLeft: SPACE.small, paddingRight: SPACE.small }}>
-                  <input
-                    testId="context-name"
-                    value={contextName}
-                    placeholder={msg('contexts.name.placeholder')}
-                    onChange={(e) => setContextName(e.value ?? '')}
-                    onSubmit={createContext}
-                    theme={{ caret: t.accent }}
-                    style={{ flexGrow: 1, minWidth: 0, fontSize: TYPE.small, height: 18, lineHeight: 18, color: t.text }}
-                  />
-                </div>
+                <TextField t={t} testId="context-name" label={msg('contexts.name.label')} value={contextName} placeholder={msg('contexts.name.placeholder')} onChange={setContextName} onSubmit={createContext} />
                 <Button t={t} testId="create-context" tone={picked.length && contextName.trim() ? 'primary' : 'plain'} label={msg('contexts.create')} onClick={createContext} disabled={!picked.length || !contextName.trim()} />
               </div>
-              {sources.map((s) => (
+              {all.map((s) => (
                 <div key={s.source.id} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 36, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
                   <Checkbox t={t} checked={picked.includes(s.source.id)} onToggle={() => setPicked((ids) => (ids.includes(s.source.id) ? ids.filter((x) => x !== s.source.id) : [...ids, s.source.id]))} testId={`pick-${s.source.id}`} label={msg('contexts.include', { name: s.source.name })} />
                   <text style={{ color: t.text, fontSize: TYPE.body, whiteSpace: 'nowrap', flexShrink: 0 }}>{s.source.name}</text>
-                  <text style={{ color: t.tertiary, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{sourceLocation(s)}</text>
+                  <text style={{ color: t.tertiary, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{s.volume ? sourceLocation(s) : kindName(s.source.plugin)}</text>
                 </div>
               ))}
             </Card>
           )}
-          {sources.length > 0 && (
+          {all.length > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', minHeight: 30, paddingLeft: SPACE.wide, paddingRight: SPACE.wide }}>
               <text testId="context-hint" style={{ color: t.tertiary, fontSize: TYPE.small }}>
                 {picked.length ? msg('contexts.selected', { count: picked.length }) : msg('contexts.select')}
@@ -645,7 +665,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       </div>
 
       <Footer t={t} {...footer}>
-        <Hint t={t} keys={keys('1-6')} label={msg('settings.panes')} />
+        <Hint t={t} keys={keys(`1-${PANES.length}`)} label={msg('settings.panes')} />
       </Footer>
     </div>
   )
@@ -654,59 +674,13 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
 const FIND_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg>'
 
 const LEFT_OUT_SHOWN = 60
-const STATE_TONE = { idle: 'ok', scanning: 'busy', indexing: 'busy', offline: 'warn', paused: 'idle', error: 'error' } as const
 
-function SourceRow({ t, s, confirming, onCancelRemove, onRemove, menu, menuOpen, onMenu }: {
-  t: Theme
-  s: FolderStatus
-  confirming: boolean
-  onCancelRemove: () => void
-  onRemove: () => void
-  /** What the row does not show: rescan, what it leaves out, what it could not read, remove. */
-  menu: MenuItem[]
-  menuOpen: boolean
-  onMenu: (open: boolean) => void
-}) {
-  const offline = !s.volume.online
-  const id = s.source.id
+/** The second line of a folder's row: its drive, what is indexed and what is not. */
+function folderDetail(s: FolderStatus): string {
   const counts = s.items === s.indexed ? msg('folders.row.files', { count: s.items }) : msg('folders.row.indexedOf', { indexed: s.indexed, total: s.items })
   // A folder that looks like a dataset is said apart: its files are listed, by name.
   const { dataset, ...rules } = s.leftOut ?? {}
   const out = Object.values(rules).reduce((n, x) => n + x.folders + x.files, 0)
   const datasets = dataset ? msg('folders.row.sets', { count: dataset.folders }) : null
-  const detail = [s.volume.name, counts, s.errors ? msg('folders.row.notIndexed', { count: s.errors }) : null, out ? msg('folders.row.excluded', { count: out }) : null, datasets, offline ? msg('folders.row.connect', { name: s.volume.name }) : null].filter(Boolean).join(' · ')
-  return (
-    <div testId={`source-${id}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 54, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, flexGrow: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minWidth: 0 }}>
-          <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>{s.source.name}</text>
-          <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{sourceLocation(s)}</text>
-        </div>
-        <text style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-          {detail}
-        </text>
-      </div>
-      {confirming ? (
-        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0 }}>
-          <text style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{msg('folders.remove.ask')}</text>
-          <Button t={t} testId={`cancel-remove-${id}`} label={msg('common.cancel')} onClick={onCancelRemove} />
-          <Button t={t} testId={`confirm-remove-${id}`} tone="danger" label={msg('common.remove')} onClick={onRemove} />
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, flexShrink: 0 }}>
-          {s.state === 'indexing' && s.items > 0 && <ProgressBar t={t} testId={`progress-${id}`} value={s.indexed / s.items} />}
-          <StatusDot t={t} testId={`state-${id}`} tone={STATE_TONE[s.state]} label={sourceStateLabel(s.state)} />
-          <MoreMenu t={t} testId={`more-${id}`} label={msg('folders.row.actions', { name: s.source.name })} items={menu} open={menuOpen} onOpenChange={onMenu} />
-        </div>
-      )}
-    </div>
-  )
-}
-
-function Muted({ t, text }: { t: Theme; text: string }) {
-  return (
-    <div style={{ minHeight: 26, paddingLeft: SPACE.wide + SPACE.large, paddingRight: SPACE.medium, display: 'flex', alignItems: 'center' }}>
-      <text style={{ color: t.tertiary, fontSize: TYPE.small }}>{text}</text>
-    </div>
-  )
+  return [s.volume.name, counts, s.errors ? msg('folders.row.notIndexed', { count: s.errors }) : null, out ? msg('folders.row.excluded', { count: out }) : null, datasets, s.volume.online ? null : msg('folders.row.connect', { name: s.volume.name })].filter(Boolean).join(' · ')
 }

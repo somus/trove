@@ -1,6 +1,6 @@
 import { basename, join } from 'node:path'
 import { formatEtaLater } from '@trove/core/eta'
-import type { EngineStatus, FolderStatus, Given, Provenance, SearchHit, SourceStatus } from '@trove/core/types'
+import type { AccountStatus, EngineStatus, FolderStatus, Given, Provenance, SearchHit, SourceStatus } from '@trove/core/types'
 import { formatCount, msg } from './i18n'
 import { formats } from './i18n/en'
 import { clock } from './moments'
@@ -184,6 +184,9 @@ export const sourceStateLabel = (state: SourceStatus['state']): string => msg(`f
 
 /** The folders among the sources. An account is on no volume. */
 export const folderSources = (status: EngineStatus | null): FolderStatus[] => (status?.sources ?? []).filter((s): s is FolderStatus => s.volume !== null)
+
+/** The accounts among the sources. */
+export const accountSources = (status: EngineStatus | null): AccountStatus[] => (status?.sources ?? []).filter((s): s is AccountStatus => s.volume === null)
 
 /** "~/Documents"-style display of a source root on its volume. */
 export function sourceLocation(s: FolderStatus): string {

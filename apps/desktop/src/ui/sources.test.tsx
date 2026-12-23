@@ -141,10 +141,10 @@ describe('sources view', () => {
     expect(await m.exists('pick-1')).toBe(false)
     await click(m, 'tab-contexts')
     await until(() => m.exists('context-name'), Boolean)
-    expect(await m.text('context-hint')).toBe('Select the folders for the context.')
+    expect(await m.text('context-hint')).toBe('Select the folders and accounts for the context.')
     await click(m, 'pick-1')
     await click(m, 'pick-3')
-    await until(() => m.text('context-hint'), (s) => s.startsWith('2 folders selected'))
+    await until(() => m.text('context-hint'), (s) => s.startsWith('2 selected'))
     const name = m.app.getByTestId('context-name')
     await name.fill('Mixed')
     await name.press('enter')
@@ -580,8 +580,8 @@ describe('sources view', () => {
     await until(() => m.exists('devices-state'), Boolean)
     expect(await m.exists('source-1')).toBe(false)
     expect(await m.exists('add-folder')).toBe(false)
-    // Cmd-6 is the sixth pane, Cmd-1 the first again. The field above the panes has the keys.
-    await m.app.getByTestId('find-setting').press('cmd-6')
+    // Cmd-7 is the seventh pane, Cmd-1 the first again. The field above the panes has the keys.
+    await m.app.getByTestId('find-setting').press('cmd-7')
     await until(() => m.exists('history-state'), Boolean)
     expect(await m.text('pane-title')).toBe('General')
     await m.app.getByTestId('find-setting').press('cmd-1')
@@ -654,7 +654,7 @@ describe('sources view', () => {
     await m.tap('pause', 'space')
     await until(() => m.text('pause'), (s) => s === 'Pause Indexing')
     // The keys of the view work from a control as they do from the field.
-    await m.key('cmd-6')
+    await m.key('cmd-7')
     await until(() => m.text('pane-title'), (s) => s === 'General')
     // A pane opens with the keys in the field again, where the arrows go through the panes.
     await m.key('up')

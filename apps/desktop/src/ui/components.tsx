@@ -1,11 +1,11 @@
-import { Children, createContext, Fragment, useContext, type ReactNode } from 'react'
-import { motion } from '@gpuix/react'
+import { Children, createContext, Fragment, useContext, useState, type ReactNode } from 'react'
+import { motion, type KeyEvent } from '@gpuix/react'
 import { buttonProps } from '@gpuix/react/button'
 import { FloatingLayer } from '@gpuix/react/floating'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@gpuix/react/tooltip'
-import type { ItemKind } from '@trove/core/types'
+import type { ItemKind, SourceStatus } from '@trove/core/types'
 import { msg } from '../i18n'
-import { caps } from '../platform'
+import { caps, mod } from '../platform'
 import { MOTION, RADIUS, SPACE, TYPE, type Theme } from '../theme'
 
 /** What a control with no words on it does, said after the pointer has rested on it. */
@@ -278,6 +278,72 @@ export function Switch({ t, checked, onToggle, testId, label }: { t: Theme; chec
   )
 }
 
+/** The box of a field that is typed into. */
+const fieldBox = (t: Theme, width?: number) =>
+  ({ ...(width ? { width, flexShrink: 0 } : { flexGrow: 1, minWidth: 0 }), height: 26, borderRadius: RADIUS.control, backgroundColor: t.raised, borderWidth: 1, borderColor: t.border, display: 'flex', flexDirection: 'row', alignItems: 'center', paddingLeft: SPACE.small, paddingRight: SPACE.small, overflow: 'hidden' }) as const
+
+/** A line of text to type. Without a `width` it takes the room its row has. */
+export function TextField({ t, value, onChange, onSubmit, testId, label, placeholder, width, autoFocus }: {
+  t: Theme
+  value: string
+  onChange: (value: string) => void
+  onSubmit: () => void
+  testId: string
+  label: string
+  placeholder?: string
+  width?: number
+  autoFocus?: boolean
+}) {
+  return (
+    <div style={fieldBox(t, width)}>
+      <input testId={testId} aria-label={label} autoFocus={autoFocus} value={value} placeholder={placeholder} onChange={(e) => onChange(e.value ?? '')} onSubmit={onSubmit} theme={{ caret: t.accent }} style={{ flexGrow: 1, minWidth: 0, fontSize: TYPE.small, height: 18, lineHeight: 18, color: t.text, keyboardFocusDim: false }} />
+    </div>
+  )
+}
+
+/** The most bullets that fit a secret's field from its start. Past it, the end shows, where typing happens. */
+const BULLETS_SHOWN = 32
+
+/**
+ * A secret to type, shown as one bullet a character. The toolkit's own input paints what is typed, so this takes the
+ * keys itself: characters, Backspace and paste, at the end only. Nothing copies the secret out of it, and nothing it
+ * draws or names holds it.
+ */
+export function SecretField({ t, value, onChange, onSubmit, paste, onPasteError, testId, label, width, autoFocus }: {
+  t: Theme
+  value: string
+  /** Given the change and not the value: keys can come faster than the view is drawn. */
+  onChange: (change: (value: string) => string) => void
+  onSubmit: () => void
+  /** The text on the clipboard. */
+  paste: () => Promise<string>
+  onPasteError: (error: unknown) => void
+  testId: string
+  label: string
+  width: number
+  autoFocus?: boolean
+}) {
+  const [focused, setFocused] = useState(false)
+  const length = [...value].length
+  const onKeyDown = (event: KeyEvent) => {
+    const { cmd, ctrl, alt } = event.modifiers ?? {}
+    const typed = event.key === 'space' ? ' ' : (event.keyChar ?? '')
+    if (event.key === 'enter') onSubmit()
+    else if (event.key === 'backspace') onChange((v) => (mod(event) ? '' : [...v].slice(0, -1).join('')))
+    else if (mod(event) && !alt && event.key === 'v') paste().then((text) => onChange((v) => v + text.replace(/[\r\n]/g, '')), onPasteError)
+    // Control with Alt is AltGr, which types characters on Windows and Linux.
+    else if (typed && !cmd && (!ctrl || alt) && !/\p{C}/u.test(typed)) onChange((v) => v + typed)
+    else return
+    event.preventDefault()
+  }
+  return (
+    <div testId={testId} role="textbox" aria-label={label} tabIndex={0} autoFocus={autoFocus} onKeyDown={onKeyDown} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={{ ...fieldBox(t, width), justifyContent: length > BULLETS_SHOWN ? 'flex-end' : 'flex-start', cursor: 'text', keyboardFocusDim: false }}>
+      {length > 0 && <text style={{ color: t.text, fontSize: TYPE.small, lineHeight: 18, whiteSpace: 'nowrap', flexShrink: 0 }}>{'•'.repeat(length)}</text>}
+      {focused && <div style={{ width: 1, height: 14, backgroundColor: t.accent, flexShrink: 0 }} />}
+    </div>
+  )
+}
+
 /** One of a few choices, all in view. */
 export function Segmented<V extends string>({ t, value, options, onChange, testId }: {
   t: Theme
@@ -362,6 +428,68 @@ export function SettingRow({ t, title, detail, detailTestId, titleTestId, testId
         {detail && <text testId={detailTestId} style={{ color: dim ? t.tertiary : t.secondary, fontSize: TYPE.small, lineHeight: 17 }}>{detail}</text>}
       </div>
       {children}
+    </div>
+  )
+}
+
+const STATE_TONE = { idle: 'ok', scanning: 'busy', indexing: 'busy', offline: 'warn', paused: 'idle', error: 'error' } as const
+
+/** A folder or an account in its list: what it is called, what is indexed of it, its state, and a menu. Removing it is confirmed in the row. */
+export function SourceRow({ t, s, beside, detail, state, ask, confirming, onCancelRemove, onRemove, menu, menuOpen, onMenu, children }: {
+  t: Theme
+  s: SourceStatus
+  /** Beside the name: where it is, or what kind it is. */
+  beside: string
+  detail: string
+  /** The word of its state. */
+  state: string
+  /** What is asked before it is removed. */
+  ask: string
+  confirming: boolean
+  onCancelRemove: () => void
+  onRemove: () => void
+  /** What the row does not show. */
+  menu: MenuItem[]
+  menuOpen: boolean
+  onMenu: (open: boolean) => void
+  /** What the row offers without its menu. */
+  children?: ReactNode
+}) {
+  const id = s.source.id
+  return (
+    <div testId={`source-${id}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 54, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, flexGrow: 1, minWidth: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minWidth: 0 }}>
+          <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>{s.source.name}</text>
+          <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{beside}</text>
+        </div>
+        <text testId={`detail-${id}`} style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+          {detail}
+        </text>
+      </div>
+      {confirming ? (
+        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0 }}>
+          <text testId={`ask-remove-${id}`} style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 17, maxWidth: 270 }}>{ask}</text>
+          <Button t={t} testId={`cancel-remove-${id}`} label={msg('common.cancel')} onClick={onCancelRemove} />
+          <Button t={t} testId={`confirm-remove-${id}`} tone="danger" label={msg('common.remove')} onClick={onRemove} />
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, flexShrink: 0 }}>
+          {s.state === 'indexing' && s.items > 0 && <ProgressBar t={t} testId={`progress-${id}`} value={s.indexed / s.items} />}
+          <StatusDot t={t} testId={`state-${id}`} tone={STATE_TONE[s.state]} label={state} />
+          {children}
+          <MoreMenu t={t} testId={`more-${id}`} label={msg('folders.row.actions', { name: s.source.name })} items={menu} open={menuOpen} onOpenChange={onMenu} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** A line under the row of a folder or an account, about what is listed there. */
+export function Muted({ t, text }: { t: Theme; text: string }) {
+  return (
+    <div style={{ minHeight: 26, paddingLeft: SPACE.wide + SPACE.large, paddingRight: SPACE.medium, display: 'flex', alignItems: 'center' }}>
+      <text style={{ color: t.tertiary, fontSize: TYPE.small }}>{text}</text>
     </div>
   )
 }
