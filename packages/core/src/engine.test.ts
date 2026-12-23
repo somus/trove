@@ -11,6 +11,8 @@ import { FakeEmbedder, hashEmbed } from './testing/fake-embedder.ts'
 import { ffmpegPath } from './embed/model.ts'
 import { nativeDir } from './paths.ts'
 import { readSettings, writeSettings } from './settings.ts'
+import { SignInFailed } from './source/plugin.ts'
+import { FakeAccount } from './testing/fake-plugin.ts'
 import type { Release } from './update.ts'
 import { VERSION } from './version.ts'
 import type { Engine, EngineEvent, SearchFilters } from './types.ts'
@@ -1447,5 +1449,95 @@ describe('releases', () => {
     writeFileSync(join(ws.dataDir, 'updated.json'), JSON.stringify({ version: '0.0.0', url: 'https://example.test/old' }))
     expect((await (await start(ws.dataDir, ws.volumes)).status()).updated).toBeUndefined()
     expect(existsSync(join(ws.dataDir, 'updated.json'))).toBe(false)
+  })
+})
+
+describe('accounts', () => {
+  /** A secret store held in memory, as the system's is to the engine. */
+  function keychain() {
+    const held = new Map<string, string>()
+    return { held, store: { get: async (name: string) => held.get(name) ?? null, set: async (name: string, value: string) => void held.set(name, value), delete: async (name: string) => void held.delete(name) } }
+  }
+
+  test('an account is added, searched, changed and removed', async () => {
+    const w = workspace()
+    const account = new FakeAccount()
+    account.put('m1', { name: 'Offsite budget', mime: 'message/rfc822', text: 'The venue costs four thousand rupees.', author: { name: 'Priya' } })
+    account.put('j1', { name: 'You won', mime: 'message/rfc822', collection: 'junk', text: 'Claim your prize of four thousand.' })
+    const keys = keychain()
+    const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: keys.store })
+    expect((await engine.accountKinds()).map((k) => k.id)).toEqual(['fake'])
+
+    // A wrong field, a refused sign-in and an unknown plugin store nothing.
+    await expect(engine.addAccount({ plugin: 'fake', fields: { host: 'example.org' } })).rejects.toThrow('password is missing')
+    await expect(engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw', colour: 'red' } })).rejects.toThrow('no setting named colour')
+    await expect(engine.addAccount({ plugin: 'nope', fields: {} })).rejects.toThrow('no plugin named nope')
+    account.failOpen = new SignInFailed('the password is wrong')
+    await expect(engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'bad' } })).rejects.toThrow('the password is wrong')
+    account.failOpen = null
+    expect((await engine.status()).sources).toEqual([])
+    expect(keys.held.size).toBe(0)
+
+    const source = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', port: '143', password: 'pw' } })
+    expect(source).toMatchObject({ kind: 'account', plugin: 'fake', name: 'pw@example.org', config: { settings: { host: 'example.org', port: 143 }, collections: {} } })
+    // The password is in the keychain and nowhere in the index or the settings.
+    expect([...keys.held.values()]).toEqual(['{"password":"pw"}'])
+    expect(JSON.stringify(source)).not.toContain('"pw"')
+    await expect(engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', port: 143, password: 'pw' } })).rejects.toThrow('is already added')
+    await settled(engine)
+    expect(await titles(engine, 'venue four thousand')).toEqual(['Offsite budget'])
+    const [status] = (await engine.status()).sources
+    expect(status).toMatchObject({ volume: null, items: 1, indexed: 1, state: 'idle' })
+    expect(await engine.getAccount({ id: source.id })).toMatchObject({
+      collections: [{ id: 'inbox', name: 'Inbox', read: true }, { id: 'junk', name: 'Junk', offByDefault: true, read: false }],
+      signedOut: false, complete: true, error: null,
+    })
+    const hit = (await engine.search({ query: 'venue' })).hits[0]!
+    expect((await engine.getItemText({ itemId: hit.itemId })).text).toBe('The venue costs four thousand rupees.')
+
+    // Junk is ticked and the inbox unticked: one comes, the other goes.
+    await engine.updateAccount({ id: source.id, collections: { junk: true, inbox: false } })
+    await settled(engine)
+    expect(await titles(engine, 'four thousand')).toEqual(['You won'])
+    expect((await engine.getAccount({ id: source.id })).collections.map((c) => c.read)).toEqual([false, true])
+
+    // A new password is tried before it is kept.
+    account.failOpen = new SignInFailed('the password is wrong')
+    await expect(engine.updateAccount({ id: source.id, fields: { password: 'worse' } })).rejects.toThrow('the password is wrong')
+    expect([...keys.held.values()]).toEqual(['{"password":"pw"}'])
+    account.failOpen = null
+    await engine.updateAccount({ id: source.id, fields: { password: 'better' } })
+    expect([...keys.held.values()]).toEqual(['{"password":"better"}'])
+    await settled(engine)
+
+    await expect(engine.setSourceIgnore({ id: source.id, patterns: ['x'] })).rejects.toThrow('is an account, not a folder')
+    await engine.removeSource({ id: source.id })
+    expect(keys.held.size).toBe(0)
+    expect(await titles(engine, 'four thousand')).toEqual([])
+  })
+
+  test('without a keychain the secrets are in a file only this user reads, and an account is read again after a restart', async () => {
+    const w = workspace()
+    const account = new FakeAccount()
+    account.put('m1', { name: 'Minutes', mime: 'message/rfc822', text: 'We agreed to move the launch.' })
+    const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: null })
+    const source = await engine.addAccount({ plugin: 'fake', name: 'Work mail', fields: { host: 'example.org', password: 'pw' } })
+    expect(source.name).toBe('Work mail')
+    await settled(engine)
+    const file = join(w.dataDir, 'account-secrets.json')
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ [source.id]: { password: 'pw' } })
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
+    await engine.shutdown()
+    engines.length = 0
+
+    account.put('m2', { name: 'Follow up', mime: 'message/rfc822', text: 'The launch is now in March.' })
+    const again = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: null })
+    await eventually(again, 'launch', (t) => t.length === 2)
+    // A build with no plugin for it keeps the account and what is indexed, and says why it is not read.
+    await again.shutdown()
+    engines.length = 0
+    const bare = await start(w.dataDir, w.volumes)
+    expect(await titles(bare, 'launch')).toEqual(['Follow up', 'Minutes'])
+    await expect(bare.updateAccount({ id: source.id, fields: { password: 'x' } })).rejects.toThrow('no plugin named fake')
   })
 })

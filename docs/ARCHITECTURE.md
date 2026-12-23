@@ -27,13 +27,13 @@ Under `packages/core/src`:
 | `engine.ts`, `engine-search.ts` | The engine: what it owns and starts, and its search across this device and the group |
 | `settings.ts` | `settings.json`: defaults, validation, reading and writing |
 | `db/` | Schema and migrations (`schema.ts`), the store (`store.ts`, `rows.ts`) and its part about other devices (`remote-store.ts`) |
-| `index/` | The indexer (`indexer.ts`, its types in `indexer-types.ts`), sources, datasets, battery and heat (`power.ts`) |
+| `index/` | The indexer (`indexer.ts`, its types in `indexer-types.ts`), sources, reading accounts (`accounts.ts`), datasets, battery and heat (`power.ts`) |
 | `fs/` | Walking, watching, volumes, hashing |
 | `extract/` | Classifying files, the parser child, OCR, chunking, pictures, sound and video |
 | `embed/` | The pinned models and their download (`model.ts`), llama-server (`server.ts`), the embedder and transcriber, and how the engine runs them (`background.ts`) |
 | `query/` | The query parser: filters, dates, seasons, chips |
 | `search/` | The searcher (`searcher.ts`), its arms (`arms.ts`), constants (`scoring.ts`), filter SQL, result building, the in-memory binary index |
-| `source/` | What a source of items is to trove (`plugin.ts`, see [ADR 1](adr/0001-source-plugins.md)) |
+| `source/` | What a source of items is to trove (`plugin.ts`, see [ADR 1](adr/0001-source-plugins.md)), checking what its fields were filled in with (`fields.ts`) and where its secrets are kept (`secrets.ts`) |
 | `p2p/` | The device group: the endpoint (`node.ts`), what the engine does with it (`sharing.ts`), catalogs, kept vectors, transfers, search of devices that are away (`away-hits.ts`) |
 | `rpc/` | The socket protocol, server and client, and `ensureDaemon` |
 | `testing/` | Fakes shared by the tests |
@@ -42,7 +42,8 @@ Under `packages/core/src`:
 (`format.ts`) and the MCP server (`mcp.ts`).
 
 A source plugin that ships with Trove is a package of its own: `packages/source-imap` is mail over IMAP. It
-imports the plugin interface from core and nothing else of it.
+imports the plugin interface from core and nothing else of it. Core imports no plugin: the daemon loads them
+and hands them to `createEngine`.
 
 ## Data flow
 
@@ -153,6 +154,26 @@ comes or goes.
 The answer is kept in memory per source with the files it lists. It is reported as `leftOut.dataset` and first
 in `listSkipped`. A folder that changes either way goes through the same reclassify path a settings change
 uses. Folders the user has read anyway are `config.readAnyway` on the source row (`setSourceReadAnyway`).
+
+### Accounts
+
+An account is read in two steps, and only the second goes through the queue loop.
+
+- **Listing** (`index/accounts.ts`): one session per account. The plugin is asked with the cursor from
+  `source_sync`, 200 changes an answer, and each answer is stored with its cursor in one transaction. It is asked
+  at start, when the plugin says something changed, and every 15 minutes (5 for a plugin that does not watch).
+- **Content**: an item waits in state `pending`, not in `index_queue`, whose entries name a path and an account
+  can hold two items at one path. Each round of the queue loop takes up to 16 of them after its files, newest
+  first, so pausing, battery, heat and the embedder apply to mail as to files.
+- **A file from a plugin** is written into a folder of its own under `fetched/` in the data folder, read as a
+  file of a folder is, and removed. A file outside that folder is refused. A recording or video is listed by name.
+- **A stale cursor** clears the `version` of every item of the account before it is listed from the start. An
+  item named again gets its version back, and what still has none when the list is whole is deleted. Content
+  whose hash did not change is not embedded again.
+- **Failures**: an account that is not reached is tried again after 30 s, doubling to 15 minutes, and keeps what
+  is indexed. A refused sign-in is not tried again until the user signs in or asks for a rescan.
+- **Secrets** go to the system keychain under `account <id> (<data folder>)`. Where the keychain cannot be used,
+  as for the device key, they are in `account-secrets.json`, readable by this user only.
 
 ## Text and scripts
 

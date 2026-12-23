@@ -28,6 +28,9 @@ import { createEngineSearch } from './engine-search.ts'
 import { diskEncrypted, excludeFromBackups } from './disk.ts'
 import { type SecretStore, systemStore } from './p2p/key.ts'
 import { createSharing } from './p2p/sharing.ts'
+import { readFields } from './source/fields.ts'
+import type { SourcePlugin } from './source/plugin.ts'
+import { accountSecrets } from './source/secrets.ts'
 
 export { VERSION } from './version.ts'
 
@@ -98,6 +101,8 @@ export interface EngineOptions {
   peerAsks?: boolean
   /** Log sink for model download and server messages. Default: stderr (the daemon's log file). */
   log?: (line: string) => void
+  /** The source plugins that read accounts. Whatever starts the engine hands them over: core imports none. */
+  plugins?: SourcePlugin[]
 }
 
 export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
@@ -266,6 +271,8 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       store.invalidateEmbeddings()
       for (const s of store.listSources()) {
         const entries = []
+        // An account's items wait by their state, not in the queue.
+        if (s.kind !== 'folder') continue
         for (const it of store.iterateItemStats(s.id)) {
           if (it.state === 'pending') entries.push({ sourceId: s.id, path: it.path, op: 'upsert' as const, reason: 'model' })
         }
@@ -322,8 +329,23 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     }
     transcribing = now
   }
+  const plugins = client ? [] : (opts.plugins ?? [])
+  const systemSecrets = opts.secrets === undefined ? systemStore() : opts.secrets
+  const secrets = accountSecrets(paths.dataDir, systemSecrets, log)
+  const pluginOf = (id: string) => {
+    const plugin = plugins.find((p) => p.manifest.id === id)
+    if (!plugin) throw new Error(`this build has no plugin named ${id}`)
+    return plugin
+  }
+  const accountOf = (id: number) => {
+    const source = store.getSource(id)
+    if (!source) throw new Error(`no source with id ${id}`)
+    if (source.kind !== 'account') throw new Error(`${source.name} is a folder, not an account`)
+    return source
+  }
   const indexer: Indexer = createIndexer({
     store,
+    ...(plugins.length ? { accounts: { store, plugins, secrets: (id) => secrets.get(id), dir: join(paths.dataDir, 'fetched') } } : {}),
     policy: () => {
       const p = indexingInForce(indexing)
       return { ...p, pictures: p.pictures && mediaReady('pictures'), audio: p.audio && mediaReady('audio'), video: p.video && mediaReady('video'), transcripts: p.transcripts && mediaReady('transcripts') }
@@ -372,7 +394,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       const counts = store.sourceStats(source.id)
       const s = ix.sources[source.id] ?? { state: 'idle' as const, lastError: null }
       return {
-        ...(source.kind === 'folder' ? { source, volume: store.getVolume(source.volumeUuid)! } : { source, volume: null }),
+        ...(source.kind === 'folder' ? { source, volume: store.getVolume(source.volumeUuid)! } : { source, volume: null, ...(store.syncState(source.id).signInFailed ? { signedOut: true as const } : {}) }),
         items: counts.items,
         indexed: counts.indexed,
         pending: counts.pending,
@@ -489,7 +511,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     dataDir: paths.dataDir,
     log,
     notify,
-    secrets: opts.secrets === undefined ? systemStore() : opts.secrets,
+    secrets: systemSecrets,
     now,
     embedder,
     queryModel,
@@ -561,6 +583,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       const gone = store.getSource(input.id)
       if (!gone) throw new Error(`no source with id ${input.id}`)
       await indexer.removeSource(input.id)
+      if (gone.kind === 'account') await secrets.delete(input.id)
       log(`source ${gone.name} was removed`)
       pruneAllowList({ sourceIds: [input.id] })
       statusChanged()
@@ -635,6 +658,68 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       if (!store.getSource(input.id)) throw new Error(`no source with id ${input.id}`)
       // An explicit rescan also retries files that failed before.
       void indexer.rescan(input.id, { retryErrors: true }).catch((err) => log(`rescan of source ${input.id} failed: ${(err as Error).message}`))
+    },
+
+    async accountKinds() {
+      return plugins.map((p) => p.manifest)
+    },
+
+    async addAccount(input) {
+      const plugin = pluginOf(input.plugin)
+      const fields = readFields(plugin.manifest, input.fields)
+      const same = store.listSources().find((s) => s.kind === 'account' && s.plugin === input.plugin && JSON.stringify(s.config.settings) === JSON.stringify(fields.settings))
+      if (same) throw new Error(`${same.name} is already added`)
+      // Signed in once here, so a wrong password is said to whoever typed it and nothing of it is stored.
+      const session = await plugin.open(fields.settings, fields.secrets)
+      const account = session.account
+      await session.close().catch(() => {})
+      const source = store.addSource({ kind: 'account', plugin: input.plugin, name: input.name?.trim() || account.label, enabled: true, config: { settings: fields.settings, collections: {} } })
+      if (source.kind !== 'account') throw new Error('the account was not stored')
+      await secrets.set(source.id, fields.secrets)
+      store.setSyncState(source.id, { account })
+      log(`account ${source.name} was added`)
+      modelWanted()
+      void indexer.rescan(source.id)
+      statusChanged()
+      return source
+    },
+
+    async getAccount(input) {
+      const source = accountOf(input.id)
+      const sync = store.syncState(source.id)
+      return {
+        source,
+        collections: (sync.account?.collections ?? []).map((c) => ({ ...c, read: source.config.collections[c.id] ?? !c.offByDefault })),
+        signedOut: sync.signInFailed,
+        complete: sync.complete,
+        error: sync.error,
+        syncedAt: sync.syncedAt,
+      }
+    },
+
+    async updateAccount(input) {
+      const source = accountOf(input.id)
+      let config = source.config
+      if (input.collections) {
+        if (typeof input.collections !== 'object' || Object.values(input.collections).some((v) => typeof v !== 'boolean')) throw new Error('collections must say yes or no for each id')
+        config = { ...config, collections: { ...config.collections, ...input.collections } }
+      }
+      if (input.fields) {
+        const plugin = pluginOf(source.plugin)
+        // What is not given stays as it is: a new password alone is a sign-in with the settings held.
+        const fields = readFields(plugin.manifest, { ...config.settings, ...(await secrets.get(source.id)), ...input.fields })
+        const session = await plugin.open(fields.settings, fields.secrets)
+        store.setSyncState(source.id, { account: session.account })
+        await session.close().catch(() => {})
+        await secrets.set(source.id, fields.secrets)
+        config = { ...config, settings: fields.settings }
+      }
+      store.updateSource(source.id, { config })
+      log(`account ${source.name} was changed`)
+      // Signed in again with what is held now. An unticked part leaves the index with the next answer.
+      await indexer.forgetAccount(source.id)
+      void indexer.rescan(source.id, { retryErrors: true })
+      statusChanged()
     },
 
     async listContexts() {

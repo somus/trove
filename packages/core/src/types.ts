@@ -2,7 +2,7 @@
 // Times are unix seconds unless a name ends in Ms. Ids are SQLite rowids.
 import type { CatalogItem } from './p2p/catalog.ts'
 import type { IgnoreSettings, IndexingSettings, UnreadSettings } from './settings.ts'
-import type { Account, Config, Item as SourceItem, Person } from './source/plugin.ts'
+import type { Account, Collection, Config, Item as SourceItem, Manifest, Person } from './source/plugin.ts'
 import type { UpdateStatus } from './update.ts'
 
 // ---------- volumes, sources, contexts ----------
@@ -78,6 +78,17 @@ export interface SyncState {
   syncedAt: number | null
 }
 
+/** An account as Settings shows it. Its cursor and its secrets stay in the daemon. */
+export interface AccountDetails {
+  source: AccountSource
+  collections: Array<Collection & { read: boolean }>
+  signedOut: boolean
+  /** The whole account has been listed once. */
+  complete: boolean
+  error: string | null
+  syncedAt: number | null
+}
+
 /** A named group of sources, e.g. "NGO" = two folders and (later) two accounts. */
 export interface Context {
   id: number
@@ -98,6 +109,7 @@ export type ItemKind =
   | 'audio'
   | 'video'
   | 'archive'
+  | 'message' // a mail message
   | 'other'
 
 /**
@@ -263,6 +275,14 @@ export interface AccountStore {
   /** Deletes an account's item, and what came with it. */
   deleteAccountItem(sourceId: number, externalId: string): void
   recipients(itemId: number): Person[]
+  /** Items of these accounts whose content is to be fetched, newest first. */
+  accountItemsDue(sourceIds: number[], limit: number): Item[]
+  /** Before an account is listed from the start again: marks every item of it as not named yet. */
+  resetAccountItems(sourceId: number): void
+  /** Deletes the items of an account that were not named since `resetAccountItems`; returns how many. */
+  sweepAccountItems(sourceId: number): number
+  /** The items of an account that could not be read wait to be fetched again. */
+  retryAccountItems(sourceId: number): void
 }
 
 /**
@@ -601,7 +621,8 @@ export const NOT_ALLOWED = 'not allowed to read'
 
 /** A folder with the volume it is on, or an account, which is on none. */
 export type FolderStatus = SourceProgress & { source: FolderSource; volume: Volume }
-export type AccountStatus = SourceProgress & { source: AccountSource; volume: null }
+/** `signedOut`: the account refused the sign-in, and nothing is read until the user signs in again. */
+export type AccountStatus = SourceProgress & { source: AccountSource; volume: null; signedOut?: true }
 export type SourceStatus = FolderStatus | AccountStatus
 
 export interface SourceProgress {
@@ -785,6 +806,20 @@ export interface Engine {
   addFolder(input: { path: string; name?: string; includeCode?: boolean; exclude?: string[] }): Promise<FolderSource>
   removeSource(input: { id: number }): Promise<void>
   rescanSource(input: { id: number }): Promise<void>
+  /** The kinds of account this build reads, each with the fields it asks for. */
+  accountKinds(): Promise<Manifest[]>
+  /**
+   * Signs in and adds the account as a source. `fields` holds a value for each field of the plugin's manifest, its
+   * secrets included: those go to the system keychain. Throws when the account refuses the sign-in or is not reached.
+   */
+  addAccount(input: { plugin: string; name?: string; fields: Record<string, unknown> }): Promise<AccountSource>
+  /** The parts of an account with whether each is read, and where reading it stands. */
+  getAccount(input: { id: number }): Promise<AccountDetails>
+  /**
+   * `collections` ticks or unticks parts of the account by id. `fields` changes what it signs in with, such as a
+   * new password: the values given replace those held, and the sign-in is tried before anything is stored.
+   */
+  updateAccount(input: { id: number; collections?: Record<string, boolean>; fields?: Record<string, unknown> }): Promise<void>
   listContexts(): Promise<Context[]>
   saveContext(input: { id?: number; name: string; sourceIds: number[] }): Promise<Context>
   removeContext(input: { id: number }): Promise<void>

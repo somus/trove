@@ -5,7 +5,7 @@ import { COMPILED, PACKAGED, trovePaths } from '@trove/core/paths'
 import { rotateLog, serveEngine } from '@trove/core/rpc/index'
 import type { Engine } from '@trove/core/types'
 import { VERSION } from '@trove/core/version'
-import { loadCreateEngine } from '../engine-loader.ts'
+import { loadCreateEngine, loadPlugins } from '../engine-loader.ts'
 import { clean } from '../format.ts'
 import { runningEngine } from './shared.ts'
 
@@ -65,7 +65,7 @@ export async function runDaemon(): Promise<void> {
   const core = await (async () => {
     const createEngine = await loadCreateEngine()
     // A build can put a release in its own place; a checkout is updated with git.
-    return createEngine({ dataDir: paths.dataDir, tailnet: findTailnetAddress, ...(PACKAGED ? { packaged: true } : COMPILED ? { installUpdate } : {}) })
+    return createEngine({ dataDir: paths.dataDir, plugins: await loadPlugins(), tailnet: findTailnetAddress, ...(PACKAGED ? { packaged: true } : COMPILED ? { installUpdate } : {}) })
   })().catch(async (err) => {
     made.reject(err)
     // Those that asked while it was starting are told before it goes.

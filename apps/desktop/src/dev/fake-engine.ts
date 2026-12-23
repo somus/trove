@@ -514,6 +514,20 @@ export class FakeEngine implements Engine {
     this.ensureTimer()
   }
 
+  async accountKinds(): Promise<[]> {
+    return []
+  }
+
+  async addAccount(input: { plugin: string }): Promise<never> {
+    throw new Error(`this build has no plugin named ${input.plugin}`)
+  }
+
+  async getAccount(input: { id: number }): Promise<never> {
+    throw new Error(`no source ${input.id}`)
+  }
+
+  async updateAccount(): Promise<void> {}
+
   async listContexts(): Promise<Context[]> {
     return this.contexts.map((c) => ({ ...c, sourceIds: [...c.sourceIds] }))
   }

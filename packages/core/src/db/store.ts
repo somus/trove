@@ -283,6 +283,23 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
       // What came with it goes too, through parent_id.
       removed += tx(() => db.query('delete from items where source_id = ? and external_id = ?').run(sourceId, externalId).changes)
     },
+    accountItemsDue(sourceIds, limit) {
+      if (!sourceIds.length) return []
+      const rows = db.query(`select * from items where source_id in (${sourceIds.map(() => '?').join(',')}) and state = 'pending' and external_id is not null order by mtime desc limit ?`).all(...sourceIds, limit) as ItemRow[]
+      return rows.map(toItem)
+    },
+    resetAccountItems(sourceId) {
+      // No version stands for not named yet: any version a plugin gives differs from it, so the item is fetched again.
+      db.query('update items set version = null where source_id = ? and external_id is not null').run(sourceId)
+    },
+    sweepAccountItems(sourceId) {
+      const gone = tx(() => db.query('delete from items where source_id = ? and external_id is not null and version is null').run(sourceId).changes)
+      removed += gone
+      return gone
+    },
+    retryAccountItems(sourceId) {
+      db.query(`update items set state = 'pending', error = null where source_id = ? and external_id is not null and state = 'error'`).run(sourceId)
+    },
     recipients(itemId) {
       const rows = db.query('select name, address from recipients where item_id = ? order by ord').all(itemId) as Array<{ name: string | null; address: string | null }>
       return rows.map((r): Person => ({ ...(r.name === null ? {} : { name: r.name }), ...(r.address === null ? {} : { address: r.address }) }))

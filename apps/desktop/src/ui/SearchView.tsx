@@ -924,6 +924,7 @@ const KIND_NAME: Record<ItemKind, string> = {
   audio: msg('search.kindName.audio'),
   video: msg('search.kindName.video'),
   archive: msg('search.kindName.archive'),
+  message: msg('search.kindName.message'),
   other: msg('search.kindName.other'),
 }
 

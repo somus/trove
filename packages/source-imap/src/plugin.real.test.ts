@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { ImapFlow } from 'imapflow'
 import { type Change, type Item, type Session, SignInFailed, StaleCursor, Unreachable } from '@trove/core/source/plugin'
+import { createEngine } from '@trove/core/engine'
+import { FakeEmbedder } from '@trove/core/testing/fake-embedder'
 import { imap } from './plugin.ts'
 
 const enabled = process.env.TROVE_REAL_IMAP === '1'
@@ -261,4 +263,56 @@ describe.skipIf(!enabled)('mail over IMAP, against Dovecot', () => {
     const again = await session(user)
     expect(names((await again.sync({ cursor: first.cursor, collections: ['INBOX'], limit: 10 })).changes)).toEqual(['Message 2'])
   })
+
+  test('the engine reads an account: mail is found by its words, replies without what they quote, attachments by theirs', async () => {
+    const user = newUser()
+    const d = await direct(user)
+    await d.append('INBOX', mail(1, 'The plumber comes on Thursday.'))
+    await d.append('INBOX', mail(2, ['Thursday works for me.', '', 'On Monday Priya wrote:', '> The quoted walrus never shows up in search.'].join('\r\n')))
+    await d.append(
+      'INBOX',
+      [
+        'From: Priya Nair <priya@example.org>', 'To: me@example.org', 'Subject: Invoice attached', 'Message-ID: <m3@example.org>', `Date: ${new Date(Date.UTC(2024, 0, 3, 10)).toUTCString()}`,
+        'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary=b', '',
+        '--b', 'Content-Type: text/html; charset=utf-8', '', '<html><body><p>Please find the <b>pelican</b> invoice.</p></body></html>',
+        '--b', 'Content-Type: text/plain; name="invoice.txt"', 'Content-Disposition: attachment; filename="invoice.txt"', '', 'Total due: forty-two heron feathers.',
+        '--b--', '',
+      ].join('\r\n'),
+    )
+    const dataDir = mkdtempSync(join(dir, 'data-'))
+    const engine = await createEngine({ dataDir, embedder: new FakeEmbedder(), volumes: { info: async () => { throw new Error('no folders') }, listMounted: async () => [], watch: () => ({ stop() {} }) }, power: null, secrets: null, plugins: [imap], log: () => {} })
+    open.push({ close: () => engine.shutdown() })
+    const settled = async () => {
+      for (let i = 0; ; i++) {
+        const s = await engine.status()
+        if (!s.indexing.active && s.stats.pending === 0) return s
+        if (i === 300) throw new Error(`indexing did not settle: ${JSON.stringify(s.stats)}`)
+        await Bun.sleep(50)
+      }
+    }
+    const titles = async (query: string) => (await engine.search({ query, limit: 20 })).hits.map((h) => h.title).sort()
+
+    await expect(engine.addAccount({ plugin: 'imap', fields: { host: '127.0.0.1', port, user, password: 'wrong' } })).rejects.toThrow()
+    const source = await engine.addAccount({ plugin: 'imap', fields: { host: '127.0.0.1', port, user, password: PASSWORD } })
+    expect(source.name).toBe(user)
+    const status = await settled()
+    expect(status.sources[0]).toMatchObject({ items: 4, indexed: 4, errors: 0, state: 'idle' })
+    expect(await titles('plumber')).toEqual(['Message 1'])
+    expect(await titles('walrus')).toEqual([])
+    // The page of a message with no plain text, and the file that came with it.
+    expect(await titles('pelican')).toEqual(['Invoice attached'])
+    expect(await titles('heron feathers')).toEqual(['invoice.txt'])
+    expect(readdirSync(join(dataDir, 'fetched'))).toEqual([])
+
+    // What came and went is found when the server says so, without being asked.
+    await d.append('INBOX', mail(4, 'The gardener comes on Friday.'))
+    const lock = await d.getMailboxLock('INBOX')
+    await d.messageDelete('1', { uid: true })
+    lock.release()
+    for (let i = 0; i < 200 && !(await titles('gardener')).length; i++) await Bun.sleep(100)
+    expect(await titles('gardener')).toEqual(['Message 4'])
+    await engine.rescanSource({ id: source.id })
+    await settled()
+    expect(await titles('plumber')).toEqual([])
+  }, 60_000)
 })

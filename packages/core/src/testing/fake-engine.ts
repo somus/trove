@@ -172,6 +172,21 @@ export function createFakeEngine(): FakeEngine {
     async rescanSource(input) {
       engine.calls.push(['rescanSource', input])
     },
+    async accountKinds() {
+      engine.calls.push(['accountKinds', undefined])
+      return []
+    },
+    async addAccount(input) {
+      engine.calls.push(['addAccount', input])
+      throw new Error(`this build has no plugin named ${input.plugin}`)
+    },
+    async getAccount(input) {
+      engine.calls.push(['getAccount', input])
+      throw new Error(`no source with id ${input.id}`)
+    },
+    async updateAccount(input) {
+      engine.calls.push(['updateAccount', input])
+    },
     async listContexts() {
       engine.calls.push(['listContexts', undefined])
       return contexts

@@ -595,6 +595,7 @@ export const en = {
   'search.kindName.audio': 'Recording',
   'search.kindName.video': 'Video',
   'search.kindName.archive': 'Archive',
+  'search.kindName.message': 'Message',
   'search.kindName.other': 'File',
 
   // The footer of the panel: Trove out of reach, and what came of a folder being added.
