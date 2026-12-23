@@ -97,11 +97,18 @@ Planned:
 Download from the [releases page](https://github.com/somus/trove/releases). Each release lists SHA-256
 sums for its files.
 
-**macOS** (13 or later, Apple silicon). Open `Trove-macos-arm64.dmg` and drag Trove to Applications. The app
-is signed and notarised by Apple, so it opens like any other.
+**macOS** (13 or later, Apple silicon). With [Homebrew](https://brew.sh):
 
-Option+Space shows the panel. The `trove` command is inside the app, at
-`/Applications/Trove.app/Contents/MacOS/trove`; link it into a folder on your `PATH` to use it from a terminal.
+```sh
+brew install --cask somus/trove/trove
+```
+
+Or open `Trove-macos-arm64.dmg` and drag Trove to Applications. The app is signed and notarised by Apple, so
+it opens like any other.
+
+Option+Space shows the panel. Homebrew puts the `trove` command on your `PATH`. From the disk image it is
+inside the app, at `/Applications/Trove.app/Contents/MacOS/trove`; link it into a folder on your `PATH` to use
+it from a terminal.
 
 **Linux**
 

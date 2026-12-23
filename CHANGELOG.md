@@ -6,6 +6,7 @@ the index format and settings can change in any release.
 ## Unreleased
 
 - The Devices tab says why this device could not connect to its group.
+- Trove installs on a Mac with Homebrew: `brew install --cask somus/trove/trove`.
 
 ## 0.4.3
 
