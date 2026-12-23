@@ -7,6 +7,8 @@ the index format and settings can change in any release.
 
 - Trove reads mail over IMAP: `trove account add imap` adds an account, and its messages and attachments
   are found among your files.
+- Settings have an Accounts tab, where mail accounts are added, signed in to again and removed, and their
+  mailboxes selected.
 - Opening a message in the panel opens it in your mail app, and a file that came with a message is
   downloaded and opened.
 - A search can name a sender, as in `invoice from Priya` or `from:acme.example`, and `email` asks for

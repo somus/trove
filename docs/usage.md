@@ -26,8 +26,8 @@ Adding the first folder, or joining a group, starts the download of the embeddin
 
 ## Mail
 
-Trove reads a mail account over IMAP and indexes it on this device, as it does a folder. The app's
-Settings do not list accounts yet: they are added and changed from the command line.
+Trove reads a mail account over IMAP and indexes it on this device, as it does a folder. Add and
+change accounts in the app, in [Settings > Accounts](settings.md#accounts), or from the command line:
 
 ```sh
 trove account add imap --host imap.example.org --user you@example.org   # asks for the password
@@ -46,7 +46,8 @@ trove sources | remove 3 | rescan 3
 - **The connection** is encrypted: TLS on port 993, and STARTTLS on any other port, or the sign-in is
   not sent. A server on this machine, such as a mail bridge, is exempt.
 - **What is read:** every mailbox but junk, deleted mail, drafts, and the views that repeat other
-  mailboxes (all mail, flagged). Any of them can be read with `trove account read`.
+  mailboxes (all mail, flagged). Any of them can be read: select it under Mailboxes in the account's menu
+  in Settings, or use `trove account read`.
 - **A sender** can be named in a search: `invoice from Priya` finds what Priya sent, messages and
   attachments. The name is matched by whole words, and when nobody is called that the words are searched
   as they are. `from:` always filters.
