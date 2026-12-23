@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hashEmbed } from '../testing/fake-embedder.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
-import { MAX_QUEUE_ATTEMPTS, type NewItem } from '../types.ts'
+import type { Item as SourceItem } from '../source/plugin.ts'
+import { type FolderSource, MAX_QUEUE_ATTEMPTS, type NewItem } from '../types.ts'
 import { openDatabase } from './open.ts'
 import { SCHEMA_VERSION, migrate } from './schema.ts'
 import { openStore, type TroveStore } from './store.ts'
@@ -28,7 +29,7 @@ afterEach(() => {
 
 function addSource() {
   store.upsertVolume({ uuid: 'VOL-1', name: 'Macintosh HD', mountPoint: '/', isExternal: false, isRemovable: false, fsType: 'apfs', online: true })
-  return store.addSource({ kind: 'folder', name: 'Docs', volumeUuid: 'VOL-1', root: 'Users/me/Docs', enabled: true, config: { includeCode: false, excludeGlobs: [] } })
+  return store.addSource({ kind: 'folder', name: 'Docs', volumeUuid: 'VOL-1', root: 'Users/me/Docs', enabled: true, config: { includeCode: false, excludeGlobs: [] } }) as FolderSource
 }
 
 const newItem = (sourceId: number, path: string, over: Partial<NewItem> = {}): NewItem => ({
@@ -340,10 +341,130 @@ describe('migrations', () => {
     }
   })
 
+  test('v22 to v23 keeps files, name search, counters and source ids, and lets a source have no volume', () => {
+    const old = join(dir, 'v22.db')
+    const raw = new Database(old, { create: true })
+    raw.run('pragma foreign_keys = on')
+    migrate(raw, 22)
+    raw.run(`insert into volumes values ('V', 'HD', '/', 0, 0, 'apfs', 1, 1)`)
+    for (const id of [1, 2, 3]) raw.run(`insert into sources(id, kind, name, volume_uuid, root, config, created_at) values (${id}, 'folder', 'S${id}', 'V', 'r${id}', '{"includeCode":false,"excludeGlobs":[]}', 1)`)
+    raw.run(`insert into items(id, source_id, kind, path, title, words, ext, size, mtime, inode, state, listened) values
+      (1, 1, 'text', 'notes/garden.txt', 'garden.txt', '', 'txt', 100, 1690000000, 42, 'indexed', 0),
+      (5, 2, 'audio', 'talk.mp3', 'talk.mp3', '', 'mp3', 1, 1, null, 'pending', 1)`)
+    raw.run(`insert into chunks(item_id, ord, text, loc) values (1, 0, 'tomatoes', '{}')`)
+    raw.run(`insert into index_queue(source_id, path, op, reason, enqueued_at) values (2, 'talk.mp3', 'upsert', 'scan', 1)`)
+    raw.run('delete from sources where id = 3')
+    raw.close()
+
+    const now = openStore(old)
+    try {
+      expect(now.getMeta('schema_version')).toBe(String(SCHEMA_VERSION))
+      expect(now.listSources().map((s) => [s.id, s.kind, s.name])).toEqual([[1, 'folder', 'S1'], [2, 'folder', 'S2']])
+      expect(now.getItem(1)).toMatchObject({ path: 'notes/garden.txt', state: 'indexed', inode: 42, externalId: null, parentId: null, author: null, link: null })
+      expect(now.stats()).toMatchObject({ items: 2, indexed: 1, pending: 1, chunks: 1, queued: 1 })
+      expect(now.untranscribed()).toEqual([])
+      // The name index was not rebuilt: it still names the rows by their ids.
+      expect(now.db.query(`select rowid from items_fts where items_fts match 'garden'`).values()).toEqual([[1]])
+      // A file seen again is the same row, and a rename reaches the name index.
+      expect(now.upsertItem(newItem(1, 'notes/garden.txt', { size: 200 }))).toBe(1)
+      expect(now.getItem(1)!.state).toBe('pending')
+      now.db.run(`update items set title = 'orchard.txt', path = 'notes/orchard.txt' where id = 1`)
+      expect(now.db.query(`select rowid from items_fts where items_fts match 'orchard'`).values()).toEqual([[1]])
+      // Source 3 was removed before the upgrade: its id stays taken.
+      const cfg = { includeCode: false, excludeGlobs: [] }
+      expect(now.addSource({ kind: 'folder', name: 'New', volumeUuid: 'V', root: 'new', enabled: true, config: cfg }).id).toBe(4)
+      expect(() => now.addSource({ kind: 'folder', name: 'Twice', volumeUuid: 'V', root: 'new', enabled: true, config: cfg })).toThrow(/UNIQUE/)
+      const mail = now.addSource({ kind: 'account', name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: { host: 'mail.example.org' }, collections: {} } })
+      expect(now.getSource(mail.id)).toEqual(mail)
+      expect(mail).toMatchObject({ kind: 'account', plugin: 'imap' })
+      // Foreign keys point at the tables made again, and still cascade.
+      now.removeSource(1)
+      expect(now.getItem(1)).toBeNull()
+      expect(now.stats()).toMatchObject({ items: 1, chunks: 0 })
+    } finally {
+      now.close()
+    }
+  })
+
   test('a newer schema is refused', () => {
     store.setMeta('schema_version', String(SCHEMA_VERSION + 1))
     expect(() => openDatabase(file)).toThrow(/newer/)
     expect(() => openDatabase(file, { readonly: true })).toThrow(/schema/)
+  })
+})
+
+describe('accounts', () => {
+  const account = () => store.addSource({ kind: 'account', name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: { host: 'mail.example.org' }, collections: { Junk: true } } })
+  const message = (id: string, over: Partial<SourceItem> = {}): SourceItem => ({
+    id,
+    version: '1',
+    name: 'Re: lunch',
+    trail: ['Inbox'],
+    collection: 'Inbox',
+    modifiedAt: 1_700_000_000_500,
+    content: 'text',
+    ...over,
+  })
+  const asMessage = { kind: 'text' as const, ext: '' }
+
+  test('two items of an account can share a path, and are told apart by the ids its plugin gave', () => {
+    const s = account()
+    const a = store.upsertAccountItem(s.id, message('m1', { author: { name: 'Priya', address: 'priya@example.org' }, link: 'message:%3Cm1%3E' }), asMessage)
+    const b = store.upsertAccountItem(s.id, message('m2', { recipients: [{ address: 'me@example.org' }, { name: 'Tom' }] }), asMessage)
+    expect(b).not.toBe(a)
+    expect(store.getItemByExternalId(s.id, 'm1')).toMatchObject({ id: a, path: 'Inbox/Re: lunch', title: 'Re: lunch', mtime: 1_700_000_000, state: 'pending', version: '1', author: { name: 'Priya', address: 'priya@example.org' }, link: 'message:%3Cm1%3E' })
+    expect(store.getItem(b)).toMatchObject({ path: 'Inbox/Re: lunch', author: null, link: null })
+    expect(store.recipients(b)).toEqual([{ address: 'me@example.org' }, { name: 'Tom' }])
+    expect(store.sourceStats(s.id)).toMatchObject({ items: 2, pending: 2 })
+    // Found by name like a file.
+    expect(store.db.query(`select rowid from items_fts where items_fts match 'lunch' order by rowid`).values()).toEqual([[a], [b]])
+  })
+
+  test('an item is read again only when its version changed', () => {
+    const s = account()
+    const id = store.upsertAccountItem(s.id, message('m1', { recipients: [{ name: 'Tom' }] }), asMessage)
+    store.setItemState(id, 'indexed')
+    // Moved to another mailbox, the same words.
+    expect(store.upsertAccountItem(s.id, message('m1', { trail: ['Archive', '2024'] }), asMessage)).toBe(id)
+    expect(store.getItem(id)).toMatchObject({ path: 'Archive/2024/Re: lunch', state: 'indexed' })
+    expect(store.recipients(id)).toEqual([])
+    store.upsertAccountItem(s.id, message('m1', { version: '2', name: 'Budget 2024/25' }), asMessage)
+    expect(store.getItem(id)).toMatchObject({ path: 'Inbox/Budget 2024-25', title: 'Budget 2024/25', state: 'pending', version: '2' })
+  })
+
+  test('what came with an item names it as its parent and goes when it goes', () => {
+    const s = account()
+    expect(() => store.upsertAccountItem(s.id, message('m1/1', { name: 'menu.pdf', parent: 'm1', content: 'file' }), { kind: 'pdf', ext: 'pdf' })).toThrow(/not stored/)
+    const m = store.upsertAccountItem(s.id, message('m1'), asMessage)
+    const file = store.upsertAccountItem(s.id, message('m1/1', { name: 'menu.pdf', trail: ['Inbox', 'Re: lunch'], parent: 'm1', content: 'file', size: 2048 }), { kind: 'pdf', ext: 'pdf' })
+    expect(store.getItem(file)).toMatchObject({ parentId: m, kind: 'pdf', ext: 'pdf', size: 2048, path: 'Inbox/Re: lunch/menu.pdf' })
+    store.upsertAccountItem(s.id, message('m2'), asMessage)
+    store.deleteAccountItem(s.id, 'm1')
+    expect(store.getItem(m)).toBeNull()
+    expect(store.getItem(file)).toBeNull()
+    expect(store.sourceStats(s.id).items).toBe(1)
+    store.removeSource(s.id)
+    expect(store.stats().items).toBe(0)
+  })
+
+  test('where reading an account stands is kept per source and goes with it', () => {
+    const s = account()
+    expect(store.syncState(s.id)).toEqual({ cursor: null, complete: false, account: null, error: null, signInFailed: false, syncedAt: null })
+    const found = { label: 'me@example.org', collections: [{ id: 'Inbox', name: 'Inbox' }, { id: 'Junk', name: 'Junk', offByDefault: true }] }
+    store.setSyncState(s.id, { cursor: 'uid:40', account: found, syncedAt: clock })
+    store.setSyncState(s.id, { error: 'the password was refused', signInFailed: true })
+    expect(store.syncState(s.id)).toEqual({ cursor: 'uid:40', complete: false, account: found, error: 'the password was refused', signInFailed: true, syncedAt: clock })
+    store.removeSource(s.id)
+    expect(store.db.query('select count(*) n from source_sync').get()).toEqual({ n: 0 })
+  })
+
+  test('a file of a folder keeps one row per path beside an account', () => {
+    const folder = addSource()
+    account()
+    const id = store.upsertItem(newItem(folder.id, 'a.txt'))
+    expect(store.upsertItem(newItem(folder.id, 'a.txt', { size: 5 }))).toBe(id)
+    expect(store.getItemByPath(folder.id, 'a.txt')!.id).toBe(id)
+    expect(store.stats().items).toBe(1)
   })
 })
 

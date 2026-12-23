@@ -21,7 +21,8 @@ import type {
   SearchHit,
   SearchResponse,
   SkipReason,
-  Source,
+  FolderSource,
+  FolderStatus,
   SourceStatus,
   Volume,
 } from '@trove/core/types'
@@ -64,10 +65,13 @@ export type FakeEngineOptions = {
   updated?: string
 }
 
+/** What an item has only when a plugin gave it. */
+const NOT_FROM_AN_ACCOUNT = { externalId: null, version: null, parentId: null, author: null, link: null }
+
 type FakeItem = Item & { body: string; pages: number | null; media?: FakeMedia['found'] }
 
 type SourceRuntime = {
-  source: Source
+  source: FolderSource
   /** Items with index < indexedCount are indexed; the rest are pending. */
   indexedCount: number
   scanning: number
@@ -141,7 +145,7 @@ export class FakeEngine implements Engine {
   }
 
   private createSource(name: string, volumeUuid: string, root: string): SourceRuntime {
-    const source: Source = {
+    const source: FolderSource = {
       id: this.nextSourceId++,
       kind: 'folder',
       name,
@@ -166,7 +170,7 @@ export class FakeEngine implements Engine {
     return ['document', 'docx']
   }
 
-  private generateItems(source: Source, count: number, folders: string[]) {
+  private generateItems(source: FolderSource, count: number, folders: string[]) {
     const pick = <T,>(xs: readonly T[]) => xs[Math.floor(this.rand() * xs.length)]!
     const list = this.items.get(source.id)!
     for (let i = 0; i < count; i++) {
@@ -192,6 +196,7 @@ export class FakeEngine implements Engine {
         mtime,
         birthtime: mtime - Math.floor(this.rand() * 30) * DAY,
         inode: null,
+        ...NOT_FROM_AN_ACCOUNT,
         contentHash: null,
         state: hasText ? 'indexed' : 'meta_only',
         error: null,
@@ -202,14 +207,14 @@ export class FakeEngine implements Engine {
     }
   }
 
-  private addMedia(source: Source) {
+  private addMedia(source: FolderSource) {
     const list = this.items.get(source.id)!
     MEDIA.forEach((m, i) => {
       const mtime = this.now - (3 + i) * DAY
       list.push({
         id: this.nextItemId++, sourceId: source.id, kind: m.kind, path: `${m.folder}/${m.title}.${m.ext}`, title: m.title, ext: m.ext,
         size: 2_000_000 + i * 750_000, mtime, birthtime: mtime, inode: null, contentHash: null, state: 'indexed', error: null,
-        indexedAt: mtime + 60, body: '', pages: null, media: m.found,
+        indexedAt: mtime + 60, ...NOT_FROM_AN_ACCOUNT, body: '', pages: null, media: m.found,
       })
     })
   }
@@ -350,7 +355,7 @@ export class FakeEngine implements Engine {
   }
 
   private buildStatus(): EngineStatus {
-    const sources: SourceStatus[] = []
+    const sources: FolderStatus[] = []
     let active = false
     let currentPath: string | null = null
     const stats = { items: 0, indexed: 0, metaOnly: 0, pending: 0, errors: 0, chunks: 0, queued: 0, dbBytes: 0 }
@@ -471,7 +476,7 @@ export class FakeEngine implements Engine {
 
   // ---------- management ----------
 
-  async addFolder(input: { path: string; name?: string; includeCode?: boolean; exclude?: string[] }): Promise<Source> {
+  async addFolder(input: { path: string; name?: string; includeCode?: boolean; exclude?: string[] }): Promise<FolderSource> {
     await sleep(this.opts.simulate ? 80 : 0)
     const path = input.path.replace(/\/+$/, '')
     const work = this.volumes.get('vol-work')!

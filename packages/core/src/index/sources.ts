@@ -2,7 +2,7 @@
 import { realpathSync, statSync } from 'node:fs'
 import { basename, relative, sep } from 'node:path'
 import { helperVolumes, type VolumeService } from '../fs/volumes.ts'
-import type { Source, Store } from '../types.ts'
+import type { FolderSource, Store } from '../types.ts'
 
 export interface AddFolderOptions {
   name?: string
@@ -17,7 +17,7 @@ function within(inner: string, outer: string): boolean {
   return outer === '' || inner === outer || inner.startsWith(outer + '/')
 }
 
-export async function addFolderSource(store: Store, absolutePath: string, opts: AddFolderOptions = {}): Promise<Source> {
+export async function addFolderSource(store: Store, absolutePath: string, opts: AddFolderOptions = {}): Promise<FolderSource> {
   const path = realpathSync(absolutePath)
   if (!statSync(path).isDirectory()) throw new Error(`not a folder: ${absolutePath}`)
   const volume = await (opts.volumes ?? helperVolumes()).info(path)
@@ -26,13 +26,13 @@ export async function addFolderSource(store: Store, absolutePath: string, opts: 
   if (root.startsWith('..')) throw new Error(`${path} is not under its volume mount point ${volume.mountPoint}`)
 
   for (const s of store.listSources()) {
-    if (s.volumeUuid !== volume.uuid) continue
+    if (s.kind !== 'folder' || s.volumeUuid !== volume.uuid) continue
     if (within(root, s.root)) throw new Error(`${path} is already inside the source "${s.name}"`)
     if (within(s.root, root)) throw new Error(`${path} contains the existing source "${s.name}"; remove that source first`)
   }
 
   store.upsertVolume({ ...volume, online: true })
-  return store.addSource({
+  const added = store.addSource({
     kind: 'folder',
     name: opts.name ?? (basename(path) || volume.name),
     volumeUuid: volume.uuid,
@@ -40,4 +40,5 @@ export async function addFolderSource(store: Store, absolutePath: string, opts: 
     enabled: true,
     config: { includeCode: opts.includeCode ?? false, excludeGlobs: opts.excludeGlobs ?? [] },
   })
+  return added as FolderSource
 }

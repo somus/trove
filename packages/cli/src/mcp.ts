@@ -245,7 +245,7 @@ export function createMcpServer(engine: Engine, settings: () => Settings, versio
       })
       return json({
         ...(devices.length ? { devices } : {}),
-        sources: sources.map((s) => ({ name: clean(s.source.name), volume: clean(s.volume.name), online: s.volume.online, items: s.items })),
+        sources: sources.map((s) => ({ name: clean(s.source.name), ...(s.volume ? { volume: clean(s.volume.name), online: s.volume.online } : {}), items: s.items })),
         // The same rule as the engine's scoped vocabulary: a context is listed when all its sources are allowed.
         contexts: contexts
           .filter((c) => !allowed || (c.sourceIds.length > 0 && c.sourceIds.every((id) => allowed.has(id))))

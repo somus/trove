@@ -106,6 +106,7 @@ function bytes(n: number): string {
 }
 
 function sourcePath(s: EngineStatus['sources'][number]): string {
+  if (!s.volume) return clean(`${s.source.plugin} account`)
   const mount = s.volume.mountPoint
   if (mount === null) return clean(`${s.volume.name} (offline):/${s.source.root}`)
   return clean(s.source.root ? join(mount, s.source.root) : mount)
@@ -150,8 +151,9 @@ export function formatSources(status: EngineStatus): string {
       const out = leftOut(s.leftOut)
       const ds = s.leftOut?.dataset
       const datasets = ds ? `\n      ${ds.folders} ${ds.folders === 1 ? 'folder looks' : 'folders look'} like a dataset: ${listedByName(ds.files)}  (trove excluded ${s.source.id})` : ''
-      const read = s.source.config.readAnyway?.length ? `\n      read anyway: ${clean(s.source.config.readAnyway.join(', '))}  (trove read ${s.source.id})` : ''
-      return `${String(s.source.id).padStart(4)}  ${clean(s.source.name)}  [${s.state}]  ${counts}${rest}\n      ${sourcePath(s)}${err}${out ? `\n      excluded: ${out}  (trove excluded ${s.source.id})` : ''}${datasets}${s.source.config.excludeGlobs.length ? `\n      its own exclusions: ${clean(s.source.config.excludeGlobs.join(', '))}` : ''}${read}`
+      const config = s.volume ? s.source.config : null
+      const read = config?.readAnyway?.length ? `\n      read anyway: ${clean(config.readAnyway.join(', '))}  (trove read ${s.source.id})` : ''
+      return `${String(s.source.id).padStart(4)}  ${clean(s.source.name)}  [${s.state}]  ${counts}${rest}\n      ${sourcePath(s)}${err}${out ? `\n      excluded: ${out}  (trove excluded ${s.source.id})` : ''}${datasets}${config?.excludeGlobs.length ? `\n      its own exclusions: ${clean(config.excludeGlobs.join(', '))}` : ''}${read}`
     })
     .join('\n')
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-
+import type { SourceConfig } from '@trove/core/types'
 import { FakeEngine } from '../dev/fake-engine'
 import { FIXED_NOW, mount, sleep, until } from '../testing/harness'
 
@@ -105,7 +105,7 @@ describe('sources view', () => {
     expect(m.calls.chooseFolder).toBe(1)
     const added = (await m.engine.status()).sources.find((s) => s.source.id === 6)!
     expect(added.source.name).toBe('Research')
-    expect(added.source.root).toBe('Users/sam/Research')
+    expect(added.source).toMatchObject({ root: 'Users/sam/Research' })
     await until(() => m.text('status'), (t) => t === 'Added Research. Indexing starts now.')
   })
 
@@ -462,7 +462,7 @@ describe('sources view', () => {
 
   it('says which folder looks like a dataset, reads it anyway when asked, and undoes that', async () => {
     const m = await setup({ view: 'sources' })
-    const readAnyway = async () => (await m.engine.status()).sources.find((s) => s.source.id === 1)!.source.config.readAnyway
+    const readAnyway = async () => ((await m.engine.status()).sources.find((s) => s.source.id === 1)!.source.config as SourceConfig).readAnyway
     await until(() => m.exists('source-1'), Boolean)
     expect(await m.text('source-1')).toContain('2 excluded · 1 numbered set')
     await act(m, 1, 'left-out')
@@ -480,7 +480,7 @@ describe('sources view', () => {
 
   it('gives one source patterns of its own', async () => {
     const m = await setup({ view: 'sources' })
-    const own = async () => (await m.engine.status()).sources.find((s) => s.source.id === 1)!.source.config.excludeGlobs
+    const own = async () => ((await m.engine.status()).sources.find((s) => s.source.id === 1)!.source.config as SourceConfig).excludeGlobs
     await until(() => m.exists('more-1'), Boolean)
     await act(m, 1, 'left-out')
     await until(() => m.exists('own-patterns-1'), Boolean)

@@ -11,7 +11,7 @@ import { NOT_ALLOWED, type MediaStatus, type SearchHit } from '@trove/core/types
 
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
-import { formatSize, hitKey, statusLine, whereLine } from '../format'
+import { folderSources, formatSize, hitKey, statusLine, whereLine } from '../format'
 import { msg } from '../i18n'
 import { MAC, SHORTCUT_ELSEWHERE, keys } from '../platform'
 import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
@@ -87,7 +87,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
   const refused = status?.sources.find((s) => Object.values(addedHere).includes(s.source.id) && s.state === 'error' && s.lastError)
   const hasSources = (status?.sources.length ?? 0) > 0
   /** With those that were sources before setup opened: it can be gone through again, and offers the same folders. */
-  const added: Record<string, number> = { ...Object.fromEntries((status?.sources ?? []).flatMap((s) => (s.volume.mountPoint ? [[joinPath(s.volume.mountPoint, s.source.root), s.source.id]] : []))), ...addedHere }
+  const added: Record<string, number> = { ...Object.fromEntries(folderSources(status ?? null).flatMap((s) => (s.volume.mountPoint ? [[joinPath(s.volume.mountPoint, s.source.root), s.source.id]] : []))), ...addedHere }
   const items = status?.stats.items ?? 0
   const trying = step === 3
   const asked = query.trim()

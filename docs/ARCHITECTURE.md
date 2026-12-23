@@ -84,11 +84,15 @@ read or a group to search. `status().embedder.ready` turns true once the server 
 
 ## Schema (SQLite 3.54 with FTS5, WAL)
 
-- `volumes` (uuid, name, mount point, online), `sources` (volume uuid + relative root, config JSON),
-  `contexts` and `context_sources`.
+- `volumes` (uuid, name, mount point, online), `contexts` and `context_sources`.
+- `sources`: a folder (volume uuid + relative root) or an account read through a source plugin (the plugin's
+  id, no volume and no root), with its config as JSON. `source_sync` holds where reading an account stands:
+  the plugin's cursor, what the last sign-in found and the last error.
 - `items`: one row per file: kind, path, title, ext, size, mtime, birthtime, inode, content hash,
   state (`pending`, `indexed`, `meta_only`, `error`). `items_fts` indexes title, path and the words inside a
-  run-together name.
+  run-together name. An account's item also has the id and version its plugin gave, a parent item, an author
+  and a link, and its recipients in `recipients`. A folder has one row per path. An account can have several,
+  as with two messages of one subject, told apart by the plugin's id.
 - `chunks` (text, location JSON with page and character range) with `chunks_fts` (unicode61, diacritics
   removed, prefix indexes 2 and 3).
 - `chunk_vec_bin` (96-byte sign bits) and `chunk_vec_i8` (768-byte int8) per chunk, and

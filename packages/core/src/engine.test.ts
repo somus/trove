@@ -474,7 +474,7 @@ describe('engine', () => {
     await eventually(engine, 'pangolins', (t) => t.length === 2)
     const hits = (await engine.search({ query: 'pangolins', limit: 10 })).hits
     expect(hits.map((h) => h.provenance.sourceName).sort()).toEqual(['Backup', 'Corpus'])
-    expect((await engine.status()).sources.find((s) => s.source.id === source.id)!.source.config.excludeGlobs).toEqual(['Codex/**'])
+    expect((await engine.status()).sources.find((s) => s.source.id === source.id)!.source.config).toMatchObject({ excludeGlobs: ['Codex/**'] })
     expect(await engine.listSkipped({ sourceId: source.id })).toEqual([{ path: 'Codex', folder: true, why: 'pattern' }])
     // The watcher follows the pattern too: a new file under the folder is not picked up. It is back once the scan is done.
     while ((await engine.status()).sources.some((x) => x.state === 'scanning')) await Bun.sleep(10)

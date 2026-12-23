@@ -178,7 +178,7 @@ describe('serveEngine and connectEngine', () => {
     const got: EngineEvent[] = []
     const unsubscribe = a.subscribe((e) => got.push(e))
     await until(() => engine.listenerCount() === 1)
-    const event: EngineEvent = { type: 'volume', volume: (await b.status()).sources[2]!.volume }
+    const event: EngineEvent = { type: 'volume', volume: (await b.status()).sources[2]!.volume! }
     engine.emit(event)
     await until(() => got.length === 1)
     expect(got[0]).toEqual(event)

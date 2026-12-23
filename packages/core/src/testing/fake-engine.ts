@@ -3,7 +3,7 @@
 import { parseQuery } from '../query/index.ts'
 import { narrowFilters, scopedVocabulary } from '../search/filters.ts'
 import { type IndexingSettings, indexingInForce } from '../settings.ts'
-import type { Context, Engine, EngineEvent, EngineStatus, Given, Item, Provenance, SearchHit, Source, SourceStatus, Volume } from '../types.ts'
+import type { Context, Engine, EngineEvent, EngineStatus, FolderSource, Given, Item, Provenance, SearchHit, Source, SourceStatus, Volume } from '../types.ts'
 
 export interface FakeEngine extends Engine {
   /** Every call as [method, input]. */
@@ -30,7 +30,7 @@ const volume: Volume = {
 }
 const backup: Volume = { ...volume, uuid: 'VOL-2', name: 'Backup', mountPoint: null, isExternal: true, online: false }
 
-function source(id: number, name: string, vol: Volume, root: string): Source {
+function source(id: number, name: string, vol: Volume, root: string): FolderSource {
   return { id, kind: 'folder', name, volumeUuid: vol.uuid, root, enabled: true, config: { includeCode: false, excludeGlobs: [] }, createdAt: 1_780_000_000 }
 }
 
@@ -50,6 +50,11 @@ function item(id: number, sourceId: number, path: string, mtime: number): Item {
     contentHash: new Uint8Array([id, 0, 255, 128]),
     state: 'indexed',
     error: null,
+    externalId: null,
+    version: null,
+    parentId: null,
+    author: null,
+    link: null,
     indexedAt: mtime,
   }
 }

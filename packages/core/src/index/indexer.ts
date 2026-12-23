@@ -21,7 +21,7 @@ import { folderFiles, type IgnoreFn, isIgnoredPath, makeIgnore, type SkipReason,
 import { indexingInForce } from '../settings.ts'
 import { type TreeWatcher, watchTree } from '../fs/watcher.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
-import type { ChunkInput, ItemKind, ItemStat, ItemState, MediaProgress, QueueEntry, QueueOp, Source, StoredVector } from '../types.ts'
+import type { ChunkInput, ItemKind, ItemStat, ItemState, MediaProgress, QueueEntry, QueueOp, FolderSource, StoredVector } from '../types.ts'
 import { NOT_ALLOWED } from '../types.ts'
 import { datasetFiles, mediaKindOf } from './dataset.ts'
 import { pmsetPower, shouldPauseForPower, thermalPressure, withinHours } from './power.ts'
@@ -87,6 +87,12 @@ class PicturesWait extends Error {}
 
 export function createIndexer(opts: IndexerOptions): Indexer {
   const { store, embedder } = opts
+  // Folders are read here. An account is read through its plugin.
+  const folders = () => store.listSources().filter((s) => s.kind === 'folder')
+  const folder = (id: number) => {
+    const s = store.getSource(id)
+    return s?.kind === 'folder' ? s : null
+  }
   const ownExtractor = !opts.extractor
   const policy = opts.policy ?? (() => indexingInForce())
   const ocr = defaultOcr()
@@ -136,7 +142,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
    * Decides from the names of its files whether a folder looks like a dataset. Never the source's root, which the
    * user chose, nor a folder they asked to have read. True when the answer changed.
    */
-  function judgeFolder(source: Source, dir: string, names: string[]): boolean {
+  function judgeFolder(source: FolderSource, dir: string, names: string[]): boolean {
     const known = datasetsOf(source.id)
     const was = known.has(dir)
     const files = dir === '' || readAnyway(source, dir) ? 0 : datasetFiles(names, mediaKindOf(media()), was)
@@ -145,17 +151,17 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     return was !== files > 0
   }
   /** Asked to be read: from the moment it is asked, before the scan that follows has reached the folder. */
-  const readAnyway = (source: Source, dir: string) => (source.config.readAnyway ?? []).some((r) => under(dir, r))
+  const readAnyway = (source: FolderSource, dir: string) => (source.config.readAnyway ?? []).some((r) => under(dir, r))
   /** The folders of a source that look like a dataset, with how many files each lists by name. */
-  const datasetsIn = (source: Source) => [...(datasets.get(source.id) ?? [])].filter(([dir]) => !readAnyway(source, dir))
+  const datasetsIn = (source: FolderSource) => [...(datasets.get(source.id) ?? [])].filter(([dir]) => !readAnyway(source, dir))
   /** How a file is read: as classify says, except that the media of a folder that looks like a dataset is listed by name. */
-  function classifyIn(source: Source, rel: string, size: number): Classification {
+  function classifyIn(source: FolderSource, rel: string, size: number): Classification {
     const c = classify(rel, size, source.config, policy().unread, media())
     const timed = c.mode === 'picture' || c.mode === 'audio' || c.mode === 'video'
     const dir = folderOf(rel)
     return timed && datasets.get(source.id)?.has(dir) && !readAnyway(source, dir) ? { ...c, mode: 'meta_only' } : c
   }
-  const ignoreFor = (source: Source, root: string): IgnoreFn => {
+  const ignoreFor = (source: FolderSource, root: string): IgnoreFn => {
     const g = policy().exclude
     return makeIgnore(root, { excludeGlobs: [...g.patterns, ...source.config.excludeGlobs], includeHidden: !g.hidden, folders: g.folders, projectFolders: g.projectFolders, projectMarkers: g.projectMarkers, packages: g.packages })
   }
@@ -246,7 +252,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     const pauseReason = userPaused ? 'user' : (held ?? (backlogWaits && recentOnly ? 'battery' : embedderDown ? 'embedder' : picturesDown ? 'pictures' : null))
     const sources: IndexerStatus['sources'] = {}
     const current = currentPath
-    for (const s of store.listSources()) {
+    for (const s of folders()) {
       let state: SourceState = 'idle'
       if (!sourceRoot(s)) state = 'offline'
       else if (scanning.has(s.id)) state = 'scanning'
@@ -275,14 +281,14 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   // ---------- sources and volumes ----------
 
   /** Absolute root of an online source, null while its volume is offline. */
-  function sourceRoot(s: Source): string | null {
+  function sourceRoot(s: FolderSource): string | null {
     const v = store.getVolume(s.volumeUuid)
     if (!v || !v.online || !v.mountPoint) return null
     return s.root ? join(v.mountPoint, s.root) : v.mountPoint
   }
 
   /** The root, when it is an existing, readable folder on an online volume: only then is a missing file really gone. */
-  function rootPresent(s: Source): string | null {
+  function rootPresent(s: FolderSource): string | null {
     const root = sourceRoot(s)
     if (!root) return null
     try {
@@ -330,11 +336,11 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         store.upsertVolume({ ...e.volume, online: true })
         // Mount: FSEvents history is not reliable on external volumes, so rescan by stat. Rename: the mount point moved,
         // so every watcher on the volume points at a path that no longer exists. rescan() re-watches either way.
-        for (const s of store.listSources()) if (s.volumeUuid === e.volume.uuid && s.enabled) rescanLogged(s.id)
+        for (const s of folders()) if (s.volumeUuid === e.volume.uuid && s.enabled) rescanLogged(s.id)
       } else if (e.type === 'unmount') {
         const v = store.listVolumes().find((x) => x.online && x.mountPoint === e.mountPoint)
         if (!v) return
-        for (const s of store.listSources()) if (s.volumeUuid === v.uuid) void unwatch(s.id)
+        for (const s of folders()) if (s.volumeUuid === v.uuid) void unwatch(s.id)
         store.setVolumeMount(v.uuid, null)
       } else {
         void resync().catch((err) => log(`volume resync failed: ${message(err)}`))
@@ -352,7 +358,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     await refreshVolumes()
     for (const v of store.listVolumes()) {
       if (before.get(v.uuid) === v.mountPoint) continue
-      for (const s of store.listSources()) {
+      for (const s of folders()) {
         if (s.volumeUuid !== v.uuid) continue
         if (v.online && s.enabled) rescanLogged(s.id)
         else void unwatch(s.id)
@@ -363,7 +369,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   /** Picks up roots that came back, and drops watchers on roots that went away. */
   function checkRoots(): void {
     try {
-      for (const s of store.listSources()) {
+      for (const s of folders()) {
         if (!s.enabled || scanning.has(s.id) || !sourceRoot(s)) continue
         const root = rootPresent(s)
         if (!root) {
@@ -383,7 +389,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   type Known = ItemStat & { id: number; state: ItemState }
 
   /** Upserts metadata for one file and returns the queue entry it needs, if any. */
-  function noteFile(source: Source, f: WalkEntry, known: Known | undefined, force: boolean, retryErrors = false): { reason: string; mtime: number } | null {
+  function noteFile(source: FolderSource, f: WalkEntry, known: Known | undefined, force: boolean, retryErrors = false): { reason: string; mtime: number } | null {
     const stat = statOf(f.rel, f)
     const c = classifyIn(source, f.rel, f.size)
     // A cloud placeholder: reading it would download it. Catalogue it by name until it is local.
@@ -465,7 +471,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       } else rescanAgain.set(sourceId, (rescanAgain.get(sourceId) ?? false) || (o.retryErrors ?? false))
       return result
     }
-    const source = store.getSource(sourceId)
+    const source = folder(sourceId)
     if (!source || !source.enabled) return { ...result, skipped: 'disabled' }
     const root = sourceRoot(source)
     if (!root) {
@@ -511,7 +517,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     }
   }
 
-  async function walkAndDiff(source: Source, root: string, folderList: string[] | null, retryErrors: boolean, result: ScanResult) {
+  async function walkAndDiff(source: FolderSource, root: string, folderList: string[] | null, retryErrors: boolean, result: ScanResult) {
     const ignore = ignoreFor(source, root)
     const dirs = dirsOf(source.id)
     // Nested folders are covered by their parent.
@@ -618,7 +624,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
 
   // ---------- watching ----------
 
-  async function watchSource(source: Source): Promise<void> {
+  async function watchSource(source: FolderSource): Promise<void> {
     if (opts.watch === false || watchers.has(source.id)) return
     const root = rootPresent(source)
     if (!root) return
@@ -671,7 +677,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   }
 
   function handleChanges(sourceId: number, root: string, ignore: IgnoreFn, paths: Set<string>): void {
-    const source = store.getSource(sourceId)
+    const source = folder(sourceId)
     if (!source || !source.enabled || sourceRoot(source) !== root) return
     if (paths.has('') || rootPresent(source) !== root) {
       // The root itself was deleted, moved or replaced. Its subscription may be dead: start over (or wait for it).
@@ -937,7 +943,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     for (const id of ahead.keys()) if (id !== current.id && id !== e?.id) ahead.delete(id)
     // Opted into, or the machine is warm: it is to work part of the time, not on two files at once.
     if (!e || e.op !== 'upsert' || e.reason === REST || ahead.has(e.id) || policy().gentle || pace > 0) return
-    const source = store.getSource(e.sourceId)
+    const source = folder(e.sourceId)
     const root = source && sourceRoot(source)
     if (!source || !root || isIgnoredPath(ignoreFor(source, root), e.path, false)) return
     const abs = join(root, e.path)
@@ -953,7 +959,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
 
   async function processEntry(e: QueueEntry, writes: (() => void)[]): Promise<void> {
     const complete = () => store.completeQueue([e.id])
-    const source = store.getSource(e.sourceId)
+    const source = folder(e.sourceId)
     // A removed source took its items with it.
     if (!source) return void writes.push(complete)
     const root = sourceRoot(source)
@@ -1003,7 +1009,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       itemId = it.id
       /** How the file is to be read by now, with the source as it is now: the user can change it while the file is read. */
       const modeNow = () => {
-        const now = store.getSource(e.sourceId)
+        const now = folder(e.sourceId)
         return now ? classifyIn(now, e.path, s.size).mode : 'meta_only'
       }
       // Writes wait for a batch of files (FLUSH_ITEMS, FLUSH_MS), and a scan in between sees the item as it was before
@@ -1275,7 +1281,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     let walked = false
     scanned.then(() => (walked = true), () => {})
     await closing
-    const source = store.getSource(sourceId)
+    const source = folder(sourceId)
     if (source && source.enabled && running) await watchSource(source)
     // On Windows the watcher's addon says it is subscribed before it has asked the system for changes (it queues that
     // for its own thread), and what happens until then is never reported: on a busy machine a write 20 ms later was
@@ -1351,7 +1357,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       rootTimer.unref?.()
       loop = drainLoop()
       startupScans = (async () => {
-        for (const s of store.listSources()) {
+        for (const s of folders()) {
           if (!s.enabled || !running) continue
           await rescan(s.id).catch((err) => {
             if (err instanceof Stopped) return
@@ -1398,7 +1404,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     wake,
     policyChanged: pollPower,
     listSkipped(sourceId, limit) {
-      const source = store.getSource(sourceId)
+      const source = folder(sourceId)
       const root = source && rootPresent(source)
       if (!source || !root) return []
       const out: Array<{ path: string; folder: boolean; why: SkipReason; files?: number }> = datasetsIn(source)

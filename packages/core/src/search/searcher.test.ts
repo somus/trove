@@ -6,6 +6,7 @@ import { openStore, type TroveStore } from '../db/store.ts'
 import { parseQuery } from '../query/parse.ts'
 import type { ChunkLoc, ItemKind, SearchFilters, SearchRequest } from '../types.ts'
 import { FakeEmbedder, hashEmbed } from '../testing/fake-embedder.ts'
+import { provenanceOf } from './provenance.ts'
 import { createSearcher, SCORING, type Scoring } from './searcher.ts'
 
 let dir: string
@@ -527,6 +528,22 @@ describe('offline volumes', () => {
     store.setVolumeMount('VOL-2', '/Volumes/Backup Disk')
     const online = (await s.search(req('tax return', { includeOffline: false }))).hits[0]!
     expect(online.provenance).toMatchObject({ online: true, absolutePath: join('/Volumes/Backup Disk', 'Backup', 'old', 'tax-return-2019.pdf') })
+  })
+
+  test("an account's item is found with no volume and no path, and counts as offline while its sync fails", async () => {
+    const mail = store.addSource({ kind: 'account', name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: {}, collections: {} } })
+    const id = store.upsertAccountItem(mail.id, { id: 'm1', version: '1', name: 'Pangolin census', trail: ['Inbox'], collection: 'Inbox', modifiedAt: T0 * 1000, content: 'text' }, { kind: 'text', ext: '' })
+    store.setItemContent(id, { contentHash: new Uint8Array([1]), chunks: [{ text: 'The pangolin census counted forty burrows.', loc: { charStart: 0, charEnd: 42 }, vector: hashEmbed('The pangolin census counted forty burrows.') }] })
+    const s = createSearcher({ store, embedder })
+    const hit = (await s.search(req('pangolin census', { includeOffline: false }))).hits[0]!
+    expect(hit).toMatchObject({ itemId: id, title: 'Pangolin census' })
+    expect(hit.provenance).toEqual({ sourceId: mail.id, sourceName: 'me@example.org', volumeUuid: '', volumeName: '', online: true, folder: 'Inbox', absolutePath: null })
+    expect(provenanceOf(store, store.getItem(id)!)).toEqual(hit.provenance)
+
+    store.setSyncState(mail.id, { error: 'mail.example.org did not answer' })
+    expect((await s.search(req('pangolin census'))).hits[0]!.provenance.online).toBe(false)
+    expect(itemIds((await s.search(req('pangolin census', { includeOffline: false }))).hits)).not.toContain(id)
+    expect(itemIds((await s.search(req('tomato', { includeOffline: false }))).hits)).toContain(ids.soup!)
   })
 })
 

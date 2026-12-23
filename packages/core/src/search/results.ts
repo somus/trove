@@ -44,9 +44,11 @@ export function createResults({ db }: { db: Database }) {
     if (!scored.length) return []
     const rows = db
       .query(
+        // An account has no volume: it is online unless its last sync failed, and its items have no path to open.
         `select i.id, i.kind, i.title, i.ext, i.size, i.mtime, i.path, i.source_id, s.name source_name, s.root,
-           v.uuid volume_uuid, v.name volume_name, v.mount_point, v.online
-         from items i join sources s on s.id = i.source_id join volumes v on v.uuid = s.volume_uuid
+           v.uuid volume_uuid, v.name volume_name, v.mount_point, v.online,
+           (select y.error from source_sync y where y.source_id = s.id) sync_error
+         from items i join sources s on s.id = i.source_id left join volumes v on v.uuid = s.volume_uuid
          where i.id in (select value from json_each(?))`,
       )
       .all(JSON.stringify(scored.map((s) => s.itemId))) as Array<{
@@ -59,11 +61,12 @@ export function createResults({ db }: { db: Database }) {
       path: string
       source_id: number
       source_name: string
-      root: string
-      volume_uuid: string
-      volume_name: string
+      root: string | null
+      volume_uuid: string | null
+      volume_name: string | null
       mount_point: string | null
-      online: number
+      online: number | null
+      sync_error: string | null
     }>
     const byId = new Map(rows.map((r) => [r.id, r]))
     const chunkQ = db.query('select text, loc from chunks where id = ?')
@@ -86,7 +89,8 @@ export function createResults({ db }: { db: Database }) {
           if (loc.second !== undefined) snippet = c.text ? `at ${clock(loc.second)}: ${snippet}` : `at ${clock(loc.second)}`
         }
       }
-      const online = r.online === 1 && r.mount_point !== null
+      const account = r.volume_uuid === null
+      const online = account ? r.sync_error === null : r.online === 1 && r.mount_point !== null
       const slash = r.path.lastIndexOf('/')
       return [
         {
@@ -104,11 +108,11 @@ export function createResults({ db }: { db: Database }) {
           provenance: {
             sourceId: r.source_id,
             sourceName: r.source_name,
-            volumeUuid: r.volume_uuid,
-            volumeName: r.volume_name,
+            volumeUuid: r.volume_uuid ?? '',
+            volumeName: r.volume_name ?? '',
             online,
             folder: slash < 0 ? '' : r.path.slice(0, slash),
-            absolutePath: online ? join(r.mount_point!, r.root, r.path) : null,
+            absolutePath: online && !account ? join(r.mount_point!, r.root!, r.path) : null,
           },
         },
       ]

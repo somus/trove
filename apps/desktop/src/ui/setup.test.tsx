@@ -174,7 +174,7 @@ describe('first-run setup', () => {
     await m.app.getByTestId('setup-next').click()
     await step(m, 2)
     const documents = (await m.engine.status()).sources.find((x) => x.source.name === 'Documents')!
-    expect(documents.source.config.excludeGlobs).toEqual(['Archive/**'])
+    expect(documents.source.config).toMatchObject({ excludeGlobs: ['Archive/**'] })
   })
 
   it('joins the group of another device on the last step, with the invite that was copied', async () => {
