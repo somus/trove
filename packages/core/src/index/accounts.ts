@@ -140,6 +140,13 @@ export function createAccountSync(deps: Deps): AccountSync {
     if (session) await locked(l, () => session.close()).catch(() => {})
   }
 
+  /** The account was removed while it was read: a change it reported in the meantime must not keep a session open. */
+  async function gone(id: number, l: Live): Promise<void> {
+    if (l.timer) clearTimeout(l.timer)
+    if (live.get(id) === l) live.delete(id)
+    await drop(l)
+  }
+
   /** The account could not be reached: what is indexed stays, and it is tried again later. */
   function unreachable(id: number, l: Live, err: unknown): void {
     l.retryMs = l.retryMs ? Math.min(l.retryMs * 2, RETRY_MAX_MS) : (deps.retryMs ?? RETRY_MS)
@@ -198,7 +205,8 @@ export function createAccountSync(deps: Deps): AccountSync {
     if (!running) return
     if (deps.paused()) return schedule(id, PAUSED_POLL_MS)
     const source = account(id)
-    if (!source || !source.enabled || store.syncState(id).signInFailed) return
+    if (!source) return gone(id, l)
+    if (!source.enabled || store.syncState(id).signInFailed) return
     l.syncing = true
     deps.changed()
     const session = await open(id, source, l)
@@ -223,7 +231,8 @@ export function createAccountSync(deps: Deps): AccountSync {
           })
           continue
         }
-        if (!running || !account(id)) return
+        if (!running) return
+        if (!account(id)) return gone(id, l)
         let swept = 0
         store.transaction(() => {
           apply(id, result.changes)
@@ -239,6 +248,7 @@ export function createAccountSync(deps: Deps): AccountSync {
         // Lets search, RPC and the queue loop run between answers.
         await Bun.sleep(0)
       }
+      if (!account(id)) return gone(id, l)
       l.retryMs = 0
       schedule(id, deps.pollMs ?? (session.watch ? POLL_WATCHED_MS : POLL_MS))
     } catch (err) {
