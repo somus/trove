@@ -391,6 +391,21 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('devices-address'), Boolean)
     },
   })
+  // Sharing could not start: the card says why.
+  scenes.push({
+    name: `devices-error-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-devices').click()
+      await until(() => m.exists('devices-state'), Boolean)
+      await m.app.getByTestId('devices-invite').click()
+      await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac'))
+      Object.assign(m.engine.p2p, { id: null, error: 'the device key is in the system keychain, which this build does not use' })
+      await until(() => m.exists('devices-start-error'), Boolean)
+    },
+  })
   // Another device runs a newer Trove: this one says it is the one to update.
   scenes.push({
     name: `behind-${appearance}`,
