@@ -268,7 +268,8 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
             parentId,
             item.author?.name ?? null,
             item.author?.address ?? null,
-            item.link ?? null,
+            // A link is handed to the system to open: only the kinds that open mail or a web page are kept.
+            item.link && /^(message|mid|https):/i.test(item.link) ? item.link : null,
           ) as { id: number }
         db.query('delete from recipients where item_id = ?').run(id)
         const add = db.query('insert into recipients(item_id, ord, name, address) values (?, ?, ?, ?)')

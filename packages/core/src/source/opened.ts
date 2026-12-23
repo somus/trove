@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
-import { safeName } from '../p2p/received.ts'
+import { markFromElsewhere, safeName } from '../p2p/received.ts'
 import type { Item } from '../types.ts'
 
 /** What the files kept may come to together before the ones opened longest ago go. */
@@ -15,15 +15,12 @@ export function openedFiles(dir: string, limit = OPENED_LIMIT) {
   const place = (item: Item) => join(dir, String(item.sourceId), `${item.id}-${createHash('sha256').update(item.version ?? '').digest('hex').slice(0, 16)}`, safeName(item.title))
 
   function prune(keep: string): void {
-    const held = readdirSync(dir).flatMap((source) =>
-      readdirSync(join(dir, source)).flatMap((one) => {
-        const folder = join(dir, source, one)
-        const [name] = readdirSync(folder)
-        if (!name) return [{ folder, size: 0, at: 0 }]
-        const s = statSync(join(folder, name))
-        return [{ folder, size: s.size, at: s.mtimeMs }]
-      }),
-    )
+    // A file manager shown one of these folders may leave a file of its own beside them: only folders are counted.
+    const folders = (at: string) => readdirSync(at, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(at, e.name))
+    const held = folders(dir).flatMap(folders).map((folder) => {
+      const files = readdirSync(folder, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => statSync(join(folder, e.name)))
+      return { folder, size: files.reduce((n, s) => n + s.size, 0), at: Math.max(0, ...files.map((s) => s.mtimeMs)) }
+    })
     let total = 0
     for (const h of held.sort((a, b) => b.at - a.at)) {
       total += h.size
@@ -44,6 +41,8 @@ export function openedFiles(dir: string, limit = OPENED_LIMIT) {
       const file = place(item)
       mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
       renameSync(fetched, file)
+      // It came from whoever sent the message: the system checks it before running it.
+      markFromElsewhere(file)
       prune(dirname(file))
       return file
     },

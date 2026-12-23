@@ -1578,6 +1578,8 @@ describe('accounts', () => {
     const account = new FakeAccount()
     account.put('m1', { name: 'Invoice for the borewell', mime: 'message/rfc822', text: 'Please pay the invoice by Friday.', link: 'mid:m1' })
     account.put('m1/a', { name: '../invoice.txt', parent: 'm1', trail: ['Inbox', 'Invoice for the borewell'], file: { name: 'invoice.txt', body: 'Invoice total: forty thousand.' }, link: 'mid:m1' })
+    // A link that would open a file or run something is not kept.
+    account.put('m2', { name: 'Invoice overdue', mime: 'message/rfc822', text: 'Your invoice is overdue.', link: 'file:///Applications/Calculator.app' })
     const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: keychain().store })
     const source = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(engine)
@@ -1586,6 +1588,7 @@ describe('accounts', () => {
     const message = hits.find((h) => h.kind === 'message')!
     expect(file.provenance).toMatchObject({ account: true, absolutePath: null })
     expect(file.link).toBe('mid:m1')
+    expect(hits.find((h) => h.title === 'Invoice overdue')!.link).toBeUndefined()
 
     const got = await engine.getAccountFile({ itemId: file.itemId })
     // Kept under the data folder by a name that cannot leave it.
@@ -1595,6 +1598,8 @@ describe('accounts', () => {
     expect(got.size).toBe(30)
     // The second time it is not asked of the account, which cannot be reached now.
     account.failCall = new Unreachable('the server is away')
+    writeFileSync(join(w.dataDir, 'opened', '.DS_Store'), 'x')
+    writeFileSync(join(dirname(dirname(got.path)), '.DS_Store'), 'x')
     expect(await engine.getAccountFile({ itemId: file.itemId })).toEqual(got)
 
     await expect(engine.getAccountFile({ itemId: message.itemId })).rejects.toThrow('is a message, not a file')
