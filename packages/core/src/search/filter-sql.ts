@@ -26,12 +26,17 @@ export function datedIn(range: { from?: number; to?: number }): { where: string;
  * Never by the start of a word: "from work" would otherwise be whoever's name begins with it.
  */
 export function senderMatches(words: string): { where: string; params: string[] } {
-  // LIKE is case-insensitive for ASCII only.
-  const w = words.trim().replace(/\s+/g, ' ').replace(/[\\%_]/g, '\\$&')
+  const typed = words.trim().replace(/\s+/g, ' ')
+  // LIKE folds the case of ASCII letters only: "élodie" is tried as Élodie and ÉLODIE too.
+  const cased = [...new Set([typed, typed.toLowerCase(), typed.toUpperCase(), typed.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase())])]
   const like = (column: string) => `${column} like ? escape '\\'`
+  const one = `${like(`(' ' || replace(replace(i.author_name, ',', ' '), '"', ' ') || ' ')`)} or ${like('i.author_address')} or ${like('i.author_address')} or ${like('i.author_address')} or ${like('i.author_address')}`
   return {
-    where: `(${like(`(' ' || replace(replace(i.author_name, ',', ' '), '"', ' ') || ' ')`)} or ${like('i.author_address')} or ${like('i.author_address')} or ${like('i.author_address')} or ${like('i.author_address')})`,
-    params: [`% ${w} %`, w, `${w}@%`, `%@${w}`, `%@${w}.%`],
+    where: `(${cased.map(() => one).join(' or ')})`,
+    params: cased.flatMap((c) => {
+      const w = c.replace(/[\\%_]/g, '\\$&')
+      return [`% ${w} %`, w, `${w}@%`, `%@${w}`, `%@${w}.%`]
+    }),
   }
 }
 

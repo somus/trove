@@ -1528,6 +1528,7 @@ describe('accounts', () => {
     account.put('m1/a', { name: 'invoice.txt', parent: 'm1', trail: ['Inbox', 'Invoice for the borewell'], file: { name: 'invoice.txt', body: 'Invoice total: forty thousand.' }, author: { name: 'Priya Nair', address: 'priya@example.org' } })
     account.put('m2', { ...mail, name: 'Your invoice is ready', text: 'The invoice for November is attached.', author: { address: 'billing@acme.example' } })
     account.put('m3', { ...mail, name: 'Lunch', text: 'Shall we eat at one?', author: { name: 'Arjun Rao', address: 'arjun@example.org' } })
+    account.put('m4', { ...mail, name: 'Rendez-vous', text: 'Le train part vers midi.', author: { name: 'Élodie Dupont', address: 'elodie@example.org' } })
     const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: null })
     await engine.addFolder({ path: w.corpus })
     const source = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
@@ -1551,6 +1552,9 @@ describe('accounts', () => {
     // Mail as a kind, in words.
     expect(await titles(engine, 'email invoice')).toEqual(['Invoice for the borewell', 'Your invoice is ready'])
     expect(await titles(engine, 'email from arjun')).toEqual(['Lunch'])
+    // A name with a capital outside ASCII, however it is typed.
+    expect(await titles(engine, 'train from élodie')).toEqual(['Rendez-vous'])
+    expect(await titles(engine, 'from:ÉLODIE')).toEqual(['Rendez-vous'])
 
     const hit = from.hits.find((h) => h.kind === 'message')!
     expect(hit).toMatchObject({ author: { name: 'Priya Nair', address: 'priya@example.org' }, link: 'mid:m1', provenance: { sourceName: source.name, folder: 'Inbox', absolutePath: null, online: true } })
@@ -1563,6 +1567,10 @@ describe('accounts', () => {
     const scoped = await engine.search({ query: 'invoice from priya', filters: { sourceIds: [folder] }, scopeVocabulary: true })
     expect(scoped.parsed.chips).toEqual([])
     expect(scoped.hits.map((h) => h.title)).toEqual(['invoice notes.md'])
+    // Nor do the operators filter for it: with no account in reach they are words, as they were before accounts.
+    for (const query of ['invoice from:priya', 'invoice type:email']) {
+      expect((await engine.search({ query, filters: { sourceIds: [folder] }, scopeVocabulary: true })).parsed.filters).toEqual({})
+    }
   })
 
   test('without a keychain the secrets are in a file only this user reads, and an account is read again after a restart', async () => {

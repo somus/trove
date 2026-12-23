@@ -187,6 +187,8 @@ function operatorCandidate(s: Extract<Segment, { type: 'operator' }>, vocab: Par
   if (!value) return null
   if (op === 'type' || op === 'kind') {
     const spec = kindSpec(value)
+    // With no account in scope there is no mail to ask for: the words stay text, as they were before accounts.
+    if (spec?.kinds?.includes('message') && !vocab.mail) return null
     if (spec) return kindCandidate(start, end, spec)
     if (/^\.?[a-z0-9]{1,10}$/i.test(value)) return extCandidate(start, end, [value.replace(/^\./, '').toLowerCase()])
     return null
@@ -198,8 +200,8 @@ function operatorCandidate(s: Extract<Segment, { type: 'operator' }>, vocab: Par
   if (op === 'path') {
     return { start, end, priority: PRIORITY.path, chip: { kind: 'path', label: `Path: ${value}` }, apply: (f) => { f.pathContains ??= value } }
   }
-  // Asked for outright, the filter stands even when nothing is from that sender.
-  if (op === 'from') return fromCandidate(start, end, value, vocab.sender?.(value) ?? value)
+  // Asked for outright, the filter stands even when nothing is from that sender. Not where there is no sender at all.
+  if (op === 'from') return vocab.sender ? fromCandidate(start, end, value, vocab.sender(value) ?? value) : null
   if (op === 'in' || op === 'source' || op === 'context') {
     const wanted = normName(value)
     // A context wins over a source with the same name for in:.

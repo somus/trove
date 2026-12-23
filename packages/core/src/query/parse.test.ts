@@ -273,6 +273,9 @@ describe('mail', () => {
   ]
   for (const c of cases) test(c.q, () => check(MAIL, c))
 
+  // With no account the operators are words, as they were before there was mail.
+  for (const q of ['from:grandma letter', 'type:email audit', 'kind:message audit']) test(`${q}, with no account`, () => expect(parseQuery(q, KOLKATA).filters).toEqual({}))
+
   test('without mail in the index the same words are words', () => {
     check(KOLKATA, { q: 'email from priya', text: 'email from priya' })
     check(KOLKATA, { q: 'mail merge template', text: 'mail merge template' })
