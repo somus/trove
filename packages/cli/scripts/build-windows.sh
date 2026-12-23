@@ -42,6 +42,8 @@ cp "$tmp/watcher/watcher.node" "$out/native/watcher.node"
 (cd "$repo/apps/desktop" && bun build --compile --minify --target=bun-windows-x64 --windows-hide-console src/entry-window.ts --outfile "$out/trove-app.exe")
 fetch gpuix "@gpuix/native-win32-x64-msvc@$(cd "$repo/apps/desktop" && bun -e "console.log(require('@gpuix/native/package.json').version)")"
 cp "$tmp"/gpuix/*.node "$out/native/gpuix-native.node"
+# Trove's own two programs, when the build has the certificate: the addons are other projects' and stay as they came.
+if [ -n "${TROVE_CERTUM_OTP_SEED:-}" ]; then bash "$repo/packages/cli/scripts/sign-windows.sh" "$out/trove.exe" "$out/trove-app.exe"; fi
 cp "$repo/LICENSE" "$out/LICENSE"
 cp "$repo/packages/cli/scripts/install-windows.ps1" "$out/install.ps1"
 if command -v zip >/dev/null; then (cd "$repo/dist" && zip -qr "trove-$name.zip" "$name")
