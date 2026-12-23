@@ -5,6 +5,10 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
+- Trove reads mail over IMAP: `trove account add imap` adds an account, and its messages and attachments
+  are found among your files.
+- An agent reaches an account only once `trove mcp allow-account` names it, and `trove mcp status` says
+  "all folders" where it said "all sources".
 - The Devices tab says why this device could not connect to its group.
 - Trove installs on a Mac with Homebrew: `brew install --cask somus/trove/trove`.
 

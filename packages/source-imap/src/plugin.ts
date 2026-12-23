@@ -64,9 +64,13 @@ function connect(host: string, port: number, user: string, pass: string): ImapFl
 
 /** Sign-in refusals and lost connections as the interface names them; anything else is a fault and stays itself. */
 function named(err: unknown): unknown {
-  const e = err as { authenticationFailed?: boolean; code?: string; message?: string }
+  const e = err as { authenticationFailed?: boolean; code?: string; message?: string; responseText?: string; response?: unknown }
   if (err instanceof StaleCursor || err instanceof SignInFailed || err instanceof Unreachable) return err
-  if (e.authenticationFailed) return new SignInFailed(e.message ?? 'the sign-in was refused')
+  if (e.authenticationFailed) {
+    // The library's own message is "Command failed". What the server said is kept: some say an app password is needed.
+    const said = e.responseText ?? (typeof e.response === 'string' ? e.response : '')
+    return new SignInFailed(`the server refused the user name or password${said ? ` (${said.trim()})` : ''}`)
+  }
   if (e.code && /^(NoConnection|EConnectionClosed|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|EPIPE|ConnectTimeout|GreetingTimeout|UpgradeTimeout|ETIMEOUT)$/.test(e.code)) return new Unreachable(e.message ?? e.code)
   return err
 }

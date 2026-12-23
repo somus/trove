@@ -14,6 +14,7 @@ trove daemon            # run in the foreground (Ctrl+C stops it)
 trove add ~/Documents   # index a folder (--name N, --code)
 trove status            # progress, counts, embedder state (--watch)
 trove search "grant budget pdf last month"   # --json, --keyword, --limit N
+trove account add imap  # read a mail account (see Mail below)
 trove sources | remove <id> | rescan <id>
 trove context save NGO 1 2   # name a group of sources; search "... in NGO"
 trove pause | resume | stop
@@ -22,6 +23,38 @@ trove log               # what other devices and agents were given (--limit N, -
 
 Adding the first folder, or joining a group, starts the download of the embedding model and llama-server
 (see [Privacy](privacy.md)); before that nothing is fetched. Keyword and name search work during the download; semantic results join once the model is ready.
+
+## Mail
+
+Trove reads a mail account over IMAP and indexes it on this device, as it does a folder. The app's
+Settings do not list accounts yet: they are added and changed from the command line.
+
+```sh
+trove account add imap --host imap.example.org --user you@example.org   # asks for the password
+trove account show 3              # its settings, its mailboxes and which of them are read
+trove account skip 3 Newsletters  # leave a mailbox out
+trove account read 3 Junk         # read one that is left out
+trove account signin 3            # after the password changed
+trove sources | remove 3 | rescan 3
+```
+
+- **Signing in** takes a password or an app password. It is typed hidden, or piped in on standard
+  input, and never given on the command line. A provider with two-step sign-in, such as Gmail or
+  iCloud, needs an app password made on its site.
+- **The password** is kept in the system keychain. Where trove cannot use it (a build from source, a
+  server without one) it is in `account-secrets.json` in the data folder, readable by you alone.
+- **The connection** is encrypted: TLS on port 993, and STARTTLS on any other port, or the sign-in is
+  not sent. A server on this machine, such as a mail bridge, is exempt.
+- **What is read:** every mailbox but junk, deleted mail, drafts, and the views that repeat other
+  mailboxes (all mail, flagged). Any of them can be read with `trove account read`.
+- **A message** is one result, found by its subject and its text. What it quotes from earlier messages
+  and its signature are left out. Each attachment is a result of its own, read as a file is.
+- **New mail** is found within seconds in the inbox, and within a quarter of an hour elsewhere.
+- **Nothing is changed** in the account: trove only reads, and marks no message as read.
+- **Agents and other devices:** an account is not open to MCP until `trove mcp allow-account` names it
+  ([MCP](mcp.md)), and it is not shared with your other devices.
+
+What does not work yet is in [limitations.md](limitations.md#mail).
 
 ## First run
 
@@ -99,6 +132,7 @@ hidden.
 | Daemon socket | `~/Library/Application Support/Trove/core.sock` (mode 0600) |
 | Settings | `~/Library/Application Support/Trove/settings.json`, `desktop.json` |
 | Daemon log | `~/Library/Application Support/Trove/trove.log`; past 10 MB its contents move to `trove.log.1` |
+| Account passwords | The system keychain, or `account-secrets.json` (mode 0600) where it cannot be used |
 | Model and llama-server | `~/Library/Application Support/Trove/models/` (about 330 MB) |
 
 The directory is created with mode 0700. `TROVE_DATA_DIR` moves all of it; keep that path short,

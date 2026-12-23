@@ -106,7 +106,7 @@ function bytes(n: number): string {
 }
 
 function sourcePath(s: EngineStatus['sources'][number]): string {
-  if (!s.volume) return clean(`${s.source.plugin} account`)
+  if (!s.volume) return clean(`${s.source.plugin} account${s.signedOut ? `, signed out: sign in again with \`trove account signin ${s.source.id}\`` : `  (trove account show ${s.source.id})`}`)
   const mount = s.volume.mountPoint
   if (mount === null) return clean(`${s.volume.name} (offline):/${s.source.root}`)
   return clean(s.source.root ? join(mount, s.source.root) : mount)
@@ -139,7 +139,7 @@ function leftOut(counts: EngineStatus['sources'][number]['leftOut']): string {
 }
 
 export function formatSources(status: EngineStatus): string {
-  if (status.sources.length === 0) return 'No sources. Add one with: trove add <folder>'
+  if (status.sources.length === 0) return 'No sources. Add one with: trove add <folder>, or trove account add <kind>'
   return status.sources
     .map((s) => {
       // Name-only items are done too: they have no text to index.
