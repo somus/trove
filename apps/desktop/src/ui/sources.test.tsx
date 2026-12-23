@@ -297,6 +297,7 @@ describe('sources view', () => {
 
     Object.assign(m.engine.p2p, { id: null, error: 'the device key is in the system keychain, which this build does not use' })
     expect(await until(() => m.exists('devices-start-error').then((on) => (on ? m.text('devices-start-error') : '')), Boolean)).toBe("Couldn't connect to the group: the device key is in the system keychain, which this build does not use")
+    expect(await m.text('devices-state')).toBe('This Mac')
   })
 
   it('asks before a device with the invite is let in, and shows the digits to compare', async () => {
