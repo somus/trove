@@ -144,7 +144,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
     ...asking,
     <SectionTitle key="devices-title" t={t} title={msg('devices.this')} />,
     <Card key="devices-self" t={t}>
-      <SettingRow t={t} title={`${status.name} · ${status.relay ? msg('devices.reach.anywhere') : msg('devices.reach.network')}`} titleTestId="devices-state" detail={msg('devices.invite.detail')}>
+      <SettingRow t={t} title={status.error ? status.name : `${status.name} · ${status.relay ? msg('devices.reach.anywhere') : msg('devices.reach.network')}`} titleTestId="devices-state" detail={msg('devices.invite.detail')}>
         {confirming === 'leave' ? (
           <>
             <Button t={t} testId="devices-leave-cancel" label={msg('common.cancel')} onClick={() => onConfirm(null)} />
@@ -157,6 +157,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
           </>
         )}
       </SettingRow>
+      {status.error && <SettingRow t={t} title={msg('devices.startFailed', { error: status.error })} titleTestId="devices-start-error" detail={msg('devices.startFailed.detail')} />}
       {(status.address || status.addressOff) && (
         <SettingRow
           t={t}

@@ -3,6 +3,10 @@
 Notable changes for each release. Versions follow [semantic versioning](https://semver.org); until 1.0
 the index format and settings can change in any release.
 
+## Unreleased
+
+- The Devices tab says why this device could not connect to its group.
+
 ## 0.4.3
 
 - `trove peer list` says why device sharing could not start, where it used to show "starting" for good.
