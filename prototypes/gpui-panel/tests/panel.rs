@@ -91,19 +91,20 @@ fn the_field_edits(cx: &mut TestAppContext) {
     assert_eq!(field(&search, cx), ("budXge".into(), 4..4));
     press(window, &["shift-left", "shift-left"], cx);
     assert_eq!(field(&search, cx).1, 2..4);
-    press(window, &["cmd-x"], cx);
+    press(window, &["secondary-x"], cx);
     assert_eq!(field(&search, cx), ("buge".into(), 2..2));
-    press(window, &["cmd-v"], cx);
+    press(window, &["secondary-v"], cx);
     assert_eq!(field(&search, cx).0, "budXge");
-    press(window, &["cmd-a"], cx);
+    press(window, &["secondary-a"], cx);
     assert_eq!(field(&search, cx).1, 0..6);
-    press(window, &["cmd-c", "right", "cmd-v"], cx);
+    press(window, &["secondary-c", "right", "secondary-v"], cx);
     assert_eq!(field(&search, cx).0, "budXgebudXge");
-    press(window, &["cmd-z"], cx);
+    press(window, &["secondary-z"], cx);
     assert_eq!(field(&search, cx).0, "budXge");
-    press(window, &["cmd-shift-z"], cx);
+    // Kit binds redo to Ctrl+Y off the Mac.
+    press(window, &[if cfg!(target_os = "macos") { "cmd-shift-z" } else { "ctrl-y" }], cx);
     assert_eq!(field(&search, cx).0, "budXgebudXge");
-    press(window, &["cmd-a", "backspace"], cx);
+    press(window, &["secondary-a", "backspace"], cx);
     assert_eq!(field(&search, cx).0, "");
 }
 

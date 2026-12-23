@@ -11,7 +11,7 @@ use futures::channel::mpsc::unbounded;
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, AsyncApp, Entity, QuitMode, WindowingRequest};
+use gpui_kit::{App, AsyncApp, Entity, QuitMode};
 use gpui_panel::panel::{BENCH_PAUSE, Hiding, Panel};
 use gpui_panel::search::{self, Source};
 use gpui_panel::settings;
@@ -28,13 +28,12 @@ fn main() {
     let hiding = match value("--hiding").map(String::as_str) {
         Some("reopen") => Hiding::Reopen,
         Some("hide-app") => Hiding::HideApp,
-        _ => Hiding::OrderOut,
+        _ => gpui_panel::platform::default_hiding(),
     };
     let bench: usize = value("--bench").and_then(|n| n.parse().ok()).unwrap_or(0);
 
     gpui_kit::application()
-        // On macOS this is the accessory policy, set before launch: no Dock icon, not even for a moment.
-        .with_windowing(WindowingRequest::Headless)
+        .with_windowing(gpui_panel::platform::windowing())
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
@@ -70,7 +69,16 @@ fn main() {
                     cx.update(|cx| match ask {
                         Asked::Toggle(at) => panel.update(cx, |panel, cx| panel.toggle(at, cx)),
                         Asked::Line(line) => match line.as_str() {
-                            "settings" => settings::open(cx).detach_and_log_err(cx),
+                            "settings" => {
+                                // `App::activate` does nothing on Linux: the new window asks for the keys itself.
+                                let opening = settings::open(cx);
+                                cx.spawn(async move |cx| {
+                                    if let Ok((window, _)) = opening.await {
+                                        let _ = window.update(cx, |_, window, _| window.activate_window());
+                                    }
+                                })
+                                .detach();
+                            }
                             "state" => state(&panel, cx),
                             "quit" => cx.quit(),
                             _ => eprintln!("unknown: {line}"),
