@@ -1,0 +1,144 @@
+/**
+ * What a source of items is to trove: a folder, a mail account, a cloud drive. A plugin lists what an account holds
+ * and hands over the content of an item; trove extracts, chunks, embeds, stores and searches. See
+ * docs/adr/0001-source-plugins.md.
+ *
+ * Everything that crosses this interface is plain data, so a plugin can run in another process and be written in
+ * another language. A plugin only reads: nothing here changes what an account holds.
+ */
+
+/** Raised when the interface changes in a way a plugin written for the earlier one cannot follow. */
+export const SOURCE_API = 1
+
+/** One setting of an account, drawn by trove in Settings and asked for by the command line. */
+export interface Field {
+  /** The name the value has in an account's config or secrets. */
+  key: string
+  /** `secret` is typed hidden and kept in the system keychain, never in the config. */
+  type: 'text' | 'number' | 'toggle' | 'choice' | 'secret'
+  /** What a person reads beside the field. A plugin that ships with trove has its wording in the catalog instead. */
+  label: string
+  placeholder?: string
+  /** The values of a `choice`. */
+  options?: Array<{ value: string; label: string }>
+  default?: string | number | boolean
+  optional?: boolean
+}
+
+export interface Manifest {
+  /** Names the plugin for good: 'folder', 'imap'. Sources in the index refer to it. */
+  id: string
+  /** What the kind of account is called: 'Mail (IMAP)'. */
+  name: string
+  api: typeof SOURCE_API
+  fields: Field[]
+  /** The plugin can say that something changed, so trove does not have to ask on a timer alone. */
+  watches: boolean
+}
+
+export type Config = Record<string, string | number | boolean>
+export type Secrets = Record<string, string>
+
+/** A part of an account that can be left out by itself: a mailbox, a shared drive, a top folder. */
+export interface Collection {
+  id: string
+  name: string
+  /** Left out unless the user ticks it: junk, trash, drafts. */
+  offByDefault?: boolean
+}
+
+/** What signing in found. */
+export interface Account {
+  /** What the account is called in the list of sources: the address of a mailbox, the name of a drive. */
+  label: string
+  collections: Collection[]
+}
+
+export interface Person {
+  name?: string
+  /** An email address, or what the service names a person by. */
+  address?: string
+}
+
+export interface Item {
+  /** Names the item within the account for as long as it exists there. */
+  id: string
+  /** Differs whenever the content differs: an etag, a modification sequence, a size and time. */
+  version: string
+  /** What a result row shows: a file name, the subject of a message. */
+  name: string
+  /** Where it is, outermost first: ['Inbox'], ['Shared', 'Budgets']. The account is not part of it. */
+  trail: string[]
+  collection: string
+  /** Milliseconds since 1970: when it was sent, or last changed. */
+  modifiedAt: number
+  createdAt?: number
+  /** Bytes, where known. */
+  size?: number
+  /** The media type, where the name does not tell the kind: 'message/rfc822', 'application/vnd.google-apps.document'. */
+  mime?: string
+  author?: Person
+  recipients?: Person[]
+  /** Opens the item where it lives: in the mail application, on the service's site. */
+  link?: string
+  /** The item this one came with: the message of an attachment. */
+  parent?: string
+  /** `text`: the plugin gives the text. `file`: it gives a file for trove to read. `none`: found by name alone. */
+  content: 'text' | 'file' | 'none'
+}
+
+export type Change = { item: Item } | { removed: string }
+
+export interface SyncRequest {
+  /** What the last answer gave, or null the first time and after `Session.sync` threw `StaleCursor`. */
+  cursor: string | null
+  /** The collections to read: those the user left ticked. */
+  collections: string[]
+  /** The most changes wanted in one answer. */
+  limit: number
+}
+
+export interface SyncResult {
+  changes: Change[]
+  /** Kept by trove and given back with the next request. Its meaning is the plugin's own. */
+  cursor: string
+  /** There is more to give now: trove asks again at once. */
+  more: boolean
+  /**
+   * The answers since the null cursor, up to this one, name every item the account holds. Trove then drops from
+   * the index what none of them named. A first sync gives the newest items first, so search is useful early.
+   */
+  complete?: boolean
+}
+
+export type Content =
+  /** The words of the item, as plain text. */
+  | { text: string }
+  /** A file the plugin wrote into the folder it was given, under a name of its choosing. Trove reads and removes it. */
+  | { file: string }
+
+/** An account, signed in. One session serves one account, and its calls do not overlap. */
+export interface Session {
+  account: Account
+  sync(request: SyncRequest): Promise<SyncResult>
+  /** The content of an item, and the same bytes when it is opened. `into` is an empty folder to write a file to. */
+  content(id: string, into: string): Promise<Content>
+  /** Only where the manifest says `watches`: calls `changed` when a sync would find something, until closed. */
+  watch?(changed: () => void): void
+  close(): Promise<void>
+}
+
+export interface SourcePlugin {
+  manifest: Manifest
+  /** Signs in. Throws `SignInFailed` when the account refuses what it was given. */
+  open(config: Config, secrets: Secrets): Promise<Session>
+}
+
+/** The account refused the sign-in: the user is asked to sign in again, and nothing is retried until then. */
+export class SignInFailed extends Error {}
+
+/** The account cannot be reached now: trove tries again later, and what is indexed stays. */
+export class Unreachable extends Error {}
+
+/** The cursor no longer says where the last sync ended: trove starts over with a null cursor. */
+export class StaleCursor extends Error {}
