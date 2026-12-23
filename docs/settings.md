@@ -1,8 +1,10 @@
 # Settings
 
 Everything has a default and works without being set. What you change is kept in `settings.json` in the data
-directory, in one section per subject, and nothing in it is a fixed list: every default list can be added to,
-cut down or replaced.
+directory, in one section per subject. Nothing in it is a fixed list: every default list can be added to, cut
+down or replaced.
+
+## Sections of `settings.json`
 
 | Section | What it holds | Changed with |
 |---|---|---|
@@ -13,6 +15,8 @@ cut down or replaced.
 | `checkUpdates` | Whether GitHub is asked once a day for a new release (on at first) | the app, `trove update on \| off` |
 | none: the system holds it | Whether Trove starts when you sign in | the app, `trove config set startAtLogin on \| off` |
 | `autoUpdate` | Whether a release that is found is installed by itself while the panel is off the screen (on at first) | the app, `trove update auto on \| off` |
+
+## Indexing settings
 
 `trove config` shows the indexing settings in force, with a `*` beside the ones you changed:
 
@@ -44,13 +48,17 @@ trove config reset exclude.projectFolders               # back to the default li
 trove excluded 2                                        # what source 2 leaves out, and why
 ```
 
-`trove sources` says for each source how much its last scan excluded and for which reasons. A change to what is
-ignored scans every source again: files the rules now leave out go from the index, and files they now let in
-are read. It also says how many files could not be read, such as a damaged video; `trove failed 2` lists them
-with the reason, and `trove rescan 2` tries them again.
+`trove sources` says for each source how much its last scan excluded and for which reasons. It also says how
+many files could not be read, such as a damaged video; `trove failed 2` lists them with the reason, and
+`trove rescan 2` tries them again.
 
-These settings apply to every source. A source can also have exclusions of its own, glob patterns matched against
-the path inside it, for a folder that should be excluded from that source only:
+A change to what is ignored scans every source again: files the rules now leave out go from the index, and
+files they now let in are read.
+
+## Exclusions of one source
+
+The indexing settings apply to every source. A source can also have exclusions of its own, for a folder that
+should be excluded from that source only. They are glob patterns matched against the path inside it:
 
 ```bash
 trove exclude 3                       # the exclusions of source 3
@@ -61,15 +69,24 @@ trove exclude 3 remove 'Scratch/**'
 In the app they are under a source's Exclusions button, on the Sources tab; the settings for every source are on
 the Settings tab.
 
+## Folders of numbered files
+
 A folder with hundreds of numbered pictures, recordings or videos is most likely training data or an export, not
-your own: 300 or more of one kind, of which at least 70% have names a program makes ("000000486112.jpg",
-"frame-0042.png", "3f9a1c0e-7b2d.wav"). Its pictures, recordings and videos are found by name and date and are
-not read, which would take seconds to minutes each; its documents are read as usual. Names that cameras, phones,
-scanners and voice recorders write ("IMG_1234", "PXL_20261021_143022", "Scan 042", "ZOOM0001") never count, nor
-does the folder you added, only the folders inside it. Such a folder stays one until it has fewer than 200 of
-them, or under half of them so named. It is judged only for the kinds that are read: with `pictures` off, a
-folder of pictures is not reported. `trove sources` says how many folders look like this, `trove excluded`
-names them, and you can have one read anyway, or listed by name again:
+your own. Its pictures, recordings and videos are found by name and date and are not read, which would take
+seconds to minutes each. Its documents are read as usual.
+
+What makes a folder one:
+
+- It has 300 or more of one kind, of which at least 70% have names a program makes ("000000486112.jpg",
+  "frame-0042.png", "3f9a1c0e-7b2d.wav").
+- Names that cameras, phones, scanners and voice recorders write ("IMG_1234", "PXL_20261021_143022",
+  "Scan 042", "ZOOM0001") never count.
+- The folder you added never counts, only the folders inside it.
+- Such a folder stays one until it has fewer than 200 of them, or under half of them so named.
+- It is judged only for the kinds that are read: with `pictures` off, a folder of pictures is not reported.
+
+`trove sources` says how many folders look like this, and `trove excluded` names them. You can have one read
+anyway, or listed by name again:
 
 ```bash
 trove read 3 add Downloads/coco/val2017     # read its pictures after all, and scan source 3 again
@@ -98,17 +115,25 @@ left running. An update leaves it as you have it. A copy of Trove run from sourc
 
 The model and llama-server are downloaded once, from huggingface.co and github.com, and checked against pinned
 SHA-256 sums. If that fails the daemon tries again every minute, `trove status` says why, and search works by
-words and names meanwhile. Two ways round it:
+words and names meanwhile. There are two ways round it: a proxy, or fetching the files by hand.
 
-- A proxy: the daemon honours `HTTPS_PROXY` (and `https_proxy`), not the proxy set in System Settings. A daemon
-  started by the app does not see your shell's variables, so start it from a terminal first:
-  `HTTPS_PROXY=http://proxy:3128 trove daemon`.
-- By hand: fetch the two files on another machine (their URLs and checksums are in
-  `packages/core/src/embed/model.ts`) and put `embeddinggemma-2-Q8_0.gguf` and the unpacked
-  `llama-b12681/` folder into the `models` folder of the data directory, and with `pictures` on
-  `mmproj-embeddinggemma-2-Q8_0.gguf` as well, and with `transcripts` on `Qwen3-ASR-0.6B-Q8_0.gguf` and
-  `mmproj-Qwen3-ASR-0.6B-Q8_0.gguf`. With `pictures`, `audio` or `video` on, Linux and Windows also need ffmpeg
-  there, as one file named `ffmpeg-n9.1-7-gb19b76de55` (with `.exe` on Windows): the `bin/ffmpeg` of the pinned
-  archive. On Alpine and on a Mac it is `ffmpeg-b6.1.1`, unpacked from its pinned `.gz`. Files found
-  there are used as they are, without the checksum, so check it yourself (`shasum -a 256`).
+### Through a proxy
+
+The daemon honours `HTTPS_PROXY` (and `https_proxy`), not the proxy set in System Settings. A daemon started by
+the app does not see your shell's variables, so start it from a terminal first:
+`HTTPS_PROXY=http://proxy:3128 trove daemon`.
+
+### By hand
+
+Fetch the two files on another machine; their URLs and checksums are in `packages/core/src/embed/model.ts`.
+Put these into the `models` folder of the data directory:
+
+- `embeddinggemma-2-Q8_0.gguf` and the unpacked `llama-b12681/` folder.
+- With `pictures` on, `mmproj-embeddinggemma-2-Q8_0.gguf` as well.
+- With `transcripts` on, `Qwen3-ASR-0.6B-Q8_0.gguf` and `mmproj-Qwen3-ASR-0.6B-Q8_0.gguf`.
+- With `pictures`, `audio` or `video` on, Linux and Windows also need ffmpeg there, as one file named
+  `ffmpeg-n9.1-7-gb19b76de55` (with `.exe` on Windows): the `bin/ffmpeg` of the pinned archive. On Alpine and on
+  a Mac it is `ffmpeg-b6.1.1`, unpacked from its pinned `.gz`.
+
+Files found there are used as they are, without the checksum, so check it yourself (`shasum -a 256`).
 
