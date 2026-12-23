@@ -223,6 +223,8 @@ jobs:
     if: needs.draft.outputs.tag != '' || github.event_name == 'workflow_dispatch'
     env:
       TAG: ${{ needs.draft.outputs.tag }}
+      # A repository with no certificate builds the archive unsigned.
+      SIGNED: ${{ secrets.CERTUM_OTP_SEED != '' && '1' || '' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -231,7 +233,19 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - shell: bash
+        env:
+          TROVE_CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          TROVE_CERTUM_OTP_SEED: ${{ secrets.CERTUM_OTP_SEED }}
         run: bash packages/cli/scripts/build-windows.sh
+      # Windows itself must take the signatures, before the archive is tested and uploaded.
+      - if: env.SIGNED != ''
+        shell: pwsh
+        run: |
+          foreach ($name in 'trove.exe', 'trove-app.exe') {
+            $s = Get-AuthenticodeSignature "dist/windows-x64/$name"
+            "$name`: $($s.Status), $($s.SignerCertificate.Subject), timestamped by $($s.TimeStamperCertificate.Subject)"
+            if ($s.Status -ne 'Valid' -or -not $s.TimeStamperCertificate) { exit 1 }
+          }
       # The models, llama.cpp and ffmpeg, fetched as on a user's machine into a folder kept between runs, as in the
       # Windows workflow.
       - id: models

@@ -200,3 +200,19 @@ release again once `xcrun notarytool info <id>` says it is accepted.
 | `APPLE_API_KEY` | an App Store Connect API key for the notary: the text of the `.p8` file |
 | `APPLE_API_KEY_ID` | the key ID of that key |
 | `APPLE_API_ISSUER` | the issuer ID shown above the keys in App Store Connect |
+
+### Signing the Windows programs
+
+With these repository secrets the Release workflow signs `trove.exe` and `trove-app.exe` with the Certum
+certificate held in SimplySign (`packages/cli/scripts/sign-windows.sh`, through
+[jsign](https://ebourg.github.io/jsign/)), and checks that Windows takes the signatures. Without
+`CERTUM_OTP_SEED` the archive is built unsigned. The addons beside the programs are other projects' builds and
+are not signed.
+
+The seed stands in for the phone that approves a SimplySign login: whoever holds it and the email can sign as
+the maintainer. If it leaks, have Certum issue a new SimplySign QR code, which ends the old seed.
+
+| Secret | Holds |
+|---|---|
+| `CERTUM_EMAIL` | the email of the Certum account |
+| `CERTUM_OTP_SEED` | the `secret` value of the `otpauth://` link SimplySign was set up with |
