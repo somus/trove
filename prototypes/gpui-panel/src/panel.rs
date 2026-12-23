@@ -8,13 +8,14 @@ use gpui_kit::{
     WindowBounds, WindowKind, WindowOptions, div, point, size,
 };
 
+use crate::platform;
 use crate::search::{SearchEvent, SearchView, Source};
 use crate::theme::{FONT, color, layout};
 
 /// How the panel goes away. GPUI hides an app, not a window, so there are three ways to try.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hiding {
-    /// `orderOut:` on the window, through objc2: the one call GPUI lacks.
+    /// The platform's own hide on the window (`orderOut:`, `ShowWindow`): the one call GPUI lacks.
     OrderOut,
     /// GPUI only: the window is closed, and a new one opened for the next show.
     Reopen,
@@ -78,8 +79,7 @@ impl Panel {
         let Some((window, view)) = self.window.clone() else { return self.open(true, cx) };
         let search = view.read(cx).search.clone();
         let _ = window.update(cx, |_, window, cx| {
-            #[cfg(target_os = "macos")]
-            native::place(window);
+            platform::place(window);
             search.update(cx, |search, cx| search.summon(window, cx));
             // On a panel that does not activate its app this makes the window key and leaves the app before it active.
             window.activate_window();
@@ -102,10 +102,7 @@ impl Panel {
             }
             Hiding::OrderOut => {
                 if let Some((window, _)) = &self.window {
-                    let _ = window.update(cx, |_, window, _| {
-                        #[cfg(target_os = "macos")]
-                        native::order_out(window);
-                    });
+                    let _ = window.update(cx, |_, window, _| platform::hide(window));
                 }
             }
         }
@@ -116,7 +113,7 @@ impl Panel {
         let options = panel_options(show, cx);
         let opening = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| PanelView::new(source, &query, true, window, cx)));
         cx.spawn(async move |panel, cx| {
-            let Ok((window, view)) = opening.await else { return eprintln!("the panel's window did not open") };
+            let (window, view) = match opening.await { Ok(opened) => opened, Err(e) => return eprintln!("the panel's window did not open: {e:#}") };
             let _ = panel.update(cx, |panel, cx| {
                 panel.watch(window, &view, cx);
                 panel.window = Some((window, view));
@@ -172,10 +169,7 @@ impl Panel {
 }
 
 fn panel_options(show: bool, cx: &App) -> WindowOptions {
-    #[cfg(target_os = "macos")]
-    let display = native::active_display(cx).or(cx.primary_display());
-    #[cfg(not(target_os = "macos"))]
-    let display = cx.primary_display();
+    let display = platform::active_display(cx).or(cx.primary_display());
     let id: Option<DisplayId> = display.as_ref().map(|d| d.id());
     let bounds = display.map(|d| d.visible_bounds()).unwrap_or_default();
     let panel = size(layout::PANEL_WIDTH, layout::PANEL_HEIGHT);
@@ -201,45 +195,3 @@ fn panel_options(show: bool, cx: &App) -> WindowOptions {
 
 /// How long a bench waits after a show and after a hide.
 pub const BENCH_PAUSE: Duration = Duration::from_millis(300);
-
-/// What GPUI has no call for. AppKit through objc2: no Objective-C or Swift source.
-#[cfg(target_os = "macos")]
-mod native {
-    use std::rc::Rc;
-
-    use gpui_kit::{App, PlatformDisplay, Window};
-    use objc2::MainThreadMarker;
-    use objc2::rc::Retained;
-    use objc2_app_kit::{NSScreen, NSView, NSWindow};
-    use objc2_foundation::NSPoint;
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-    use crate::theme::layout;
-
-    fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
-        let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw() else { return None };
-        // SAFETY: GPUI's handle is its live NSView, and this runs on the main thread.
-        unsafe { handle.ns_view.cast::<NSView>().as_ref() }.window()
-    }
-
-    pub fn order_out(window: &Window) {
-        if let Some(window) = ns_window(window) {
-            window.orderOut(None);
-        }
-    }
-
-    /// Moves the panel to the screen that has the keys: GPUI can resize a window but not move one.
-    pub fn place(window: &Window) {
-        let Some(screen) = MainThreadMarker::new().and_then(NSScreen::mainScreen) else { return };
-        let Some(window) = ns_window(window) else { return };
-        let (at, size) = (screen.visibleFrame(), window.frame().size);
-        let y = at.origin.y + at.size.height * f64::from(layout::PANEL_RISE) - size.height / 2.;
-        window.setFrameOrigin(NSPoint::new((at.origin.x + (at.size.width - size.width) / 2.).round(), y.round()));
-    }
-
-    /// The screen that has the keys, which `App::active_display` knows for the app's own windows only.
-    pub fn active_display(cx: &App) -> Option<Rc<dyn PlatformDisplay>> {
-        let frame = NSScreen::mainScreen(MainThreadMarker::new()?)?.frame();
-        cx.displays().into_iter().find(|d| f64::from(d.bounds().origin.x) == frame.origin.x && f64::from(d.bounds().size.width) == frame.size.width)
-    }
-}

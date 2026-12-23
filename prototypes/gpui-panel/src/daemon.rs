@@ -1,7 +1,9 @@
 //! Reads from the running daemon: `search` and `status`, over its Unix socket. Newline-delimited JSON-RPC 2.0, one
 //! connection a call. The shapes are written by hand from `packages/core/src/types.ts`.
+#![cfg_attr(windows, allow(unused_imports, dead_code))]
 
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -91,6 +93,10 @@ fn call<T: DeserializeOwned>(method: &str, params: Option<Value>) -> Result<T, S
     if let Some(params) = params {
         request["params"] = params;
     }
+    // The daemon's socket is AF_UNIX on Windows too, which Rust's std does not open there; not wired in this prototype.
+    #[cfg(windows)]
+    let ask = || -> std::io::Result<String> { Err(std::io::Error::other("no Unix socket on Windows in this prototype")) };
+    #[cfg(unix)]
     let ask = || -> std::io::Result<String> {
         let mut stream = UnixStream::connect(socket())?;
         stream.set_read_timeout(Some(Duration::from_secs(30)))?;
