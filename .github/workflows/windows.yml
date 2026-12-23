@@ -42,10 +42,22 @@ jobs:
           path: ${{ runner.temp }}/trove-data/models
           key: ${{ steps.models.outputs.cache-primary-key }}
       # With the models there, scanned pages are read by PaddleOCR in the tests as in a build. With ffmpeg on the PATH,
-      # pictures, sound and film are read through it too.
+      # pictures, sound and film are read through it too. They are kept between runs, so a run does not depend on
+      # Hugging Face answering: the script fetches what is missing.
+      - id: ocr
+        if: always()
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ocr-models
+          key: trove-ocr-models-${{ runner.os }}-${{ hashFiles('packages/cli/scripts/fetch-ocr-models.sh') }}
       - if: always()
         shell: bash
         run: bash packages/cli/scripts/fetch-ocr-models.sh "$RUNNER_TEMP/ocr-models"
+      - if: always() && steps.ocr.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ocr-models
+          key: ${{ steps.ocr.outputs.cache-primary-key }}
       - if: always()
         shell: bash
         run: TROVE_OCR_MODELS="$RUNNER_TEMP/ocr-models" bun test packages
