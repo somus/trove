@@ -78,6 +78,8 @@ export interface Item {
   name: string
   /** Where it is, outermost first: ['Inbox'], ['Shared', 'Budgets']. The account is not part of it. */
   trail: string[]
+  /** The other places it is in as well, each as `trail` is: the other labels of a message. It is one item, found under any of them. */
+  also?: string[][]
   collection: string
   /** Milliseconds since 1970: when it was sent, or last changed. */
   modifiedAt: number

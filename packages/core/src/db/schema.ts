@@ -730,6 +730,14 @@ const MIGRATIONS: Array<string | ((db: Database) => void)> = [
   alter table remote_items add column author_address text not null default '';
   alter table remote_items add column link text not null default '';
   `,
+  // The other places an account's item is in, such as a message's other labels: the path it would have in each.
+  `
+  create table item_places (
+    item_id integer not null references items(id) on delete cascade,
+    path    text not null,
+    primary key (item_id, path)
+  ) strict, without rowid;
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

@@ -238,7 +238,8 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
           parentId = parent.id
         }
         // A slash inside a name would read as one more folder of the trail.
-        const path = [...item.trail, item.name].map((part) => part.replaceAll('/', '-')).join('/')
+        const pathOf = (trail: string[]) => [...trail, item.name].map((part) => part.replaceAll('/', '-')).join('/')
+        const path = pathOf(item.trail)
         const { id } = db
           .query(
             `insert into items(source_id, kind, path, title, words, name_date, ext, size, mtime, birthtime, state, external_id, version, parent_id, author_name, author_address, link)
@@ -274,6 +275,9 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
         db.query('delete from recipients where item_id = ?').run(id)
         const add = db.query('insert into recipients(item_id, ord, name, address) values (?, ?, ?, ?)')
         item.recipients?.forEach((p, ord) => add.run(id, ord, p.name ?? null, p.address ?? null))
+        db.query('delete from item_places where item_id = ?').run(id)
+        const place = db.query('insert or ignore into item_places(item_id, path) values (?, ?)')
+        for (const trail of item.also ?? []) place.run(id, pathOf(trail))
         return id
       })
     },
@@ -321,6 +325,10 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     recipients(itemId) {
       const rows = db.query('select name, address from recipients where item_id = ? order by ord').all(itemId) as Array<{ name: string | null; address: string | null }>
       return rows.map((r): Person => ({ ...(r.name === null ? {} : { name: r.name }), ...(r.address === null ? {} : { address: r.address }) }))
+    },
+    alsoIn(itemId) {
+      const paths = db.query('select path from item_places where item_id = ? order by path').values(itemId) as string[][]
+      return paths.map(([path]) => path!.slice(0, Math.max(0, path!.lastIndexOf('/'))))
     },
     getItem(id) {
       const r = db.query('select * from items where id = ?').get(id) as ItemRow | null

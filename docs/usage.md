@@ -49,8 +49,10 @@ trove sources | remove 3 | rescan 3
   mailboxes (all mail, flagged). Any of them can be read: select it under Mailboxes in the account's menu
   in Settings, or use `trove account read`.
 - **Gmail** is read from All Mail, so a message with several labels is one result and archived mail is found.
-  The result shows one label. A message is read when any mailbox it is in is selected: clearing a label leaves
-  out the mail that has no other selected label. Clearing All Mail leaves out archived mail without a label.
+  The result shows one label, the opened message lists all of them, and `path:` finds it by any of them. A
+  label counts only while its mailbox is selected. A message is read when any mailbox it is in is selected:
+  clearing a label leaves out the mail that has no other selected label. Clearing All Mail leaves out
+  archived mail without a label.
 - **A sender** can be named in a search: `invoice from Priya` finds what Priya sent, messages and
   attachments. The name is matched by whole words. When nobody is called that, or nothing they sent matches,
   the words are searched as they are, so `flights from Pune` finds your files. `from:` always filters.

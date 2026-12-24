@@ -21,7 +21,7 @@ implement the same interface.
 | What a plugin adds | Sources only | File formats and result actions would each be a second interface to keep stable. |
 | How it runs | A user plugin is a process speaking JSON-RPC over stdio. A plugin that ships with trove runs in the daemon. | A process can be in any language and cannot crash or stall the daemon. Folders send too many changes to push through a pipe. |
 | Who reads content | The plugin gives text or a file, per item. Trove extracts, chunks, embeds and stores. | An attachment is a file trove reads already. A message body is text the plugin has. |
-| What an item is | A name, a trail of containers, a time and a kind, with optional author, recipients, link and parent | Mail without a sender or a way to open it would be half a result. Fields a plugin defines would make search depend on each plugin. |
+| What an item is | A name, a trail of containers, a time and a kind, with optional author, recipients, link, parent and other trails it is also in | Mail without a sender or a way to open it would be half a result. Fields a plugin defines would make search depend on each plugin. |
 | Who drives a sync | Trove asks with the last cursor. A plugin may say that something changed. | Pausing, power rules and progress stay in one place. |
 | What is kept | Text, vectors and thumbnails. An original is fetched when opened, into a cache with a size limit. | A full mirror is a second copy of someone's mail to protect. |
 | Secrets | A plugin declares its fields. Trove asks for them and keeps secrets in the system keychain. | No plugin decides where a password is stored. |
@@ -62,6 +62,10 @@ labels of a message (`X-GM-LABELS`) say which mailboxes it is in.
   a message keeps its id when its labels change.
 - **One trail:** a label the user made, then the inbox, then Gmail's own mailboxes, then All Mail. Labels come
   before the inbox so that archiving a message does not move it. Of several labels the first by name is shown.
+- **Its other mailboxes** are given with the item as `also`, in the same order, and stored as the paths it
+  would have there (`item_places`). A path filter matches any of them. Only ticked mailboxes count: one that
+  is cleared is named nowhere. The cursor keeps each message's mailboxes, so a label that changes without
+  moving the message gives the item again with the same version, and its text is not fetched.
 - **Ticking a mailbox** still decides what is read. A message is read when any of its mailboxes is ticked.
   All Mail stands for archived mail, which has no label but Starred or Important, and is ticked. Starred and
   Important are not.
@@ -185,5 +189,4 @@ part at a time, so the text of a message is read without downloading its attachm
 - How Google Drive signs in. An app that reads all of Drive may need Google's yearly security review, or
   each user brings an OAuth client of their own. The research is in
   [research/connectors-sync-and-auth.md](../research/connectors-sync-and-auth.md).
-- Whether a message with several labels is found by all of them. Its trail holds one.
 - Where a user plugin is installed from, its sandbox and its permissions.

@@ -20,10 +20,11 @@ export interface Gmail {
   /** The mailbox is not in All Mail and is read by itself. */
   apart(path: string): boolean
   /**
-   * The mailbox a message of All Mail is shown in, of the ones that are read, or null when none of its mailboxes is
-   * read. A label the user made comes before the inbox, so that archiving a message does not move it.
+   * The mailboxes a message of All Mail is in, of the ones that are read: the one it is shown in, then the others.
+   * None when none of its mailboxes is read. A label the user made comes before the inbox, so that archiving a
+   * message does not move it.
    */
-  mailboxOf(labels: Iterable<string>, read: Set<string>): string | null
+  mailboxesOf(labels: Iterable<string>, read: Set<string>): string[]
 }
 
 /** Null when the server is not Gmail, or the account does not show All Mail over IMAP: each mailbox is read then. */
@@ -45,10 +46,10 @@ export function gmailOf(capabilities: { has(name: string): boolean }, boxes: Ite
     all,
     offByDefault: (path) => has(path, OFF_BY_DEFAULT),
     apart: (path) => has(path, APART),
-    mailboxOf(labels, read) {
-      const paths = [...labels].map(pathOf).filter((p) => p !== undefined)
-      if (paths.every((p) => has(p, VIEWS))) paths.push(all)
-      return paths.filter((p) => read.has(p)).sort((a, b) => order(a) - order(b) || (a < b ? -1 : 1))[0] ?? null
+    mailboxesOf(labels, read) {
+      const paths = new Set([...labels].map(pathOf).filter((p) => p !== undefined))
+      if ([...paths].every((p) => has(p, VIEWS))) paths.add(all)
+      return [...paths].filter((p) => read.has(p)).sort((a, b) => order(a) - order(b) || (a < b ? -1 : 1))
     },
   }
 }

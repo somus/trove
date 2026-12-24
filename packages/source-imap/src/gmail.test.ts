@@ -63,6 +63,9 @@ describe('mail on a Gmail server', () => {
     })
     const labelled = items(r).find((i) => i.name === 'Labelled')!
     expect(labelled).toMatchObject({ id: id(2), collection: 'Clubs/Chess', link: 'mid:m2%40example.org' })
+    // Its other mailboxes that are read: Starred is not.
+    expect(labelled.also).toEqual([['Receipts'], ['Inbox']])
+    expect(items(r).filter((i) => i.also).map((i) => i.name)).toEqual(['Labelled'])
     const link = String(imap.manifest.presets!.find((p) => p.id === 'gmail')!.values.link)
     expect(imap.webLink!(labelled, { link, user: 'me@gmail.com' })).toBe('https://mail.google.com/mail/u/?authuser=me%40gmail.com#search/rfc822msgid%3Am2%40example.org')
   })
@@ -90,8 +93,8 @@ describe('mail on a Gmail server', () => {
     const s = await session()
     const first = await sync(s, null)
     gmail.relabel(uid, [])
-    // Archived, and still under its label: nothing to say.
-    gmail.relabel(receipt, ['Receipts'])
+    // Starred, and still under its labels: nothing to say.
+    gmail.relabel(receipt, ['\\Inbox', 'Receipts', '\\Starred'])
     gmail.log = []
     const next = await sync(s, first.cursor)
     expect(next.changes).toHaveLength(1)
@@ -99,6 +102,44 @@ describe('mail on a Gmail server', () => {
     expect(gmail.log.filter((c) => c.includes('ENVELOPE')).map((c) => c.split(' ')[2])).toEqual([String(uid)])
     expect(gmail.log.find((c) => c.includes('CHANGEDSINCE'))).toStartWith('UID FETCH 1:*')
     expect((await sync(s, next.cursor)).changes).toEqual([])
+  })
+
+  test('a label that changes without moving the message gives it again with its mailboxes, and its text is not asked for', async () => {
+    const uid = gmail.add('Receipt', ['\\Inbox', 'Receipts'])
+    gmail.add('Other', ['\\Inbox'])
+    const s = await session()
+    const first = await sync(s, null)
+    expect(items(first).find((i) => i.name === 'Receipt')).toMatchObject({ trail: ['Receipts'], also: [['Inbox']] })
+    gmail.relabel(uid, ['\\Inbox', 'Receipts', 'Clubs/Chess'])
+    gmail.log = []
+    const next = await sync(s, first.cursor)
+    expect(next.changes).toHaveLength(1)
+    expect(items(next)[0]).toMatchObject({ id: id(uid), trail: ['Clubs', 'Chess'], also: [['Receipts'], ['Inbox']], version: items(first)[0]!.version })
+    // Archived: it stays where it is shown, and is in the inbox no more.
+    gmail.relabel(uid, ['Receipts', 'Clubs/Chess'])
+    const archived = await sync(s, next.cursor)
+    expect(items(archived)).toHaveLength(1)
+    expect(items(archived)[0]).toMatchObject({ id: id(uid), trail: ['Clubs', 'Chess'], also: [['Receipts']] })
+    expect(gmail.log.filter((c) => c.includes('ENVELOPE')).map((c) => c.split(' ')[2])).toEqual([String(uid), String(uid)])
+    expect(gmail.log.filter((c) => c.includes('BODY.PEEK'))).toEqual([])
+    expect((await sync(s, archived.cursor)).changes).toEqual([])
+  })
+
+  test('a cursor from before every mailbox was kept gives again the messages that are in several', async () => {
+    const uid = gmail.add('Receipt', ['\\Inbox', 'Receipts'])
+    gmail.add('Other', ['\\Inbox'])
+    const s = await session()
+    const first = await sync(s, null)
+    const { every: _every, ...all } = JSON.parse(first.cursor).all
+    const old = JSON.stringify({ boxes: {}, all: { ...all, shown: { Receipts: String(uid), INBOX: '2' } } })
+    gmail.log = []
+    const next = await sync(s, old)
+    expect(next.changes).toHaveLength(1)
+    expect(items(next)[0]).toMatchObject({ id: id(uid), trail: ['Receipts'], also: [['Inbox']] })
+    expect(gmail.log.filter((c) => c.includes('ENVELOPE')).map((c) => c.split(' ')[2])).toEqual([String(uid)])
+    gmail.log = []
+    expect((await sync(s, next.cursor)).changes).toEqual([])
+    expect(gmail.log.filter((c) => /SEARCH|FETCH/.test(c))).toEqual([])
   })
 
   test('messages that move while the limit is reached are given by the answers after, and one deleted meanwhile is removed', async () => {
@@ -177,6 +218,8 @@ describe('mail on a Gmail server', () => {
     const plain = await session()
     const each = await sync(plain, null)
     expect(items(each).map((i) => i.collection).sort()).toEqual(['INBOX', 'Receipts'])
+    // Each is an item of its own mailbox, as on any other server.
+    expect(items(each).filter((i) => i.also)).toEqual([])
     gmail.showsAllMail = true
     const s = await session()
     await expect(sync(s, each.cursor)).rejects.toBeInstanceOf(StaleCursor)
@@ -228,6 +271,23 @@ describe('mail on a Gmail server', () => {
       expect(await titles('plumber')).toEqual(['Archived note'])
       // What came with it is read as a file is.
       expect(await titles('brass taps')).toEqual(['quote.txt'])
+
+      // Under either of its labels, and under a label it is given later, for which its text is not fetched again.
+      expect(invoice!.provenance.folder).toBe('Receipts')
+      expect(await titles('path:receipts heron')).toEqual(['Invoice'])
+      expect(await titles('path:inbox heron')).toEqual(['Invoice'])
+      expect(await titles('path:chess heron')).toEqual([])
+      expect((await engine.getMessage({ itemId: invoice!.itemId })).alsoIn).toEqual(['Inbox'])
+      gmail.relabel(1, ['\\Inbox', 'Receipts', 'Clubs/Chess'])
+      gmail.log = []
+      await engine.rescanSource({ id: source.id })
+      for (let i = 0; i < 200 && !(await titles('path:chess heron')).length; i++) await Bun.sleep(25)
+      await settled()
+      const [moved] = await hits('path:receipts heron')
+      expect(moved).toMatchObject({ itemId: invoice!.itemId, provenance: { folder: 'Clubs/Chess' } })
+      expect((await engine.getMessage({ itemId: moved!.itemId })).alsoIn).toEqual(['Inbox', 'Receipts'])
+      expect(await titles('path:inbox heron')).toEqual(['Invoice'])
+      expect(gmail.log.filter((c) => c.includes('BODY.PEEK'))).toEqual([])
     } finally {
       await engine.shutdown()
       rmSync(dataDir, { recursive: true, force: true })

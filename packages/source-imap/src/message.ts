@@ -92,11 +92,12 @@ export function webLink(template: string, user: string, item: { id: string; link
 
 /**
  * The message as an item, then each of its attachments as an item that came with it. `shownIn`: the mailbox of its
- * trail, where that is not the one it is read from.
+ * trail, where that is not the one it is read from. `also`: the other mailboxes it is in.
  */
-export function itemsOf(box: { path: string; delimiter: string; validity: string }, m: FetchMessageObject, shownIn = box.path): Item[] {
+export function itemsOf(box: { path: string; delimiter: string; validity: string }, m: FetchMessageObject, shownIn = box.path, also: string[] = []): Item[] {
   const ref = { validity: box.validity, uid: m.uid, path: box.path }
-  const trail = shownIn.split(box.delimiter || '/').map((part, i) => (i === 0 && part.toUpperCase() === 'INBOX' ? 'Inbox' : part))
+  const trailOf = (path: string) => path.split(box.delimiter || '/').map((part, i) => (i === 0 && part.toUpperCase() === 'INBOX' ? 'Inbox' : part))
+  const trail = trailOf(shownIn)
   const parts = partsOf(m.bodyStructure)
   const name = m.envelope?.subject?.trim() || 'No subject'
   // A Date header that cannot be read comes as a date that is no time: the server's own time of arrival stands in.
@@ -117,6 +118,7 @@ export function itemsOf(box: { path: string; delimiter: string; validity: string
     id: itemId({ ...ref, part: null }),
     name,
     trail,
+    ...(also.length ? { also: also.map(trailOf) } : {}),
     ...(m.size === undefined ? {} : { size: m.size }),
     mime: 'message/rfc822',
     content: parts.body ? (parts.body.html ? 'file' : 'text') : 'none',
@@ -128,6 +130,7 @@ export function itemsOf(box: { path: string; delimiter: string; validity: string
       id: itemId({ ...ref, part: a.part }),
       name: a.name,
       trail: [...trail, name],
+      ...(also.length ? { also: also.map((path) => [...trailOf(path), name]) } : {}),
       ...(a.size === undefined ? {} : { size: a.size }),
       mime: a.mime,
       parent: message.id,

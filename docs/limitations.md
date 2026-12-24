@@ -35,7 +35,11 @@
 - Sign-in is by password or app password. Signing in through a browser (OAuth) is not supported, so an
   account that allows nothing else, such as a Microsoft 365 account with basic sign-in turned off,
   cannot be added.
-- A Gmail message with several labels shows one of them, and a path filter finds it by that one alone.
+- A Gmail message with several labels is one result under one of them. `path:` finds it by any of its labels
+  that is selected under Mailboxes. A label's name typed as plain words finds it by the label of its result
+  alone.
+- A message on another device is found by any of its labels while that device is connected, and opened here
+  it shows the mailbox of its result alone. While the device is away, `path:` does not narrow its messages.
 - Gmail can limit how many messages a folder shows over IMAP. Mail past the limit in All Mail is not
   found. The limit is in Gmail's settings, under Forwarding and POP/IMAP.
 - A picture, a recording or a video attached to a message is read with the settings as they are when the

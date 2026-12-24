@@ -49,6 +49,8 @@ describe('reading a message', () => {
     expect(await m.text('message-from-address')).toBe('priya@example.org')
     expect(await m.text('message-to')).toBe('Sam Okafor and Tom Reyes')
     expect(await m.text('message-date')).toMatch(/^2[123] Nov 2026, \d\d:\d\d$/)
+    // It is in two mailboxes beside the one its result names.
+    expect(await m.text('message-mailboxes')).toBe('Inbox, Projects/Borewell and Suppliers')
     expect(await m.text('message-text')).toBe(quote.text)
     expect(await m.exists('message-truncated')).toBe(false)
     expect([await m.text('attachment-name-0'), await m.text('attachment-size-0'), await m.text('attachment-name-1')]).toEqual(['Pump quote 2026-118.pdf', '248 KB', 'Supplier comparison.xlsx'])
@@ -145,6 +147,7 @@ describe('reading a message', () => {
     await m.key('enter')
     await opened(m)
     expect(await m.text('message-to')).toBe('Sam Okafor, Priya Nair, Mira Holm and 9 more')
+    expect(await m.exists('message-mailboxes')).toBe(false)
     expect(await m.text('message-truncated')).toBe('This message is longer than what is shown here.')
     const top = async () => (await m.app.getByTestId('message-text').bounds()).y
     const start = await top()

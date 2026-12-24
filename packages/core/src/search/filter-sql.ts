@@ -80,8 +80,10 @@ export function buildFilter(f: SearchFilters): Filter {
   }
   if (f.pathContains) {
     // LIKE is case-insensitive for ASCII only.
-    conds.push(`i.path like ? escape '\\'`)
-    params.push(`%${f.pathContains.replace(/[\\%_]/g, '\\$&')}%`)
+    const like = `%${f.pathContains.replace(/[\\%_]/g, '\\$&')}%`
+    // Or the path it would have in another of its places, as a message with several labels has.
+    conds.push(`(i.path like ? escape '\\' or exists (select 1 from item_places p where p.item_id = i.id and p.path like ? escape '\\'))`)
+    params.push(like, like)
   }
   if (f.from) {
     const each = f.from.map((words) => senderMatches(words))
