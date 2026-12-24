@@ -424,7 +424,7 @@ describe('accounts', () => {
     }
   })
 
-  it('can be in a context, and is not offered to other devices', async () => {
+  it('can be in a context', async () => {
     const m = await setup({ accounts: true })
     await m.engine.saveContext({ name: 'Mail', sourceIds: [1, 6] })
     await press(m, 'tab-contexts')
@@ -438,10 +438,5 @@ describe('accounts', () => {
     await until(() => m.exists('context-5'), Boolean)
     expect(await m.text('context-5')).toContain('sam@example.org')
     expect(await m.text('context-3')).toContain('Documents, sam@example.org')
-    await press(m, 'tab-devices')
-    await until(() => m.exists('devices-invite'), Boolean)
-    await press(m, 'devices-invite')
-    await until(() => m.exists('share-1'), Boolean)
-    expect(await m.exists('share-6')).toBe(false)
   })
 })

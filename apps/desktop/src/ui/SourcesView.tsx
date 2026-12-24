@@ -109,7 +109,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   const [contextName, setContextName] = useState('')
   const sources = folderSources(conn.status)
   const accounts = accountSources(conn.status)
-  /** What a context can hold: folders, then accounts. */
+  /** What a context can hold and what can be shared: folders, then accounts. */
   const all: SourceStatus[] = [...sources, ...accounts]
   const engine = conn.engine
   const [history, setHistory] = useState<HistoryStatus | null>(null)
@@ -479,7 +479,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       <>
         {heading(paneLabel('devices'), msg('devices.detail'))}
         <virtual-list style={list}>
-          {deviceRows({ t, engine, status: devices.status, given: devices.given, sources, actions, confirming: confirmDevice, onConfirm: setConfirmDevice, recoveryCode, onRecoveryCode: setRecoveryCode, onNotice, refresh: devices.refresh })}
+          {deviceRows({ t, engine, status: devices.status, given: devices.given, sources: all, actions, confirming: confirmDevice, onConfirm: setConfirmDevice, recoveryCode, onRecoveryCode: setRecoveryCode, onNotice, refresh: devices.refresh })}
         </virtual-list>
       </>
     )

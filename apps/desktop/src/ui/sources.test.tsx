@@ -287,6 +287,22 @@ describe('sources view', () => {
     expect(await until(() => m.text('status'), (s) => s.includes('Studio Mac'))).toBe('Removed Studio Mac and Old Laptop from the group')
   })
 
+  it('offers accounts beside the folders, not shared until one is turned on', async () => {
+    const m = await setup({ view: 'sources', engineOptions: { accounts: true } })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-invite'), Boolean)
+    await click(m, 'devices-invite')
+    await until(() => m.exists('share-6'), Boolean)
+    const shared = async () => (await m.engine.p2pStatus()).sharedSourceIds
+    expect(await shared()).toEqual([])
+    expect(await m.text('share-detail-1')).toBe('/Users/sam/Documents')
+    expect(await m.text('share-detail-6')).toMatch(/^Your other devices search it on this (Mac|computer)\. It isn't copied to them, and it gives no results while this (Mac|computer) is off or asleep\.$/)
+    await click(m, 'share-6')
+    expect(await until(shared, (ids) => ids.length > 0)).toEqual([6])
+    // Off again, once the tab has read that it is on.
+    expect(await until(async () => (await click(m, 'share-6'), shared()), (ids) => !ids.length)).toEqual([])
+  })
+
   it('says why this device could not connect to its group', async () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-devices')

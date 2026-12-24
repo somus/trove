@@ -1,6 +1,6 @@
 /** Reading a message in the panel, through the harness: what is shown, the keys, and the ways out. */
 import { afterEach, describe, expect, it } from 'bun:test'
-import { MAIL_MESSAGES } from '../dev/fake-corpus'
+import { MAIL_MESSAGES, REMOTE_MESSAGES } from '../dev/fake-corpus'
 import { MAC, mailAppLink } from '../platform'
 import { FIXED_NOW, mount, until } from '../testing/harness'
 import { FakeEngine } from '../dev/fake-engine'
@@ -18,7 +18,7 @@ const settled = (s: string) => /keyword \+ semantic/.test(s) && !/pending/.test(
 
 /** The panel with the results of `query`, and the row of `title` selected. */
 async function found(query: string, title: string, change?: (engine: FakeEngine) => void) {
-  const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true })
+  const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true, remoteAccount: true })
   change?.(engine)
   const { hits } = await engine.search({ query, limit: 200 })
   const at = hits.findIndex((h) => h.title === title)
@@ -311,5 +311,101 @@ describe('the ways out of a message', () => {
     for (let i = 0; i < 2; i++) await m.key('shift-tab')
     await m.key('enter')
     await back(m)
+  })
+})
+
+describe('a message of another device', () => {
+  const glaze = REMOTE_MESSAGES[0]!
+  const file = glaze.files![0]!
+  const away = (m: Mounted) => void (m.engine.p2p.peers[0]!.connected = false)
+
+  it('is read from that device in the same view, and has the same ways out', async () => {
+    const m = await found('glaze', glaze.title)
+    expect(await m.text('preview')).toContain('On Studio Mac. Trove reads it from there when you open it.')
+    await m.key('enter')
+    await opened(m)
+    expect(await m.text('message-subject')).toBe(glaze.title)
+    expect([await m.text('message-from'), await m.text('message-from-address'), await m.text('message-to')]).toEqual(['Joana Prado', 'joana@example.org', 'Mira Holm'])
+    expect(await m.text('message-text')).toBe(glaze.text)
+    expect(await m.text('attachment-name-0')).toBe(file.name)
+    // The item is the other device's: this one's history has no place for it.
+    expect(await m.engine.recentOpens({})).toEqual([])
+    await m.key(`${CMD}-shift-c`)
+    await until(async () => m.calls.copy, (c) => c.length === 1)
+    expect(m.calls.copy).toEqual([glaze.webLink!])
+    await m.key(`${CMD}-o`)
+    await m.key(`${CMD}-shift-o`)
+    await until(async () => m.calls.browse, (b) => b.length === 2)
+    expect(m.calls.browse).toEqual([mailAppLink(glaze.link!), glaze.webLink!])
+    await m.key('escape')
+    await back(m)
+    expect(await m.text('preview-title')).toBe(glaze.title)
+  })
+
+  it('has its link copied from the results, and no folder to be shown in', async () => {
+    const m = await found('glaze', glaze.title)
+    await m.key(`${CMD}-enter`)
+    await m.key(`${CMD}-shift-c`)
+    expect(await until(() => m.text('status'), (s) => s.startsWith('Copied'))).toBe('Copied the link')
+    expect([m.calls.copy, m.calls.reveal]).toEqual([[glaze.webLink!], []])
+  })
+
+  it('shows no more of a long one than of a message here, and says so', async () => {
+    const m = await found('glaze', glaze.title, (engine) => {
+      const read = engine.getRemoteMessage.bind(engine)
+      engine.getRemoteMessage = async (input) => ({ ...(await read(input)), text: 'clay '.repeat(20_000) })
+    })
+    await m.key('enter')
+    await opened(m)
+    expect((await m.text('message-text')).length).toBeLessThanOrEqual(60_000)
+    expect(await m.text('message-truncated')).toBe('This message is longer than what is shown here.')
+  })
+
+  it('has its file copied from that device before it opens, from the message and from the results', async () => {
+    const m = await found('glaze', glaze.title, (engine) => void (engine.getAccountFile = async () => Promise.reject(new Error('not an account here'))))
+    const path = `/Users/sam/Downloads/${file.name}`
+    await m.key('enter')
+    await opened(m, 'attachment-0')
+    await m.app.getByTestId('attachment-0').click()
+    await until(async () => m.calls.open, (o) => o.length === 1)
+    expect(m.calls.open).toEqual([path])
+    expect(await until(() => m.text('status'), (s) => s.startsWith('Copied'))).toBe('Copied to Downloads')
+    await close!()
+
+    const results = await found('glaze', file.name)
+    await results.key('enter')
+    await until(async () => results.calls.open, (o) => o.length === 1)
+    expect(results.calls.open).toEqual([path])
+    // The message it came with is that device's too.
+    await results.key(`${CMD}-shift-m`)
+    await opened(results)
+    expect(await results.text('message-subject')).toBe(glaze.title)
+  })
+
+  it('says that its device is not answering, and that a file of it is copied later', async () => {
+    const m = await found('glaze', glaze.title)
+    away(m)
+    await m.key('enter')
+    await opened(m, 'message-error')
+    expect(await m.text('message-error')).toBe("Couldn't open the message: Studio Mac isn't answering. Open it again when that device is on.")
+    await m.key('escape')
+    await back(m)
+    await close!()
+
+    const reading = await found('glaze', glaze.title)
+    await reading.key('enter')
+    await opened(reading, 'attachment-0')
+    away(reading)
+    await reading.app.getByTestId('attachment-0').click()
+    expect(await until(() => reading.text('status'), (s) => s.startsWith('Studio Mac'))).toBe("Studio Mac isn't connected. Trove copies the file to Downloads when it is.")
+    expect(reading.calls.open).toEqual([])
+  })
+
+  it('says that its device no longer shares it', async () => {
+    const m = await found('glaze', glaze.title)
+    m.engine.remoteShared = false
+    await m.key('enter')
+    await opened(m, 'message-error')
+    expect(await m.text('message-error')).toBe("Couldn't open the message: Studio Mac no longer has it or no longer shares it.")
   })
 })

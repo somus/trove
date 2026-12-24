@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
-import type { Engine, Item, Message, Provenance, SearchHit } from '@trove/core/types'
+import type { Engine, ItemKind, Message, SearchHit } from '@trove/core/types'
 
 import { formatDateTime, formatSize } from '../format'
 import { formatList, msg } from '../i18n'
@@ -25,12 +25,43 @@ const recipients = (to: Message['recipients']) => {
   const names = to.map(whom).filter(Boolean)
   return formatList(names.length > NAMED ? [...names.slice(0, NAMED - 1), msg('message.toMore', { count: names.length - NAMED + 1 })] : names)
 }
-/** A file that came with a message, as the result it would be. */
-const resultOf = (file: Item, provenance: Provenance): SearchHit => ({ itemId: file.id, kind: file.kind, title: file.title, ext: file.ext, size: file.size, mtime: file.mtime, score: 0, snippet: '', loc: null, matched: [], provenance })
+/** A message that was read, here or on another device: it and the files that came with it as the results they would be. */
+type Read = Pick<Message, 'text' | 'truncated' | 'recipients'> & { shown: SearchHit; files: SearchHit[] }
+
+async function read(engine: Engine, hit: SearchHit): Promise<Read> {
+  const { device } = hit.provenance
+  const result = (of: { itemId: number; kind: ItemKind; title: string; ext: string; size: number; mtime: number }, provenance = hit.provenance): SearchHit => ({ ...of, score: 0, snippet: '', loc: null, matched: [], provenance })
+  if (device) {
+    const m = await engine.getRemoteMessage({ device: device.id, itemId: hit.itemId })
+    return {
+      // The other device sends all it has of the text.
+      text: m.text.slice(0, MAX_CHARS),
+      truncated: m.truncated || m.text.length > MAX_CHARS,
+      recipients: m.recipients,
+      shown: { ...result({ itemId: m.itemId, kind: 'message', title: m.title, ext: '', size: m.text.length, mtime: m.mtime }), ...(m.author ? { author: m.author } : {}), ...(m.link ? { link: m.link } : {}), ...(m.webLink ? { webLink: m.webLink } : {}) },
+      files: m.attachments.map((f) => result({ ...f, mtime: m.mtime })),
+    }
+  }
+  const { item, provenance, webLink, attachments, ...m } = await engine.getMessage({ itemId: hit.itemId, maxChars: MAX_CHARS })
+  return {
+    ...m,
+    shown: { ...result({ ...pick(item), kind: 'message' }, provenance), ...(item.author ? { author: item.author } : {}), ...(item.link ? { link: item.link } : {}), ...(webLink ? { webLink } : {}) },
+    files: attachments.map((f) => result(pick(f), provenance)),
+  }
+}
+const pick = ({ id, kind, title, ext, size, mtime }: Message['item']) => ({ itemId: id, kind, title, ext, size, mtime })
+
+/** Why a message could not be read, in words for what another device answers. */
+function whyNot(e: unknown, device: string | undefined): string {
+  const error = e instanceof Error ? e.message : String(e)
+  if (device && /not connected|timed out/.test(error)) return msg('message.failed.away', { device })
+  if (device && /no such (file|message)|no message with id/.test(error)) return msg('message.failed.gone', { device })
+  return msg('panel.failed.openMessage', { error })
+}
 
 /**
  * A message, read in place of the results: who it is from and to, its text and what came with it. `hit` is the message,
- * or a file that came with it. Its text has the keys as it opens, and Tab goes through the files and the footer.
+ * or a file that came with it, of an account here or on another device. Its text has the keys as it opens, and Tab goes through the files and the footer.
  */
 export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, onOpenSettings }: {
   t: Theme
@@ -48,7 +79,7 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
   const fileRefs = useRef<Array<PublicInstance | null>>([])
   /** How tall the text is, and the room it is shown in. */
   const height = useRef({ text: 0, room: 0 })
-  const [message, setMessage] = useState<Message | null>(null)
+  const [message, setMessage] = useState<Read | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<number | null>(null)
 
@@ -56,11 +87,11 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
     if (!engine) return
     let live = true
     setError(null)
-    engine.getMessage({ itemId: hit.itemId, maxChars: MAX_CHARS }).then((m) => live && setMessage(m), (e) => live && setError(e instanceof Error ? e.message : String(e)))
+    read(engine, hit).then((m) => live && setMessage(m), (e) => live && setError(whyNot(e, hit.provenance.device?.name)))
     return () => {
       live = false
     }
-  }, [engine, hit.itemId])
+  }, [engine, hit])
 
   const focus = (el: PublicInstance | null | undefined) => el && renderer.focusElement?.(el.id)
   useEffect(() => void focus(textRef.current), []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -69,12 +100,8 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
   useEffect(() => void (menuOpen && focus(textRef.current)), [menuOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The message as a result, for the actions: until it is read, what is known of it from the result that was opened. */
-  const { author, link, webLink, ...rest } = hit
-  const shown: SearchHit = message
-    ? { ...rest, itemId: message.item.id, kind: 'message', title: message.item.title, mtime: message.item.mtime, ...(message.item.author ? { author: message.item.author } : {}), ...(message.item.link ? { link: message.item.link } : {}), ...(message.webLink ? { webLink: message.webLink } : {}) }
-    : { ...hit }
-  const files = message?.attachments ?? []
-  const openFile = (file: Item) => onAction('attachment', resultOf(file, message!.provenance))
+  const shown = message?.shown ?? hit
+  const files = message?.files ?? []
 
   const actions: MenuItem[] = [
     ...(shown.link ? [{ id: 'action-mail-app', label: msg('message.action.mailApp'), keys: keys('O'), run: () => onAction('mailApp', shown) }] : []),
@@ -157,7 +184,7 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
           style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, overflow: 'scroll', scrollbarColor: t.scrollbar, scrollbarWidth: 5, keyboardFocusDim: false, selectionColor: t.selection }}
         >
           <div onLayout={(e) => void (height.current.text = e.height ?? 0)} style={{ display: 'flex', flexDirection: 'column', gap: SPACE.medium, flexShrink: 0, paddingTop: SPACE.medium, paddingBottom: SPACE.medium, paddingLeft: SPACE.large, paddingRight: SPACE.large }}>
-            {error && !message && note('message-error', msg('panel.failed.openMessage', { error }), t.danger)}
+            {error && !message && note('message-error', error, t.danger)}
             {message && (message.text.trim() ? <text testId="message-text" style={{ color: t.text, fontSize: TYPE.body, lineHeight: LINE }}>{message.text}</text> : note('message-empty', msg('message.noText')))}
             {message?.truncated && note('message-truncated', msg('message.truncated'))}
           </div>
@@ -166,12 +193,12 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
           <div testId="message-files" style={{ display: 'flex', flexDirection: 'column', ...(files.length > FILES_SHOWN ? { height: (FILES_SHOWN + 0.5) * FILE_ROW, overflowX: 'hidden', overflowY: 'scroll', scrollbarColor: t.scrollbar, scrollbarWidth: 5 } : {}), flexShrink: 0, padding: SPACE.tight, borderTopWidth: 1, borderColor: t.separator }}>
             {files.map((file, i) => (
               <div
-                key={file.id}
+                key={file.itemId}
                 ref={(el: PublicInstance | null) => void (fileRefs.current[i] = el)}
                 testId={`attachment-${i}`}
                 role="button"
                 aria-label={msg('message.openFile', { name: file.title })}
-                {...press(true, () => openFile(file))}
+                {...press(true, () => onAction('attachment', file))}
                 onFocus={() => fileRefs.current[i] && renderer.scrollIntoView?.(fileRefs.current[i]!.id)}
                 style={{ ...ring(true, t), display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: FILE_ROW, flexShrink: 0, paddingLeft: SPACE.medium, paddingRight: SPACE.medium, borderRadius: RADIUS.control, cursor: 'pointer', hover: { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
               >
