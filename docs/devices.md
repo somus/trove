@@ -57,6 +57,9 @@ keep of it: the names, any text and vectors, and the small pictures.
 - **A device on an older Trove** drops its copy too, but can't say that it has. It is named as one that may still
   have a copy until it is updated and has connected.
 
+What is dropped is written over in that device's index file, so it cannot be read out of the file afterwards.
+This guards against someone reading the file, not against recovering old data from the disk itself.
+
 Two things stay on the other device, since they are its user's own copies: files copied to its Downloads or to
 another folder, and files opened there, with whatever the app that opened them kept.
 

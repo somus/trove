@@ -391,6 +391,8 @@ export interface Store {
   searchRemoteText(devices: string[], phrases: string[], every: boolean, filters: Pick<SearchFilters, 'kinds' | 'exts' | 'modified'>, limit: number, only?: number[]): Array<CatalogItem & { device: string; snippet: string; has: boolean[] }>
   /** Forgets all text and vectors kept for other devices. */
   dropRemoteText(): void
+  /** After rows of another device were removed part by part: leaves none of their words to be read out of the file. */
+  wipeRemoteRemoved(): void
   /**
    * The passages of text of an item from `from` on, in order, with their vectors: what a device keeping text is
    * sent. An item's vectors of other kinds come after those of its text, so `from` counts text passages.
