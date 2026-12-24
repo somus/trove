@@ -46,7 +46,7 @@ function workspace() {
 }
 
 async function start(dataDir: string, volumes: FakeVolumes, embedder = new FakeEmbedder(), release?: () => Promise<Release>, more: Partial<EngineOptions> = {}) {
-  const engine = await createEngine({ dataDir, embedder, volumes, power: null, timeZone: 'UTC', log: () => {}, notify: (text) => void notices.push(text), ...(release ? { release } : {}), ...more })
+  const engine = await createEngine({ dataDir, embedder, volumes, power: null, timeZone: 'UTC', log: () => {}, notify: (text) => void notices.push(text), joinPollMs: 20, closeWaitMs: 200, watchDebounceMs: 100, ...(release ? { release } : {}), ...more })
   engines.push(engine)
   return engine
 }
@@ -56,13 +56,13 @@ async function letIn(joiner: Engine, inviter: Engine, invite?: string) {
   const joined = joiner.peerJoin({ invite: invite ?? (await inviter.peerInvite()).invite })
   let failed = false
   joined.catch(() => (failed = true))
-  for (let i = 0; i < 400 && !failed; i++) {
+  for (let i = 0; i < 1000 && !failed; i++) {
     const ask = (await inviter.p2pStatus()).asking
     if (ask) {
       await inviter.peerAnswer({ id: ask.id, approve: true })
       break
     }
-    await Bun.sleep(25)
+    await Bun.sleep(10)
   }
   return joined
 }
@@ -73,7 +73,7 @@ async function settled(engine: Engine, timeoutMs = 15_000) {
     const s = await engine.status()
     if (!s.indexing.active && s.stats.queued === 0 && s.stats.pending === 0) return s
     if (Date.now() > end) throw new Error(`indexing did not settle: ${JSON.stringify(s.stats)}`)
-    await Bun.sleep(25)
+    await Bun.sleep(10)
   }
 }
 
@@ -82,14 +82,14 @@ async function titles(engine: Engine, query: string, filters?: SearchFilters) {
   return res.hits.map((h) => h.title).sort()
 }
 
-/** Polls a search until `ok` holds; the watcher debounces for 500 ms. */
+/** Polls a search until `ok` holds; the watcher waits for a folder to be quiet first. */
 async function eventually(engine: Engine, query: string, ok: (t: string[]) => boolean, timeoutMs = 10_000) {
   const end = Date.now() + timeoutMs
   let last: string[] = []
   while (Date.now() < end) {
     last = await titles(engine, query)
     if (ok(last)) return last
-    await Bun.sleep(50)
+    await Bun.sleep(20)
   }
   throw new Error(`search "${query}" never matched; last: ${JSON.stringify(last)}`)
 }
@@ -183,7 +183,7 @@ describe('engine', () => {
 
   const isJpeg = (path: string) => readFileSync(path).subarray(0, 2).toString('hex') === 'ffd8'
   const soon = async (what: () => Promise<boolean> | boolean) => {
-    for (let i = 0; i < 300 && !(await what()); i++) await Bun.sleep(50)
+    for (let i = 0; i < 1500 && !(await what()); i++) await Bun.sleep(10)
     expect(await what()).toBe(true)
   }
 
@@ -308,6 +308,8 @@ describe('engine', () => {
     await ea.setShared({ sourceIds: [shared.id] })
     await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
     const said = () => lines.filter((l) => l.includes('shares has changed')).map((l) => l.replace(/^.*changed: /, ''))
+    // The line is written just after the number is there to read.
+    await soon(() => said().length > 0)
     expect(said()).toEqual(['1 files now'])
 
     // The file is written again: the copy follows, and nothing is said.
@@ -812,7 +814,7 @@ describe('engine', () => {
 
     // A copy under the same name: nothing to embed, and it is found like the original.
     w.write(join(w.corpus, 'archive/handbook.md'), body())
-    for (let i = 0; i < 200 && (await engine.status()).stats.chunks < 2 * first; i++) await Bun.sleep(50)
+    for (let i = 0; i < 1000 && (await engine.status()).stats.chunks < 2 * first; i++) await Bun.sleep(10)
     await settled(engine)
     expect(embedded).toBe(first)
     expect((await engine.status()).stats.chunks).toBe(2 * first)
@@ -855,7 +857,7 @@ describe('engine', () => {
       await settled(e)
     }
     const until = async (what: () => Promise<boolean>) => {
-      for (let i = 0; i < 200 && !(await what()); i++) await Bun.sleep(50)
+      for (let i = 0; i < 1000 && !(await what()); i++) await Bun.sleep(10)
       expect(await what()).toBe(true)
     }
     const connected = async (e: typeof ea) => (await e.p2pStatus()).peers.filter((p) => p.connected).map((p) => p.name).sort()
@@ -1134,7 +1136,7 @@ describe('engine', () => {
 
     // The laptop knows the names of what the studio Mac shares, and only those, so it finds them while the Mac is off.
     const until = async (what: () => Promise<boolean> | boolean) => {
-      for (let i = 0; i < 300 && !(await what()); i++) await Bun.sleep(50)
+      for (let i = 0; i < 1500 && !(await what()); i++) await Bun.sleep(10)
       expect(await what()).toBe(true)
     }
     await until(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
@@ -1339,7 +1341,7 @@ describe('engine', () => {
     await settled(ea)
     await letIn(eb, ea)
     const until = async (what: () => Promise<boolean> | boolean) => {
-      for (let i = 0; i < 300 && !(await what()); i++) await Bun.sleep(50)
+      for (let i = 0; i < 1500 && !(await what()); i++) await Bun.sleep(10)
       expect(await what()).toBe(true)
     }
     await until(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
@@ -1371,7 +1373,7 @@ describe('engine', () => {
     await letIn(eb, ea)
     await letIn(ec, ea)
     const until = async (what: () => Promise<boolean> | boolean) => {
-      for (let i = 0; i < 300 && !(await what()); i++) await Bun.sleep(50)
+      for (let i = 0; i < 1500 && !(await what()); i++) await Bun.sleep(10)
       expect(await what()).toBe(true)
     }
     const mac = async (e: typeof ea) => (await e.p2pStatus()).peers.find((p) => p.name === 'Studio Mac')!
@@ -1408,8 +1410,6 @@ describe('engine', () => {
     await eb.setKeepText({ enabled: false })
     expect((await eb.search({ query: 'slow cool', limit: 5 })).hits).toEqual([])
     expect((await ec.search({ query: 'slow cool', limit: 5 })).hits).toEqual([])
-    // An endpoint that is still dialling the absent Mac takes a few seconds to close: more than the cleanup hook allows for two.
-    await Promise.all([eb.shutdown(), ec.shutdown()])
   }, 60_000)
 
   test('a search for the latest files puts the files of every device in date order', async () => {
@@ -1447,14 +1447,13 @@ describe('engine', () => {
     await letIn(eb, ea)
     await eb.setKeepText({ enabled: true })
     const mac = async () => (await eb.p2pStatus()).peers.find((p) => p.name === 'Studio Mac')!
-    for (let i = 0; i < 300 && (await mac()).sources[0]?.kept !== 1; i++) await Bun.sleep(50)
+    for (let i = 0; i < 1500 && (await mac()).sources[0]?.kept !== 1; i++) await Bun.sleep(10)
     expect((await mac()).sources[0]!.kept).toBe(1)
     await ea.shutdown()
-    for (let i = 0; i < 300 && (await mac()).connected; i++) await Bun.sleep(50)
+    for (let i = 0; i < 1500 && (await mac()).connected; i++) await Bun.sleep(10)
     // Vectors of two models cannot be compared: by meaning the file is not found, by its words it is.
     expect((await eb.search({ query: 'kiln cooling timetable', limit: 5 })).hits).toEqual([])
     expect((await eb.search({ query: 'slow cool', limit: 5 })).hits).toMatchObject([{ title: 'kiln-notes.md', matched: ['keyword'] }])
-    await eb.shutdown()
   }, 60_000)
 
   test('a device that indexes nothing searches the others in its group and fetches from them', async () => {
@@ -1466,7 +1465,7 @@ describe('engine', () => {
     await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
     await settled(ea)
     // No model, extractor, volume helper or power check: what the engine starts off macOS.
-    const ec = await createEngine({ dataDir: c.dataDir, client: true, log: () => {}, notify: () => {} })
+    const ec = await createEngine({ dataDir: c.dataDir, client: true, log: () => {}, notify: () => {}, joinPollMs: 20, closeWaitMs: 200 })
     engines.push(ec)
     await expect(ec.addFolder({ path: c.corpus })).rejects.toThrow(/does not index/)
     expect((await ec.status()).sources).toEqual([])

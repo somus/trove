@@ -61,6 +61,8 @@ export interface IndexerOptions {
   volumes?: VolumeService | null
   /** Watch online sources for live changes. Default true. */
   watch?: boolean
+  /** How long a watched folder must be quiet before its changes are taken in. Default 500 ms. */
+  watchDebounceMs?: number
   /** Default: pmset. null disables the battery policy. */
   power?: PowerSource | null
   onStatus?: (s: IndexerStatus) => void

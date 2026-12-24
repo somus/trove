@@ -284,7 +284,8 @@ describe('limits and cancellation', () => {
 
 test('a file that makes the parser hold too much memory is stopped and not offered again', async () => {
   // A PDF of many pages keeps the parser busy for long enough to be measured; any process holds more than a megabyte.
-  const pages = 4000
+  // The time grows with the square of the pages: 4,000 took 15 s.
+  const pages = 1000
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${4 + 2 * i} 0 R`).join(' ')}] /Count ${pages} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
   for (let i = 0; i < pages; i++) {
     const stream = `BT /F1 12 Tf 72 720 Td (Page ${i + 1} of the minutes of a long meeting about the kitchen roof.) Tj ET`
@@ -307,7 +308,7 @@ test('a file that makes the parser hold too much memory is stopped and not offer
     expect(failed!.message).toMatch(/more than 1 MB of memory/)
     // The next file gets a new child, and the limit it is given.
     const roomy = createExtractor({ ocr: null })
-    expect((await roomy.extract(big, classify(big, 1, { includeCode: false })))!.text).toContain('Page 4000 of the minutes')
+    expect((await roomy.extract(big, classify(big, 1, { includeCode: false })))!.text).toContain(`Page ${pages} of the minutes`)
     await roomy.close()
   } finally {
     await tight.close()

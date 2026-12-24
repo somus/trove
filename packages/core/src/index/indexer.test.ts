@@ -30,7 +30,7 @@ function setup(opts: Partial<IndexerOptions> & { includeCode?: boolean; root?: s
   })
   const embedder = new FakeEmbedder()
   const logs: string[] = []
-  const indexer = createIndexer({ store, embedder, volumes, watch: false, power: null, heat: null, log: (l) => logs.push(l), ...opts })
+  const indexer = createIndexer({ store, embedder, volumes, watch: false, watchDebounceMs: 100, power: null, heat: null, log: (l) => logs.push(l), ...opts })
   cleanups.push(() => {
     // Undo chmod 000 from a test, or rmSync cannot clean up.
     if (process.platform !== 'win32') Bun.spawnSync(['chmod', '-R', 'u+rwx', dir])
@@ -159,11 +159,13 @@ describe('scan diffing', () => {
     const extractor: Extractor = {
       async extract(abs) {
         extracted.push(basename(abs))
-        if (abs.endsWith('long.txt')) await Bun.sleep(1100) // slow enough to be worth keeping
+        // By the clock, slow enough to be worth keeping.
+        if (abs.endsWith('long.txt')) setSystemTime(new Date(Date.now() + 1100))
         return { text: abs.endsWith('long.txt') ? long : 'short', ocrPages: 0, truncated: false }
       },
       async close() {},
     }
+    cleanups.push(() => void setSystemTime())
     const { dir, store, source, indexer, write } = setup({ extractor })
     for (let i = 0; i < 5; i++) {
       write(`small${i}.txt`, `small ${i}`)
@@ -472,7 +474,7 @@ describe('controls', () => {
     embedder.delayMs = 120
     for (let i = 0; i < 5; i++) write(`f${i}.txt`, `file number ${i} of five`)
     await run(indexer)
-    await Bun.sleep(300)
+    await until(() => !indexer.status().active)
     expect(Math.max(...seen)).toBeGreaterThan(0)
     // Idle again: no rate, no current file.
     expect(indexer.status()).toMatchObject({ active: false, chunksPerSecond: 0, currentPath: null })
@@ -483,17 +485,14 @@ describe('controls', () => {
     write('a.txt', 'before watching')
     await run(indexer)
     write('later/b.txt', 'written while watching')
+    // A loaded machine reports a change late: 5 s was once not enough on a CI runner. macOS may so report the making
+    // of a.txt after the watcher is up, and the addon drops a file made and deleted in one batch: b.txt comes first.
+    await until(() => store.getItemByPath(source.id, 'later/b.txt')?.state === 'indexed', 15_000)
     rmSync(join(dir, 'a.txt'))
-    // A loaded machine reports the change late: 5 s was once not enough on a CI runner.
-    const deadline = Date.now() + 15_000
-    while (Date.now() < deadline) {
-      const b = store.getItemByPath(source.id, 'later/b.txt')
-      if (b?.state === 'indexed' && !store.getItemByPath(source.id, 'a.txt')) break
-      await Bun.sleep(50)
-    }
+    await until(() => !store.getItemByPath(source.id, 'a.txt'), 15_000)
     expect(store.item(source.id, 'later/b.txt').state).toBe('indexed')
     expect(store.getItemByPath(source.id, 'a.txt')).toBeNull()
-  }, 20_000)
+  }, 35_000)
 })
 
 describe('deletes need positive evidence', () => {

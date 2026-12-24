@@ -100,6 +100,12 @@ export interface EngineOptions {
   peerVersion?: string | null
   /** Test seam: false joins as a release from before a device was asked about did, with the invite alone. */
   peerAsks?: boolean
+  /** Test seam: how often a device waiting to be let in asks again. Default 1 s. */
+  joinPollMs?: number
+  /** Test seam: the longest a shutdown waits for the connections to the other devices to close. Default: until they are. */
+  closeWaitMs?: number
+  /** Test seam: how long a watched folder must be quiet before its changes are taken in. Default 500 ms. */
+  watchDebounceMs?: number
   /** Log sink for model download and server messages. Default: stderr (the daemon's log file). */
   log?: (line: string) => void
   /** The source plugins that read accounts. Whatever starts the engine hands them over: core imports none. */
@@ -370,6 +376,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     volumes,
     ...(opts.extractor ? { extractor: opts.extractor } : client ? { extractor: { extract: noIndex, close: async () => {} } } : {}),
     power: client ? null : opts.power,
+    ...(opts.watchDebounceMs ? { watchDebounceMs: opts.watchDebounceMs } : {}),
     onStatus: statusChanged,
     log,
   })
@@ -538,6 +545,8 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     ...(opts.tailnet ? { tailnet: opts.tailnet } : {}),
     version: opts.peerVersion === undefined ? VERSION : opts.peerVersion,
     asks: opts.peerAsks ?? true,
+    ...(opts.joinPollMs ? { joinPollMs: opts.joinPollMs } : {}),
+    ...(opts.closeWaitMs ? { closeWaitMs: opts.closeWaitMs } : {}),
     warm: () => warmModels(),
   })
   function warmModels() {

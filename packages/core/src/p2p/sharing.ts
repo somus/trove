@@ -73,6 +73,10 @@ export interface SharingOptions {
   version: string | null
   /** False joins as a release from before a device was asked about did. */
   asks: boolean
+  /** How often this device asks again while it waits to be let in. Default 1 s. */
+  joinPollMs?: number
+  /** The longest closing waits for the endpoint. Default: until it is closed. */
+  closeWaitMs?: number
   /** Starts the models a search here needs. */
   warm: () => void
 }
@@ -133,6 +137,8 @@ export function createSharing(deps: SharingOptions) {
         ...(port ? { port } : {}),
         version: deps.version,
         asks: deps.asks,
+        ...(deps.joinPollMs ? { joinPollMs: deps.joinPollMs } : {}),
+        ...(deps.closeWaitMs ? { closeWaitMs: deps.closeWaitMs } : {}),
         versions,
         capabilities: PEER_CAPABILITIES,
         can,
