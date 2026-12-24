@@ -41,10 +41,10 @@ Measured on 24 December 2026 with `--split all`, over the queries with an answer
 |---|---|---|---|---|---|
 | 330 for files | full | files | 94% | 98% | 0.96 |
 | 330 for files | full | files and mail | 92% | 97% | 0.95 |
-| 76 for mail | full | files and mail | 80% | 88% | 0.84 |
+| 76 for mail | full | files and mail | 91% | 97% | 0.94 |
 | 330 for files | `--keyword` | files | 67% | 70% | 0.68 |
 | 330 for files | `--keyword` | files and mail | 66% | 70% | 0.68 |
-| 76 for mail | `--keyword` | files and mail | 76% | 79% | 0.78 |
+| 76 for mail | `--keyword` | files and mail | 84% | 87% | 0.86 |
 
 With the mail in the index nine file queries put the right file lower, and none puts it higher. For "eye operation" the message above the file is a fair answer.
 

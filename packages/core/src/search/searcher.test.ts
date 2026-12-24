@@ -545,6 +545,33 @@ describe('offline volumes', () => {
   })
 })
 
+describe('senders', () => {
+  test('a name, address or domain alone finds what the sender sent, above the fold', async () => {
+    const mail = store.addSource({ kind: 'account', name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: {}, collections: {} } })
+    let n = 0
+    const put = (name: string, author: { name?: string; address?: string }) => {
+      const id = `m${++n}`
+      return store.upsertAccountItem(mail.id, { id, version: '1', name, trail: ['Inbox'], collection: 'Inbox', modifiedAt: (T0 + n * DAY) * 1000, content: 'text', author }, { kind: 'message', ext: '' })
+    }
+    const s = createSearcher({ store, embedder })
+    const laptops = put('Collecting the laptops', { name: 'Tanvi Kapoor', address: 'tanvi@nimbus.example' })
+    const club = put('Saturday club', { name: 'Tanvi Kapoor', address: 'tanvi@nimbus.example' })
+    for (const mode of ['hybrid', 'keyword'] as const) {
+      for (const query of ['tanvi kapoor', 'Kapoor', 'tanvi@nimbus.example', 'nimbus.example']) {
+        const { hits } = await s.search(req(query, {}, { mode }))
+        expect(itemIds(hits).slice(0, 2)).toEqual([club, laptops])
+        expect(hits.slice(0, 2).some((h) => h.weak)).toBe(false)
+      }
+      // The start of a name, a part of an address and a sender beside other words are not a sender's name.
+      for (const query of ['tan', 'nimbus', 'tanvi kapoor zebra']) expect(itemIds((await s.search(req(query, {}, { mode }))).hits)).not.toContain(club)
+    }
+    expect(itemIds((await s.search(req('tanvi kapoor', { sourceIds: [1] }))).hits)).not.toContain(club)
+    // A sender who writes for the first time after a search.
+    const boards = put('Your boards', { address: 'orders@fabnest.example' })
+    expect(itemIds((await s.search(req('fabnest.example'))).hits)[0]).toBe(boards)
+  })
+})
+
 describe('filter allow-set cache', () => {
   test('filtered semantic results follow writes on this connection and from another one', async () => {
     const s = createSearcher({ store, embedder, commonTermDocs: 0 })

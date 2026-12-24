@@ -242,7 +242,7 @@ describe('sources and contexts', () => {
 
 describe('mail', () => {
   // An index that holds mail from two people.
-  const people = ['Priya Nair', 'May Chen', 'billing@acme.example']
+  const people = ['Priya Nair', 'May Chen', 'Pune Municipal Corporation', 'Scratch Educators', 'Scratch', 'billing@acme.example']
   const sender = (words: string) => people.find((p) => ` ${p.toLowerCase().replace('@', ' ')} `.includes(` ${words.toLowerCase()} `) || p === words) ?? null
   const MAIL: ParserVocabulary = { ...KOLKATA, mail: true, sender }
   const cases: Case[] = [
@@ -258,6 +258,15 @@ describe('mail', () => {
     { q: 'notes from pri', text: 'notes from pri' },
     { q: 'copied from the nair file', text: 'copied from the nair file' },
     { q: 'from 2019', text: '', labels: ['2019'], modified: ['2019-01-01T00:00:00+05:30', '2020-01-01T00:00:00+05:30'] },
+    // "from scratch" is nobody, also with a sender called just that, unless a sender's whole name starts with it.
+    { q: 'a small game from scratch', text: 'a small game from scratch' },
+    { q: 'maze ideas from scratch educators', text: 'maze ideas', labels: ['From: Scratch Educators'], filters: { from: ['scratch educators'] } },
+    // From one place to another is a journey, unless the words are an address or a whole name, or mail is asked for.
+    { q: 'flights from pune to dehradun', text: 'flights from pune to dehradun' },
+    { q: 'notice from pune', text: 'notice', labels: ['From: Pune Municipal Corporation'], filters: { from: ['pune'] } },
+    { q: 'letter from priya nair to the bank', text: 'letter to the bank', labels: ['From: Priya Nair'], filters: { from: ['priya nair'] } },
+    { q: 'receipt from billing@acme.example to me', text: 'receipt to me', labels: ['From: billing@acme.example'], filters: { from: ['billing@acme.example'] } },
+    { q: 'email from priya to deepak', text: 'to deepak', labels: ['Mail', 'From: Priya Nair'], filters: { kinds: ['message'], from: ['priya'] } },
     // Asked for outright, it filters whoever is named.
     { q: 'from:grandma letter', text: 'letter', labels: ['From: grandma'], filters: { from: ['grandma'] } },
     { q: 'from:"priya nair"', text: '', labels: ['From: Priya Nair'], filters: { from: ['priya nair'] } },
@@ -275,6 +284,13 @@ describe('mail', () => {
 
   // With no account the operators are words, as they were before there was mail.
   for (const q of ['from:grandma letter', 'type:email audit', 'kind:message audit']) test(`${q}, with no account`, () => expect(parseQuery(q, KOLKATA).filters).toEqual({}))
+
+  test('a chip whose words are searched is read as nothing else', () => {
+    const query = 'code review from priya'
+    const [code, from] = parseQuery(query, MAIL).chips
+    expect(parseQuery(query, MAIL, [code!])).toMatchObject({ text: 'code review', filters: { from: ['priya'] } })
+    expect(parseQuery(query, MAIL, [from!])).toMatchObject({ text: 'review from priya', filters: { kinds: ['code'] } })
+  })
 
   test('without mail in the index the same words are words', () => {
     check(KOLKATA, { q: 'email from priya', text: 'email from priya' })

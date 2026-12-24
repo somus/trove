@@ -4,7 +4,7 @@ import { type SearchHit, VECTOR_KIND } from '../types.ts'
 import { BinaryIndex } from './binary-index.ts'
 import { dotInt8, toBinary } from './quantize.ts'
 import { STOPWORDS, ftsTerms, inflections, oneEditApart, quote } from './query-text.ts'
-import { type Filter } from './filter-sql.ts'
+import { type Filter, senderMatches } from './filter-sql.ts'
 import { ALLOW_CACHE_SIZE, BOOST_MAX_CHUNKS, CAPPED_ITEMS, CAPPED_ROWS, K_CHUNKS, K_NAMES, MAX_WORD_LENGTH, MIN_AND_HITS, MIN_MEANING_WORDS, MIN_PICTURE_TEXT_WORDS, SEMANTIC_PER_ITEM, SHORT_TEXT_CHARS, STATS_MIN, STATS_SAMPLE, STD_FLOOR, TYPO_COMMONER, TYPO_MAX, TYPO_MIN_LENGTH, TYPO_RARE } from './scoring.ts'
 
 import type { Database } from 'bun:sqlite'
@@ -326,6 +326,31 @@ export function createArms({ db, index, commonTermDocs, minSimilarity }: ArmsOpt
       .all(match, ...f.params, K_NAMES) as Array<{ item: number }>
   }
 
+  // Every sender once: reading 100,000 messages for one takes 100 ms, too long for each key pressed. A temporary table,
+  // so nothing is stored; a sender whose mail is all gone may stay in it, and then no item is found.
+  db.run('create temp table if not exists senders (author_name text not null, author_address text not null, primary key (author_name, author_address)) without rowid')
+  let sendersUpTo = 0
+  function isSender(m: ReturnType<typeof senderMatches>): boolean {
+    const { last } = db.query('select coalesce(max(id), 0) last from items').get() as { last: number }
+    // The ids of deleted items at the end are given out again.
+    if (last < sendersUpTo) sendersUpTo = 0
+    if (last > sendersUpTo) {
+      db.query(`insert or ignore into temp.senders select coalesce(author_name, ''), coalesce(author_address, '') from items
+        where id > ? and (author_name is not null or author_address is not null)`).run(sendersUpTo)
+      sendersUpTo = last
+    }
+    return db.query(`select 1 from temp.senders i where ${m.where} limit 1`).get(...m.params) !== null
+  }
+
+  /** What a sender sent, newest first, when the whole query is the sender's name, address or domain. The name index has no senders. */
+  function senderArm(text: string, f: Filter) {
+    const m = senderMatches(text, true)
+    if (!isSender(m)) return []
+    return db
+      .query(`select i.id item from items i where i.source_id in (select id from sources where kind = 'account') and ${m.where} and ${f.where} order by i.mtime desc, i.id desc limit ?`)
+      .all(...m.params, ...f.params, K_NAMES) as Array<{ item: number }>
+  }
+
   /** Items whose chunk text or name contains `phrase` exactly; null when it is too frequent to mean anything. */
   function exactMatches(phrase: string, f: Filter) {
     const chunks = db
@@ -342,5 +367,5 @@ export function createArms({ db, index, commonTermDocs, minSimilarity }: ArmsOpt
     return { chunks, names }
   }
 
-  return { matchCount, commonCap, has, alternatives, keywordArm, queryStats, termMatches, semanticArm, nameArm, exactMatches }
+  return { matchCount, commonCap, has, alternatives, keywordArm, queryStats, termMatches, semanticArm, nameArm, senderArm, exactMatches }
 }

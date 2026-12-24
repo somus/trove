@@ -52,8 +52,10 @@ trove sources | remove 3 | rescan 3
   The result shows one label. A message is read when any mailbox it is in is selected: clearing a label leaves
   out the mail that has no other selected label. Clearing All Mail leaves out archived mail without a label.
 - **A sender** can be named in a search: `invoice from Priya` finds what Priya sent, messages and
-  attachments. The name is matched by whole words, and when nobody is called that the words are searched
-  as they are. `from:` always filters.
+  attachments. The name is matched by whole words. When nobody is called that, or nothing they sent matches,
+  the words are searched as they are, so `flights from Pune` finds your files. `from:` always filters.
+- **A sender's name on its own**, such as `Tanvi Kapoor` or `acme.example`, finds what they sent beside the files
+  that have those words.
 - **A message** is one result, found by its subject and its text. What it quotes from earlier messages
   and its signature are left out. Each attachment is a result of its own, read as a file is.
 - **Opening a message** shows it in the panel, in place of the results: who it is from and to, its date, its
@@ -204,6 +206,9 @@ treated as a filter, and every result has it, in its text or in its name and fol
 | Places | `in <source or context name>`, `in:"Work Docs"` |
 | Path | `path:<text>` |
 | Mail | `email`, `mail`, `type:mail`; a sender with `from Priya`, `from:priya@example.org`, `from:acme.example` |
+
+When a kind, a period or a sender given in plain words leaves nothing, it is searched as words, and the line above
+the results says so. `type:`, `kind:` and `from:` always filter, also when nothing matches.
 
 ## More
 

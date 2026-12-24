@@ -23,7 +23,9 @@ the index format and settings can change in any release.
 - Opening a message shows it in the panel, with its text and the files that came with it, and from there it
   opens in your mail app or your browser.
 - A search can name a sender, as in `invoice from Priya` or `from:acme.example`, and `email` asks for
-  messages.
+  messages. A sender's name or address on its own finds what they sent.
+- A kind asked for with `type:` or `kind:` is kept when nothing of that kind matches. Files of other kinds were
+  shown instead.
 - A mail account can be shared with your other devices, where its messages are found and read while the
   device that holds it is on. It is not shared until you choose it, and nothing of it is copied to them.
 - A shared mail account can also be found while its device is away, by subject and sender, once you turn that on
