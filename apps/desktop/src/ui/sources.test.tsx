@@ -252,9 +252,9 @@ describe('sources view', () => {
     expect((await m.engine.p2pStatus()).sharedSourceIds).toEqual([1])
 
     m.engine.p2p.peers = [
-      { id: 'dev-a', name: 'Studio Mac', connected: false, path: null, version: '9.0.0', added: [{ id: 'dev-c', name: 'Old Laptop' }], older: false, newer: true, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] },
-      { id: 'dev-b', name: 'Server', connected: true, path: 'direct', at: '100.64.0.2:47610', version: '0.3.9', added: [], older: true, newer: false, files: 0, sources: [] },
-      { id: 'dev-c', name: 'Old Laptop', connected: true, path: 'direct', version: null, added: [], older: true, newer: false, files: 0, sources: [] },
+      { id: 'dev-a', name: 'Studio Mac', connected: false, path: null, version: '9.0.0', added: [{ id: 'dev-c', name: 'Old Laptop' }], older: false, newer: true, accounts: [], files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] },
+      { id: 'dev-b', name: 'Server', connected: true, path: 'direct', at: '100.64.0.2:47610', version: '0.3.9', added: [], older: true, newer: false, accounts: [], files: 0, sources: [] },
+      { id: 'dev-c', name: 'Old Laptop', connected: true, path: 'direct', version: null, added: [], older: true, newer: false, accounts: [], files: 0, sources: [] },
     ]
     m.engine.p2p.waiting = [{ device: 'dev-a', itemId: 7, name: 'kiln notes.pdf', dir: null, at: 0 }]
     await until(() => m.exists('copy-7'), Boolean)
