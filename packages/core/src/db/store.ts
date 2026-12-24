@@ -287,7 +287,8 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     },
     accountItemsDue(sourceIds, limit) {
       if (!sourceIds.length) return []
-      const rows = db.query(`select * from items where source_id in (${sourceIds.map(() => '?').join(',')}) and state = 'pending' and external_id is not null order by mtime desc limit ?`).all(...sourceIds, limit) as ItemRow[]
+      // Messages before what came with them: a scanned PDF takes a minute to read, and a year of mail would wait behind it.
+      const rows = db.query(`select * from items where source_id in (${sourceIds.map(() => '?').join(',')}) and state = 'pending' and external_id is not null order by parent_id is not null, mtime desc limit ?`).all(...sourceIds, limit) as ItemRow[]
       return rows.map(toItem)
     },
     resetAccountItems(sourceId) {
