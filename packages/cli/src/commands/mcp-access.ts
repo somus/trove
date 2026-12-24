@@ -1,7 +1,6 @@
 import { resolve } from 'node:path'
 import { ErrorCode, RpcError } from '@trove/core/rpc/protocol'
 import { changeMcp, type McpChange, readSettings } from '@trove/core/settings'
-import { DISABLED_MESSAGE, runMcp } from '../mcp.ts'
 import { args, engine, id, runningEngine, UsageError, withEngine } from './shared.ts'
 
 /** Through the daemon when one runs, which knows a folder from an account. One is not started for a setting. */
@@ -22,6 +21,8 @@ async function change(input: McpChange): Promise<void> {
 export async function mcp(rest: string[]): Promise<void> {
   const [sub, ...more] = rest
   if (sub === undefined) {
+    // Loaded for the server only: the MCP SDK and zod are most of what any other command would wait for to start.
+    const { DISABLED_MESSAGE, runMcp } = await import('../mcp.ts')
     const settings = () => readSettings()
     // Refuse before starting anything; the server also re-checks on every call.
     if (!settings().mcp.enabled) throw new Error(DISABLED_MESSAGE)
