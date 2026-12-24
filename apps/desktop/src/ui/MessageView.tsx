@@ -70,7 +70,7 @@ const linksIn = (blocks: Block[]) => blocks.reduce((n, b) => n + ('pieces' in b 
  * link has among those of the view. A line that holds an address is drawn word by word, as the toolkit draws no
  * link inside a text; the rest is text as it came.
  */
-function Body({ t, testId, text, blocks, color, first, onOpenLink }: { t: Theme; testId: string; text: string; blocks: Block[]; color: string; first: number; onOpenLink: (address: string) => void }) {
+function Body({ t, testId, text, blocks, color, first, links, onOpenLink }: { t: Theme; testId: string; text: string; blocks: Block[]; color: string; first: number; links: { current: Array<PublicInstance | null> }; onOpenLink: (address: string) => void }) {
   const style = { color, fontSize: TYPE.body, lineHeight: LINE }
   if (blocks.every((b) => 'text' in b)) return <text testId={testId} style={style}>{text}</text>
   let link = first
@@ -85,14 +85,17 @@ function Body({ t, testId, text, blocks, color, first, onOpenLink }: { t: Theme;
               const after = p.space ? SPACE.tight : 0
               if (!p.link) return <text key={j} style={{ ...style, marginRight: after }}>{p.text}</text>
               const address = p.link
+              const n = link++
               return (
                 // Underlined in the colour of the text: the accent is kept for the one action of a screen.
                 <div
                   key={j}
-                  testId={`message-link-${link++}`}
+                  testId={`message-link-${n}`}
                   role="link"
                   aria-label={msg('message.openLink', { address: p.text })}
                   {...press(true, () => onOpenLink(address))}
+                  ref={(el: PublicInstance | null) => void (links.current[n] = el)}
+                  onFocus={() => links.current[n]?.scrollIntoView?.()}
                   style={{ ...ring(true, t), display: 'flex', flexDirection: 'row', minWidth: 0, marginRight: after, borderRadius: RADIUS.badge, cursor: 'pointer', hover: { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
                 >
                   {/* One line at most: a long address ends in an ellipsis and keeps its start, which names the site. */}
@@ -137,6 +140,8 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onOpenLin
   const textRef = useRef<PublicInstance>(null)
   const fileRefs = useRef<Array<PublicInstance | null>>([])
   const quotedRef = useRef<PublicInstance>(null)
+  /** The links, those of the text before those of what it quotes. */
+  const linkRefs = useRef<Array<PublicInstance | null>>([])
   /** How tall the text is, and the room it is shown in. */
   const height = useRef({ text: 0, room: 0 })
   const [message, setMessage] = useState<Read | null>(null)
@@ -171,7 +176,13 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onOpenLin
   const files = message?.files ?? []
   const blocks = useMemo(() => blocksOf(message?.text ?? ''), [message])
   const quotedBlocks = useMemo(() => blocksOf(quoted?.text ?? ''), [quoted])
-  const toggleQuoted = () => setQuotedShown((shown) => !shown)
+  const toggleQuoted = () => {
+    // A link that is about to go may have the keys: the text takes them, or nothing would hear the next one.
+    const held = linkRefs.current.findIndex((el) => el && el.id === renderer.getFocusedElementId?.())
+    if (quotedShown && held >= linksIn(blocks)) focus(textRef.current)
+    if (quotedShown) linkRefs.current.length = linksIn(blocks)
+    setQuotedShown(!quotedShown)
+  }
   // Shown or hidden by its key, the control that says which is brought into view.
   const quotedSeen = useRef(quotedShown)
   useEffect(() => {
@@ -272,14 +283,14 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onOpenLin
                 </div>
               </>
             )}
-            {message && (message.text.trim() ? <Body t={t} testId="message-text" text={message.text} blocks={blocks} color={t.text} first={0} onOpenLink={onOpenLink} /> : note('message-empty', msg('message.noText')))}
+            {message && (message.text.trim() ? <Body t={t} testId="message-text" text={message.text} blocks={blocks} color={t.text} first={0} links={linkRefs} onOpenLink={onOpenLink} /> : note('message-empty', msg('message.noText')))}
             {message?.truncated && note('message-truncated', msg('message.truncated'))}
             {message && quoted && (
               <div ref={quotedRef} style={{ display: 'flex', flexDirection: 'row' }}>
                 <Button t={t} testId="message-quoted-toggle" label={msg(quotedShown ? 'message.action.hideQuoted' : 'message.action.showQuoted')} onClick={toggleQuoted} />
               </div>
             )}
-            {message && quoted && quotedShown && <Body t={t} testId="message-quoted" text={quoted.text} blocks={quotedBlocks} color={t.secondary} first={linksIn(blocks)} onOpenLink={onOpenLink} />}
+            {message && quoted && quotedShown && <Body t={t} testId="message-quoted" text={quoted.text} blocks={quotedBlocks} color={t.secondary} first={linksIn(blocks)} links={linkRefs} onOpenLink={onOpenLink} />}
             {quoted?.truncated && quotedShown && note('message-quoted-truncated', msg('message.truncated'))}
           </div>
         </div>

@@ -243,6 +243,7 @@ describe('what a message quotes', () => {
     await until(async () => m.calls.browse.length, (n) => n === 1)
     expect(m.calls.browse).toEqual([old])
 
+    // Hidden under the link that has the keys, it leaves them with the text: the menu still opens.
     await m.key(`${CMD}-.`)
     await until(() => m.exists('message-quoted'), (is) => !is)
     await m.key(`${CMD}-k`)
