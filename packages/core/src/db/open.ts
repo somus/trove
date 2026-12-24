@@ -33,6 +33,10 @@ export function openDatabase(file: string, opts: { readonly?: boolean } = {}): D
       db.run('pragma synchronous = normal')
       db.run('pragma foreign_keys = on')
       db.run('pragma journal_size_limit = 67108864')
+      // A deleted row is written over, so that it cannot be read out of the file. The word indexes are not told to
+      // do the same: it made removing a folder 35 times slower. What another device shared is taken out of them
+      // when it goes (wipeRemoteRemoved); the words of this device's own removed files stay until parts are merged.
+      db.run('pragma secure_delete = on')
       migrate(db)
     }
     return db

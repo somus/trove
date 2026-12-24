@@ -32,6 +32,8 @@ the index format and settings can change in any release.
   in Settings > Shared from Here or with `trove peer share --while-away`. The text of a message is never copied.
 - When you stop sharing a folder or an account, connected devices drop their copy of its index at once, and
   Settings > Shared from Here and `trove peer list` name the devices that are away and still have one.
+- What a device drops when you stop sharing is written over in its index file. The names and senders stayed
+  readable in the file before, though Trove no longer showed them.
 - A device on an older Trove is given the folders you share and none of the accounts, until it is updated.
 - An agent reaches an account only once `trove mcp allow-account` names it, and `trove mcp status` says
   "all folders" where it said "all sources".

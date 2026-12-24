@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hashEmbed } from '../testing/fake-embedder.ts'
@@ -881,4 +881,37 @@ describe('index queue', () => {
     expect(store.stats().queued).toBe(0)
   })
 
+})
+
+test('what another device stopped sharing cannot be read out of the file', () => {
+  const n = 400
+  const item = (i: number) => ({ itemId: i + 1, sourceId: 1 + (i % 2), sourceName: 'Mail', path: `Inbox/x${i}aardvarkmemo`, title: `x${i}aardvarkmemo`, ext: '', kind: 'message' as const, size: 1, mtime: 1, indexedAt: 5, account: 1, authorName: `x${i}numbatsender`, authorAddress: `x${i}numbat@example.com`, link: '' })
+  const keep = (device: string) => {
+    store.setRemoteBucket(device, 0, Array.from({ length: n }, (_, i) => item(i)))
+    for (let i = 0; i < n; i++) store.setRemoteText(device, i + 1, 5, `the x${i}bilbyletter is enclosed`)
+  }
+  const words = ['aardvarkmemo', 'numbatsender', 'numbat@example.com', 'bilbyletter']
+  const found = () => {
+    const raw = ['', '-wal'].map((end) => (existsSync(file + end) ? readFileSync(file + end).toString('latin1').toLowerCase() : '')).join('')
+    return words.filter((w) => raw.includes(w))
+  }
+  keep('dev')
+  store.checkpoint()
+  // All of it is there to be found while it is kept.
+  expect(found()).toEqual(words)
+
+  // The device left the group.
+  store.keepRemoteDevices([])
+  expect(found()).toEqual([])
+
+  // One of its two folders is no longer shared: the catalog comes without that folder's files.
+  keep('dev')
+  store.setRemoteBucket('dev', 0, [])
+  store.wipeRemoteRemoved()
+  expect(found()).toEqual([])
+
+  // Text is no longer kept for other devices: the names stay, the text goes.
+  keep('dev')
+  store.dropRemoteText()
+  expect(found()).toEqual(words.filter((w) => w !== 'bilbyletter'))
 })

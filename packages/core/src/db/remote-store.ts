@@ -8,12 +8,21 @@ import type { ChunkLoc, Store, Wanted } from '../types.ts'
 
 const REMOTE_COLUMNS = 'r.item_id itemId, r.source_id sourceId, r.source_name sourceName, r.path, r.title, r.ext, r.kind, r.size, r.mtime, r.indexed_at indexedAt, r.account, r.author_name authorName, r.author_address authorAddress, r.link'
 
-type RemoteStore = Pick<Store, 'catalogItems' | 'catalogStamp' | 'remoteCatalog' | 'setRemoteBucket' | 'keepRemoteDevices' | 'remoteHolding' | 'searchRemote' | 'getRemoteItem' | 'remoteSources' | 'remoteTextDue' | 'setRemoteText' | 'remoteText' | 'remoteTextFrequency' | 'searchRemoteText' | 'dropRemoteText' | 'itemVectors' | 'remoteVectorsDue' | 'setRemoteVectors' | 'remoteVectors' | 'remoteVectorStamp' | 'setRemoteThumb' | 'remoteThumb' | 'remotePassages' | 'dropRemoteVectors' | 'addWanted' | 'removeWanted' | 'listWanted'>
+type RemoteStore = Pick<Store, 'catalogItems' | 'catalogStamp' | 'remoteCatalog' | 'setRemoteBucket' | 'keepRemoteDevices' | 'wipeRemoteRemoved' | 'remoteHolding' | 'searchRemote' | 'getRemoteItem' | 'remoteSources' | 'remoteTextDue' | 'setRemoteText' | 'remoteText' | 'remoteTextFrequency' | 'searchRemoteText' | 'dropRemoteText' | 'itemVectors' | 'remoteVectorsDue' | 'setRemoteVectors' | 'remoteVectors' | 'remoteVectorStamp' | 'setRemoteThumb' | 'remoteThumb' | 'remotePassages' | 'dropRemoteVectors' | 'addWanted' | 'removeWanted' | 'listWanted'>
 
 export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStore {
   /** Moves with every change to remote_vec: the in-memory copy of it is reloaded when this differs. */
   let vecStamp = 0
+  /**
+   * The index of kept text holds a removed row's words until its parts are merged, and the log beside the index
+   * holds what was written before. Rows of tables are written over as they go (`secure_delete`, see open.ts).
+   */
+  const wipe = () => {
+    db.run("insert into remote_text(remote_text) values ('optimize')")
+    db.run('pragma wal_checkpoint(truncate)')
+  }
   return {
+    wipeRemoteRemoved: wipe,
     catalogItems(sourceIds, bucket) {
       return db
         .query(
@@ -69,6 +78,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
       })
     },
     keepRemoteDevices(keep) {
+      let removed = 0
       tx(() => {
         const list = JSON.stringify(keep)
         const gone = '(select id from remote_items where device not in (select value from json_each(?)))'
@@ -76,9 +86,10 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
         db.query(`delete from remote_text where rowid in ${gone}`).run(list)
         vecStamp += db.query(`delete from remote_vec where remote_id in ${gone}`).run(list).changes
         db.query(`delete from remote_thumbs where remote_id in ${gone}`).run(list)
-        db.query('delete from remote_items where device not in (select value from json_each(?))').run(list)
+        removed = db.query('delete from remote_items where device not in (select value from json_each(?))').run(list).changes
         db.query('delete from wanted where device not in (select value from json_each(?))').run(list)
       })
+      if (removed) wipe()
     },
     remoteHolding(devices, phrases) {
       const has = 'r.id in (select rowid from remote_text where remote_text match ? union select rowid from remote_fts where remote_fts match ?)'
@@ -178,6 +189,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
         db.run('update remote_items set text_at = 0, vec_at = 0')
         vecStamp++
       })
+      wipe()
     },
     itemVectors(itemId, from, limit, media = false) {
       const rows = db

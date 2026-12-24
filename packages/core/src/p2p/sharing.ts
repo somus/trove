@@ -362,7 +362,10 @@ export function createSharing(deps: SharingOptions) {
       }
       for (const bucket of mine.keys()) if (!theirs.has(bucket)) (store.setRemoteBucket(device, bucket, []), changed++)
       const now = theirSources()
-      if ([...before].some((id) => !now.has(id))) dropRemotePictures(join(dataDir, 'thumbs'), device, (id) => store.getRemoteItem(device, id) !== null)
+      if ([...before].some((id) => !now.has(id))) {
+        dropRemotePictures(join(dataDir, 'thumbs'), device, (id) => store.getRemoteItem(device, id) !== null)
+        store.wipeRemoteRemoved()
+      }
       if (can.get(device)?.has('holdings')) await n.call(device, 'holds', { sourceIds: [...new Set(store.remoteSources(device).map((s) => s.id))] }, PEER_FETCH_TIMEOUT_MS).catch(() => {})
       // Said when the number of files moves. One file that is written all day (a log among the shared folders)
       // changes the catalog every half minute, and would fill this device's log with the same line.

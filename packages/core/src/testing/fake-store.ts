@@ -183,6 +183,7 @@ export class FakeStore implements Store {
     return []
   }
   dropRemoteText() {}
+  wipeRemoteRemoved() {}
   itemVectors() {
     return []
   }
