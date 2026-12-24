@@ -10,8 +10,15 @@
  *
  * Two-phase search: every edit starts a new generation. A keyword search runs
  * after KEYWORD_DELAY_MS and a hybrid one after HYBRID_DELAY_MS of quiet.
- * Responses from older generations are dropped, and a keyword response that
- * arrives after the hybrid one of the same generation is dropped too.
+ *
+ * The keyword phase has up to two steps. `first` asks no other device: it
+ * answers from this one and the catalog copies it keeps of the others. Only
+ * when it left a connected device out (`unasked`) does `live` run the same
+ * keyword search with those devices asked. The hybrid search always asks them.
+ *
+ * Responses from older generations are dropped. Within a generation a later
+ * step replaces an earlier one through mergeStable, and a keyword response of
+ * either step that arrives after the hybrid one is dropped.
  */
 import type { Chip, Engine, SearchHit } from '@trove/core/types'
 import { hitKey } from '../format'
@@ -33,6 +40,7 @@ export const SENTINEL = '​'
 
 export type CommittedChip = { raw: string; chip: Chip }
 export type Phase = 'none' | 'keyword' | 'hybrid'
+type Step = 'first' | 'live' | 'hybrid'
 
 export type SearchSnapshot = {
   committed: CommittedChip[]
@@ -107,7 +115,7 @@ export class SearchSession {
   private appliedGen = -1
   private keywordTimer: ReturnType<typeof setTimeout> | null = null
   private hybridTimer: ReturnType<typeof setTimeout> | null = null
-  private outstanding = new Set<'keyword' | 'hybrid'>()
+  private outstanding = new Set<Step>()
   /** The query `draftChips` offsets refer to. */
   private chipsQuery = ''
   private readonly listeners = new Set<() => void>()
@@ -322,21 +330,21 @@ export class SearchSession {
     }
     this.set({ query, loading: true, hybridPending: true })
     if (!this.engine) return
-    this.keywordTimer = setTimeout(() => this.issue(gen, query, 'keyword'), this.opts.keywordDelayMs)
+    this.keywordTimer = setTimeout(() => this.issue(gen, query, 'first'), this.opts.keywordDelayMs)
     this.hybridTimer = setTimeout(() => this.issue(gen, query, 'hybrid'), this.opts.hybridDelayMs)
   }
 
-  private issue(gen: number, query: string, mode: 'keyword' | 'hybrid') {
+  private issue(gen: number, query: string, step: Step) {
     const engine = this.engine
     if (!engine || gen !== this.gen) return
-    this.outstanding.add(mode)
-    // The keyword answer is the instant one, so it never waits for another device; those join in the full answer.
+    this.outstanding.add(step)
+    const mode = step === 'hybrid' ? 'hybrid' : 'keyword'
     // The tokens before the text, and the kind the tab shows, are filters the user has settled on.
     const settled = prefixLength(this.snap.committed)
-    engine.search({ query, mode, limit: RESULT_LIMIT, personal: true, ...(settled ? { settled } : {}), ...(mode === 'keyword' ? { local: true } : {}) }).then(
+    engine.search({ query, mode, limit: RESULT_LIMIT, personal: true, ...(settled ? { settled } : {}), ...(step === 'first' ? { live: false } : {}) }).then(
       (res) => {
         if (gen !== this.gen) return // a newer query superseded this one
-        this.outstanding.delete(mode)
+        this.outstanding.delete(step)
         const prefix = prefixLength(this.snap.committed)
         if (res.parsed.chips.filter((c) => c.start < prefix).length !== this.snap.committed.length) {
           // The committed raws no longer parse as the same filters ("code" followed by "of conduct"):
@@ -351,6 +359,9 @@ export class SearchSession {
           this.set({ loading: this.outstanding.size > 0 })
           return
         }
+        // Counted as outstanding before the first answer is shown, so `loading` does not drop in between.
+        const askLive = step === 'first' && res.unasked === true
+        if (askLive) this.outstanding.add('live')
         this.allHits = res.hits
         const showWeak = sameGen && this.snap.showWeak
         const shown = showWeak ? res.hits : res.hits.filter((h) => !h.weak)
@@ -374,10 +385,11 @@ export class SearchSession {
           resultsVersion: sameGen ? this.snap.resultsVersion : this.snap.resultsVersion + 1,
         })
         this.lift(query, prefix, draftChips)
+        if (askLive) this.issue(gen, query, 'live')
       },
       (err: unknown) => {
         if (gen !== this.gen) return
-        this.outstanding.delete(mode)
+        this.outstanding.delete(step)
         const error = err instanceof Error ? err : new Error(String(err))
         this.set({ loading: this.outstanding.size > 0, hybridPending: false, error: error.message })
         this.opts.onError?.(error)
