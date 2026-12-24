@@ -36,6 +36,7 @@ type Props = {
   pane?: Pane
   /** Another pane was chosen: it is the one to open on next time. */
   onPane?: (pane: Pane) => void
+  devicesRefreshMs?: number
 }
 
 /** How far a pane's words stand from its sides: where a row of a card puts them, so the heading lines up with the rows. */
@@ -107,7 +108,7 @@ const FINDABLE: Array<{ pane: Pane; title: string; words?: string }> = [
   { pane: 'privacy', title: msg('general.history'), words: msg('find.history.words') },
 ]
 
-export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, chooseFolder, onNotice, hotkey, onChangeHotkey, onShowSetup, actions, pane: firstPane = 'sources', onPane }: Props) {
+export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, chooseFolder, onNotice, hotkey, onChangeHotkey, onShowSetup, actions, pane: firstPane = 'sources', onPane, devicesRefreshMs }: Props) {
   const [tab, setTabState] = useState<Pane>(firstPane)
   /** What is typed into the field above the panes. */
   const [find, setFind] = useState('')
@@ -124,7 +125,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   }, [tab, renderer])
   const wanted = find.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const foundSettings = wanted.length ? FINDABLE.filter((f) => wanted.every((w) => `${f.title} ${f.words ?? ''} ${groupLabel(f.pane)} ${paneLabel(f.pane)}`.toLowerCase().includes(w))) : []
-  const devices = useDevices(conn.engine)
+  const devices = useDevices(conn.engine, devicesRefreshMs)
   // Show Activity goes to the shared activity itself, which the folders above it can push out of view.
   const sharedPane = useRef<PublicInstance | null>(null)
   const activityTitle = useRef<PublicInstance | null>(null)

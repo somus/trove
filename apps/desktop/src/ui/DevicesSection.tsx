@@ -17,7 +17,7 @@ const REFRESH_MS = 1500
 const GIVEN_SHOWN = 20
 
 /** The group as the engine reports it, refreshed while the view is open so that copies show their progress. */
-export function useDevices(engine: Engine | null): { status: P2pStatus | null; given: Given[] | null; refresh: () => void } {
+export function useDevices(engine: Engine | null, refreshMs = REFRESH_MS): { status: P2pStatus | null; given: Given[] | null; refresh: () => void } {
   const [status, setStatus] = useState<P2pStatus | null>(null)
   const [given, setGiven] = useState<Given[] | null>(null)
   const [tick, setTick] = useState(0)
@@ -29,12 +29,12 @@ export function useDevices(engine: Engine | null): { status: P2pStatus | null; g
       engine.given({ limit: GIVEN_SHOWN }).then((g) => live && setGiven(g), () => {})
     }
     read()
-    const timer = setInterval(read, REFRESH_MS)
+    const timer = setInterval(read, refreshMs)
     return () => {
       live = false
       clearInterval(timer)
     }
-  }, [engine, tick])
+  }, [engine, tick, refreshMs])
   return { status, given, refresh: () => setTick((n) => n + 1) }
 }
 

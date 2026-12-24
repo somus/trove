@@ -30,6 +30,8 @@ export type SettingsAppProps = {
   asked?: number
   onPane?: (pane: Pane) => void
   retry?: RetryPolicy
+  /** How often the group of devices is read again while the window is open. */
+  devicesRefreshMs?: number
 }
 
 /** Settings, in a window of its own: it holds its own connection to the daemon, and its footer its own messages. */
@@ -64,6 +66,7 @@ export function SettingsApp(props: SettingsAppProps) {
         onShowSetup={props.onShowSetup}
         pane={props.pane}
         onPane={props.onPane}
+        devicesRefreshMs={props.devicesRefreshMs}
       />
       </TabStops.Provider>
     </div>

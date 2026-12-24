@@ -25,7 +25,7 @@ import { hitKey } from '../format'
 import { removeChip } from '@trove/core/query'
 
 const KEYWORD_DELAY_MS = 30
-export const HYBRID_DELAY_MS = 220
+const HYBRID_DELAY_MS = 220
 const RESULT_LIMIT = 200
 const RECENT_LIMIT = 12
 /** More than a line of the panel holds: the line is cut where it ends. */

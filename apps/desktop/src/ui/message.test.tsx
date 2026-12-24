@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { MAIL_MESSAGES, REMOTE_MESSAGES } from '../dev/fake-corpus'
 import { MAC, mailAppLink } from '../platform'
-import { FIXED_NOW, mount, until } from '../testing/harness'
+import { FIXED_NOW, mount, QUICK_SEARCH, until } from '../testing/harness'
 import { FakeEngine } from '../dev/fake-engine'
 
 type Mounted = Awaited<ReturnType<typeof mount>>
@@ -23,7 +23,7 @@ async function found(query: string, title: string, change?: (engine: FakeEngine)
   const { hits } = await engine.search({ query, limit: 200 })
   const at = hits.findIndex((h) => h.title === title)
   expect(at).toBeGreaterThanOrEqual(0)
-  const m = await mount({ engine })
+  const m = await mount({ engine, searchDelays: QUICK_SEARCH })
   close = m.close
   await m.input.fill(query)
   await until(() => m.text('meta'), settled)

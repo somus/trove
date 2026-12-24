@@ -10,7 +10,7 @@ import { msg, type Key } from '../i18n'
 import { mailAppLink } from '../platform'
 import type { Started } from '../settings'
 import { FONT, themeOf, type Appearance } from '../theme'
-import { SearchSession } from './search-session'
+import { SearchSession, type SearchSessionOptions } from './search-session'
 import { SearchView } from './SearchView'
 import { SetupView } from './SetupView'
 import type { Pane } from './SourcesView'
@@ -64,6 +64,10 @@ export type AppProps = {
   started?: Started
   onStarted?: (started: Started) => void
   retry?: RetryPolicy
+  /** How long a query is left alone before it is searched for, by its words and by meaning. */
+  searchDelays?: Pick<SearchSessionOptions, 'keywordDelayMs' | 'hybridDelayMs'>
+  /** How long a message stays in the footer. */
+  noticeMs?: { info: number; problem: number }
   /** Fires after the first frame that painted summon `n` (latency probe). */
   onPainted?: (summon: number) => void
 }
@@ -85,9 +89,9 @@ const OFFLINE = {
 export function App(props: AppProps) {
   const { actions, appearance, summon, onOpenSettings, onDismiss, chooseFolder, iconOf } = props
   const t = useMemo(() => themeOf(appearance, props.glass), [appearance, props.glass])
-  const [notice, setNotice] = useNotice()
+  const [notice, setNotice] = useNotice(props.noticeMs)
   const reconnectRef = useRef<() => void>(() => {})
-  const session = useMemo(() => new SearchSession({ onError: () => reconnectRef.current() }), [])
+  const session = useMemo(() => new SearchSession({ ...props.searchDelays, onError: () => reconnectRef.current() }), [])
   useEffect(() => () => session.dispose(), [session])
   const conn = useEngineConnection(props.connect, props.retry ?? DEFAULT_RETRY, () => session.refresh())
   reconnectRef.current = conn.reconnect
