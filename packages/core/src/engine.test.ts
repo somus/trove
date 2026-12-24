@@ -1056,6 +1056,30 @@ describe('engine', () => {
     await expect(eb.getRemoteText({ device, itemId: hit!.itemId, folders: true })).rejects.toThrow(/no such file/)
   }, 60_000)
 
+  test('a device that does not say it knows accounts is given folders alone', async () => {
+    const [a, b] = [workspace(), workspace()]
+    a.write(join(a.corpus, 'kiln-notes.md'), 'Firing schedule for the stoneware kiln.')
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    const account = new FakeAccount()
+    account.put('m1', { name: 'Kiln repair quote', mime: 'message/rfc822', text: 'The stoneware kiln needs a new element.', author: { name: 'Priya Nair', address: 'priya@example.org' }, link: 'mid:m1' })
+    const held = new Map<string, string>()
+    const secrets = { get: async (name: string) => held.get(name) ?? null, set: async (name: string, value: string) => void held.set(name, value), delete: async (name: string) => void held.delete(name) }
+    // The laptop tells no version and nothing of what it can take, as a release from before accounts does.
+    const [ea, eb] = [await start(a.dataDir, a.volumes, undefined, undefined, { plugins: [account.plugin], secrets }), await start(b.dataDir, b.volumes, undefined, undefined, { peerVersion: null })]
+    const folder = await ea.addFolder({ path: a.corpus })
+    const mail = await ea.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await settled(ea)
+    await letIn(eb, ea)
+    await ea.setShared({ sourceIds: [folder.id, mail.id], catalogAccountIds: [mail.id] })
+    await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
+
+    expect((await eb.search({ query: 'kiln', limit: 10 })).hits.map((h) => h.title)).toEqual(['kiln-notes.md'])
+    expect((await eb.p2pStatus()).peers[0]!.accounts).toEqual([])
+    const own = (await ea.search({ query: 'kiln repair', limit: 10, local: true })).hits.find((h) => h.kind === 'message')!
+    await expect(eb.getRemoteMessage({ device: (await eb.p2pStatus()).peers[0]!.id, itemId: own.itemId })).rejects.toThrow()
+  }, 60_000)
+
   test('a device fetches text and files from another, from the folders that one shares and no others', async () => {
     const [a, b] = [workspace(), workspace()]
     const body = `Firing schedule for the stoneware kiln.\n${'Cone six, slow cool. '.repeat(40_000)}`

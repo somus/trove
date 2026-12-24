@@ -98,6 +98,9 @@ list` and the Devices tab say which of the others runs an older one, with its ve
 update it. An older device may not answer everything a newer one asks. When it is this device that is
 behind, they say that instead, with the version the other runs.
 
+A device on a release from before accounts could be shared is given your folders and none of your
+accounts, until it is updated.
+
 A device on a release up to 0.3.10 sends no version and is flagged without one. A device that has not
 connected since the daemon started is not flagged, since its version is not known yet.
 

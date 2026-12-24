@@ -28,6 +28,8 @@ const GIVEN_JOIN_S = 60
 const VECTOR_PAGE = 400
 const MAX_ITEM_PASSAGES = 5000
 /** The most files of one device that are listed here. A device that says it has more is one that was taken over, or a mistake. */
+/** What this release can take from another device, told to each as they connect. */
+export const PEER_CAPABILITIES = ['accounts']
 export const MAX_DEVICE_FILES = 2_000_000
 /** How often the copy of each connected device's catalog is brought up to date. */
 const CATALOG_INTERVAL_MS = 10 * 60 * 1000
@@ -98,6 +100,10 @@ export function createSharing(deps: SharingOptions) {
   let node: P2pNode | null = null
   // What each device said its version is outlives the endpoint, which starts again when the settings change.
   const versions = new Map<string, string | null>()
+  // So does what each said it can take. A device that has not said it knows accounts is given folders alone:
+  // a release from before them would keep a message as a file it cannot read.
+  const can = new Map<string, Set<string>>()
+  const plain = (peer: { id: string }) => !can.get(peer.id)?.has('accounts')
   // The address found on a tailnet stands in for one typed in, on the port the endpoint has.
   let tailnet: string | null = null
   const looksForTailnet = () => deps.tailnet !== undefined && !p2p.address && p2p.tailscale !== false
@@ -128,6 +134,8 @@ export function createSharing(deps: SharingOptions) {
         version: deps.version,
         asks: deps.asks,
         versions,
+        capabilities: PEER_CAPABILITIES,
+        can,
         group: () => p2p.group ?? null,
         setGroup(group) {
           if (group) return changeP2p((p) => (p.group = group))
@@ -146,7 +154,7 @@ export function createSharing(deps: SharingOptions) {
           void fetchWanted(peer.id)
         },
         async file(params, peer) {
-          const item = sharedItem(params)
+          const item = sharedItem(params, plain(peer))
           const { absolutePath, sourceName, account } = provenanceOf(store, item)
           // A file that came with a message is fetched from its account first, as when it is opened here.
           const path = account ? (await deps.accountFile(item)).path : absolutePath
@@ -171,13 +179,13 @@ export function createSharing(deps: SharingOptions) {
               gave(peer, 'text', kept?.title ?? '', kept?.sourceName ?? null)
               return { title: kept?.title ?? '', text: text.slice(0, max), truncated: text.length > max }
             }
-            const item = sharedItem(params)
+            const item = sharedItem(params, plain(peer))
             const doc = await deps.getItemText({ itemId: item.id, maxChars: max })
             gave(peer, 'text', item.title, doc.provenance.sourceName)
             return { title: item.title, text: doc.text, truncated: doc.truncated }
           }
           if (method === 'message') {
-            const read = await deps.getMessage({ itemId: sharedItem(params).id, maxChars: PEER_MAX_TEXT_CHARS })
+            const read = await deps.getMessage({ itemId: sharedItem(params, plain(peer)).id, maxChars: PEER_MAX_TEXT_CHARS })
             gave(peer, 'text', read.item.title, read.provenance.sourceName)
             return {
               itemId: read.item.id, title: read.item.title, mtime: read.item.mtime, author: read.item.author, link: read.item.link, webLink: read.webLink,
@@ -186,7 +194,7 @@ export function createSharing(deps: SharingOptions) {
             }
           }
           if (method === 'thumbnail') {
-            const item = sharedItem(params)
+            const item = sharedItem(params, plain(peer))
             const data = await deps.picture(item)
             return { mtime: item.mtime, jpeg: data ? Buffer.from(data).toString('base64') : null }
           }
@@ -204,11 +212,11 @@ export function createSharing(deps: SharingOptions) {
           }
           const shared = p2p.sharedSourceIds ?? []
           // The catalog is copied to every device and stays there while this one is away: folders, and the accounts chosen for it.
-          if (method === 'catalog') return { buckets: [...fingerprints(store.catalogItems(listedSources()))], accounts: sharedAccounts() }
+          if (method === 'catalog') return { buckets: [...fingerprints(store.catalogItems(plain(peer) ? sharedFolders() : listedSources()))], accounts: plain(peer) ? [] : sharedAccounts() }
           if (method === 'catalogPage') {
             const bucket = (params as { bucket?: unknown } | null)?.bucket
             if (typeof bucket !== 'number' || !Number.isInteger(bucket) || bucket < 0) throw new Error('catalogPage: bucket must be a number')
-            return { items: [...store.catalogItems(listedSources(), bucket)] }
+            return { items: [...store.catalogItems(plain(peer) ? sharedFolders() : listedSources(), bucket)] }
           }
           if (method !== 'search') throw new Error(`unknown method: ${method.slice(0, 100)}`)
           const q = params as { query?: unknown; limit?: unknown; mode?: unknown; sourceIds?: unknown; folders?: unknown }
@@ -217,7 +225,7 @@ export function createSharing(deps: SharingOptions) {
           const limit = Math.min(PEER_MAX_LIMIT, typeof q.limit === 'number' ? q.limit : DEFAULT_LIMIT)
           // The asker may narrow the search to some of the shared sources, never widen it.
           // An agent on the asking device is kept to folders: an account is opened to agents only where it is signed in.
-          const open = q.folders === true ? sharedFolders() : shared
+          const open = q.folders === true || plain(peer) ? sharedFolders() : shared
           const within = Array.isArray(q.sourceIds) ? open.filter((id) => (q.sourceIds as unknown[]).includes(id)) : open
           const res = await deps.search({
             query: q.query,
