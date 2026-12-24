@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { SearchHit } from '@trove/core/types'
 
 import { droppingEngine, FakeEngine } from '../dev/fake-engine'
-import { mailAppLink } from '../platform'
+import { MAC, mailAppLink } from '../platform'
 import { GRID_COLUMNS, KIND_TABS } from './SearchView'
 import { FIXED_NOW, mount, QUICK_SEARCH, sleep, until } from '../testing/harness'
 
@@ -817,6 +817,30 @@ describe('a search while another device is connected', () => {
     await until(() => m.text('meta'), (s) => s.includes('keyword only'))
     expect(await m.exists('searching')).toBe(false)
     expect(await m.text('count')).toContain('words only')
+  })
+
+  it('shows and hides the weaker results with their key and keeps what was typed, and Escape alone still clears it', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, accounts: true, latency: { keyword: 0, hybrid: 0 } })
+    const search = engine.search.bind(engine)
+    engine.search = async (input) => {
+      const res = await search(input)
+      return { ...res, hits: res.hits.map((h, i) => (i === res.hits.length - 1 ? { ...h, weak: true } : h)) }
+    }
+    const m = await setup({ engine })
+    const { hits } = await engine.search({ query: 'borewell', mode: 'hybrid', limit: 200 })
+    await m.input.fill('borewell')
+    const folded = await until(() => m.text('meta'), (s) => settled(s) && s.includes('1 weaker'))
+    expect(folded).toStartWith(`${hits.length - 1} results`)
+    // On a Mac the window gets an Escape after this key, which nobody pressed.
+    const key = `${MAC ? 'cmd' : 'ctrl'}-.`
+    await m.key(key)
+    await until(() => m.text('meta'), (s) => s.startsWith(`${hits.length} results`))
+    await m.key(key)
+    await until(() => m.text('meta'), (s) => s.startsWith(`${hits.length - 1} results`))
+    expect([await m.exists('idle'), m.calls.dismiss]).toEqual([false, 0])
+    // Pressed, even at once after the key, Escape does what it did.
+    await m.key('escape')
+    await until(() => m.exists('idle'), Boolean)
   })
 
   it('drops the answer of the other device to a query that was typed over', async () => {

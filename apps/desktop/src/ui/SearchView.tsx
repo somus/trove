@@ -1,5 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { keys, MAC, mod } from '../platform'
+import { cancelTwin, keys, MAC, mod } from '../platform'
 import { motion, useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
 import type { Chip, Engine, ItemKind, SearchHit } from '@trove/core/types'
 
@@ -342,6 +342,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
     { id: 'action-sources', icon: 'tuning-2', label: msg('search.action.settings'), keys: keys(','), separated: true, run: onOpenSources },
   ]
   const onKeyDown = (event: KeyEvent, fromTiles = false): void => {
+    if (cancelTwin(event)) return event.preventDefault()
     const cmd = mod(event)
     const shift = event.modifiers?.shift ?? false
     const key = event.key ?? ''
@@ -393,6 +394,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
   }
   /** The keys while the tiles have them. What is typed goes to the field, and the keys with it. */
   const onTilesKey = (event: KeyEvent): void => {
+    if (cancelTwin(event)) return event.preventDefault()
     const key = event.key ?? ''
     const typed = mod(event) || event.modifiers?.ctrl || event.modifiers?.alt ? '' : (event.keyChar ?? (key.length === 1 ? key : ''))
     if (menu !== null) return onKeyDown(event, true)

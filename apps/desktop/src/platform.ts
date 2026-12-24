@@ -38,5 +38,29 @@ export const SHORTCUT_ELSEWHERE: { title: string; detail: string; command?: stri
     : { title: msg('shortcut.none'), detail: msg('shortcut.detail'), command: `${process.execPath} --toggle` }
 /** The modifier of the panel's shortcuts: Command on a Mac, Control elsewhere. */
 export const mod = (event: KeyEvent): boolean => (MAC ? event.modifiers?.cmd : event.modifiers?.ctrl) ?? false
+/** How long after Cmd+. the Escape that AppKit adds to it may come: far sooner than a hand follows one key with another. */
+const TWIN_MS = 100
+let cancelKey: { id: number; at: number } | null = null
+let twin: number | null = null
+/**
+ * True for the Escape nobody pressed. On a Mac, AppKit takes Cmd+. as its cancel command as well, so a window gets
+ * that key and then, at once, an Escape. Nothing in it tells it from a pressed one but that it is the very next key
+ * and comes within TWIN_MS. Asked of every key the panel is given, before the key is acted on.
+ */
+export function cancelTwin(event: KeyEvent): boolean {
+  if (!MAC) return false
+  const id = event.keystrokeId ?? -1
+  // A key goes through more than one handler on its way up.
+  if (id === twin) return true
+  if (event.key === '.' && event.modifiers?.cmd) {
+    cancelKey = { id, at: performance.now() }
+    return false
+  }
+  const after = cancelKey
+  cancelKey = null
+  if (event.key !== 'escape' || !after || id !== after.id + 1 || performance.now() - after.at > TWIN_MS) return false
+  twin = id
+  return true
+}
 /** A shortcut as the footer shows it: keys('⇧', 'C') is ⌘⇧C or Ctrl+Shift+C. */
 export const keys = (...parts: string[]): string => (MAC ? `⌘${parts.join('')}` : [msg('key.ctrl'), ...parts.map((p) => (p === '⇧' ? msg('key.shift') : p === '↵' ? msg('key.enter') : p))].join('+'))
