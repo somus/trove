@@ -75,8 +75,8 @@ The Accounts tab of the app's Settings lists the mail accounts Trove searches, a
 [Mail](usage.md#mail) says what is read of one, and has the commands that do the same.
 
 - **Add Account** asks for the server, port, user name and password, and signs in before anything is stored.
-  Choosing Gmail or Roundcube under Provider fills in what is the same for everyone there, and for Roundcube you put
-  your webmail site's name in the link. Add a webmail link to be able to open messages in your browser. When the
+  Choosing a provider under Provider fills in what is the same for everyone there: the server, and for Gmail
+  and Purelymail the webmail link. For Roundcube you put your webmail site's name in the link. Add a webmail link to be able to open messages in your browser. When the
   server refuses, the card stays open with what it said.
 - **Mailboxes**, in an account's menu, lists its mailboxes. Selecting or clearing one takes effect at once, and a
   cleared one leaves the index.
