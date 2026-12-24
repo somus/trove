@@ -742,7 +742,7 @@ export function resultCount(snap: SearchSnapshot, embedderReady: boolean): strin
   const count = snap.hits.length >= 200 ? msg('search.count.resultsCapped', { count: snap.hits.length }) : msg('search.count.results', { count: snap.hits.length })
   const weaker = snap.weaker ? ` · ${msg('search.count.weaker', { count: snap.weaker, keys: keys('.') })}` : ''
   const dropped = snap.dropped.length ? `${msg('search.count.dropped', { filters: snap.dropped.join(', ') })} · ` : ''
-  const byWords = !embedderReady ? ` · ${msg('search.count.byWordsUntilReady')}` : snap.phase === 'hybrid' && snap.keywordOnly ? ` · ${msg('search.count.byWordsOnly')}` : ''
+  const byWords = !embedderReady ? ` · ${msg('search.count.byWordsUntilReady')}` : snap.phase === 'hybrid' && !snap.hybridPending && snap.keywordOnly ? ` · ${msg('search.count.byWordsOnly')}` : ''
   return `${dropped}${count}${weaker}${byWords}`
 }
 

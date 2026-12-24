@@ -100,7 +100,7 @@ describe('a kind chosen by its tab', () => {
       await until(() => m.text('meta'), settled)
       await sleep(HYBRID_DELAY_MS + 50)
       // Had the word gone back into the field, the same query would have been asked again with nothing settled.
-      expect(m.engine.calls.at(-1)).toEqual({ query: `${tab.raw} report`, mode: 'hybrid', settled: tab.raw.length + 1 })
+      expect(m.engine.calls.at(-1)).toEqual({ query: `${tab.raw} report`, mode: 'hybrid', settled: tab.raw.length + 1, live: false })
       // The engine reads the tab's word as a kind.
       const { parsed, hits } = await m.engine.search({ query: `${tab.raw} report`, mode: 'hybrid' })
       expect(parsed.chips.map((c) => c.kind)).toEqual(['kind'])
@@ -585,11 +585,13 @@ describe('two-phase search', () => {
 })
 
 describe('a search while another device is connected', () => {
-  const keywordCalls = (engine: FakeEngine, query: string) => engine.calls.filter((c) => c.query === query && c.mode === 'keyword').map((c) => (c.live === false ? 'first' : 'live'))
+  const callsOf = (engine: FakeEngine, query: string, mode: 'keyword' | 'hybrid') => engine.calls.filter((c) => c.query === query && c.mode === mode).map((c) => (c.live === false ? 'first' : 'live'))
+  const keywordCalls = (engine: FakeEngine, query: string) => callsOf(engine, query, 'keyword')
+  const hybridCalls = (engine: FakeEngine, query: string) => callsOf(engine, query, 'hybrid')
   const shared = 'Glaze order for the spring workshop'
 
   it('shows what this device finds first, and the answer of the other device when it comes', async () => {
-    const engine = new FakeEngine({ now: FIXED_NOW, remoteAccount: true, latency: { keyword: 0, hybrid: 0, live: (_, mode) => (mode === 'keyword' ? 500 : 1500) } })
+    const engine = new FakeEngine({ now: FIXED_NOW, remoteAccount: true, latency: { keyword: 0, hybrid: 800, live: 500 } })
     const m = await setup({ engine })
     await m.input.fill('spring')
     await until(() => m.text('meta'), (s) => s.startsWith('1 result ·'))
@@ -614,7 +616,7 @@ describe('a search while another device is connected', () => {
   })
 
   it('keeps the selected row, and those above it, when the other device answers', async () => {
-    const engine = new FakeEngine({ now: FIXED_NOW, remoteAccount: true, latency: { keyword: 0, hybrid: 0, live: (_, mode) => (mode === 'keyword' ? 600 : 2500) } })
+    const engine = new FakeEngine({ now: FIXED_NOW, remoteAccount: true, latency: { keyword: 0, hybrid: 2500, live: 600 } })
     const m = await setup({ engine })
     const { hits: first } = await engine.search({ query: 'the', mode: 'keyword', limit: 200, live: false })
     const live = await expected(engine, 'the', 'keyword')
@@ -639,6 +641,8 @@ describe('a search while another device is connected', () => {
     await alone.input.fill('spring')
     await until(() => alone.text('meta'), settled)
     expect(keywordCalls(alone.engine, 'spring')).toEqual(['first'])
+    expect(hybridCalls(alone.engine, 'spring')).toEqual(['first'])
+    expect(await alone.exists('searching')).toBe(false)
     await alone.close()
 
     const engine = new FakeEngine({ now: FIXED_NOW, remoteAccount: true, latency: { keyword: 0, hybrid: 0 } })
@@ -647,6 +651,7 @@ describe('a search while another device is connected', () => {
     await m.input.fill('spring')
     await until(() => m.text('meta'), settled)
     expect(keywordCalls(engine, 'spring')).toEqual(['first'])
+    expect(hybridCalls(engine, 'spring')).toEqual(['first'])
   })
 
   it.each([
@@ -668,15 +673,114 @@ describe('a search while another device is connected', () => {
     expect(keywordCalls(engine, 'invoice in Documents')).toEqual([...asked])
   })
 
+  it('shows the results by meaning of this device first, and keeps the selected row when the other device answers', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, remoteAccount: true, latency: { keyword: 0, hybrid: 0, live: 1200 } })
+    const m = await setup({ engine })
+    const query = 'the'
+    const { hits: keyword } = await engine.search({ query, mode: 'keyword', limit: 200, live: false })
+    // By meaning the best file is another one, which tells the first hybrid answer from the keyword one.
+    const search = engine.search.bind(engine)
+    engine.search = async (input) => {
+      const res = await search(input)
+      return input.mode === 'hybrid' ? { ...res, hits: res.hits.filter((h) => h.itemId !== keyword[0]!.itemId) } : res
+    }
+    const { hits: first } = await engine.search({ query, mode: 'hybrid', limit: 200, live: false })
+    const live = await expected(engine, query)
+    expect(first[0]!.title).not.toBe(keyword[0]!.title)
+    const theirs = live.findIndex((h) => h.provenance.device)
+    const sel = first.findIndex((h, i) => i > theirs && h.provenance.online)
+    expect(theirs).toBeGreaterThanOrEqual(0)
+    expect(sel).toBeGreaterThan(theirs) // in its own order the live answer would push the selection down
+
+    await m.input.fill(query)
+    await until(async () => hybridCalls(engine, query), (c) => c.includes('live')) // asked once the first one is applied
+    await until(() => m.text('row-0'), (s) => s.includes(first[0]!.title))
+    expect(await m.text('meta')).toStartWith(countLabel(first))
+    expect(await m.exists('searching')).toBe(true)
+    for (let i = 0; i < sel; i++) await m.input.press('down')
+    await until(() => m.exists('searching'), (is) => !is)
+    expect(await m.text('meta')).toStartWith(countLabel(live))
+    expect(await m.text('meta')).toContain('keyword + semantic')
+    for (let i = 0; i <= sel; i++) expect(await m.text(`row-${i}`)).toContain(first[i]!.title)
+    expect(hybridCalls(engine, query)).toEqual(['first', 'live'])
+    await m.input.press('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    expect(m.calls.open).toEqual([first[sel]!.provenance.absolutePath!])
+  })
+
+  it('does not put a late keyword answer of the other device over the first one by meaning', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, remoteAccount: true, latency: { keyword: 0, hybrid: 0, live: (_, mode) => (mode === 'keyword' ? HYBRID_DELAY_MS + 250 : 1500) } })
+    const m = await setup({ engine })
+    const { hits: first } = await engine.search({ query: 'spring', mode: 'hybrid', limit: 200, live: false })
+    const live = await expected(engine, 'spring')
+    expect(live.length).toBeGreaterThan(first.length)
+    await m.input.fill('spring')
+    await until(async () => hybridCalls(engine, 'spring'), (c) => c.includes('live'))
+    await sleep(500) // the keyword answer lands now
+    expect(keywordCalls(engine, 'spring')).toEqual(['first', 'live'])
+    expect(await m.text('meta')).toStartWith(`${first.length} result`)
+    expect(await m.exists('searching')).toBe(true)
+    await until(() => m.exists('searching'), (is) => !is)
+    expect(await m.text('meta')).toStartWith(countLabel(live))
+  })
+
+  it('keeps what the other device found by its words, and a selection on it, through the first answer by meaning', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, remoteAccount: true, latency: { keyword: 0, hybrid: 300, live: (_, mode) => (mode === 'keyword' ? 0 : 1000) } })
+    const m = await setup({ engine })
+    const keyword = await expected(engine, 'spring', 'keyword')
+    const sel = keyword.findIndex((h) => h.provenance.device)
+    expect(sel).toBeGreaterThanOrEqual(0)
+    await m.input.fill('spring')
+    await until(() => m.text('meta'), (s) => s.startsWith(countLabel(keyword)))
+    expect(hybridCalls(engine, 'spring')).not.toContain('live')
+    for (let i = 0; i < sel; i++) await m.input.press('down')
+    await until(async () => hybridCalls(engine, 'spring'), (c) => c.includes('live'))
+    await sleep(50)
+    expect(await m.exists('searching')).toBe(true)
+    expect(await m.text('meta')).toStartWith(countLabel(keyword))
+    expect(await m.text(`row-${sel}`)).toContain(keyword[sel]!.title)
+    await until(() => m.exists('searching'), (is) => !is)
+    expect(await m.text(`row-${sel}`)).toContain(keyword[sel]!.title)
+  })
+
+  it('says a search went by words alone only once the last answer says so, and folds the weaker results of each', async () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, remoteAccount: true, latency: { keyword: 0, hybrid: 0, live: 900 } })
+    const search = engine.search.bind(engine)
+    let liveByWords = false
+    // This device has no model of its own, and every answer has one weak result at its end.
+    engine.search = async (input) => {
+      const res = await search(input)
+      return { ...res, keywordOnly: input.live === false || liveByWords, hits: res.hits.map((h, i) => (i === res.hits.length - 1 ? { ...h, weak: true } : h)) }
+    }
+    const m = await setup({ engine })
+    const { hits: first } = await engine.search({ query: 'invoice', mode: 'hybrid', limit: 200, live: false })
+    await m.input.fill('invoice')
+    await until(async () => hybridCalls(engine, 'invoice'), (c) => c.length === 3)
+    await sleep(50)
+    expect(await m.text('meta')).toStartWith(`${first.length - 1} results · 1 weaker`)
+    expect(await m.text('count')).not.toContain('words only')
+    await until(() => m.exists('searching'), (is) => !is)
+    expect(await m.text('meta')).toContain('keyword + semantic')
+    expect(await m.text('meta')).toContain('1 weaker')
+    expect(await m.text('count')).not.toContain('words only')
+
+    liveByWords = true
+    await m.input.fill('spring')
+    await until(() => m.text('meta'), (s) => s.includes('keyword only'))
+    expect(await m.exists('searching')).toBe(false)
+    expect(await m.text('count')).toContain('words only')
+  })
+
   it('drops the answer of the other device to a query that was typed over', async () => {
     const engine = new FakeEngine({ now: FIXED_NOW, remoteAccount: true, latency: { keyword: 0, hybrid: 0, live: (q) => (q === 'spring' ? 500 : 0) } })
     const m = await setup({ engine })
     const want = await expected(engine, 'budget')
     await m.input.fill('spring')
-    await until(async () => keywordCalls(engine, 'spring'), (c) => c.includes('live'))
+    // The live answers of both phases are out.
+    await until(async () => hybridCalls(engine, 'spring'), (c) => c.includes('live'))
     await m.input.fill('budget')
     await until(() => m.text('meta'), (s) => s.startsWith(countLabel(want)) && settled(s))
-    await sleep(600) // the old query's live answer lands now
+    await sleep(600) // the old query's live answers land now
     expect(await m.text('meta')).toStartWith(countLabel(want))
     expect(await m.text('row-0')).toContain(want[0]!.title)
   })

@@ -492,7 +492,8 @@ size, mtime and when its text was last indexed. `remote_fts` indexes names and f
 
 A search asks the connected devices as before, and a member that does not answer is searched in this copy.
 With `live: false` no device is asked and every member is searched in this copy, so the answer does not wait
-on the network. The panel shows that answer first, and the full one takes its place when it arrives. A
+on the network. The panel shows that answer first, by keyword and then by meaning, and the full one takes its
+place when it arrives. The order of the answers is in `search-session.ts`. A
 file with every query word in its name or folders scores as a full name match. With fewer, the score falls
 with the square of the share, and under half is no match. Such hits have `online: false` unless the device is
 connected.

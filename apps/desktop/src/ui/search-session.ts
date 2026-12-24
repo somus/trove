@@ -11,14 +11,15 @@
  * Two-phase search: every edit starts a new generation. A keyword search runs
  * after KEYWORD_DELAY_MS and a hybrid one after HYBRID_DELAY_MS of quiet.
  *
- * The keyword phase has up to two steps. `first` asks no other device: it
- * answers from this one and the catalog copies it keeps of the others. Only
- * when it left a connected device out (`unasked`) does `live` run the same
- * keyword search with those devices asked. The hybrid search always asks them.
+ * Each phase has up to two steps. The first asks no other device: it answers
+ * from this one and the catalog copies it keeps of the others. Only when it left
+ * a connected device out (`unasked`) does the live step run the same search with
+ * those devices asked.
  *
- * Responses from older generations are dropped. Within a generation a later
- * step replaces an earlier one through mergeStable, and a keyword response of
- * either step that arrives after the hybrid one is dropped.
+ * Responses from older generations are dropped. Within a generation the steps
+ * rank as in STEPS: a response replaces one of a lower rank through mergeStable,
+ * and is dropped when one of a higher rank is on screen. The first hybrid
+ * response keeps the rows only the live keyword one could find (keepPeerHits).
  */
 import type { Chip, Engine, SearchHit } from '@trove/core/types'
 import { hitKey } from '../format'
@@ -40,7 +41,10 @@ export const SENTINEL = '​'
 
 export type CommittedChip = { raw: string; chip: Chip }
 export type Phase = 'none' | 'keyword' | 'hybrid'
-type Step = 'first' | 'live' | 'hybrid'
+/** The steps of a generation, lowest rank first. */
+const STEPS = ['firstKeyword', 'liveKeyword', 'firstHybrid', 'liveHybrid'] as const
+type Step = (typeof STEPS)[number]
+const rankOf = (step: Step) => STEPS.indexOf(step)
 
 export type SearchSnapshot = {
   committed: CommittedChip[]
@@ -61,7 +65,7 @@ export type SearchSnapshot = {
   phase: Phase
   /** A request for the current query is still outstanding. */
   loading: boolean
-  /** The hybrid request for the current query has not answered yet. */
+  /** A hybrid answer for the current query is still expected, the live one included. */
   hybridPending: boolean
   tookMs: number
   keywordOnly: boolean
@@ -109,10 +113,28 @@ export function mergeStable(prev: SearchHit[], next: SearchHit[], selected: numb
   return { hits: [...head, ...next.filter((h) => !headIds.has(hitKey(h)))], selected: head.length - 1 }
 }
 
+/**
+ * `next`, which asked no other device, with the hits of other devices that only `prev` has: each stays below the row
+ * it followed. Without it they would leave the list, and return with the live answer.
+ */
+function keepPeerHits(prev: SearchHit[], next: SearchHit[]): SearchHit[] {
+  const has = new Set(next.map(hitKey))
+  const below = new Map<string, SearchHit[]>()
+  let above = ''
+  for (const h of prev) {
+    const key = hitKey(h)
+    if (has.has(key)) above = key
+    else if (h.provenance.device) below.set(above, [...(below.get(above) ?? []), h])
+  }
+  return [...(below.get('') ?? []), ...next.flatMap((h) => [h, ...(below.get(hitKey(h)) ?? [])])]
+}
+
 export class SearchSession {
   private engine: Engine | null = null
   private gen = 0
   private appliedGen = -1
+  /** The step whose answer is on screen, for `appliedGen`. */
+  private appliedStep: Step = 'firstKeyword'
   private keywordTimer: ReturnType<typeof setTimeout> | null = null
   private hybridTimer: ReturnType<typeof setTimeout> | null = null
   private outstanding = new Set<Step>()
@@ -330,18 +352,19 @@ export class SearchSession {
     }
     this.set({ query, loading: true, hybridPending: true })
     if (!this.engine) return
-    this.keywordTimer = setTimeout(() => this.issue(gen, query, 'first'), this.opts.keywordDelayMs)
-    this.hybridTimer = setTimeout(() => this.issue(gen, query, 'hybrid'), this.opts.hybridDelayMs)
+    this.keywordTimer = setTimeout(() => this.issue(gen, query, 'firstKeyword'), this.opts.keywordDelayMs)
+    this.hybridTimer = setTimeout(() => this.issue(gen, query, 'firstHybrid'), this.opts.hybridDelayMs)
   }
 
   private issue(gen: number, query: string, step: Step) {
     const engine = this.engine
     if (!engine || gen !== this.gen) return
     this.outstanding.add(step)
-    const mode = step === 'hybrid' ? 'hybrid' : 'keyword'
+    const mode = step === 'firstHybrid' || step === 'liveHybrid' ? 'hybrid' : 'keyword'
+    const liveStep = step === 'firstKeyword' ? 'liveKeyword' : step === 'firstHybrid' ? 'liveHybrid' : null
     // The tokens before the text, and the kind the tab shows, are filters the user has settled on.
     const settled = prefixLength(this.snap.committed)
-    engine.search({ query, mode, limit: RESULT_LIMIT, personal: true, ...(settled ? { settled } : {}), ...(step === 'first' ? { live: false } : {}) }).then(
+    engine.search({ query, mode, limit: RESULT_LIMIT, personal: true, ...(settled ? { settled } : {}), ...(liveStep ? { live: false } : {}) }).then(
       (res) => {
         if (gen !== this.gen) return // a newer query superseded this one
         this.outstanding.delete(step)
@@ -354,29 +377,30 @@ export class SearchSession {
           return
         }
         const sameGen = this.appliedGen === gen
-        if (mode === 'keyword' && sameGen && this.snap.phase === 'hybrid') {
-          // The hybrid answer is already on screen; a late keyword answer would undo it.
+        if (sameGen && rankOf(step) < rankOf(this.appliedStep)) {
           this.set({ loading: this.outstanding.size > 0 })
           return
         }
         // Counted as outstanding before the first answer is shown, so `loading` does not drop in between.
-        const askLive = step === 'first' && res.unasked === true
-        if (askLive) this.outstanding.add('live')
-        this.allHits = res.hits
+        const next = res.unasked ? liveStep : null
+        if (next) this.outstanding.add(next)
+        const hits = sameGen && step === 'firstHybrid' && this.appliedStep === 'liveKeyword' ? keepPeerHits(this.allHits, res.hits) : res.hits
+        this.allHits = hits
         const showWeak = sameGen && this.snap.showWeak
-        const shown = showWeak ? res.hits : res.hits.filter((h) => !h.weak)
+        const shown = showWeak ? hits : hits.filter((h) => !h.weak)
         const merged = sameGen ? mergeStable(this.snap.hits, shown, this.snap.selected) : { hits: shown, selected: 0 }
         this.appliedGen = gen
+        this.appliedStep = step
         const draftChips = res.parsed.chips.filter((c) => c.start >= prefix)
         this.chipsQuery = query
         this.set({
           hits: merged.hits,
-          weaker: res.hits.length - shown.length,
+          weaker: hits.length - shown.length,
           showWeak,
           selected: merged.selected,
           phase: mode,
           loading: this.outstanding.size > 0,
-          hybridPending: mode === 'keyword' ? this.snap.hybridPending : false,
+          hybridPending: mode === 'keyword' ? this.snap.hybridPending : next !== null,
           tookMs: res.tookMs,
           keywordOnly: res.keywordOnly,
           draftChips,
@@ -385,7 +409,7 @@ export class SearchSession {
           resultsVersion: sameGen ? this.snap.resultsVersion : this.snap.resultsVersion + 1,
         })
         this.lift(query, prefix, draftChips)
-        if (askLive) this.issue(gen, query, 'live')
+        if (next) this.issue(gen, query, next)
       },
       (err: unknown) => {
         if (gen !== this.gen) return
