@@ -329,7 +329,7 @@ describe('trove against a running daemon', () => {
     const real = { p2pStatus: engine.p2pStatus, removePeer: engine.removePeer }
     const removed: unknown[] = []
     engine.removePeer = async (input) => void removed.push(input)
-    const peer = (id: string, name: string, version: string | null, older: boolean, at?: string, added: string[] = []) => ({ id: id.repeat(8), name, connected: true, path: 'direct' as const, ...(at ? { at } : {}), version, added: added.map((name) => ({ id: `id-of-${name}`, name })), older, newer: false, files: 0, sources: [] })
+    const peer = (id: string, name: string, version: string | null, older: boolean, at?: string, added: string[] = []) => ({ id: id.repeat(8), name, connected: true, path: 'direct' as const, ...(at ? { at } : {}), version, added: added.map((name) => ({ id: `id-of-${name}`, name })), older, newer: false, accounts: [], files: 0, sources: [] })
     engine.p2pStatus = async () => ({
       ...(await real.p2pStatus()),
       enabled: true,

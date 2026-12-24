@@ -112,7 +112,7 @@ export interface P2pNode {
   call(peerId: string, method: string, params: unknown, timeoutMs: number): Promise<unknown>
   /** Fetches a member's file into `part`, continuing from what `part` already holds. */
   download(peerId: string, params: object, part: string, progress?: (received: number, size: number) => void, maxSize?: number): Promise<FileHeader>
-  peers(): Array<Omit<P2pStatus['peers'][number], 'files' | 'sources' | 'added'>>
+  peers(): Array<Omit<P2pStatus['peers'][number], 'files' | 'sources' | 'accounts' | 'added'>>
   /**
    * Takes a device out of the group for every member. With this device's own id, leaves the group. In a group
    * with a recovery code, taking another device out needs the code. `withAdded` are devices it let in that go too.

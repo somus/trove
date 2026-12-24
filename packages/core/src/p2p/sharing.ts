@@ -11,7 +11,7 @@ import { type P2pSettings, readSettings, updateSettings } from '../settings.ts'
 import { isSmallJpeg, MAX_KEPT_BYTES } from '../thumbs.ts'
 import type { Embedder, Engine, Item, Peer, SearchHit, Wanted } from '../types.ts'
 import { createAwayHits } from './away-hits.ts'
-import { cleanPeerMessage } from './hits.ts'
+import { cleanPeerAccounts, cleanPeerMessage } from './hits.ts'
 import { BUCKET, cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
 import { type SecretStore, forgetKey } from './key.ts'
 import { type P2pNode, isHostName, startP2p } from './node.ts'
@@ -204,7 +204,7 @@ export function createSharing(deps: SharingOptions) {
           }
           const shared = p2p.sharedSourceIds ?? []
           // The catalog is copied to every device and stays there while this one is away: folders only.
-          if (method === 'catalog') return { buckets: [...fingerprints(store.catalogItems(sharedFolders()))] }
+          if (method === 'catalog') return { buckets: [...fingerprints(store.catalogItems(sharedFolders()))], accounts: sharedAccounts() }
           if (method === 'catalogPage') {
             const bucket = (params as { bucket?: unknown } | null)?.bucket
             if (typeof bucket !== 'number' || !Number.isInteger(bucket) || bucket < 0) throw new Error('catalogPage: bucket must be a number')
@@ -261,6 +261,11 @@ export function createSharing(deps: SharingOptions) {
     if (!item || !(folders ? sharedFolders() : (p2p.sharedSourceIds ?? [])).includes(item.sourceId)) throw new Error('no such file')
     return item
   }
+  /** The shared accounts by name: all another device knows of them until it searches. */
+  function sharedAccounts(): Array<{ id: number; name: string }> {
+    const shared = new Set(p2p.sharedSourceIds ?? [])
+    return store.listSources().filter((s) => s.kind === 'account' && shared.has(s.id)).map((s) => ({ id: s.id, name: s.name }))
+  }
   /** The shared sources that are folders. An account that is shared is searched and read, and copied nowhere. */
   function sharedFolders(): number[] {
     const folders = new Set(store.listSources().filter((s) => s.kind !== 'account').map((s) => s.id))
@@ -281,12 +286,16 @@ export function createSharing(deps: SharingOptions) {
   const counted = new Map<string, number>()
   /** The devices whose list was cut short, so that it is said once. */
   const capped = new Set<string>()
+  // The accounts each device said it shares, held while the daemon runs: they answer only while it is connected.
+  const theirAccounts = new Map<string, Array<{ id: number; name: string }>>()
   async function syncCatalog(device: string): Promise<void> {
     if (syncing.has(device)) return void syncing.set(device, true)
     syncing.set(device, false)
     try {
       const n = await connected()
-      const theirs = cleanFingerprints(await n.call(device, 'catalog', {}, PEER_FETCH_TIMEOUT_MS))
+      const listed = await n.call(device, 'catalog', {}, PEER_FETCH_TIMEOUT_MS)
+      const theirs = cleanFingerprints(listed)
+      theirAccounts.set(device, cleanPeerAccounts(listed))
       const mine = fingerprints(store.remoteCatalog(device))
       const name = n.peers().find((p) => p.id === device)?.name ?? device.slice(0, 10)
       let changed = 0
@@ -518,7 +527,7 @@ export function createSharing(deps: SharingOptions) {
         peers: (running?.peers() ?? []).map((p) => {
           const sources = store.remoteSources(p.id)
           const names = new Map(running!.peers().map((x) => [x.id, x.name]))
-          return { ...p, added: running!.addedBy(p.id).flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : [])), sources, files: sources.reduce((n, s) => n + s.files, 0) }
+          return { ...p, added: running!.addedBy(p.id).flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : [])), sources, accounts: p.connected ? (theirAccounts.get(p.id) ?? []) : [], files: sources.reduce((n, s) => n + s.files, 0) }
         }),
       }
     },
@@ -601,7 +610,7 @@ export function createSharing(deps: SharingOptions) {
       if (!(await connected()).peers().some((p) => p.id === input.device)) throw new Error('no device in the group with that id')
       const known = store.getRemoteItem(input.device, input.itemId)
       if ((input.sourceIds && !input.sourceIds.includes(known?.sourceId ?? -1)) || (input.folders && !known)) throw new Error('no such file')
-      const want = { device: input.device, itemId: input.itemId, name: known?.title ?? `item ${input.itemId}`, dir: input.dir ?? null, at: now() }
+      const want = { device: input.device, itemId: input.itemId, name: known?.title ?? (input.name ? safeName(input.name) : `item ${input.itemId}`), dir: input.dir ?? null, at: now() }
       store.addWanted(want)
       const got = await fetchOne(want)
       return got ? { queued: false, ...got } : { queued: true }

@@ -24,6 +24,16 @@ function cleanLinks(x: Record<string, unknown>): { link?: string; webLink?: stri
   }
 }
 
+/** The accounts a device says it shares: a few, by id and name. */
+export function cleanPeerAccounts(result: unknown): Array<{ id: number; name: string }> {
+  const listed = (result as { accounts?: unknown } | null)?.accounts
+  if (!Array.isArray(listed)) return []
+  return listed.slice(0, 100).flatMap((a) => {
+    const x = (typeof a === 'object' && a !== null ? a : {}) as Record<string, unknown>
+    return typeof x.id === 'number' && Number.isInteger(x.id) && typeof x.name === 'string' && x.name ? [{ id: x.id, name: str(x.name, 200) }] : []
+  })
+}
+
 /** A message read from another device, rebuilt field by field as its hits are. */
 export function cleanPeerMessage(result: unknown, peer: { id: string; name: string }): RemoteMessage {
   const x = (typeof result === 'object' && result !== null ? result : {}) as Record<string, unknown>

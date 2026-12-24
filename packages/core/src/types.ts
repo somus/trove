@@ -939,7 +939,7 @@ export interface Engine {
    * device is not connected or the copy is cut short, the request is kept (`queued`) and the copy is made, or
    * continues where it stopped, when the device is next connected.
    */
-  getRemoteFile(input: { device: string; itemId: number; dir?: string; sourceIds?: number[]; folders?: true }): Promise<{ queued: false; path: string; size: number } | { queued: true }>
+  getRemoteFile(input: { device: string; itemId: number; /** What to call it while it waits, for a file the catalog copy does not hold. */ name?: string; dir?: string; sourceIds?: number[]; folders?: true }): Promise<{ queued: false; path: string; size: number } | { queued: true }>
   /** Stops a copy that is running or waiting, and discards what arrived of it. */
   cancelRemoteFile(input: { device: string; itemId: number }): Promise<void>
   /**
@@ -1012,7 +1012,7 @@ export interface P2pStatus {
   /** Copies in progress. */
   transfers: Array<{ device: string; itemId: number; name: string; received: number; size: number }>
   /** The other devices in the group. */
-  peers: Array<{ id: string; name: string; connected: boolean; path: 'direct' | 'relay' | null; /** Where the connection goes now: the device's address on a direct path, the relay's on the other. */ at?: string; /** The Trove version it said it runs; null when it is not known. */ version: string | null; /** The devices that are in the group only because this one let them in. */ added: Array<{ id: string; name: string }>; /** It runs an older Trove than this device, or sent no version since it connected, as releases up to 0.3.10 do. Not set for a device that has not connected since the daemon started. */ older: boolean; /** It runs a newer release than this device, which is the one to update. */ newer: boolean; /** Files it shares, as known here by name. */ files: number; /** The sources those are in, and for how many of the files the text is kept here. */ sources: Array<{ id: number; name: string; files: number; kept: number }> }>
+  peers: Array<{ id: string; name: string; connected: boolean; path: 'direct' | 'relay' | null; /** Where the connection goes now: the device's address on a direct path, the relay's on the other. */ at?: string; /** The Trove version it said it runs; null when it is not known. */ version: string | null; /** The devices that are in the group only because this one let them in. */ added: Array<{ id: string; name: string }>; /** It runs an older Trove than this device, or sent no version since it connected, as releases up to 0.3.10 do. Not set for a device that has not connected since the daemon started. */ older: boolean; /** It runs a newer release than this device, which is the one to update. */ newer: boolean; /** Files it shares, as known here by name. */ files: number; /** The sources those are in, and for how many of the files the text is kept here. */ sources: Array<{ id: number; name: string; files: number; kept: number }>; /** The accounts it shares, known only while it is connected: they are searched there and copied nowhere. */ accounts: Array<{ id: number; name: string }> }>
 }
 
 // ---------- paths ----------

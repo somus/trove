@@ -996,6 +996,8 @@ describe('engine', () => {
     // Nothing of the account is in the copy the laptop keeps: its names are the folder's alone.
     await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
     expect((await eb.p2pStatus()).peers[0]!.sources.map((s) => s.name)).toEqual([folder.name])
+    // The account is known by name alone.
+    expect((await eb.p2pStatus()).peers[0]!.accounts.map((a) => a.name)).toEqual([mail.name])
     // An agent on the laptop is kept to folders, in a search and by an id it was not given.
     expect((await eb.search({ query: 'kiln', limit: 10, devices: [{ id: device, folders: true }] })).hits.map((h) => h.title)).toEqual(['kiln-notes.md'])
     await expect(eb.getRemoteText({ device, itemId: hit.itemId, folders: true })).rejects.toThrow(/no such file/)
