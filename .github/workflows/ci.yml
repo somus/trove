@@ -96,7 +96,8 @@ jobs:
         run: |
           TROVE_DATA_DIR="$RUNNER_TEMP/trove-data" bun packages/cli/scripts/fetch-media-models.ts "$RUNNER_TEMP/ffmpeg-bin" ffmpeg
           echo "$RUNNER_TEMP/ffmpeg-bin" >> "$GITHUB_PATH"
-      - run: bun test packages
+      # Four files at a time: the slow tests wait more than they compute, so the files overlap well.
+      - run: bun test packages --parallel=4
 
   desktop:
     # The app, through the toolkit's test renderer, which is built for Apple silicon alone.
@@ -122,7 +123,8 @@ jobs:
         with:
           path: native/bin
           key: ${{ steps.native.outputs.cache-primary-key }}
-      - run: bun test apps
+      # Four files at a time: the slow tests wait more than they compute, so the files overlap well.
+      - run: bun test apps --parallel=4
 
   linux:
     # The parts that also run on Linux: the engine and the CLI. The app's tests need the toolkit's test renderer,
@@ -169,7 +171,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/ocr-models
           key: ${{ steps.ocr.outputs.cache-primary-key }}
-      - run: TROVE_OCR_MODELS="$RUNNER_TEMP/ocr-models" bun test packages
+      - run: TROVE_OCR_MODELS="$RUNNER_TEMP/ocr-models" bun test packages --parallel=4
       # The real model server and the models, from the fetched data folder.
       - if: always()
         run: bun test packages/core/src/embed/embedder.real.test.ts packages/core/src/embed/server.real.test.ts
