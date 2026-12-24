@@ -4,6 +4,7 @@
 //   Trove.icns      macOS, on Apple's grid: an 824 px body on a 1024 px canvas, with its shadow
 //   trove.ico       Windows, the body filling the picture
 //   trove-<n>.png   Linux, the same, one per size the launcher asks for
+//   src/ui/app-icon.ts   the 128 px picture as a data URL, so the app shows it without a file beside the program
 // The menu bar's image on a Mac is the same cluster in one colour, drawn by native/hotkey-helper/main.swift.
 import { Resvg } from '@resvg/resvg-js'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -132,5 +133,7 @@ if (import.meta.main) {
   writeFileSync(path.join(out, 'Trove.icns'), icns())
   writeFileSync(path.join(out, 'trove.ico'), ico())
   for (const px of LINUX_SIZES) writeFileSync(path.join(out, `trove-${px}.png`), render(px, true).asPng())
+  const url = `data:image/png;base64,${Buffer.from(render(128, true).asPng()).toString('base64')}`
+  writeFileSync(path.join(import.meta.dir, '..', 'src', 'ui', 'app-icon.ts'), `// Written by scripts/icon.ts. Do not edit.\nexport const APP_ICON = '${url}'\n`)
   console.log(`wrote ${out}`)
 }

@@ -16,7 +16,7 @@ import { msg } from '../i18n'
 import { MAC, SHORTCUT_ELSEWHERE, keys } from '../platform'
 import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { HotkeyInfo } from './App'
-import { Badge, Button, Card, Checkbox, Hint, ProgressBar, SettingRow, StatusDot, Switch } from './components'
+import { AppIcon, Badge, Button, Card, Checkbox, Hint, ProgressBar, SettingRow, StatusDot, Switch } from './components'
 import { MEDIA_DOWNLOAD, useIndexing } from './IndexingSection'
 import { useExamples } from './SearchView'
 import type { Connection } from './use-engine'
@@ -398,6 +398,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
   return (
     <div testId="setup" tabIndex={0} autoFocus onKeyDown={onKeyDown} style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, paddingTop: SPACE.wide, paddingBottom: SPACE.medium, paddingLeft: SPACE.wide, paddingRight: SPACE.wide, flexShrink: 0 }}>
+        <AppIcon size="appTitle" testId="setup-icon" />
         <text testId="setup-title" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, flexGrow: 1 }}>{STEPS[step]}</text>
         <text testId="setup-step" style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{msg('setup.step', { step: step + 1, steps: STEPS.length })}</text>
         <ProgressBar t={t} value={(step + 1) / STEPS.length} />

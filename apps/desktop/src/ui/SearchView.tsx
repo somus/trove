@@ -530,7 +530,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="welcome"
-        icon="folder"
+        icon="trove"
         title={msg('search.welcome.title')}
         body={msg('search.welcome.body')}
         action={{ label: msg('search.welcome.addFolder'), onClick: onAddFolder }}
