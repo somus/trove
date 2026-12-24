@@ -28,6 +28,8 @@ export const ENGINE_METHODS: Record<Exclude<keyof Engine, 'subscribe'>, { input:
   setPaused: { input: true },
   getIndexing: { input: false },
   setIndexing: { input: true },
+  getMcp: { input: false },
+  setMcp: { input: true },
   setSourceIgnore: { input: true },
   setSourceReadAnyway: { input: true },
   listSkipped: { input: true },

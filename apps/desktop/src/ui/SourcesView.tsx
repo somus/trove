@@ -13,6 +13,7 @@ import { ICONS, type IconName } from './icons'
 import type { Connection } from './use-engine'
 import type { Actions } from '../actions'
 import { AccountsPane, kindName } from './AccountsSection'
+import { agentRows, useAgents } from './AgentsSection'
 import { deviceRows, sharedRows, useDevices } from './DevicesSection'
 import { audioCost, indexingRows, PICTURES_COST, TRANSCRIPTS_COST, useIndexing, videoCost } from './IndexingSection'
 
@@ -23,6 +24,8 @@ type Props = {
   paused: boolean
   onSetPaused: (paused: boolean) => void
   onAddFolder: () => void
+  /** Ask the system for a folder, with the words on its dialog; null when cancelled. */
+  chooseFolder: (prompt: string) => Promise<string | null>
   onNotice: (notice: Notice | null) => void
   hotkey: HotkeyInfo | null
   onChangeHotkey?: () => void
@@ -41,7 +44,7 @@ const EDGE = SPACE.small + SPACE.medium
 const PANE_GROUPS = [
   { group: 'search', panes: ['sources', 'accounts', 'contexts'] },
   { group: 'indexing', panes: ['schedule', 'media', 'exclusions'] },
-  { group: 'sharing', panes: ['devices', 'shared'] },
+  { group: 'sharing', panes: ['devices', 'shared', 'agents'] },
   { group: 'trove', panes: ['general', 'privacy'] },
 ] as const
 export type Pane = (typeof PANE_GROUPS)[number]['panes'][number]
@@ -55,6 +58,7 @@ const PANE_ICONS: Record<Pane, IconName> = {
   exclusions: 'forbidden-circle',
   devices: 'monitor-smartphone',
   shared: 'share',
+  agents: 'plug-circle',
   general: 'settings',
   privacy: 'shield-keyhole',
 }
@@ -90,6 +94,10 @@ const FINDABLE: Array<{ pane: Pane; title: string; words?: string }> = [
   { pane: 'exclusions', title: msg('exclusions.nameOnly.title'), words: msg('find.nameOnly.words') },
   { pane: 'devices', title: msg('find.devices'), words: msg('find.devices.words') },
   { pane: 'devices', title: msg('find.recovery'), words: msg('find.recovery.words') },
+  { pane: 'agents', title: msg('agents.allow.title'), words: msg('find.agents.words') },
+  { pane: 'agents', title: msg('agents.connect.title'), words: msg('find.agentConnect.words') },
+  { pane: 'agents', title: msg('find.agentReach'), words: msg('find.agentReach.words') },
+  { pane: 'agents', title: msg('agents.copies.title'), words: msg('find.agentCopies.words') },
   { pane: 'shared', title: msg('devices.shared.title'), words: msg('find.shared.words') },
   { pane: 'shared', title: msg('devices.given.title'), words: msg('find.given.words') },
   { pane: 'general', title: msg('general.login.title'), words: msg('find.login.words') },
@@ -99,7 +107,7 @@ const FINDABLE: Array<{ pane: Pane; title: string; words?: string }> = [
   { pane: 'privacy', title: msg('general.history'), words: msg('find.history.words') },
 ]
 
-export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, onNotice, hotkey, onChangeHotkey, onShowSetup, actions, pane: firstPane = 'sources', onPane }: Props) {
+export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, chooseFolder, onNotice, hotkey, onChangeHotkey, onShowSetup, actions, pane: firstPane = 'sources', onPane }: Props) {
   const [tab, setTabState] = useState<Pane>(firstPane)
   /** What is typed into the field above the panes. */
   const [find, setFind] = useState('')
@@ -154,6 +162,8 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   }
 
   const fail = (e: unknown) => onNotice({ text: msg('settings.error.save', { error: e instanceof Error ? e.message : String(e) }), tone: 'error' })
+
+  const agents = useAgents(engine, tab === 'agents', fail)
 
   /** Whether Trove starts at sign-in, read when Settings opens: the menu or a command may have changed it. Null where this run cannot be. */
   const [startsAtLogin, setStartsAtLogin] = useState<boolean | null>(null)
@@ -524,6 +534,15 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
         {heading(msg('devices.shared.title'), msg('devices.shared.detail'))}
         <virtual-list style={list}>
           {sharedRows({ t, engine, status: devices.status, given: devices.given, sources: all, onDevices: () => setTab('devices'), onNotice, refresh: devices.refresh })}
+        </virtual-list>
+      </>
+    )
+  } else if (tab === 'agents') {
+    pane = (
+      <>
+        {heading(paneLabel('agents'), msg('agents.detail'))}
+        <virtual-list style={list}>
+          {agentRows({ t, held: agents.held, change: agents.change, sources: all, contexts: conn.contexts, group: devices.status, actions, chooseFolder, onDevices: () => setTab('devices'), onActivity: () => setTab('shared'), onNotice })}
         </virtual-list>
       </>
     )

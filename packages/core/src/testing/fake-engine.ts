@@ -2,7 +2,7 @@
 
 import { parseQuery } from '../query/index.ts'
 import { narrowFilters, scopedVocabulary } from '../search/filters.ts'
-import { type IndexingSettings, indexingInForce } from '../settings.ts'
+import { type IndexingSettings, type McpSettings, checkMcpChange, indexingInForce, withMcpChange } from '../settings.ts'
 import type { AccountSource, Context, Engine, EngineEvent, EngineStatus, FolderSource, Given, Item, Provenance, SearchHit, Source, SourceStatus, Volume } from '../types.ts'
 import type { Manifest } from '../source/plugin.ts'
 
@@ -17,6 +17,7 @@ export interface FakeEngine extends Engine {
   /** What the MCP server recorded as given. Not among `calls`, whose last is the call a tool made for its answer. */
   recorded: unknown[]
   indexing: IndexingSettings
+  mcp: McpSettings
 }
 
 const volume: Volume = {
@@ -137,6 +138,7 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
     givenOut: [],
     recorded: [],
     indexing: {},
+    mcp: { enabled: false },
     emit: (e) => listeners.forEach((l) => l(e)),
     listenerCount: () => listeners.size,
 
@@ -249,6 +251,14 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
     async setIndexing(input) {
       engine.calls.push(['setIndexing', input])
       engine.indexing = input
+    },
+    async getMcp() {
+      return { settings: engine.mcp, command: ['/Applications/Trove.app/Contents/MacOS/trove', 'mcp'] }
+    },
+    async setMcp(input) {
+      engine.calls.push(['setMcp', input])
+      checkMcpChange(input, sources)
+      engine.mcp = withMcpChange(engine.mcp, input)
     },
     async setSourceIgnore(input) {
       engine.calls.push(['setSourceIgnore', input])

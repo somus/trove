@@ -34,7 +34,7 @@ import type {
 import { existsSync } from 'node:fs'
 import { parseQuery } from './fake-parser'
 import { clock } from '../moments'
-import { type IndexingSettings, indexingInForce } from '@trove/core/settings'
+import { type IndexingSettings, indexingInForce, type McpChange, type McpSettings, checkMcpChange, withMcpChange } from '@trove/core/settings'
 import type { UpdateStatus } from '@trove/core/update'
 import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MAIL_MESSAGES, MEDIA, NOUNS, PAGE, PHOTO, PICTURE, RELATED, REMOTE_MESSAGES, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
 
@@ -783,6 +783,15 @@ export class FakeEngine implements Engine {
   async setIndexing(input: IndexingSettings) {
     this.indexing = input
     this.emitStatus()
+  }
+  /** What agents may do and reach: as it is before anything is changed. */
+  mcp: McpSettings = { enabled: false }
+  async getMcp() {
+    return { settings: structuredClone(this.mcp), command: ['/Applications/Trove.app/Contents/MacOS/trove', 'mcp'] }
+  }
+  async setMcp(input: McpChange) {
+    checkMcpChange(input, (await this.status()).sources.map((s) => s.source))
+    this.mcp = withMcpChange(this.mcp, input)
   }
   async setSourceIgnore(input: { id: number; patterns: string[] }) {
     const s = this.sources.get(input.id)

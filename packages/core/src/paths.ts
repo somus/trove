@@ -24,6 +24,9 @@ export function trovePaths(dataDir = process.env.TROVE_DATA_DIR): TrovePaths {
 /** Whether this is a binary made by `bun build --compile`: its entry is in Bun's own filesystem, `B:\\~BUN` on Windows. */
 export const COMPILED = Bun.main.startsWith('/$bunfs/') || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(Bun.main)
 
+/** argv that runs one of the CLI's commands with the same runtime and entry point as this process. */
+export const troveCommand = (command: string): string[] => (COMPILED ? [process.execPath, command] : [process.execPath, Bun.main, command])
+
 /** Where the Debian package puts the programs. */
 export const PACKAGE_DIR = '/usr/lib/trove'
 
