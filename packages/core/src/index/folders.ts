@@ -4,7 +4,7 @@
 // Deletion rule: an item is dropped only on positive evidence that its file is gone, meaning ENOENT (or a different
 // real casing) for that exact path while the source root still exists, is readable and its volume is online. Any other
 // failure (unreadable folder, I/O error, vanished root, unplugged drive) leaves the item as it is.
-import { accessSync, constants, statSync } from 'node:fs'
+import { accessSync, constants, type Stats, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { type Classification, classify, type MediaFormats } from '../extract/classify.ts'
 import { fileFlags } from '../fs/flags.ts'
@@ -48,6 +48,12 @@ interface Deps {
   rootCheckMs?: number
 }
 
+/**
+ * What a queued path holds now: a file to read, or what its entry comes to without one. `drop`: the entry is done
+ * with and its item stays. `remove`: the item goes too. `retry`: the disk did not say, and the entry is tried again.
+ */
+export type Located = { source: FolderSource; root: string; abs: string; stats: Stats } | { drop: true } | { remove: true } | { retry: string }
+
 export interface FolderSync {
   /** Reads which volumes are mounted, and follows mounts from here on. */
   start(): Promise<void>
@@ -61,10 +67,8 @@ export interface FolderSync {
   /** Drops what is kept in memory about a source that was removed. */
   forget(sourceId: number): void
   folder(id: number): FolderSource | null
-  sourceRoot(s: FolderSource): string | null
   rootPresent(s: FolderSource): string | null
-  markMissing(sourceId: number, root: string): void
-  ignoreFor(source: FolderSource, root: string): IgnoreFn
+  locate(sourceId: number, path: string): Located
   classifyIn(source: FolderSource, rel: string, size: number): Classification
   /** What listing says of each folder: offline, scanning or in error, and null where only the queue loop can say. */
   states(): Array<{ id: number; state: 'offline' | 'scanning' | 'error' | null; lastError: string | null; leftOut?: LeftOut }>
@@ -244,6 +248,34 @@ export function createFolderSync(deps: Deps): FolderSync {
     } catch (err) {
       log(`root check failed: ${message(err)}`)
     }
+  }
+
+  function locate(sourceId: number, path: string): Located {
+    const source = folder(sourceId)
+    // A removed source took its items with it.
+    if (!source) return { drop: true }
+    const root = sourceRoot(source)
+    // Offline: drop the entry; the item stays as it is and the rescan on mount enqueues it again.
+    if (!root) return { drop: true }
+    const abs = join(root, path)
+    // A path the skip rules now exclude (a rule was added, or a folder became a code project) leaves the index
+    // even though the file is still on disk.
+    if (isIgnoredPath(ignoreFor(source, root), path, false)) return { remove: true }
+    // Deletes and upserts both start from what is on disk now: a delete whose file is back is indexed instead.
+    const p = probe(abs, path)
+    // Not evidence of anything: retry with backoff, the item stays as it is.
+    if (p.kind === 'unknown') return { retry: p.error }
+    if (p.kind === 'gone' || p.stats.isDirectory()) {
+      // The whole root is missing (moved, renamed, unplugged): keep the item; the root check rescans on return.
+      if (rootPresent(source) !== root) {
+        markMissing(source.id, root)
+        return { drop: true }
+      }
+      return { remove: true }
+    }
+    // Symlinks, sockets and the like are not indexed; leave whatever the item says.
+    if (!p.stats.isFile()) return { drop: true }
+    return { source, root, abs, stats: p.stats }
   }
 
   // ---------- scanning ----------
@@ -665,10 +697,8 @@ export function createFolderSync(deps: Deps): FolderSync {
       knownDirs.delete(sourceId)
     },
     folder,
-    sourceRoot,
     rootPresent,
-    markMissing,
-    ignoreFor,
+    locate,
     classifyIn,
 
     states() {
