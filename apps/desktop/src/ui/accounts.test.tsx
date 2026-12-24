@@ -31,6 +31,12 @@ const keysOf = (text: string) => [...text].join(' ')
 async function openCard(m: Mounted) {
   await until(async () => (await press(m, 'add-account'), m.exists('account-card')), Boolean)
 }
+/** Waits for the kinds of account: until they are read, Add Account and Sign In Again are drawn but disabled, and a click on one is lost. */
+async function kindsRead(m: Mounted) {
+  await openCard(m)
+  await press(m, 'account-cancel')
+  await until(() => m.exists('account-card'), (there) => !there)
+}
 async function fillIn(m: Mounted, password: string, host: string | null = 'imap.example.org') {
   if (host !== null) await field(m, 'host').fill(host)
   await field(m, 'user').fill('mira@example.org')
@@ -339,6 +345,7 @@ describe('accounts', () => {
   it('says that an account is signed out, and signs in again from its row', async () => {
     const m = await setup({ accounts: true })
     await until(() => m.exists('sign-in-7'), Boolean)
+    await kindsRead(m)
     expect(await m.exists('sign-in-6')).toBe(false)
     expect(await m.text('state-7')).toBe('Signed out')
     expect(await m.text('detail-7')).toBe('Signed out. Sign in again to index new messages.')
@@ -377,6 +384,7 @@ describe('accounts', () => {
   it('reaches every control by Tab', async () => {
     const m = await setup({ accounts: true })
     await until(() => m.exists('sign-in-7'), Boolean)
+    await kindsRead(m)
     // One key to a call: a burst goes to what had the keys when the view was last drawn.
     /** Tabs from the field above the panes and presses what has the keys, until `done`. */
     const tabTo = async (steps: number, key?: string) => {
