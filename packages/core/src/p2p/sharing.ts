@@ -539,6 +539,9 @@ export function createSharing(deps: SharingOptions) {
       const known = new Set(store.listSources().map((s) => s.id))
       const unknown = input.sourceIds.filter((id) => !known.has(id))
       if (unknown.length) throw new Error(`no source with id ${unknown.join(', ')}`)
+      // An account's items have no file to send, and its owner has to turn sharing it on: there is no such switch yet.
+      const account = store.listSources().find((s) => s.kind === 'account' && input.sourceIds.includes(s.id))
+      if (account) throw new Error(`${account.name} is an account, and accounts are not shared with other devices`)
       changeP2p((p) => (p.sharedSourceIds = [...new Set(input.sourceIds)]))
       log(`p2p: shared with the group now: ${store.listSources().filter((s) => input.sourceIds.includes(s.id)).map((s) => s.name).join(', ') || 'nothing'}`)
       void node?.ask('catalogChanged', {}, PEER_FETCH_TIMEOUT_MS)

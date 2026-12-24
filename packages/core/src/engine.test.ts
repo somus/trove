@@ -1511,8 +1511,11 @@ describe('accounts', () => {
     await settled(engine)
 
     await expect(engine.setSourceIgnore({ id: source.id, patterns: ['x'] })).rejects.toThrow('is an account, not a folder')
+    await expect(engine.setShared({ sourceIds: [source.id] })).rejects.toThrow('accounts are not shared with other devices')
+    writeSettings({ mcp: { enabled: true, allowedAccountIds: [source.id] } }, w.dataDir)
     await engine.removeSource({ id: source.id })
     expect(keys.held.size).toBe(0)
+    expect(readSettings(w.dataDir).mcp).toEqual({ enabled: true, allowedAccountIds: [] })
     expect(await titles(engine, 'four thousand')).toEqual([])
   })
 

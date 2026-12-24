@@ -76,6 +76,24 @@ describe('MCP server', () => {
     expect((await call('search', { query: 'budget' })).json().results.map((r: { itemId: number }) => r.itemId)).toEqual([100, 200])
   })
 
+  test('an account is reached only when it is allowed by name, whatever the other lists say', async () => {
+    const ids = async (mcp: Partial<Settings['mcp']>) => {
+      const { call } = await connect(enabled(mcp), createFakeEngine({ account: true }))
+      const found = (await call('search', { query: 'budget' })).json().results.map((r: { itemId: number }) => r.itemId)
+      const listed = (await call('list_sources')).json().sources.map((s: { name: string }) => s.name)
+      return { found, listed, fetch: (await call('fetch', { itemId: 900 })).isError }
+    }
+    // No list: every folder, and no account.
+    expect(await ids({})).toEqual({ found: [100, 200, 300], listed: ['Documents', 'NGO Drive', 'Old Backup'], fetch: true })
+    // The list of sources opens folders alone, even when it names the account.
+    expect(await ids({ allowedSourceIds: [1, 9] })).toEqual({ found: [100], listed: ['Documents'], fetch: true })
+    expect(await ids({ allowedAccountIds: [9] })).toEqual({ found: [100, 200, 300, 900], listed: ['Documents', 'NGO Drive', 'Old Backup', 'me@example.org'], fetch: false })
+    expect(await ids({ allowedSourceIds: [], allowedAccountIds: [9] })).toEqual({ found: [900], listed: ['me@example.org'], fetch: false })
+    // Naming an account by its place in a query does not open it.
+    const { call } = await connect(enabled(), createFakeEngine({ account: true }))
+    expect((await call('search', { query: 'budget in:"me@example.org"' })).json().results).toEqual([])
+  })
+
   test('an empty allow-list allows nothing', async () => {
     const { call } = await connect(enabled({ allowedSourceIds: [] }))
     expect((await call('search', { query: 'budget' })).json().results).toEqual([])

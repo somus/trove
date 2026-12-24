@@ -12,6 +12,11 @@ export interface McpSettings {
   /** When set, MCP searches and fetches are limited to these sources (plus allowedContextIds' sources). */
   allowedSourceIds?: number[]
   /**
+   * The accounts MCP may search and fetch from. Absent: none. An account is never open to MCP because no list
+   * restricts it, as a folder is, and the two lists above do not open one.
+   */
+  allowedAccountIds?: number[]
+  /**
    * Devices of the group that MCP may also search and fetch from: each wholly, or only in some of the sources it
    * shares. Absent: none, MCP stays on this machine.
    */
@@ -210,7 +215,7 @@ export function settingsFile(dataDir = trovePaths().dataDir): string {
   return join(dataDir, 'settings.json')
 }
 
-const MCP_KEYS = new Set(['enabled', 'allowedContextIds', 'allowedSourceIds', 'allowedDevices', 'saveTo'])
+const MCP_KEYS = new Set(['enabled', 'allowedContextIds', 'allowedSourceIds', 'allowedAccountIds', 'allowedDevices', 'saveTo'])
 
 function idList(v: unknown, field: string): number[] | undefined {
   if (v === undefined) return undefined
@@ -257,12 +262,14 @@ export function parseSettings(raw: unknown): Settings {
     s.mcp.enabled = m.enabled === true
     const contexts = idList(m.allowedContextIds, 'mcp.allowedContextIds')
     const sources = idList(m.allowedSourceIds, 'mcp.allowedSourceIds')
+    const accounts = idList(m.allowedAccountIds, 'mcp.allowedAccountIds')
     if (m.saveTo !== undefined) {
       if (typeof m.saveTo !== 'string' || !isAbsolute(m.saveTo)) throw new Error('settings: mcp.saveTo must be the full path of a folder')
       s.mcp.saveTo = m.saveTo
     }
     if (contexts) s.mcp.allowedContextIds = contexts
     if (sources) s.mcp.allowedSourceIds = sources
+    if (accounts) s.mcp.allowedAccountIds = accounts
     if (m.allowedDevices !== undefined) {
       if (!Array.isArray(m.allowedDevices)) throw new Error('settings: mcp.allowedDevices must be an array')
       s.mcp.allowedDevices = m.allowedDevices.map((d: unknown) => {
@@ -413,9 +420,10 @@ export function updateSettings(change: (s: Settings) => void, dataDir?: string):
 export function pruneMcpAllowList(removed: { sourceIds?: number[]; contextIds?: number[] }, dataDir?: string): void {
   const { mcp } = readSettings(dataDir)
   const stale = (list: number[] | undefined, ids: number[] | undefined) => !!list && !!ids && list.some((id) => ids.includes(id))
-  if (!stale(mcp.allowedSourceIds, removed.sourceIds) && !stale(mcp.allowedContextIds, removed.contextIds)) return
+  if (!stale(mcp.allowedSourceIds, removed.sourceIds) && !stale(mcp.allowedAccountIds, removed.sourceIds) && !stale(mcp.allowedContextIds, removed.contextIds)) return
   updateSettings((s) => {
     if (s.mcp.allowedSourceIds && removed.sourceIds) s.mcp.allowedSourceIds = s.mcp.allowedSourceIds.filter((id) => !removed.sourceIds!.includes(id))
+    if (s.mcp.allowedAccountIds && removed.sourceIds) s.mcp.allowedAccountIds = s.mcp.allowedAccountIds.filter((id) => !removed.sourceIds!.includes(id))
     if (s.mcp.allowedContextIds && removed.contextIds) s.mcp.allowedContextIds = s.mcp.allowedContextIds.filter((id) => !removed.contextIds!.includes(id))
   }, dataDir)
 }

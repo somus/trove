@@ -172,6 +172,8 @@ An account is read in two steps, and only the second goes through the queue loop
   whose hash did not change is not embedded again.
 - **Failures**: an account that is not reached is tried again after 30 s, doubling to 15 minutes, and keeps what
   is indexed. A refused sign-in is not tried again until the user signs in or asks for a rescan.
+- **Agents** reach an account only when `mcp.allowedAccountIds` names it. With no allow-list MCP sees every
+  folder and no account, and the lists of sources and contexts open folders alone.
 - **Secrets** go to the system keychain under `account <id> (<data folder>)`. Where the keychain cannot be used,
   as for the device key, they are in `account-secrets.json`, readable by this user only.
 
@@ -405,7 +407,7 @@ sharing off.
 A member may ask for `search`, `text` (the extracted text of one item) and `file`. All three see only the
 sources listed in `p2p.sharedSourceIds`, which starts empty. An item outside them is reported as not existing.
 A search from another device runs with the shared sources as its filter and as its whole vocabulary, so a
-query cannot name the others.
+query cannot name the others. An account cannot be put in that list: `setShared` refuses it.
 
 ### File transfer
 

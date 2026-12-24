@@ -8,11 +8,15 @@ machine unless you name devices of your group for it to reach.
 trove mcp enable                  # allow it
 trove mcp allow-context 3         # optional: limit it to these contexts
 trove mcp allow-source 1 4        # optional: and these sources (--clear lifts a limit)
+trove mcp allow-account 7         # optional: let it into these accounts too (none at first)
 trove mcp allow-device 6ba972551c # optional: also search and fetch from these devices (ids from `trove peer list`)
 trove mcp allow-device 6ba972551c:1,3  # or only from sources 1 and 3 of that device
 trove mcp save-to ~/Inbox         # optional: where get_file puts its copies (--clear: back to Downloads)
 trove mcp status
 ```
+
+An account, such as mail, is not open to an agent until `trove mcp allow-account` names it. Having no
+limit opens every folder and no account, and `allow-source` and `allow-context` open folders only.
 
 The first three tools only read. `get_file` copies a file from an allowed device into the Downloads
 folder of the machine the MCP server runs on, or into the folder you set with `trove mcp save-to`. The

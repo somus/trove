@@ -393,7 +393,7 @@ describe('trove mcp', () => {
   test('settings subcommands and refusal when disabled', async () => {
     const home = mkdtempSync(join(tmpdir(), 'trove-cli-mcp-'))
     try {
-      expect((await trove(['mcp', 'status'], home)).stdout).toBe('MCP access: disabled\nScope: all sources\n')
+      expect((await trove(['mcp', 'status'], home)).stdout).toBe('MCP access: disabled\nScope: all folders\n')
       const refused = await trove(['mcp'], home)
       expect(refused.code).toBe(1)
       expect(refused.stderr).toContain('MCP access is disabled')
@@ -410,6 +410,10 @@ describe('trove mcp', () => {
       expect((await trove(['mcp', 'save-to'], home)).code).not.toBe(0)
       expect((await trove(['mcp', 'save-to', '--clear'], home)).stdout).not.toContain('Copies are saved to')
       expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ mcp: { enabled: true, allowedContextIds: [10, 12], allowedSourceIds: [1] } })
+      // An account is allowed by a list of its own. With a daemon running, an id of the other kind is refused.
+      expect((await trove(['mcp', 'allow-account', '9'], home)).stdout).toContain('Allowed accounts: 9\n')
+      expect((await trove(['mcp', 'allow-account', '--clear'], home)).stdout).not.toContain('Allowed accounts')
+      expect((await trove(['mcp', 'allow-account', '1'])).stderr).toBe('trove: Documents is a folder: allow it with `trove mcp allow-source 1`\n')
       await trove(['mcp', 'allow-context', '--clear'], home)
       await trove(['mcp', 'disable'], home)
       expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ mcp: { enabled: false, allowedSourceIds: [1] } })

@@ -83,6 +83,8 @@ const USAGE = `Usage: trove <command> [options]
   mcp enable | disable | status  Turn MCP access on or off, or show it
   mcp allow-context <id...> | allow-source <id...> [--clear]
                                  Limit MCP to these contexts or sources (--clear lifts the limit)
+  mcp allow-account <id...> [--clear]
+                                 Let MCP into these accounts too: none is open to it until named here
   mcp allow-device <id[:sourceId,...]>... [--clear]
                                  Let MCP also search and fetch from these devices of the group (none at first),
                                  wholly or only in the listed sources of the device
