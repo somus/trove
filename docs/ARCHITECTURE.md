@@ -410,6 +410,14 @@ that the records lead from the founder named in the invite to both devices. Memb
 the background and pass changes on. A device that calls after it was removed is sent the group, so it turns
 sharing off.
 
+### What a member can take
+
+Beside its version, a device sends `can`: the names of what it can take beyond what every release could
+(`PEER_CAPABILITIES` in `p2p/sharing.ts`). A version says how old a device is, and this says what it
+understands, so a new kind of data is held back from a device that would store it wrongly. A device that
+has not sent `accounts` is treated in every method as a caller that sent `folders: true`. Add a name here
+when a reply gains something an older release would mishandle, not for a field it would ignore.
+
 ### What a member may ask for
 
 A member may ask for `search`, `text` (the extracted text of one item) and `file`. All three see only the

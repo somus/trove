@@ -79,6 +79,10 @@ export interface P2pOptions {
   asks: boolean
   /** What each member said its version is, by id, kept for the life of the daemon. null: it said none. */
   versions: Map<string, string | null>
+  /** What this device can take from the others beyond what every release could, told beside its version. */
+  capabilities: string[]
+  /** What each member said it can take, by id, kept as its version is. A member that said nothing can take none of it. */
+  can: Map<string, Set<string>>
   log(line: string): void
 }
 
@@ -150,6 +154,10 @@ async function loadIroh(): Promise<typeof import('@number0/iroh')> {
     else delete process.env.NAPI_RS_NATIVE_LIBRARY_PATH
   }
 }
+
+/** The capabilities another device sent: a few short names, and none when it sent anything else. */
+export const sentCapabilities = (sent: unknown): Set<string> =>
+  new Set(Array.isArray(sent) ? sent.slice(0, 50).filter((c): c is string => typeof c === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(c)) : [])
 
 /** A version another device sent: three numbers, or null when it sent none or anything else. */
 export const sentVersion = (sent: unknown): string | null => (typeof sent === 'string' && sent.length <= 20 && /^\d+\.\d+\.\d+$/.test(sent) ? sent : null)
@@ -275,7 +283,11 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
   readPeers()
   const findPeer = (peerId: string) => peers.find((p) => p.id === peerId)
   // Devices on releases up to 0.3.10 take only the fields they know, so the version is one they pass over.
-  const ownVersion = () => (opts.version === null ? {} : { version: opts.version })
+  const ownVersion = () => (opts.version === null ? {} : { version: opts.version, can: opts.capabilities })
+  const heard = (remote: string, said: { version?: unknown; can?: unknown } | null | undefined) => {
+    opts.versions.set(remote, sentVersion(said?.version))
+    opts.can.set(remote, sentCapabilities(said?.can))
+  }
   const records = (part: Partial<Group>, group: Group): Group => ({ id: group.id, adds: [], removals: [], infos: [], ...part })
 
   /** Takes `next` as the group. False if it is what this device already has. */
@@ -317,7 +329,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
     const mine = opts.group()
     if (!mine) return
     const res = (await timeout(request(conn, 'group', { group: mine, ...ownVersion() }), GROUP_TIMEOUT_MS, 'group')) as { group?: unknown; version?: unknown } | null
-    opts.versions.set(conn.remoteId().toString(), sentVersion(res?.version))
+    heard(conn.remoteId().toString(), res)
     const now = opts.group()
     if (now && apply(merge(now, res?.group, signer))) share()
   }
@@ -399,7 +411,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       if (previous && previous !== conn) previous.close(0n, [])
       apply(next)
       share(remote)
-      opts.versions.set(remote, sentVersion(p.version))
+      heard(remote, p)
       return { group: next, ...ownVersion() }
     }
     if (method === 'group') {
@@ -412,7 +424,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       if (!merged || (!findPeer(remote) && !members(merged).includes(remote))) throw new Error('not in a group with this device')
       if (apply(merged)) share(remote)
       if (!conns.has(remote) && findPeer(remote)) hold(remote, conn)
-      if (findPeer(remote)) opts.versions.set(remote, sentVersion(p?.version))
+      if (findPeer(remote)) heard(remote, p)
       return { group: merged, ...ownVersion() }
     }
     return limited(remote, (peer) => opts.handle(method, params, peer))
@@ -660,7 +672,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
           const old = conns.get(remote)
           hold(remote, conn)
           if (old && old !== conn) old.close(0n, [])
-          opts.versions.set(remote, sentVersion(res?.version))
+          heard(remote, res)
           apply(group)
           return findPeer(remote)!
         } catch (err) {
