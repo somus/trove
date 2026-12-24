@@ -447,6 +447,16 @@ describe('accounts', () => {
     expect(store.stats().items).toBe(0)
   })
 
+  test('the items of an account still to read are its messages, newest first, and then what came with them', () => {
+    const s = account()
+    const old = store.upsertAccountItem(s.id, message('m1', { modifiedAt: 1_000_000 }), asMessage)
+    const late = store.upsertAccountItem(s.id, message('m2', { modifiedAt: 2_000_000 }), asMessage)
+    const file = store.upsertAccountItem(s.id, message('m2/1', { name: 'menu.pdf', parent: 'm2', content: 'file', modifiedAt: 2_000_000 }), { kind: 'pdf', ext: 'pdf' })
+    expect(store.accountItemsDue([s.id], 10).map((i) => i.id)).toEqual([late, old, file])
+    store.setItemState(late, 'indexed')
+    expect(store.accountItemsDue([s.id], 1).map((i) => i.id)).toEqual([old])
+  })
+
   test('where reading an account stands is kept per source and goes with it', () => {
     const s = account()
     expect(store.syncState(s.id)).toEqual({ cursor: null, complete: false, account: null, error: null, signInFailed: false, syncedAt: null })

@@ -96,14 +96,15 @@ export function itemsOf(box: { path: string; delimiter: string; validity: string
   const trail = box.path.split(box.delimiter || '/').map((part, i) => (i === 0 && part.toUpperCase() === 'INBOX' ? 'Inbox' : part))
   const parts = partsOf(m.bodyStructure)
   const name = m.envelope?.subject?.trim() || 'No subject'
-  const date = m.envelope?.date ?? m.internalDate
+  // A Date header that cannot be read comes as a date that is no time: the server's own time of arrival stands in.
+  const time = [m.envelope?.date, m.internalDate].map((d) => (d ? new Date(d).getTime() : Number.NaN)).find((t) => !Number.isNaN(t)) ?? 0
   const from = m.envelope?.from?.[0]
   const recipients = [...(m.envelope?.to ?? []), ...(m.envelope?.cc ?? [])].map(person)
   const link = linkTo(m.envelope?.messageId)
   const shared = {
     version: VERSION,
     collection: box.path,
-    modifiedAt: date ? new Date(date).getTime() : 0,
+    modifiedAt: time,
     ...(from ? { author: person(from) } : {}),
     ...(recipients.length ? { recipients } : {}),
     ...(link ? { link } : {}),
