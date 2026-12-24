@@ -186,7 +186,7 @@ final class Helper: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let sharp = (NSGraphicsContext.current?.cgContext.ctm.a ?? 1) >= 2
       let rings = sharp ? 2 : 1
       let pitch: CGFloat = sharp ? 3.7 : 5.4
-      let radii: [CGFloat] = sharp ? [2.1, 1.35, 0.95, 0.7] : [2.9, 1.55, 1.55]
+      let radii: [CGFloat] = sharp ? [1.9, 1.25, 0.95, 0.7] : [2.9, 1.55, 1.55]
       NSColor.black.setFill()
       for q in -rings...rings {
         for r in -rings...rings where abs(q + r) <= rings {
