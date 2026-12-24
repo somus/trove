@@ -3,8 +3,8 @@ import { type Extractor } from '../extract/extractor.ts'
 import { type VolumeService } from '../fs/volumes.ts'
 import { type SkipReason } from '../fs/walk.ts'
 import { indexingInForce } from '../settings.ts'
-import type { Embedder, MediaProgress, SourceStatus, Store, Transcriber } from '../types.ts'
-import type { AccountSyncOptions } from './accounts.ts'
+import type { Embedder, Item, MediaProgress, SourceStatus, Store, Transcriber } from '../types.ts'
+import type { AccountSyncOptions, Fetched } from './accounts.ts'
 import { type PowerSource } from './power.ts'
 
 export type SourceState = SourceStatus['state']
@@ -113,6 +113,8 @@ export interface Indexer {
   rescan(sourceId: number, opts?: ScanOptions): Promise<ScanResult>
   /** Signs out of an account whose settings changed; the next rescan signs in with them. */
   forgetAccount(sourceId: number): Promise<void>
+  /** The content of an account's item, fetched now. Null while its account cannot be asked. */
+  accountContent(item: Item): Promise<Fetched>
   /** Stops watching the source and deletes it with its items. */
   removeSource(sourceId: number): Promise<void>
   /** Retries now when the queue is waiting for the embedder (call when it became available). */

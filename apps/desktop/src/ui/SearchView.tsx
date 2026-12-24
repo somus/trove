@@ -291,11 +291,13 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
     : []
 
   const chosen = session.selectedHit()
+  // A message is in no folder and has nothing to preview but its text, which is beside the list.
+  const message = chosen?.kind === 'message'
   const actions: MenuItem[] = [
     { id: 'action-open', label: openAt === null ? msg('search.action.open') : msg('search.action.openAt', { time: clock(openAt) }), keys: '↵', disabled: !chosen, run: () => onAction('open', session.selectedHit()) },
-    { id: 'action-reveal', label: msg('search.action.showInFileManager'), keys: keys('↵'), disabled: !chosen, run: () => onAction('reveal', session.selectedHit()) },
-    { id: 'action-copy', label: msg('search.action.copyPath'), keys: keys('⇧', 'C'), disabled: !chosen, run: () => onAction('copy', session.selectedHit()) },
-    ...(MAC ? [{ id: 'action-quicklook', label: msg('search.action.quickLook'), keys: keys('Y'), disabled: !chosen, run: () => onAction('quickLook', session.selectedHit()) }] : []),
+    { id: 'action-reveal', label: msg('search.action.showInFileManager'), keys: keys('↵'), disabled: !chosen || message, run: () => onAction('reveal', session.selectedHit()) },
+    { id: 'action-copy', label: chosen?.provenance.account ? msg('search.action.copyLink') : msg('search.action.copyPath'), keys: keys('⇧', 'C'), disabled: !chosen, run: () => onAction('copy', session.selectedHit()) },
+    ...(MAC ? [{ id: 'action-quicklook', label: msg('search.action.quickLook'), keys: keys('Y'), disabled: !chosen || message, run: () => onAction('quickLook', session.selectedHit()) }] : []),
     ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', label: snap.showWeak ? msg('search.action.hideWeaker') : msg('search.action.showWeaker', { count: snap.weaker }), keys: keys('.'), separated: true, run: () => session.toggleWeak() }] : []),
     ...(grid
       ? [

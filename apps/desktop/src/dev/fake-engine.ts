@@ -527,6 +527,9 @@ export class FakeEngine implements Engine {
   }
 
   async updateAccount(): Promise<void> {}
+  getAccountFile: Engine['getAccountFile'] = async (input) => {
+    throw new Error(`no file of an account with id ${input.itemId}`)
+  }
 
   async listContexts(): Promise<Context[]> {
     return this.contexts.map((c) => ({ ...c, sourceIds: [...c.sourceIds] }))

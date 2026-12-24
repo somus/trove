@@ -532,6 +532,8 @@ export interface Provenance {
   folder: string
   /** Absolute path, valid only while online. Null when offline, and always null for a hit from another device. */
   absolutePath: string | null
+  /** Set for an item of an account: it has no path, and is opened at its link or through `getAccountFile`. */
+  account?: true
   /** Set when the hit came from another device in the group. Absent for this machine's own items. */
   device?: { id: string; name: string }
 }
@@ -841,6 +843,11 @@ export interface Engine {
    * new password: the values given replace those held, and the sign-in is tried before anything is stored.
    */
   updateAccount(input: { id: number; collections?: Record<string, boolean>; fields?: Record<string, unknown> }): Promise<void>
+  /**
+   * A file of an account, such as one that came with a message, fetched to this machine to be opened. It is kept
+   * in the data folder and fetched once. `sourceIds` is the caller's scope, as for a search.
+   */
+  getAccountFile(input: { itemId: number; sourceIds?: number[] }): Promise<{ path: string; size: number }>
   listContexts(): Promise<Context[]>
   saveContext(input: { id?: number; name: string; sourceIds: number[] }): Promise<Context>
   removeContext(input: { id: number }): Promise<void>

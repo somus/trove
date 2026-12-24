@@ -79,7 +79,7 @@ export interface Item {
   mime?: string
   author?: Person
   recipients?: Person[]
-  /** Opens the item where it lives: in the mail application, on the service's site. */
+  /** Opens the item where it lives: in the mail application, on the service's site. Kept only as `message:`, `mid:` or `https:`. */
   link?: string
   /** The item this one came with: the message of an attachment. */
   parent?: string

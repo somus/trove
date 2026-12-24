@@ -215,6 +215,10 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
         syncedAt: 1_790_000_000,
       }
     },
+    async getAccountFile(input) {
+      engine.calls.push(['getAccountFile', input])
+      throw new Error(`no file of an account with id ${input.itemId}`)
+    },
     async updateAccount(input) {
       engine.calls.push(['updateAccount', input])
       if (input.fields?.password === 'wrong') throw new Error('the sign-in was refused')

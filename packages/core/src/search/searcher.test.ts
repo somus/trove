@@ -537,7 +537,7 @@ describe('offline volumes', () => {
     const s = createSearcher({ store, embedder })
     const hit = (await s.search(req('pangolin census', { includeOffline: false }))).hits[0]!
     expect(hit).toMatchObject({ itemId: id, title: 'Pangolin census' })
-    expect(hit.provenance).toEqual({ sourceId: mail.id, sourceName: 'me@example.org', volumeUuid: '', volumeName: '', online: true, folder: 'Inbox', absolutePath: null })
+    expect(hit.provenance).toEqual({ sourceId: mail.id, sourceName: 'me@example.org', volumeUuid: '', volumeName: '', online: true, folder: 'Inbox', absolutePath: null, account: true })
     expect(provenanceOf(store, store.getItem(id)!)).toEqual(hit.provenance)
 
     store.setSyncState(mail.id, { error: 'mail.example.org did not answer' })

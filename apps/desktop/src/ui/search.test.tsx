@@ -414,6 +414,49 @@ describe('keyboard navigation and actions', () => {
     expect(m.calls.open).toEqual([`/Users/me/Downloads/${title.toUpperCase()}`])
   })
 
+  it('opens a message in the mail app, and downloads a file that came with one before opening it', async () => {
+    const m = await setup()
+    let kind: 'message' | 'document' = 'message'
+    const search = m.engine.search.bind(m.engine)
+    m.engine.search = async (input) => {
+      const res = await search(input)
+      for (const h of res.hits) Object.assign(h, { kind, link: 'mid:m1', provenance: { ...h.provenance, sourceName: 'me@example.org', absolutePath: null, account: true } })
+      return res
+    }
+    const asked: number[] = []
+    const sent = ['/data/opened/1/1-abc/budget.command', '/data/opened/1/1-abc/budget.xlsx']
+    m.engine.getAccountFile = async (input) => (asked.push(input.itemId), { path: sent.shift()!, size: 10 })
+    const all = await expected(m.engine, 'budget in Documents')
+    await m.input.fill('budget in Documents')
+    await until(() => m.text('meta'), settled)
+    // A message has a link and no path: the link is what is copied and what is opened.
+    await m.input.press('cmd-shift-c')
+    await until(async () => m.calls.copy.length, (n) => n === 1)
+    expect(m.calls.copy).toEqual(['mid:m1'])
+    expect(await until(() => m.text('status'), (s) => s.startsWith('Copied'))).toBe('Copied the link')
+    await m.input.press('cmd-enter')
+    await m.input.press('enter')
+    await until(async () => m.calls.browse.length, (n) => n === 1)
+    expect(m.calls.browse).toEqual(['mid:m1'])
+    expect(m.calls.reveal).toEqual([])
+    expect(asked).toEqual([])
+
+    // A file that came with a message is downloaded first. One that would run is shown in its folder.
+    kind = 'document'
+    await m.input.fill('budget in Documents ')
+    await until(async () => m.engine.calls.at(-1)?.query, (q) => q === 'budget in Documents ')
+    await until(() => m.text('meta'), settled)
+    await m.input.press('enter')
+    await until(async () => m.calls.reveal.length, (n) => n === 1)
+    expect(m.calls.reveal).toEqual(['/data/opened/1/1-abc/budget.command'])
+    expect(m.calls.open).toEqual([])
+    expect(await until(() => m.text('status'), (s) => s.startsWith('Trove'))).toBe("Trove doesn't open this kind of file from a message. It is in Finder.")
+    await m.input.press('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    expect(m.calls.open).toEqual(['/data/opened/1/1-abc/budget.xlsx'])
+    expect(asked).toEqual([all[0]!.itemId, all[0]!.itemId])
+  })
+
   it('clamps the selection at the top and bottom of the list', async () => {
     const m = await setup()
     const all = await expected(m.engine, 'lease in Documents')
