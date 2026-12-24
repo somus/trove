@@ -8,7 +8,7 @@ import type { ChunkLoc, Store, Wanted } from '../types.ts'
 
 const REMOTE_COLUMNS = 'r.item_id itemId, r.source_id sourceId, r.source_name sourceName, r.path, r.title, r.ext, r.kind, r.size, r.mtime, r.indexed_at indexedAt, r.account, r.author_name authorName, r.author_address authorAddress, r.link'
 
-type RemoteStore = Pick<Store, 'catalogItems' | 'catalogStamp' | 'remoteCatalog' | 'setRemoteBucket' | 'keepRemoteDevices' | 'searchRemote' | 'getRemoteItem' | 'remoteSources' | 'remoteTextDue' | 'setRemoteText' | 'remoteText' | 'remoteTextFrequency' | 'searchRemoteText' | 'dropRemoteText' | 'itemVectors' | 'remoteVectorsDue' | 'setRemoteVectors' | 'remoteVectors' | 'remoteVectorStamp' | 'setRemoteThumb' | 'remoteThumb' | 'remotePassages' | 'dropRemoteVectors' | 'addWanted' | 'removeWanted' | 'listWanted'>
+type RemoteStore = Pick<Store, 'catalogItems' | 'catalogStamp' | 'remoteCatalog' | 'setRemoteBucket' | 'keepRemoteDevices' | 'remoteHolding' | 'searchRemote' | 'getRemoteItem' | 'remoteSources' | 'remoteTextDue' | 'setRemoteText' | 'remoteText' | 'remoteTextFrequency' | 'searchRemoteText' | 'dropRemoteText' | 'itemVectors' | 'remoteVectorsDue' | 'setRemoteVectors' | 'remoteVectors' | 'remoteVectorStamp' | 'setRemoteThumb' | 'remoteThumb' | 'remotePassages' | 'dropRemoteVectors' | 'addWanted' | 'removeWanted' | 'listWanted'>
 
 export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStore {
   /** Moves with every change to remote_vec: the in-memory copy of it is reloaded when this differs. */
@@ -80,7 +80,12 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
         db.query('delete from wanted where device not in (select value from json_each(?))').run(list)
       })
     },
-    searchRemote(devices, terms, filters, limit) {
+    remoteHolding(devices, phrases) {
+      const has = 'r.id in (select rowid from remote_text where remote_text match ? union select rowid from remote_fts where remote_fts match ?)'
+      const rows = db.query(`select r.id from remote_items r where r.device in (select value from json_each(?)) and ${phrases.map(() => has).join(' and ')}`).values(JSON.stringify(devices), ...phrases.flatMap((p) => [p, p])) as number[][]
+      return rows.map(([id]) => id!)
+    },
+    searchRemote(devices, terms, filters, limit, only) {
       if (!devices.length || !terms.length) return []
       const query = db.query(
         `select r.device, ${REMOTE_COLUMNS} from remote_fts f join remote_items r on r.id = f.rowid
@@ -89,6 +94,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
            and (? is null or r.ext in (select value from json_each(?)))
            and r.mtime >= ? and r.mtime < ?
            and (? is null or exists (select 1 from json_each(?) w where lower(r.author_name || ' ' || r.author_address) like '%' || w.value || '%'))
+           and (? is null or r.id in (select value from json_each(?)))
          order by f.rank, r.mtime desc limit ?`,
       )
       const run = (match: string) =>
@@ -99,6 +105,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
           filters.modified?.from ?? -Number.MAX_SAFE_INTEGER,
           filters.modified?.to ?? Number.MAX_SAFE_INTEGER,
           ...(filters.from ? [1, JSON.stringify(filters.from.map((w) => w.toLowerCase()))] : [null, '[]']),
+          ...(only ? [1, JSON.stringify(only)] : [null, '[]']),
           limit,
         ) as Array<CatalogItem & { device: string }>
       // Every word first; failing that, the files with most of them.
@@ -136,7 +143,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
         df: phrases.map((p) => (count.get(quote(p), cap) as { n: number }).n),
       }
     },
-    searchRemoteText(devices, phrases, every, filters, limit) {
+    searchRemoteText(devices, phrases, every, filters, limit, only) {
       if (!devices.length || !phrases.length) return []
       const rows = db
         .query(
@@ -146,6 +153,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
              and (? is null or r.kind in (select value from json_each(?)))
              and (? is null or r.ext in (select value from json_each(?)))
              and r.mtime >= ? and r.mtime < ?
+             and (? is null or r.id in (select value from json_each(?)))
            order by t.rank limit ?`,
         )
         .all(
@@ -154,6 +162,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
           ...[filters.kinds, filters.exts].flatMap((list) => (list ? [1, JSON.stringify(list)] : [null, '[]'])),
           filters.modified?.from ?? -Number.MAX_SAFE_INTEGER,
           filters.modified?.to ?? Number.MAX_SAFE_INTEGER,
+          ...(only ? [1, JSON.stringify(only)] : [null, '[]']),
           limit,
         ) as Array<CatalogItem & { id: number; device: string; snippet: string }>
       // Which of the phrases each file has: all of them when every one was asked for.
@@ -205,13 +214,14 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
     remoteThumb(device, itemId) {
       return db.query('select t.mtime, t.data from remote_thumbs t join remote_items r on r.id = t.remote_id where r.device = ? and r.item_id = ?').get(device, itemId) as { mtime: number; data: Uint8Array } | null
     },
-    remotePassages(ids, devices) {
+    remotePassages(ids, devices, only) {
       return db
         .query(
           `select v.id, v.snippet, r.device, ${REMOTE_COLUMNS} from remote_vec v join remote_items r on r.id = v.remote_id
-           where v.id in (select value from json_each(?)) and r.device in (select value from json_each(?))`,
+           where v.id in (select value from json_each(?)) and r.device in (select value from json_each(?))
+             and (? is null or r.id in (select value from json_each(?)))`,
         )
-        .all(JSON.stringify(ids), JSON.stringify(devices)) as Array<CatalogItem & { device: string; id: number; snippet: string }>
+        .all(JSON.stringify(ids), JSON.stringify(devices), ...(only ? [1, JSON.stringify(only)] : [null, '[]'])) as Array<CatalogItem & { device: string; id: number; snippet: string }>
     },
     dropRemoteVectors() {
       tx(() => {

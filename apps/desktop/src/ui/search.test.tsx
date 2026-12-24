@@ -796,7 +796,7 @@ describe('chips', () => {
     expect(m.engine.calls.at(-1)!.query).toBe('last week budget ')
 
     await m.app.getByTestId('chip-0').click()
-    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === '"last week" budget ')
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'budget ')
     await until(() => m.text('meta'), settled)
     expect(await m.exists('chip-0')).toBe(false)
   })
@@ -808,8 +808,7 @@ describe('chips', () => {
     expect(await m.text('chip-1')).toBe('Last week')
     await until(() => m.text('meta'), settled)
     await m.key('backspace')
-    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'in Documents "last week"')
-    // The removed chip's text is back in the field as literal text.
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q.trim() === 'in Documents')
     await until(() => m.text('meta'), settled)
     expect(await m.text('chip-0')).toBe('In Documents')
     expect(await m.exists('chip-1')).toBe(false)
@@ -945,10 +944,10 @@ describe('nothing found', () => {
     expect(await m.text('relax-0')).toContain('Search without PDFs')
     expect(await m.text('relax-1')).toContain('Search without Last week')
     await m.input.press('cmd-2')
-    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'pdf "last week" zebra ')
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'pdf zebra ')
     await until(() => m.exists('relax-0'), Boolean)
     await m.app.getByTestId('relax-0').click()
-    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === '"last week" zebra ')
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'zebra ')
   })
 })
 

@@ -18,8 +18,7 @@
  *   or in:<name> source:<name> context:<name> with "quotes" for spaces.
  * - Quoted phrases are never parsed and stay in the text as exact phrases.
  *
- * removeChip(input, chip) wraps the chip's raw text in quotes, which turns it
- * back into plain text on the next parse.
+ * removeChip(input, chip) takes the chip's text out of the input.
  */
 export { parseQuery, removeChip } from './parse.ts'
 export { formatChipDate } from './calendar.ts'

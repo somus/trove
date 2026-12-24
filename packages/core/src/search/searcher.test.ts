@@ -420,16 +420,14 @@ describe('quoted phrases', () => {
     expect(await kw('"zebra OR NOT"')).toEqual([])
   })
 
-  test('an exact phrase ranks first, and its words keep recall when it matches too little', async () => {
+  test('a phrase finds the files that have it and no others', async () => {
     const a = addItem(1, 'cars/a.txt', 'text', T0, ['The red car was parked outside.'])
     const b = addItem(1, 'cars/b.txt', 'text', T0, ['A car painted red, then blue.'])
     const s = createSearcher({ store, embedder })
     const kw = async (text: string) => itemIds((await s.search(req(text, {}, { mode: 'keyword' }))).hits)
-    expect(await kw('"red car"')).toEqual([a, b])
-    // No exact match: the words find both.
-    expect(new Set(await kw('"car red"'))).toEqual(new Set([a, b]))
-    expect((await kw('"car painted"'))[0]).toBe(b)
-    // A removed chip ("in Acme Corp" style) matches as a phrase first; the words still find other items.
+    expect(await kw('"red car"')).toEqual([a])
+    expect(await kw('"car red"')).toEqual([])
+    expect(await kw('"car painted"')).toEqual([b])
     const r = await s.search(req('"Acme Corp"', {}, { mode: 'keyword' }))
     expect(itemIds(r.hits)[0]).toBe(ids.acme!)
     expect(r.hits[0]!.snippet).toContain('\u0001Acme Corp\u0002')

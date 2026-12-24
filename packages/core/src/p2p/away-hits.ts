@@ -1,7 +1,7 @@
 // Search of the devices that did not answer, in what this device holds of them.
 import type { TroveStore } from '../db/store.ts'
 import { inTerms, type Part } from '../search/arms.ts'
-import { ftsTerms, nameWords, queryTokens, quote, STOPWORDS } from '../search/query-text.ts'
+import { ftsTerms, nameWords, phraseMatch, quote, readQuery, STOPWORDS } from '../search/query-text.ts'
 import { COMMON_TERM_DOCS, MAX_QUERY_TOKENS } from '../search/scoring.ts'
 import { SCORING } from '../search/searcher.ts'
 import type { Embedder, ParsedQuery, SearchHit } from '../types.ts'
@@ -33,7 +33,13 @@ export function createAwayHits({ store, keepText, queryModel }: AwayHitsOptions)
    */
   return async function awayHits(devices: Device[], parsed: ParsedQuery, limit: number, keywordOnly: boolean, named = true): Promise<{ hits: SearchHit[]; meaning: boolean }> {
     const ids = devices.map((d) => d.id)
-    const tokens = queryTokens(parsed.text)
+    const typed = readQuery(parsed.text).slice(0, MAX_QUERY_TOKENS)
+    const tokens = typed.map((t) => t.text)
+    // What is in quotes is in every result, as in the local search. A file whose text is not kept here has it in its
+    // name, or is not known to have it.
+    const phrases = typed.filter((t) => t.quoted).map(phraseMatch)
+    const only = phrases.length ? store.remoteHolding(ids, phrases) : undefined
+    if (only && !only.length) return { hits: [], meaning: false }
     // Words like "the" say nothing of a file, as in the local scoring, unless the query has no others.
     const words = tokens.filter((t) => !STOPWORDS.has(t.toLowerCase()))
     const terms = (words.length ? words : tokens).flatMap(ftsTerms)
@@ -45,15 +51,14 @@ export function createAwayHits({ store, keepText, queryModel }: AwayHitsOptions)
       if (!found.has(key)) found.set(key, { item, inText: null, z: 0, snippet: '' })
       return found.get(key)!
     }
-    if (named) for (const item of store.searchRemote(ids, terms, parsed.filters, limit)) at(item)
+    if (named) for (const item of store.searchRemote(ids, terms, parsed.filters, limit, only)) at(item)
     let meaning = false
     let parts: Part[] = []
     let weights: number[] = []
     if (keepText() && ids.length) {
       // The query's words as the local searcher weighs them (search/searcher.ts): a quoted phrase word by word, and
       // neither a word like "the" nor one in most kept texts. A word few files have counts for more.
-      const asked = tokens.slice(0, MAX_QUERY_TOKENS)
-      const all = asked.flatMap((t) => t.split(' ')).filter((w) => ftsTerms(w).length)
+      const all = tokens.flatMap((t) => t.split(' ')).filter((w) => ftsTerms(w).length)
       const counted = store.remoteTextFrequency(all, COMMON_TERM_DOCS + 1)
       const scored = all.map((w, i) => ({ w, df: counted.df[i]! })).filter(({ w, df }) => !STOPWORDS.has(w.toLowerCase()) && df <= COMMON_TERM_DOCS)
       parts = scored.map(({ w, df }) => ({ q: quote(w), df, stopword: false, forms: [ftsTerms(w)], prefix: false }))
@@ -65,8 +70,8 @@ export function createAwayHits({ store, keepText, queryModel }: AwayHitsOptions)
       // A file with any of the words; of a query of only common words, the files with every one, as the local
       // keyword search finds them.
       const rows = scored.length
-        ? store.searchRemoteText(ids, scored.map(({ w }) => w), false, parsed.filters, Math.max(limit, KEPT_CANDIDATES))
-        : store.searchRemoteText(ids, asked, true, parsed.filters, limit)
+        ? store.searchRemoteText(ids, scored.map(({ w }) => w), false, parsed.filters, Math.max(limit, KEPT_CANDIDATES), only)
+        : store.searchRemoteText(ids, tokens, true, parsed.filters, limit, only)
       for (const item of rows) Object.assign(at(item), { inText: item.has, snippet: item.snippet })
       const qvec = keywordOnly || !parsed.text.trim() ? null : await queryModel().embedQuery(parsed.text).catch(() => null)
       if (qvec) {
@@ -74,7 +79,7 @@ export function createAwayHits({ store, keepText, queryModel }: AwayHitsOptions)
         const near = new Map(kept.search(qvec, KEPT_CANDIDATES).map((n) => [n.id, n.score]))
         const f = parsed.filters
         const passages = store
-          .remotePassages([...near.keys()], ids)
+          .remotePassages([...near.keys()], ids, only)
           .filter((i) => (!f.kinds || f.kinds.includes(i.kind)) && (!f.exts || f.exts.includes(i.ext)) && i.mtime >= (f.modified?.from ?? -Infinity) && i.mtime < (f.modified?.to ?? Infinity))
           .sort((a, b) => near.get(b.id)! - near.get(a.id)!)
         for (const i of passages.slice(0, limit)) {

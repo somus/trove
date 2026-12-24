@@ -1,18 +1,30 @@
 // Turning user text into safe FTS5 queries, and plain-text highlighting.
 
+/** `quoted`: the file must have it as typed. `open`: its quote is not closed yet, so its last word may still be typed. */
+export type QueryToken = { text: string; quoted: boolean; open: boolean }
+
 /**
  * User tokens: whitespace-separated words, and double-quoted segments kept whole (an unclosed quote runs to the
  * end), which quote() turns into FTS5 phrases. Tokens that produce no index terms (punctuation, a lone
  * combining mark such as U+037A) are dropped.
  */
-export function queryTokens(text: string): string[] {
-  const out: string[] = []
-  for (const m of searchText(text).matchAll(/"([^"]*)"?|[^\s"]+/g)) {
+export function readQuery(text: string): QueryToken[] {
+  const out: QueryToken[] = []
+  for (const m of searchText(text).replace(/[“”]/g, '"').matchAll(/"([^"]*)("?)|[^\s"]+/g)) {
     const token = (m[1] ?? m[0]).trim().replace(/\s+/g, ' ')
-    if (ftsTerms(token).length > 0) out.push(token)
+    if (ftsTerms(token).length > 0) out.push({ text: token, quoted: m[1] !== undefined, open: m[2] === '' })
   }
   return out
 }
+
+export const queryTokens = (text: string): string[] => readQuery(text).map((t) => t.text)
+
+/**
+ * A quoted token as an FTS5 phrase: its words together and in order, with no other spelling. The last one matches the
+ * start of a word while the quote is open, and in a script without spaces, where the text may be cut into words later
+ * than the query was.
+ */
+export const phraseMatch = (t: QueryToken): string => quote(t.text) + (t.open || new RegExp(UNSPACED.source, 'u').test(ftsTerms(t.text).at(-1)!) ? '*' : '')
 
 /** The tokenizer of every keyword index. Marks (M*) count as letters: the vowel signs of Hindi, Bengali, Tamil and
  * the other Indic scripts are marks, and SQLite's default splits a word at each one ("दिन" and "दान" both became

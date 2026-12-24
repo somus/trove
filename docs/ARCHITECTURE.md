@@ -220,7 +220,7 @@ the runtime does not make every device embed everything again.
 Three arms produce candidate files:
 
 - Keyword: BM25 over chunks with AND semantics, collapsed to the best chunk per item before the
-  limit so one long document cannot hide other matches. Quoted segments are matched as phrases. If
+  limit so one long document cannot hide other matches. If
   fewer than 5 hits match, an OR query over the selective terms is added; stopwords never take part
   in that OR query. Queries made only of very common terms rank the newest matches (up to 300 items
   or 500 chunks) instead of scoring every match.
@@ -248,11 +248,22 @@ A word in at most three places is treated the same way when the name word is in 
 because other people's typos are in the index too.
 
 The forms are tried at query time, so the index holds only what the files say. The last word, while it still
-matches as the start of a word, is left alone. Quoted phrases match exactly.
+matches as the start of a word, is left alone. Words in quotes have no other spellings.
 
 One spelling is handled when indexing instead: the words inside a name written as one (`QuickTerminalScreen`,
 `Form16`). They are stored in `items.words` and indexed next to the name, since no query-time form can find
 the middle of a word.
+
+### Words in quotes
+
+Every result has each quoted phrase, whichever arm found it. The phrase is in one passage of its text, or in its
+name and folders. Case, accents and punctuation are ignored, as the index ignores them. While the quote is still
+open, its last word matches as the start of a word.
+
+The files that have the phrases are looked up once, before the arms run, and narrow all of them as a filter
+does (`holding` in `search/filter-sql.ts`). Files of devices that are away are held to the same rule
+(`remoteHolding`). One whose text is not kept here can only have the phrase in its name and folders. A device
+that answers applies the rule of its own version.
 
 ### Relevance score
 

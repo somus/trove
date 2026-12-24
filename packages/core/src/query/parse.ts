@@ -80,7 +80,7 @@ const QUOTE_CLOSE = new Set(['"', '”'])
 
 type Segment =
   | { type: 'plain'; start: number; end: number }
-  | { type: 'quoted'; start: number; end: number; inner: string }
+  | { type: 'quoted'; start: number; end: number; inner: string; open: boolean }
   | { type: 'operator'; start: number; end: number; op: Operator; value: string }
 
 /** A candidate filter with its range. Higher priority wins between equally long overlapping candidates. */
@@ -111,7 +111,7 @@ function segment(input: string): Segment[] {
       let j = i + 1
       while (j < input.length && !QUOTE_CLOSE.has(input[j]!)) j++
       const end = Math.min(j + 1, input.length)
-      out.push({ type: 'quoted', start: i, end, inner: input.slice(i + 1, j) })
+      out.push({ type: 'quoted', start: i, end, inner: input.slice(i + 1, j), open: j >= input.length })
       i = plainStart = end
       continue
     }
@@ -337,7 +337,7 @@ export function parseQuery(input: string, vocab: ParserVocabulary): ParsedQuery 
     chips.push({ ...c.chip, raw: input.slice(c.start, c.end), start: c.start, end: c.end })
   }
 
-  // Free text: everything outside chips, quoted phrases normalised to straight quotes and closed.
+  // Free text: everything outside chips, quoted phrases normalised to straight quotes. One that is not closed stays so: it is still being typed.
   const parts: string[] = []
   let cursor = 0
   const emit = (from: number, to: number) => {
@@ -346,7 +346,7 @@ export function parseQuery(input: string, vocab: ParserVocabulary): ParsedQuery 
       const b = Math.min(to, s.end)
       if (a >= b) continue
       if (s.type === 'quoted') {
-        if (s.inner.trim()) parts.push(` "${s.inner.trim()}" `)
+        if (s.inner.trim()) parts.push(` "${s.inner.trim()}${s.open ? '' : '" '}`)
       } else parts.push(input.slice(a, b))
     }
   }
@@ -379,13 +379,11 @@ export function parseQuery(input: string, vocab: ParserVocabulary): ParsedQuery 
 }
 
 /**
- * Returns the input with one chip's filter neutralised: the chip's raw text is
- * wrapped in double quotes, which the parser treats as an exact phrase and
- * never as a filter. Quotes inside raw (from operator values) are dropped so
- * the phrase stays balanced. Throws if the chip does not belong to this input.
+ * Returns the input without one chip's text. Kept in quotes, the text would be required of every result: a search
+ * without the filter has to find more, not less. Throws if the chip does not belong to this input.
  */
 export function removeChip(input: string, chip: Chip): string {
   if (input.slice(chip.start, chip.end) !== chip.raw) throw new Error('chip does not match the input')
-  const phrase = chip.raw.replace(/["“”]/g, '')
-  return `${input.slice(0, chip.start)}"${phrase}"${input.slice(chip.end)}`
+  const before = input.slice(0, chip.start)
+  return before + (/^$|\s$/.test(before) ? input.slice(chip.end).trimStart() : input.slice(chip.end))
 }

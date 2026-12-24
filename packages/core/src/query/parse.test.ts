@@ -321,7 +321,7 @@ describe('quotes', () => {
     { q: '"last week" meeting notes', text: '"last week" meeting notes' },
     { q: 'notes "in ngo" pdf', text: 'notes "in ngo"', labels: ['PDF'], filters: { kinds: ['pdf'] } },
     { q: '“smart pdf”', text: '"smart pdf"' },
-    { q: 'report "unterminated pdf', text: 'report "unterminated pdf"' },
+    { q: 'report "unterminated pdf', text: 'report "unterminated pdf' },
     { q: '"type:pdf"', text: '"type:pdf"' },
   ]
   for (const c of cases) test(c.q, () => check(KOLKATA, c))
@@ -408,24 +408,25 @@ describe('chips and removeChip', () => {
     ])
   })
 
-  test('removing a chip turns it into a phrase and keeps the others', () => {
+  test('removing a chip takes its words out and keeps the others', () => {
     const q = 'budget pdfs from last week'
     const p = parseQuery(q, KOLKATA)
     const dateChip = p.chips.find((c) => c.kind === 'date')!
     const next = removeChip(q, dateChip)
-    expect(next).toBe('budget pdfs "from last week"')
+    expect(next).toBe('budget pdfs ')
     const again = parseQuery(next, KOLKATA)
-    expect(again.text).toBe('budget "from last week"')
+    expect(again.text).toBe('budget')
     expect(again.chips.map((c) => c.label)).toEqual(['PDF'])
     expect(again.filters).toEqual({ kinds: ['pdf'] })
   })
 
-  test('removing an operator chip with a quoted value stays balanced', () => {
+  test('removing a chip leaves one space where it was, and takes a quoted value with it', () => {
     const q = 'source:"Work Docs" plan'
     const chip = parseQuery(q, KOLKATA).chips[0]!
     const next = removeChip(q, chip)
-    expect(next).toBe('"source:Work Docs" plan')
-    expect(parseQuery(next, KOLKATA)).toEqual({ text: '"source:Work Docs" plan', filters: {}, chips: [] })
+    expect(next).toBe('plan')
+    const between = 'budget pdf notes'
+    expect(removeChip(between, parseQuery(between, KOLKATA).chips[0]!)).toBe('budget notes')
   })
 
   test('a chip from another input is rejected', () => {

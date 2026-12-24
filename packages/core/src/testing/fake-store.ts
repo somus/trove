@@ -157,6 +157,9 @@ export class FakeStore implements Store {
   *remoteCatalog() {}
   setRemoteBucket() {}
   keepRemoteDevices() {}
+  remoteHolding() {
+    return []
+  }
   searchRemote() {
     return []
   }

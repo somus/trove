@@ -5,8 +5,7 @@
  * Query model: the field works like a token field. Filters the parser
  * recognised and the user finished typing (followed by a space) are lifted out
  * of the text into `committed` chips; the engine always receives
- * `committed raws + draft`. Removing a chip turns its raw text back into
- * literal text through removeChip(), so the parser does not extract it again.
+ * `committed raws + draft`. Removing a chip takes its words out of the query.
  *
  * Two-phase search: every edit starts a new generation. A keyword search runs
  * after KEYWORD_DELAY_MS and a hybrid one after HYBRID_DELAY_MS of quiet.
@@ -248,18 +247,14 @@ export class SearchSession {
   removeChipAt(index: number) {
     const { committed } = this.snap
     if (index < committed.length) {
-      const { raw, chip } = committed[index]!
-      const literal = removeChip(raw, { ...chip, start: 0, end: raw.length })
-      const rest = committed.filter((_, i) => i !== index)
-      const draft = this.snap.draft ? `${literal} ${this.snap.draft}` : literal
-      this.set({ committed: rest, draft })
+      this.set({ committed: committed.filter((_, i) => i !== index) })
       this.run()
       return
     }
     const chip = this.snap.draftChips[index - committed.length]
     if (!chip || this.chipsQuery !== this.snap.query) return
-    const next = removeChip(this.snap.query, chip)
-    this.set({ draft: next.slice(prefixLength(committed)) })
+    const prefix = prefixLength(committed)
+    this.set({ draft: removeChip(this.snap.draft, { ...chip, start: chip.start - prefix, end: chip.end - prefix }) })
     this.run()
   }
 

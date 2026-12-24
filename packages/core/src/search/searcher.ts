@@ -1,8 +1,8 @@
 import { type Embedder, type SearchHit, type SearchRequest, type SearchResponse, type Searcher, VECTOR_KIND } from '../types.ts'
 import type { TroveStore } from '../db/store.ts'
 import { BinaryIndex } from './binary-index.ts'
-import { STOPWORDS, ftsTerms, inflects, isIdentifier, queryTokens, quote } from './query-text.ts'
-import { buildFilter, datedIn } from './filter-sql.ts'
+import { STOPWORDS, ftsTerms, inflects, isIdentifier, phraseMatch, queryTokens, quote, readQuery } from './query-text.ts'
+import { buildFilter, datedIn, holding } from './filter-sql.ts'
 import { BOOST_IDENTIFIER, BOOST_PHRASE, COMMON_TERM_DOCS, MAX_QUERY_TOKENS, MIN_AND_HITS, MINUTE_WINDOWS, OPEN_HALF_LIFE_DAYS, type Scoring, SCORING, TYPO_WORDS, WRITTEN_DATE_SHARE } from './scoring.ts'
 import { type Acc, type Part, type Signal, createArms } from './arms.ts'
 import { type Scored, createResults } from './results.ts'
@@ -46,9 +46,10 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
     async search(req: SearchRequest): Promise<SearchResponse> {
       const t0 = performance.now()
       const limit = Math.max(1, Math.floor(req.limit))
-      const f = buildFilter(req.filters)
+      let f = buildFilter(req.filters)
       // A query is a few words; a pasted document would run one index lookup per word.
-      const tokens = queryTokens(req.text).slice(0, MAX_QUERY_TOKENS)
+      const typed = readQuery(req.text).slice(0, MAX_QUERY_TOKENS)
+      const tokens = typed.map((t) => t.text)
       const done = (hitList: SearchHit[], keywordOnly: boolean): SearchResponse => {
         const tookMs = Math.round((performance.now() - t0) * 10) / 10
         if (tookMs > SLOW_SEARCH_MS) log?.(`a search of ${tokens.length} words took ${Math.round(tookMs)} ms${keywordOnly ? ', by words alone' : ''}: ${hitList.length} results`)
@@ -59,6 +60,14 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
       if (!tokens.length) {
         const ids = db.query(`select i.id from items i where ${f.where} order by i.mtime desc, i.id desc limit ?`).values(...f.params, limit) as number[][]
         return done(hits(ids.map(([id]) => ({ itemId: id!, score: 0, acc: null })), null, []), req.mode === 'keyword')
+      }
+
+      // What is in quotes is in every result, whichever arm finds it: the words are not enough, nor is the meaning.
+      const phrases = typed.filter((t) => t.quoted).map(phraseMatch)
+      if (phrases.length) {
+        const held = holding(db, f, phrases)
+        if (!held.items) return done([], req.mode === 'keyword')
+        f = held
       }
 
       let qvec: Float32Array | null = null
@@ -105,10 +114,11 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
         // skip it: a prefix query merges the doclists of every term it covers.
         const lastTerm = ftsTerms(t).at(-1)!
         // A word of a script that attaches endings to words, or runs them together, also matches the words it starts.
-        const prefix = (i === tokens.length - 1 && !pictured && lastTerm.length >= 2 && matchCount(quote(lastTerm), 1) === 0) || (!t.includes(' ') && inflects(lastTerm))
+        const { quoted } = typed[i]!
+        const prefix = quoted ? phraseMatch(typed[i]!).endsWith('*') : (i === tokens.length - 1 && !pictured && lastTerm.length >= 2 && matchCount(quote(lastTerm), 1) === 0) || (!t.includes(' ') && inflects(lastTerm))
         let q = quote(t) + (prefix ? '*' : '')
         // A word still being typed keeps its prefix matches; other spellings are for a finished word.
-        const alts = prefix && has(q) ? [] : alternatives(t, plain, i, !pictured && (i < TYPO_WORDS || tokens.length <= TYPO_WORDS))
+        const alts = quoted || (prefix && has(q)) ? [] : alternatives(t, plain, i, !pictured && (i < TYPO_WORDS || tokens.length <= TYPO_WORDS))
         if (alts.length) {
           q = `(${[q, ...alts.map(quote)].join(' OR ')})`
           terms.unshift(...alts.flatMap(ftsTerms))

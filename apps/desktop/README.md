@@ -89,9 +89,9 @@ Filters the parser recognises become chips once followed by a space and leave th
 engine receives `chip raws + text`. A kind of file is shown by its tab instead of a chip, and a tab
 puts the same filter in the query.
 
-Clicking a chip (or Backspace in an empty field) turns it back into literal text with `removeChip`
-from `@trove/core/query`. `removeChip` wraps the raw text in quotes: an exact phrase, never parsed
-as a filter. Because GPUIX's `<input>` swallows Backspace, an empty field with chips holds an
+Clicking a chip (or Backspace in an empty field) removes the filter and its words. The words are not
+put back in quotes: quoted text is required of every result, so removing a filter would find less.
+Because GPUIX's `<input>` swallows Backspace, an empty field with chips holds an
 invisible U+200B; deleting it is the signal.
 
 If the committed raws stop parsing as the same filters once more text follows (`code` then

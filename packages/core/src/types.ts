@@ -367,11 +367,13 @@ export interface Store {
   setRemoteBucket(device: string, bucket: number, items: CatalogItem[]): void
   /** Forgets the catalogs of, and the copies waited for from, every device not in `keep`. */
   keepRemoteDevices(keep: string[]): void
+  /** Ids of the items of `devices` that have every one of `phrases` (FTS5 queries) in their kept text, or in their name and folders: what `only` takes in the searches below. */
+  remoteHolding(devices: string[], phrases: string[]): number[]
   /**
    * Items in the catalogs of `devices` whose names or folders have every one of `terms`, best first. If none has
    * them all, those with any.
    */
-  searchRemote(devices: string[], terms: string[], filters: Pick<SearchFilters, 'kinds' | 'exts' | 'modified' | 'from'>, limit: number): Array<CatalogItem & { device: string }>
+  searchRemote(devices: string[], terms: string[], filters: Pick<SearchFilters, 'kinds' | 'exts' | 'modified' | 'from'>, limit: number, only?: number[]): Array<CatalogItem & { device: string }>
   getRemoteItem(device: string, itemId: number): CatalogItem | null
   /** The sources `device` shares, as known here, with how many files of each. */
   remoteSources(device: string): Array<{ id: number; name: string; files: number; kept: number; /** 1 for an account. */ account: number }>
@@ -386,7 +388,7 @@ export interface Store {
    * Items of `devices` whose kept text has every one of `phrases`, or with `every` false any of them, best first,
    * with the passage that matched and which of the phrases each has.
    */
-  searchRemoteText(devices: string[], phrases: string[], every: boolean, filters: Pick<SearchFilters, 'kinds' | 'exts' | 'modified'>, limit: number): Array<CatalogItem & { device: string; snippet: string; has: boolean[] }>
+  searchRemoteText(devices: string[], phrases: string[], every: boolean, filters: Pick<SearchFilters, 'kinds' | 'exts' | 'modified'>, limit: number, only?: number[]): Array<CatalogItem & { device: string; snippet: string; has: boolean[] }>
   /** Forgets all text and vectors kept for other devices. */
   dropRemoteText(): void
   /**
@@ -414,7 +416,7 @@ export interface Store {
   remoteVectors(): { stamp: number; rows: IterableIterator<{ id: number; remoteId: number; v: Uint8Array; kind?: number }> }
   remoteVectorStamp(): number
   /** The files of `devices` that the kept vectors `ids` belong to, with the passage each vector was made from. */
-  remotePassages(ids: number[], devices: string[]): Array<CatalogItem & { device: string; id: number; snippet: string }>
+  remotePassages(ids: number[], devices: string[], only?: number[]): Array<CatalogItem & { device: string; id: number; snippet: string }>
   /** Forgets the vectors kept for other devices: they came from another model. */
   dropRemoteVectors(): void
   /** A file to copy from `device` when it is next connected. */
@@ -613,8 +615,7 @@ export interface Searcher {
 export type ChipKind = 'date' | 'kind' | 'ext' | 'source' | 'context' | 'path' | 'sort' | 'from'
 
 /**
- * A parsed filter shown next to the query. removeChip() neutralises one by wrapping its `raw` text in double
- * quotes: quoted text is an exact phrase and never parsed as a filter, so the words stay in the search text.
+ * A parsed filter shown next to the query. removeChip() takes it out of the query, its words with it.
  */
 export interface Chip {
   kind: ChipKind
