@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import { join } from 'node:path'
 import type { SearchHit } from '@trove/core/types'
 
-import { FakeEngine } from '../dev/fake-engine'
+import { droppingEngine, FakeEngine } from '../dev/fake-engine'
 import { mailAppLink } from '../platform'
 import { GRID_COLUMNS, KIND_TABS } from './SearchView'
 import { HYBRID_DELAY_MS } from './search-session'
@@ -796,7 +796,7 @@ describe('chips', () => {
     expect(m.engine.calls.at(-1)!.query).toBe('last week budget ')
 
     await m.app.getByTestId('chip-0').click()
-    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === '"last week" budget ')
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'budget ')
     await until(() => m.text('meta'), settled)
     expect(await m.exists('chip-0')).toBe(false)
   })
@@ -808,8 +808,7 @@ describe('chips', () => {
     expect(await m.text('chip-1')).toBe('Last week')
     await until(() => m.text('meta'), settled)
     await m.key('backspace')
-    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'in Documents "last week"')
-    // The removed chip's text is back in the field as literal text.
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q.trim() === 'in Documents')
     await until(() => m.text('meta'), settled)
     expect(await m.text('chip-0')).toBe('In Documents')
     expect(await m.exists('chip-1')).toBe(false)
@@ -937,6 +936,14 @@ describe('with nothing typed', () => {
   })
 })
 
+describe('a filter that matched nothing', () => {
+  it('is named after the count, where the end of a long line is what is cut', async () => {
+    const m = await setup({ engine: droppingEngine(['PDF', '1999']) })
+    await m.input.fill('budget pdf from 1999')
+    expect(await until(() => m.text('count'), Boolean)).toMatch(/^[\d,]+\+? results? · No match for PDF, 1999, searched as words/)
+  })
+})
+
 describe('nothing found', () => {
   it('offers to search without each filter, by click or by Cmd and its number', async () => {
     const m = await setup()
@@ -945,10 +952,10 @@ describe('nothing found', () => {
     expect(await m.text('relax-0')).toContain('Search without PDFs')
     expect(await m.text('relax-1')).toContain('Search without Last week')
     await m.input.press('cmd-2')
-    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'pdf "last week" zebra ')
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'pdf zebra ')
     await until(() => m.exists('relax-0'), Boolean)
     await m.app.getByTestId('relax-0').click()
-    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === '"last week" zebra ')
+    await until(async () => m.engine.calls.at(-1)?.query ?? '', (q) => q === 'zebra ')
   })
 })
 

@@ -109,6 +109,42 @@ describe('engine', () => {
     expect(engine.addFolder({ path: w.backup, exclude: [''] })).rejects.toThrow('exclude must be a list')
   })
 
+  test('what is in quotes is in every result, whether words, a name or the meaning would find the file', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'garden.md'), 'The tomato harvest was early. Water the beds twice a week in summer.')
+    w.write(join(w.corpus, 'harvest.md'), 'A harvest of every kind: tomato, then beans, then invoices for the seeds.')
+    w.write(join(w.corpus, 'tomato-harvest-plan.txt'), 'Which beds are sown first, and by whom.')
+    const engine = await start(w.dataDir, w.volumes)
+    await engine.addFolder({ path: w.corpus })
+    await settled(engine)
+    for (const mode of ['keyword', 'hybrid'] as const) {
+      const found = async (query: string) => (await engine.search({ query, limit: 50, mode })).hits.map((h) => h.title).sort()
+      expect(await found('tomato harvest')).toHaveLength(3)
+      // In the text or in the name, its words together and in order.
+      expect(await found('"tomato harvest"')).toEqual(['garden.md', 'tomato-harvest-plan.txt'])
+      expect(await found('“tomato harvest”')).toEqual(['garden.md', 'tomato-harvest-plan.txt'])
+      expect(await found('"harvest tomato"')).toEqual([])
+      // The words beside it choose among the files that have it, and add none.
+      expect(await found('"tomato harvest" summer beds')).toContain('garden.md')
+      expect(await found('"tomato harvest" beans seeds')).not.toContain('harvest.md')
+      // Every one of several.
+      expect(await found('"tomato harvest" "twice a week"')).toEqual(['garden.md'])
+      // One word is asked for as it is typed: no plural, no slip, no longer word.
+      expect(await found('invoice')).toContain('harvest.md')
+      expect(await found('"invoice"')).toEqual([])
+      expect(await found('"harvst"')).toEqual([])
+      expect(await found('"xqzvv"')).toEqual([])
+      expect(await found('"xqzvv" tomato')).toEqual([])
+      // Until the quote is closed its last word is still being typed.
+      expect(await found('"tomato harv')).toEqual(['garden.md', 'tomato-harvest-plan.txt'])
+      expect(await found('"tomato harv"')).toEqual([])
+      // A filter that leaves nothing is searched as words, and the quotes still hold.
+      const dropped = await engine.search({ query: '“xqzvv” pdf from 1999', limit: 50, mode })
+      expect(dropped.parsed.dropped).toBeDefined()
+      expect(dropped.hits).toEqual([])
+    }
+  })
+
   test('indexes a folder and searches by content, name, date, kind and context', async () => {
     const w = workspace()
     w.write(join(w.corpus, 'notes/garden.md'), '# Garden\n\nTomatoes need full sun and regular watering.', new Date('2026-06-02T10:00:00Z'))
@@ -1553,6 +1589,17 @@ describe('engine', () => {
     expect((await eb.search({ query: 'the kiln notes', limit: 5, mode: 'keyword' })).hits).toMatchObject([{ matched: ['keyword'], score: 13 }])
     expect(kept[0]!.snippet).toContain('slow cool')
     expect((await eb.getRemoteText({ device: kept[0]!.provenance.device!.id, itemId: kept[0]!.itemId, maxChars: 6 })).text).toBe('Firing')
+    // What is in quotes has to be in the text kept of the file or in its name, for the server and for whom it answers.
+    for (const mode of ['keyword', 'hybrid'] as const) {
+      for (const e of [eb, ec]) {
+        const found = async (query: string) => (await e.search({ query, limit: 5, mode })).hits.map((h) => h.title)
+        expect(await found('"slow cool"')).toEqual(['kiln-notes.md'])
+        expect(await found('"cool slow"')).toEqual([])
+        expect(await found('kiln notes "stoneware kilns"')).toEqual([])
+        expect(await found('"kiln notes"')).toEqual(['kiln-notes.md'])
+        expect(await found('"timetable" kiln notes')).toEqual([])
+      }
+    }
     // On the laptop, which keeps nothing: the server answers for the Mac.
     const relayed = (await ec.search({ query: 'slow cool', limit: 5 })).hits
     expect(relayed).toMatchObject([{ title: 'kiln-notes.md', provenance: { online: false, device: { name: 'Studio Mac' } } }])

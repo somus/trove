@@ -33,6 +33,11 @@ the index format and settings can change in any release.
   "all folders" where it said "all sources".
 - In the search panel, results by meaning from this device, and files on your other devices found by name, show at
   once, before those devices answer.
+- Words in quotes are in every result, in its text or its name, also in files found by meaning and files on your
+  other devices. Taking a filter off a search takes its words out of the search too.
+- When a filter matches nothing and its words are searched instead, the line above the results names the filter in
+  full. Its first word was cut off.
+- Tab in Settings scrolls to the control it reaches.
 - The Devices pane says why this device could not connect to its group.
 - Trove installs on a Mac with Homebrew: `brew install --cask somus/trove/trove`.
 

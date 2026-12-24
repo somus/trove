@@ -190,7 +190,7 @@ for, except where an error repeats it.
 ## Filters in a query
 
 Filters are typed in plain words and can be mixed with the rest of the query. Quoted text is never
-treated as a filter.
+treated as a filter, and every result has it, in its text or in its name and folders.
 
 | Filter | Examples |
 |---|---|

@@ -1,7 +1,7 @@
 // The indexing settings in the Sources view: when Trove reads files, what every source leaves out, and which files
 // are listed without being read. The rows of each card of the Settings tab. Nothing here is a fixed list: each
 // default can be added to, cut down and put back.
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { Engine, EngineStatus, MediaStatus } from '@trove/core/types'
 import { AUDIO_PACE, SPEECH_PACE, VIDEO_PACE, type IndexingSettings } from '@trove/core/settings'
 
@@ -207,7 +207,7 @@ export function indexingRows({ t, engine, settings, pictures, audio, video, tran
       put([...new Set([...now, ...names])], msg('exclusions.notice.added', { names: names.join(', ') }))
     }
     ;(l.group === 'unread' ? unread : exclusions).push(
-      <div key={`ix-${key}`} style={{ display: 'flex', flexDirection: 'column' }}>
+      <Fragment key={`ix-${key}`}>
         <div testId={`list-${key}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minHeight: 48, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.hair, flexGrow: 1, minWidth: 0 }}>
             <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap' }}>{`${msg(`exclusions.list.${l.name}.title`)}${changed ? ` · ${msg('exclusions.list.changed')}` : ''}`}</text>
@@ -227,7 +227,7 @@ export function indexingRows({ t, engine, settings, pictures, audio, video, tran
             </div>
           ))}
         {open === key && <div style={{ height: 8 }} />}
-      </div>,
+      </Fragment>,
     )
   }
   return { when, ocr, what, exclusions, unread }

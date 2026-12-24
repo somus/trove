@@ -1,5 +1,5 @@
-import { Children, createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react'
-import { motion, type KeyEvent } from '@gpuix/react'
+import { Children, createContext, Fragment, isValidElement, useContext, useEffect, useState, type ReactNode, type Ref } from 'react'
+import { motion, type KeyEvent, type PublicInstance } from '@gpuix/react'
 import { buttonProps } from '@gpuix/react/button'
 import { FloatingLayer } from '@gpuix/react/floating'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@gpuix/react/select'
@@ -29,11 +29,17 @@ export function Tip({ t, label, children }: { t: Theme; label: string; children:
  */
 export const TabStops = createContext(false)
 
+/** Scrolls a stop for Tab into view as it gets the keys: Tab itself moves them and scrolls nothing. */
+function shownOnFocus() {
+  let element: PublicInstance | null = null
+  return { ref: (el: PublicInstance | null) => void (element = el), onFocus: () => element?.scrollIntoView?.() }
+}
+
 /** What makes an element a control that is pressed: by the pointer, and by the keys where controls are stops for Tab. */
 export function press(stops: boolean, onClick: () => void, disabled = false) {
   if (!stops) return { onClick: disabled ? undefined : onClick }
   const { onClick: click, onKeyDown, onKeyUp } = buttonProps({ disabled, onClick })
-  return { tabIndex: disabled ? -1 : 0, onClick: click, onKeyDown, onKeyUp }
+  return { ...shownOnFocus(), tabIndex: disabled ? -1 : 0, onClick: click, onKeyDown, onKeyUp }
 }
 
 /** The ring of the control that has the keys. Nothing else dims for it. */
@@ -320,7 +326,7 @@ export function TextField({ t, value, onChange, onSubmit, testId, label, placeho
 }) {
   return (
     <div style={fieldBox(t, width)}>
-      <input testId={testId} aria-label={label} autoFocus={autoFocus} value={value} placeholder={placeholder} onChange={(e) => onChange(e.value ?? '')} onSubmit={onSubmit} theme={{ caret: t.accent }} style={{ flexGrow: 1, minWidth: 0, fontSize: TYPE.small, height: 18, lineHeight: 18, color: t.text, keyboardFocusDim: false }} />
+      <input {...shownOnFocus()} testId={testId} aria-label={label} autoFocus={autoFocus} value={value} placeholder={placeholder} onChange={(e) => onChange(e.value ?? '')} onSubmit={onSubmit} theme={{ caret: t.accent }} style={{ flexGrow: 1, minWidth: 0, fontSize: TYPE.small, height: 18, lineHeight: 18, color: t.text, keyboardFocusDim: false }} />
     </div>
   )
 }
@@ -348,6 +354,7 @@ export function SecretField({ t, value, onChange, onSubmit, paste, onPasteError,
   autoFocus?: boolean
 }) {
   const [focused, setFocused] = useState(false)
+  const shown = shownOnFocus()
   const length = [...value].length
   const onKeyDown = (event: KeyEvent) => {
     const { cmd, ctrl, alt } = event.modifiers ?? {}
@@ -361,7 +368,7 @@ export function SecretField({ t, value, onChange, onSubmit, paste, onPasteError,
     event.preventDefault()
   }
   return (
-    <div testId={testId} role="textbox" aria-label={label} tabIndex={0} autoFocus={autoFocus} onKeyDown={onKeyDown} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={{ ...fieldBox(t, width), justifyContent: length > BULLETS_SHOWN ? 'flex-end' : 'flex-start', cursor: 'text', keyboardFocusDim: false }}>
+    <div testId={testId} role="textbox" aria-label={label} tabIndex={0} autoFocus={autoFocus} onKeyDown={onKeyDown} ref={shown.ref} onFocus={() => (setFocused(true), shown.onFocus())} onBlur={() => setFocused(false)} style={{ ...fieldBox(t, width), justifyContent: length > BULLETS_SHOWN ? 'flex-end' : 'flex-start', cursor: 'text', keyboardFocusDim: false }}>
       {length > 0 && <text style={{ color: t.text, fontSize: TYPE.small, lineHeight: 18, whiteSpace: 'nowrap', flexShrink: 0 }}>{'•'.repeat(length)}</text>}
       {focused && <div style={{ width: 1, height: 14, backgroundColor: t.accent, flexShrink: 0 }} />}
     </div>
@@ -418,15 +425,31 @@ export function ProgressBar({ t, value, width = 72, testId }: { t: Theme; value:
   )
 }
 
-/** A group of settings: its rows on the pane itself, a hairline between them and no box around them. A row of the list it is in. */
-export function Card({ t, children, testId }: { t: Theme; children: ReactNode; testId?: string }) {
-  const rows = Children.toArray(children)
-  if (!rows.length) return null
+/**
+ * A group of settings: its rows on the pane itself, a hairline between them and no box around them. Each row is an
+ * item of the list it is in and not the group, since a list scrolls to an item: Tab to a control shows its row. Rows
+ * in a fragment belong together, with no hairline between them.
+ */
+export function Card({ t, children }: { t: Theme; children: ReactNode }) {
+  return Children.toArray(children).map((row, i) => (
+    <Fragment key={isValidElement(row) ? row.key : i}>
+      {i > 0 && <div style={{ height: 1, marginLeft: SPACE.small + SPACE.medium, marginRight: SPACE.small, backgroundColor: t.separator, flexShrink: 0 }} />}
+      {partsOf(row).map((part, k) => <div key={isValidElement(part) ? part.key : k} style={{ width: '100%', display: 'flex', flexDirection: 'column', flexShrink: 0, paddingLeft: SPACE.small, paddingRight: SPACE.small }}>{part}</div>)}
+    </Fragment>
+  ))
+}
+
+/** The rows of a fragment, or the one row that is none. */
+const partsOf = (row: ReactNode) => (isValidElement<{ children?: ReactNode }>(row) && row.type === Fragment ? Children.toArray(row.props.children) : [row])
+
+/** What a settings pane holds under its heading. It scrolls, and is no virtual list: that one mounts only the rows near those in view, and Tab would pass over the others. */
+export function PaneBody({ t, children, ref }: { t: Theme; children: ReactNode; ref?: Ref<PublicInstance> }) {
   return (
-    <div style={{ width: '100%', paddingLeft: SPACE.small, paddingRight: SPACE.small }}>
-      <div testId={testId} style={{ display: 'flex', flexDirection: 'column' }}>
-        {rows.flatMap((row, i) => (i ? [<div key={`line-${i}`} style={{ height: 1, marginLeft: SPACE.medium, backgroundColor: t.separator, flexShrink: 0 }} />, row] : [row]))}
-      </div>
+    <div ref={ref} testId="pane-body" style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, overflowX: 'hidden', overflowY: 'scroll', scrollbarColor: t.scrollbar, scrollbarWidth: 5, keyboardFocusDim: false }}>
+      {/* Rows and not padding, which would make a pane that fits scroll by as much. */}
+      <div style={{ height: SPACE.hair }} />
+      {children}
+      <div style={{ height: SPACE.medium }} />
     </div>
   )
 }
@@ -545,9 +568,9 @@ export function Muted({ t, text }: { t: Theme; text: string }) {
 }
 
 /** What a card or a group of rows is, above it: a name, and a sentence where the name is not enough. */
-export function SectionTitle({ t, title, detail }: { t: Theme; title: string; detail?: string }) {
+export function SectionTitle({ t, title, detail, ref }: { t: Theme; title: string; detail?: string; ref?: Ref<PublicInstance> }) {
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: SPACE.small, height: 40, paddingBottom: SPACE.small, paddingLeft: SPACE.small + SPACE.medium, paddingRight: SPACE.large }}>
+    <div ref={ref} style={{ width: '100%', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: SPACE.small, height: 40, paddingBottom: SPACE.small, paddingLeft: SPACE.small + SPACE.medium, paddingRight: SPACE.large }}>
       <text style={{ color: t.secondary, fontSize: TYPE.small, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>{title}</text>
       {detail && <text style={{ color: t.tertiary, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{detail}</text>}
     </div>
@@ -663,6 +686,7 @@ export function Picker({ t, value, options, onChange, testId, label, width }: {
   return (
     <Select value={value} onValueChange={onChange} style={{ flexShrink: 0 }}>
       <SelectTrigger
+        {...shownOnFocus()}
         testId={testId}
         role="button"
         aria-label={label}

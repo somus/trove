@@ -22,8 +22,8 @@ export type Acc = {
 }
 export type MatchedIn = NonNullable<SearchHit['matchedIn']>
 /**
- * One query token as FTS5 syntax. A quoted phrase also carries its words, which the OR fallback uses instead
- * of the phrase: the phrase ranks exact matches first, the words keep recall when it is too strict.
+ * One query token as FTS5 syntax. A quoted phrase also carries its words, which a file is scored by: every file that
+ * is searched has the phrase (see `holding`), and the words say how well a passage of it matches the rest.
  */
 export type Part = {
   q: string
@@ -76,10 +76,10 @@ export function createArms({ db, index, commonTermDocs, minSimilarity }: ArmsOpt
    * Other spellings of query token `i` that the index has: letters and digits apart ("form16" as "form 16"), and for
    * a plain word its singular or plural, the word joined with a neighbour or split in two ("pitchdeck" and "pitch
    * deck"), and, when it is in no file, the name words one typing slip away. `words` holds null for a token that is
-   * not one plain word (a quoted phrase, "a-b"); a quoted phrase gets nothing, it asks for exact text.
+   * not one plain word (a quoted phrase, "a-b"). Not asked for a quoted word or phrase: that asks for exact text.
    */
   function alternatives(token: string, words: Array<string | null>, i: number, correct: boolean): string[] {
-    if (token.includes(' ') || token.length > MAX_WORD_LENGTH) return []
+    if (token.length > MAX_WORD_LENGTH) return []
     const out = new Set<string>()
     const add = (alt: string) => {
       if (has(quote(alt))) out.add(alt)
@@ -151,8 +151,7 @@ export function createArms({ db, index, commonTermDocs, minSimilarity }: ArmsOpt
    * - AND semantics: any selective term bounds the work.
    * - When every term is common, rank only the newest matches, up to CAPPED_ITEMS items or CAPPED_ROWS chunks.
    * - Too few AND hits: add an OR query over the selective terms only, never over stopwords. Quoted phrases
-   *   take part as their separate words there, so a phrase (such as a removed chip, "in NGO") does not cut
-   *   recall to its exact occurrences; those still rank first.
+   *   take part as their separate words there; the filter keeps the files to those that have the phrase.
    * Returns one row per item.
    */
   function keywordArm(parts: Part[], f: Filter) {

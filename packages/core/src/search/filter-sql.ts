@@ -1,6 +1,7 @@
 // A search's hard filters as SQL over `items i`.
 import { type SearchFilters } from '../types.ts'
 import { OWN_DATE } from '../db/schema.ts'
+import type { Database } from 'bun:sqlite'
 
 type Param = string | number | null
 export type Filter = { where: string; params: Param[]; active: boolean }
@@ -38,6 +39,16 @@ export function senderMatches(words: string): { where: string; params: string[] 
       return [`% ${w} %`, w, `${w}@%`, `%@${w}`, `%@${w}.%`]
     }),
   }
+}
+
+/**
+ * The filter narrowed to the items that have every one of `phrases` (FTS5 queries) in a passage or in their name and
+ * folders. The items are read here once: each arm of a search applies the filter again.
+ */
+export function holding(db: Database, f: Filter, phrases: string[]): Filter & { items: number } {
+  const has = 'i.id in (select c.item_id from chunks_fts f join chunks c on c.id = f.rowid where chunks_fts match ? union select rowid from items_fts where items_fts match ?)'
+  const ids = db.query(`select i.id from items i where ${[f.where, ...phrases.map(() => has)].join(' and ')}`).values(...f.params, ...phrases.flatMap((p) => [p, p])) as number[][]
+  return { where: 'i.id in (select value from json_each(?))', params: [JSON.stringify(ids.map(([id]) => id))], active: true, items: ids.length }
 }
 
 /** Hard filters as a condition on `items i`. Every filter is exact and they combine with AND. */

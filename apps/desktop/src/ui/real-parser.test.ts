@@ -49,7 +49,7 @@ describe('token field with the real parser', () => {
     s.dispose()
   })
 
-  it('removing a chip turns it into an exact phrase that is not parsed again', async () => {
+  it('removing a chip takes its words out of the query', async () => {
     const { engine, last } = parsingEngine()
     const s = new SearchSession({ keywordDelayMs: 0, hybridDelayMs: 5 })
     s.setEngine(engine)
@@ -58,10 +58,9 @@ describe('token field with the real parser', () => {
     expect(s.getSnapshot().committed.map((c) => c.chip.kind)).toEqual(['kind', 'context'])
     s.removeChipAt(1)
     await settle()
-    expect(s.getSnapshot().draft).toBe('"in NGO"')
-    expect(s.getSnapshot().query).toBe('pdf "in NGO"')
+    expect(s.getSnapshot().query).toBe('pdf')
     expect(last().filters).toEqual({ kinds: ['pdf'] })
-    expect(last().text).toBe('"in NGO"')
+    expect(last().text).toBe('')
     expect(last().chips.map((c) => c.label)).toEqual(['PDF'])
     s.dispose()
   })
@@ -75,8 +74,9 @@ describe('token field with the real parser', () => {
     expect(s.getSnapshot().draftChips.map((c) => c.raw)).toEqual(['2024'])
     s.removeChipAt(0)
     await settle()
-    expect(s.getSnapshot().draft).toBe('report "2024"')
+    expect(s.getSnapshot().draft).toBe('report ')
     expect(last().filters).toEqual({})
+    expect(last().prefer).toBeUndefined()
 
     s.clear()
     s.input('slides ')
@@ -84,8 +84,8 @@ describe('token field with the real parser', () => {
     expect(s.getSnapshot().inputValue).toBe(SENTINEL)
     s.input('')
     await settle()
-    expect(s.getSnapshot().draft).toBe('"slides"')
-    expect(last().filters).toEqual({})
+    expect(s.getSnapshot().query).toBe('')
+    expect(s.getSnapshot().committed).toEqual([])
     s.dispose()
   })
 
@@ -115,7 +115,7 @@ describe('token field with the real parser', () => {
     expect(last().filters.sourceIds).toEqual([3])
     s.removeChipAt(0)
     await settle()
-    expect(s.getSnapshot().query).toBe('"in:Old Laptop" tax ')
+    expect(s.getSnapshot().query).toBe('tax ')
     expect(last().filters).toEqual({})
     s.dispose()
   })

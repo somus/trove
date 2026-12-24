@@ -9,8 +9,7 @@
  *   context   @<context name>, in <context name>
  *   path      path:<substring>
  *
- * Text inside double quotes is always literal, which is how removeChip() keeps a
- * removed chip from being extracted again.
+ * Text inside double quotes is always literal.
  */
 import type { Chip, ItemKind, ParsedQuery, SearchFilters } from '@trove/core/types'
 

@@ -1067,6 +1067,18 @@ function mediaHit(kind: ItemKind, found: FakeMedia['found'], terms: string[], se
   }
 }
 
+/** An engine whose filters matched nothing in full, so it searched for the words, as the real one does. */
+export function droppingEngine(labels: string[], opts: FakeEngineOptions = { now: 1_795_521_600, latency: { keyword: 0, hybrid: 0 } }) {
+  const engine = new FakeEngine(opts)
+  const search = engine.search.bind(engine)
+  engine.search = async (input) => {
+    const found = await search({ ...input, query: 'budget' })
+    const dropped = labels.map((label) => ({ kind: 'kind' as const, label, raw: label, start: 0, end: 0 }))
+    return { ...found, query: input.query, parsed: { text: input.query, filters: {}, chips: [], dropped } }
+  }
+  return engine
+}
+
 function escape(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }

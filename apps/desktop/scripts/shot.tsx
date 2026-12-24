@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
-import { FakeEngine, REFUSED_PASSWORD } from '../src/dev/fake-engine'
+import { droppingEngine, FakeEngine, REFUSED_PASSWORD } from '../src/dev/fake-engine'
 import type { Appearance } from '../src/theme'
 import { FIXED_NOW, mount, sleep, until } from '../src/testing/harness'
 
@@ -346,6 +346,32 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
 }
+// The last control of a long pane, scrolled to by Tab.
+scenes.push({
+  name: 'keys-scrolled-dark',
+  appearance: 'dark',
+  view: 'sources',
+  run: async (m) => {
+    await until(() => m.exists('source-1'), Boolean)
+    await m.app.getByTestId('tab-exclusions').click()
+    await until(() => m.exists('indexing-hidden'), Boolean)
+    await m.app.getByTestId('find-setting').click()
+    // Hidden files, then Edit and Paste of each of the eight lists, one of which has nothing to edit.
+    for (let i = 0; i < 16; i++) await m.key('tab')
+    await sleep(200)
+  },
+})
+// Filters that left nothing, searched as words: the line above the results names them.
+scenes.push({
+  name: 'dropped-dark',
+  appearance: 'dark',
+  engine: () => droppingEngine(['PDF', '1999']),
+  run: async (m) => {
+    await m.input.fill('budget pdf from 1999')
+    await until(() => m.exists('count'), Boolean)
+    await sleep(300)
+  },
+})
 scenes.push({
   name: 'no-results-dark',
   appearance: 'dark',

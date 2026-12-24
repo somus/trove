@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { KeyEvent } from '@gpuix/react'
 import type { Field, Manifest, Preset } from '@trove/core/source/plugin'
 import type { AccountDetails, AccountStatus, Engine } from '@trove/core/types'
@@ -8,7 +8,7 @@ import { sourceStateLabel } from '../format'
 import { msg, msgIf } from '../i18n'
 import { SPACE, TYPE, type Theme } from '../theme'
 import type { Notice } from './App'
-import { Button, Card, Checkbox, EmptyState, Icon, Muted, PAST_ICON, Picker, SecretField, Segmented, SettingRow, SourceRow, Switch, TextField } from './components'
+import { Button, Card, Checkbox, EmptyState, Icon, Muted, PaneBody, PAST_ICON, Picker, SecretField, Segmented, SettingRow, SourceRow, Switch, TextField } from './components'
 
 const FIELD_WIDTH = 260
 
@@ -206,13 +206,12 @@ function SignInCard({ t, engine, kinds, account, actions, onNotice, onSignedIn, 
 }
 
 /** The accounts Trove searches, each with its menu, and what an account is added with. */
-export function AccountsPane({ t, engine, accounts, actions, heading, listStyle, run, onNotice, confirming, onConfirm, onRemove, menuFor, onMenu }: {
+export function AccountsPane({ t, engine, accounts, actions, heading, run, onNotice, confirming, onConfirm, onRemove, menuFor, onMenu }: {
   t: Theme
   engine: Engine | null
   accounts: AccountStatus[]
   actions: Actions
   heading: (title: string, detail?: string, actions?: ReactNode) => ReactNode
-  listStyle: object
   /** Does something to an account, says so, and reads the status again. */
   run: (work: () => Promise<unknown>, done?: string) => Promise<void>
   onNotice: (notice: Notice | null) => void
@@ -269,17 +268,17 @@ export function AccountsPane({ t, engine, accounts, actions, heading, listStyle,
   /** The mailboxes of an account, under its row. */
   const under = (id: number) => {
     if (mailboxes !== id || collections?.id !== id) return null
-    return (
-      <div testId={`mailboxes-${id}`} style={{ display: 'flex', flexDirection: 'column', paddingBottom: SPACE.small }}>
-        {collections.rows.map((c) => (
-          <div key={c.id} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 30, paddingLeft: PAST_ICON, paddingRight: SPACE.medium }}>
-            <Checkbox t={t} testId={`mailbox-${id}-${c.id}`} label={msg('accounts.mailboxes.include', { name: c.name })} checked={c.read} onToggle={() => void tick(id, c.id, !c.read)} />
-            <text style={{ color: t.text, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{c.name}</text>
-          </div>
-        ))}
+    return [
+      ...collections.rows.map((c) => (
+        <div key={c.id} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 30, paddingLeft: PAST_ICON, paddingRight: SPACE.medium }}>
+          <Checkbox t={t} testId={`mailbox-${id}-${c.id}`} label={msg('accounts.mailboxes.include', { name: c.name })} checked={c.read} onToggle={() => void tick(id, c.id, !c.read)} />
+          <text style={{ color: t.text, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{c.name}</text>
+        </div>
+      )),
+      <div key="mailboxes-note" testId={`mailboxes-${id}`} style={{ paddingBottom: SPACE.small }}>
         <Muted t={t} text={collections.rows.length ? msg('accounts.mailboxes.note') : msg('accounts.mailboxes.none')} />
-      </div>
-    )
+      </div>,
+    ]
   }
 
   return (
@@ -290,7 +289,7 @@ export function AccountsPane({ t, engine, accounts, actions, heading, listStyle,
       {accounts.length === 0 && card === null ? (
         <EmptyState t={t} testId="accounts-empty" icon="letter" title={msg('accounts.empty.title')} body={msg('accounts.empty.body')} />
       ) : (
-        <virtual-list style={listStyle}>
+        <PaneBody t={t}>
           {card === 'new' && signInCard()}
           <Card t={t}>
             {accounts.map((s) => {
@@ -298,7 +297,7 @@ export function AccountsPane({ t, engine, accounts, actions, heading, listStyle,
               const manifest = kinds.find((k) => k.id === s.source.plugin)
               const again = () => setCard(id)
               return (
-                <div key={id} style={{ display: 'flex', flexDirection: 'column' }}>
+                <Fragment key={id}>
                   <SourceRow
                     t={t}
                     s={s}
@@ -323,11 +322,11 @@ export function AccountsPane({ t, engine, accounts, actions, heading, listStyle,
                   </SourceRow>
                   {card === id && signInCard(s.source)}
                   {under(id)}
-                </div>
+                </Fragment>
               )
             })}
           </Card>
-        </virtual-list>
+        </PaneBody>
       )}
     </>
   )
