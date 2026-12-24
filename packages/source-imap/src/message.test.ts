@@ -85,6 +85,14 @@ describe('the items of a message', () => {
     expect(file).toMatchObject({ id: 'a:99:7:2:INBOX/Clubs', name: 'menu.pdf', trail: ['Inbox', 'Clubs', 'Lunch on Friday'], parent: 'm:99:7:INBOX/Clubs', size: 2048, mime: 'application/pdf', content: 'file', author: { name: 'Priya Nair', address: 'priya@example.org' }, link: 'mid:abc%2B1%40example.org' })
   })
 
+  test('the other mailboxes of a message are its other places, and those of what came with it', () => {
+    const [plain] = itemsOf(box, fetched())
+    expect(plain).not.toHaveProperty('also')
+    const [message, file] = itemsOf(box, fetched(), 'Receipts', ['inbox', 'Clubs/Chess'])
+    expect(message).toMatchObject({ trail: ['Receipts'], also: [['Inbox'], ['Clubs', 'Chess']] })
+    expect(file).toMatchObject({ trail: ['Receipts', 'Lunch on Friday'], also: [['Inbox', 'Lunch on Friday'], ['Clubs', 'Chess', 'Lunch on Friday']] })
+  })
+
   test("an account's own link makes the page of its webmail for a message, and for the file that came with it", () => {
     const link = 'https://mail.example.org/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show'
     const [message, file] = itemsOf(box, fetched())

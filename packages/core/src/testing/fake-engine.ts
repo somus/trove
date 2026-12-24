@@ -326,7 +326,7 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
       engine.calls.push(['getMessage', input])
       const it = items.find((i) => i.id === input.itemId)
       if (!it || it.kind !== 'message') throw new Error(`no message with id ${input.itemId}`)
-      return { ...(await engine.getItemText(input)), recipients: [{ address: 'me@example.org' }], attachments: [] }
+      return { ...(await engine.getItemText(input)), recipients: [{ address: 'me@example.org' }], alsoIn: [], attachments: [] }
     },
     subscribe(listener) {
       listeners.add(listener)

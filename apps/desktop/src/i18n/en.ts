@@ -687,6 +687,8 @@ export const en = {
   'message.from': 'From',
   'message.to': 'To',
   'message.date': 'Date',
+  // Before the mailboxes of a message that is in several: "In  Inbox, Receipts and Clubs/Chess".
+  'message.mailboxes': 'In',
   'message.toMore': { one: '{count} more', other: '{count} more' },
   'message.noText': 'This message has no text.',
   'message.truncated': 'This message is longer than what is shown here.',

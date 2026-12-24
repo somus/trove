@@ -887,7 +887,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       const got = input.quoted ? await indexer.accountContent(item).catch(() => null) : null
       got?.done()
       const quoted = got && 'text' in got ? got.quoted : undefined
-      return { ...read, ...(quoted ? { quoted } : {}), recipients: store.recipients(item.id), attachments: store.attachments(item.id), ...(webLink ? { webLink } : {}) }
+      return { ...read, ...(quoted ? { quoted } : {}), recipients: store.recipients(item.id), alsoIn: store.alsoIn(item.id), attachments: store.attachments(item.id), ...(webLink ? { webLink } : {}) }
     },
 
     async getItemText(input) {

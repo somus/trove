@@ -27,7 +27,7 @@ const recipients = (to: Message['recipients']) => {
   return formatList(names.length > NAMED ? [...names.slice(0, NAMED - 1), msg('message.toMore', { count: names.length - NAMED + 1 })] : names)
 }
 /** A message that was read, here or on another device: it and the files that came with it as the results they would be. */
-type Read = Pick<Message, 'text' | 'truncated' | 'recipients'> & { shown: SearchHit; files: SearchHit[] }
+type Read = Pick<Message, 'text' | 'truncated' | 'recipients'> & { shown: SearchHit; files: SearchHit[]; /** Its mailboxes, when it is in more than the one its result names. */ mailboxes: string[] }
 
 async function read(engine: Engine, hit: SearchHit): Promise<Read> {
   const { device } = hit.provenance
@@ -41,13 +41,15 @@ async function read(engine: Engine, hit: SearchHit): Promise<Read> {
       recipients: m.recipients,
       shown: { ...result({ itemId: m.itemId, kind: 'message', title: m.title, ext: '', size: m.text.length, mtime: m.mtime }), ...(m.author ? { author: m.author } : {}), ...(m.link ? { link: m.link } : {}), ...(m.webLink ? { webLink: m.webLink } : {}) },
       files: m.attachments.map((f) => result({ ...f, mtime: m.mtime })),
+      mailboxes: [],
     }
   }
-  const { item, provenance, webLink, attachments, ...m } = await engine.getMessage({ itemId: hit.itemId, maxChars: MAX_CHARS })
+  const { item, provenance, webLink, attachments, alsoIn, ...m } = await engine.getMessage({ itemId: hit.itemId, maxChars: MAX_CHARS })
   return {
     ...m,
     shown: { ...result({ ...pick(item), kind: 'message' }, provenance), ...(item.author ? { author: item.author } : {}), ...(item.link ? { link: item.link } : {}), ...(webLink ? { webLink } : {}) },
     files: attachments.map((f) => result(pick(f), provenance)),
+    mailboxes: alsoIn.length ? [provenance.folder, ...alsoIn] : [],
   }
 }
 const pick = ({ id, kind, title, ext, size, mtime }: Message['item']) => ({ itemId: id, kind, title, ext, size, mtime })
@@ -264,6 +266,7 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onOpenLin
           {from && field('from', msg('message.from'), whom(from), from.name ? from.address : undefined)}
           {(message ? to : !error) && field('to', msg('message.to'), to)}
           {field('date', msg('message.date'), formatDateTime(shown.mtime))}
+          {message && message.mailboxes.length > 0 && field('mailboxes', msg('message.mailboxes'), formatList(message.mailboxes))}
         </div>
         <div
           ref={textRef}

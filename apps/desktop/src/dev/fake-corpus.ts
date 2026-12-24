@@ -17,7 +17,7 @@ export const MEDIA: FakeMedia[] = [
   { kind: 'video', ext: 'mp4', title: 'Offsite walkthrough', folder: 'Videos', found: { about: [], second: 3730, words: 'and this is the room over the harbour where we would all sit' } },
 ]
 /** A message of the first made-up account, with what came with it. `webLink` is the page its webmail would have for it, `quoted` what it repeats of the message it answers. */
-export type FakeMail = { title: string; daysAgo: number; author: Message['recipients'][number]; recipients: Message['recipients']; text: string; quoted?: string; link?: string; webLink?: string; files?: Array<{ name: string; kind: ItemKind; size: number; text: string }> }
+export type FakeMail = { title: string; daysAgo: number; author: Message['recipients'][number]; recipients: Message['recipients']; text: string; quoted?: string; link?: string; webLink?: string; /** The other mailboxes it is in, beside the inbox. */ alsoIn?: string[]; files?: Array<{ name: string; kind: ItemKind; size: number; text: string }> }
 const person = (name: string) => ({ name, address: `${name.split(' ')[0]!.toLowerCase()}@example.org` })
 const SAM = person('Sam Okafor')
 const WELL_NOTES = [
@@ -34,6 +34,7 @@ export const MAIL_MESSAGES: FakeMail[] = [
     recipients: [SAM, person('Tom Reyes')],
     link: 'mid:quote-118%40example.org',
     webLink: 'https://mail.example.org/?_mbox=INBOX&_uid=118',
+    alsoIn: ['Projects/Borewell', 'Suppliers'],
     text: [
       'Hi Sam,',
       'The supplier sent the quote for the borewell pump this morning. It comes to 48,600, with the pipe and the control panel, and the price holds until the end of the month.',

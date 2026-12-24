@@ -35,8 +35,10 @@ interface AllMailState {
   modseq: string
   /** Which mailboxes there were, and which of them were read: when it differs, every message is placed again. */
   picked: string
-  /** The UIDs seen, as sequence sets, by the mailbox each message is shown in. */
+  /** The UIDs seen, as sequence sets, by the mailboxes each message is in: a line each, the one it is shown in first. */
   shown: Record<string, string>
+  /** `shown` names every mailbox of a message. A cursor from before it did places every message again. */
+  every?: true
   /** The UIDs of `shown` whose mailbox changed and which trove has not been given again. */
   again: string
 }
@@ -189,7 +191,8 @@ export const imap: SourcePlugin = {
     }
 
     /** What came, went and was labelled otherwise in All Mail, with at most `limit` messages given. */
-    async function syncAllMail({ all, mailboxOf }: { all: string; mailboxOf: (labels: Iterable<string>) => string | null }, was: AllMailState | undefined, picked: string, limit: number) {
+    async function syncAllMail({ all, mailboxesOf }: { all: string; mailboxesOf: (labels: Iterable<string>) => string[] }, before: AllMailState | undefined, picked: string, limit: number) {
+      const was = before && !before.every ? { ...before, picked: '' } : before
       const changes: Change[] = []
       const box = boxes.get(all)
       const status = box && (await client.status(all, { messages: true, uidNext: true, uidValidity: true, highestModseq: true }))
@@ -215,7 +218,7 @@ export const imap: SourcePlugin = {
           const since = was.picked === picked && was.modseq ? { changedSince: BigInt(was.modseq) } : {}
           for await (const m of client.fetch('1:*', { uid: true, labels: true }, { uid: true, ...since })) {
             const before = shown.get(m.uid)
-            const now = mailboxOf(m.labels ?? []) ?? LEFT_OUT
+            const now = mailboxesOf(m.labels ?? []).join('\n')
             if (before === undefined || before === now) continue
             if (now === LEFT_OUT) {
               shown.set(m.uid, LEFT_OUT)
@@ -230,11 +233,11 @@ export const imap: SourcePlugin = {
         if (take.length) {
           const found = await client.fetchAll(formatUids(take), { uid: true, envelope: true, bodyStructure: true, internalDate: true, size: true, labels: true }, { uid: true })
           for (const m of found.sort((a, b) => b.uid - a.uid)) {
-            const path = mailboxOf(m.labels ?? [])
-            if (path !== null) for (const item of itemsOf({ path: all, delimiter: box.delimiter, validity }, m, path)) changes.push({ item })
+            const [path, ...also] = mailboxesOf(m.labels ?? [])
+            if (path !== undefined) for (const item of itemsOf({ path: all, delimiter: box.delimiter, validity }, m, path, also)) changes.push({ item })
             // Its labels changed once more since they were read above.
             else if (shown.has(m.uid)) removed(m.uid)
-            shown.set(m.uid, path ?? LEFT_OUT)
+            shown.set(m.uid, path === undefined ? LEFT_OUT : [path, ...also].join('\n'))
             again.delete(m.uid)
           }
         }
@@ -245,7 +248,7 @@ export const imap: SourcePlugin = {
           else byPath.set(path, [uid])
         }
         // The counts as they were before All Mail was read: what changed while it was read is found next time.
-        const state: AllMailState = { path: all, v: validity, next: status.uidNext ?? 0, modseq, picked, shown: Object.fromEntries([...byPath].map(([path, uids]) => [path, formatUids(uids)])), again: formatUids(again) }
+        const state: AllMailState = { path: all, v: validity, next: status.uidNext ?? 0, modseq, picked, shown: Object.fromEntries([...byPath].map(([path, uids]) => [path, formatUids(uids)])), again: formatUids(again), every: true }
         return { changes, state, taken: take.length, more: missing.length > take.length }
       })
     }
@@ -273,7 +276,7 @@ export const imap: SourcePlugin = {
         const read = new Set(request.collections.filter((path) => !gmail.apart(path)))
         // Told by the mailboxes known at sign-in: one made since is not read or left out until the user could choose.
         const picked = collections.map((c) => `${read.has(c.id) ? '+' : '-'}${c.id}`).sort().join('\n')
-        const got = await syncAllMail({ all: gmail.all, mailboxOf: (labels) => gmail.mailboxOf(labels, read) }, state.all, picked, left)
+        const got = await syncAllMail({ all: gmail.all, mailboxesOf: (labels) => gmail.mailboxesOf(labels, read) }, state.all, picked, left)
         for (const change of got.changes) changes.push(change)
         state.all = got.state
         left -= got.taken

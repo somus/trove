@@ -275,6 +275,8 @@ export interface AccountStore {
   /** Deletes an account's item, and what came with it. */
   deleteAccountItem(sourceId: number, externalId: string): void
   recipients(itemId: number): Person[]
+  /** The other folders an account's item is in, beside the one of its path: a message's other mailboxes. */
+  alsoIn(itemId: number): string[]
   /** What came with an account's item: the files of a message. */
   attachments(itemId: number): Item[]
   /** Items of these accounts whose content is to be fetched, newest first. */
@@ -490,7 +492,7 @@ export interface SearchFilters {
   exts?: string[]
   /** A file matches when any of its dates is in the range: modified, created, or the date in its name. */
   modified?: DateRange
-  /** Substring that must appear in the item path (case-insensitive). */
+  /** Substring that must appear in the item path (case-insensitive), or in the path it would have in another of its places. */
   pathContains?: string
   /**
    * Who an item is from: it passes when its author matches any of these, by whole words of the name or by the
@@ -587,6 +589,8 @@ export interface Message {
    */
   quoted?: string
   recipients: Person[]
+  /** The other mailboxes it is in, beside the one of its path. */
+  alsoIn: string[]
   attachments: Item[]
   webLink?: string
 }

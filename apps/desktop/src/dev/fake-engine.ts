@@ -81,10 +81,10 @@ export type FakeEngineOptions = {
 /** What an item has only when a plugin gave it. */
 const NOT_FROM_AN_ACCOUNT = { externalId: null, version: null, parentId: null, author: null, link: null }
 
-type FakeItem = Item & { body: string; pages: number | null; media?: FakeMedia['found']; recipients?: Message['recipients']; webLink?: string; quoted?: string }
+type FakeItem = Item & { body: string; pages: number | null; media?: FakeMedia['found']; recipients?: Message['recipients']; alsoIn?: string[]; webLink?: string; quoted?: string }
 
 /** An item as the engine gives it, without what only the fake keeps with it. */
-const plain = ({ body: _body, pages: _pages, media: _media, recipients: _recipients, webLink: _webLink, quoted: _quoted, ...item }: FakeItem): Item => item
+const plain = ({ body: _body, pages: _pages, media: _media, recipients: _recipients, alsoIn: _alsoIn, webLink: _webLink, quoted: _quoted, ...item }: FakeItem): Item => item
 
 type SourceRuntime = {
   source: FolderSource
@@ -300,7 +300,7 @@ export class FakeEngine implements Engine {
       const id = this.nextItemId++
       const mtime = this.now - m.daysAgo * DAY
       const shared = { sourceId: source.id, mtime, birthtime: null, inode: null, contentHash: null, state: 'indexed' as const, error: null, indexedAt: mtime + 60, version: null, author: m.author, link: m.link ?? null, pages: null, ...(m.webLink ? { webLink: m.webLink } : {}) }
-      list.push({ ...shared, id, kind: 'message', path: `Inbox/${m.title}`, title: m.title, ext: '', size: m.text.length, externalId: String(id), parentId: null, body: m.text, recipients: m.recipients, ...(m.quoted ? { quoted: m.quoted } : {}) })
+      list.push({ ...shared, id, kind: 'message', path: `Inbox/${m.title}`, title: m.title, ext: '', size: m.text.length, externalId: String(id), parentId: null, body: m.text, recipients: m.recipients, ...(m.quoted ? { quoted: m.quoted } : {}), ...(m.alsoIn ? { alsoIn: m.alsoIn } : {}) })
       for (const f of m.files ?? []) {
         const fileId = this.nextItemId++
         list.push({ ...shared, id: fileId, kind: f.kind, path: `Inbox/${m.title}/${f.name}`, title: f.name, ext: f.name.split('.').pop()!, size: f.size, externalId: String(fileId), parentId: id, body: f.text })
@@ -385,7 +385,7 @@ export class FakeEngine implements Engine {
         if (f.exts && !f.exts.includes(item.ext)) continue
         if (f.modified?.from !== undefined && item.mtime < f.modified.from) continue
         if (f.modified?.to !== undefined && item.mtime >= f.modified.to) continue
-        if (f.pathContains && !item.path.toLowerCase().includes(f.pathContains.toLowerCase())) continue
+        if (f.pathContains && ![item.path, ...(item.alsoIn ?? [])].some((p) => p.toLowerCase().includes(f.pathContains!.toLowerCase()))) continue
         const prov = this.provenance(item)
         if (f.includeOffline === false && !prov.online) continue
         if (item.media && terms.length) {
@@ -1001,7 +1001,7 @@ export class FakeEngine implements Engine {
     const read = await this.getItemText({ ...input, itemId: item.id })
     const attachments = this.items.get(item.sourceId)!.filter((i) => i.parentId === item.id).map(plain)
     // What a message quotes is not part of what is searched: it is given only when asked for.
-    return { ...read, ...(input.quoted && item.quoted ? { quoted: item.quoted } : {}), recipients: item.recipients ?? [], attachments, ...(item.webLink ? { webLink: item.webLink } : {}) }
+    return { ...read, ...(input.quoted && item.quoted ? { quoted: item.quoted } : {}), recipients: item.recipients ?? [], alsoIn: item.alsoIn ?? [], attachments, ...(item.webLink ? { webLink: item.webLink } : {}) }
   }
 
   getRemoteMessage: Engine['getRemoteMessage'] = async (input) => {

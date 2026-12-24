@@ -386,6 +386,31 @@ describe('migrations', () => {
     }
   })
 
+  test('v24 to v25 keeps an account\'s items, which are in no other place until they are listed again', () => {
+    const old = join(dir, 'v24.db')
+    const raw = new Database(old, { create: true })
+    raw.run('pragma foreign_keys = on')
+    migrate(raw, 24)
+    raw.run(`insert into sources(id, kind, name, plugin, config, created_at) values (1, 'account', 'me@gmail.com', 'imap', '{"settings":{},"collections":{}}', 1)`)
+    raw.run(`insert into items(id, source_id, kind, path, title, words, ext, size, mtime, state, external_id, version) values
+      (1, 1, 'message', 'Receipts/Invoice', 'Invoice', '', '', 100, 1690000000, 'indexed', 'm:9:1:[Gmail]/All Mail', '1')`)
+    raw.run(`insert into chunks(item_id, ord, text, loc) values (1, 0, 'forty-two heron feathers', '{}')`)
+    raw.close()
+
+    const now = openStore(old)
+    try {
+      expect(now.getMeta('schema_version')).toBe(String(SCHEMA_VERSION))
+      expect(now.getItem(1)).toMatchObject({ path: 'Receipts/Invoice', state: 'indexed' })
+      expect(now.alsoIn(1)).toEqual([])
+      now.upsertAccountItem(1, { id: 'm:9:1:[Gmail]/All Mail', version: '1', name: 'Invoice', trail: ['Receipts'], also: [['Inbox']], collection: 'Receipts', modifiedAt: 1_690_000_000_000, content: 'text' }, { kind: 'message', ext: '' })
+      expect(now.alsoIn(1)).toEqual(['Inbox'])
+      expect(now.getItem(1)!.state).toBe('indexed')
+      expect(now.stats()).toMatchObject({ items: 1, chunks: 1 })
+    } finally {
+      now.close()
+    }
+  })
+
   test('a newer schema is refused', () => {
     store.setMeta('schema_version', String(SCHEMA_VERSION + 1))
     expect(() => openDatabase(file)).toThrow(/newer/)
@@ -430,6 +455,24 @@ describe('accounts', () => {
     expect(store.recipients(id)).toEqual([])
     store.upsertAccountItem(s.id, message('m1', { version: '2', name: 'Budget 2024/25' }), asMessage)
     expect(store.getItem(id)).toMatchObject({ path: 'Inbox/Budget 2024-25', title: 'Budget 2024/25', state: 'pending', version: '2' })
+  })
+
+  test('the other places of an item are kept as the paths it would have there, and follow what its plugin says last', () => {
+    const s = account()
+    const m = store.upsertAccountItem(s.id, message('m1', { also: [['Clubs', 'Chess'], ['Receipts'], ['Receipts']] }), asMessage)
+    const file = store.upsertAccountItem(s.id, message('m1/1', { name: 'menu.pdf', trail: ['Inbox', 'Re: lunch'], also: [['Receipts', 'Re: lunch']], parent: 'm1', content: 'file' }), { kind: 'pdf', ext: 'pdf' })
+    expect(store.db.query('select path from item_places where item_id = ? order by path').values(m)).toEqual([['Clubs/Chess/Re: lunch'], ['Receipts/Re: lunch']])
+    expect(store.alsoIn(m)).toEqual(['Clubs/Chess', 'Receipts'])
+    expect(store.alsoIn(file)).toEqual(['Receipts/Re: lunch'])
+    store.setItemState(m, 'indexed')
+    // One label taken off: the same words, so nothing is read again.
+    store.upsertAccountItem(s.id, message('m1', { also: [['Receipts']] }), asMessage)
+    expect(store.alsoIn(m)).toEqual(['Receipts'])
+    expect(store.getItem(m)!.state).toBe('indexed')
+    store.upsertAccountItem(s.id, message('m1'), asMessage)
+    expect(store.alsoIn(m)).toEqual([])
+    store.deleteAccountItem(s.id, 'm1')
+    expect(count('select count(*) n from item_places')).toBe(0)
   })
 
   test('what came with an item names it as its parent and goes when it goes', () => {

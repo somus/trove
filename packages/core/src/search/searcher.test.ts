@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore, type TroveStore } from '../db/store.ts'
 import { parseQuery } from '../query/parse.ts'
+import type { Item as SourceItem } from '../source/plugin.ts'
 import type { ChunkLoc, ItemKind, SearchFilters, SearchRequest } from '../types.ts'
 import { FakeEmbedder, hashEmbed } from '../testing/fake-embedder.ts'
 import { provenanceOf } from './provenance.ts'
@@ -526,6 +527,22 @@ describe('offline volumes', () => {
     store.setVolumeMount('VOL-2', '/Volumes/Backup Disk')
     const online = (await s.search(req('tax return', { includeOffline: false }))).hits[0]!
     expect(online.provenance).toMatchObject({ online: true, absolutePath: join('/Volumes/Backup Disk', 'Backup', 'old', 'tax-return-2019.pdf') })
+  })
+
+  test('a path filter finds an item by any of its places, and what came with it too', async () => {
+    const mail = store.addSource({ kind: 'account', name: 'me@gmail.com', plugin: 'imap', enabled: true, config: { settings: {}, collections: {} } })
+    const item = (id: string, name: string, more: Partial<SourceItem> = {}): SourceItem => ({ id, version: '1', name, trail: ['Clubs', 'Chess'], collection: 'Clubs/Chess', modifiedAt: T0 * 1000, content: 'none', ...more })
+    const twice = store.upsertAccountItem(mail.id, item('m1', 'Pangolin fixtures', { also: [['Receipts'], ['Inbox']] }), { kind: 'message', ext: '' })
+    const file = store.upsertAccountItem(mail.id, item('m1/1', 'pangolin-table.pdf', { trail: ['Clubs', 'Chess', 'Pangolin fixtures'], also: [['Receipts', 'Pangolin fixtures'], ['Inbox', 'Pangolin fixtures']], parent: 'm1' }), { kind: 'pdf', ext: 'pdf' })
+    const once = store.upsertAccountItem(mail.id, item('m2', 'Pangolin rota'), { kind: 'message', ext: '' })
+    const s = createSearcher({ store, embedder })
+    const found = async (pathContains: string) => new Set(itemIds((await s.search(req('pangolin', { pathContains }, { mode: 'keyword' }))).hits))
+    expect(await found('chess')).toEqual(new Set([twice, file, once]))
+    expect(await found('Receipts')).toEqual(new Set([twice, file]))
+    expect(await found('inbox')).toEqual(new Set([twice, file]))
+    expect(await found('junk')).toEqual(new Set())
+    // The place it is shown in stays the one of its path.
+    expect((await s.search(req('pangolin fixtures', { pathContains: 'receipts' }, { mode: 'keyword' }))).hits[0]!.provenance.folder).toBe('Clubs/Chess')
   })
 
   test("an account's item is found with no volume and no path, and counts as offline while its sync fails", async () => {
