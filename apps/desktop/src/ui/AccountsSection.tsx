@@ -8,7 +8,7 @@ import { sourceStateLabel } from '../format'
 import { msg, msgIf } from '../i18n'
 import { SPACE, TYPE, type Theme } from '../theme'
 import type { Notice } from './App'
-import { Button, Card, Checkbox, EmptyState, Muted, SecretField, Segmented, SettingRow, SourceRow, Switch, TextField } from './components'
+import { Button, Card, Checkbox, EmptyState, Muted, Picker, SecretField, Segmented, SettingRow, SourceRow, Switch, TextField } from './components'
 
 const FIELD_WIDTH = 260
 
@@ -168,9 +168,11 @@ function SignInCard({ t, engine, kinds, account, actions, onNotice, onSignedIn, 
         )}
         {!account && !!kind?.presets?.length && (
           <SettingRow t={t} title={msg('accounts.preset.title')}>
-            <Segmented
+            <Picker
               t={t}
               testId="account-preset"
+              label={msg('accounts.preset.title')}
+              width={FIELD_WIDTH}
               value={preset?.id ?? 'other'}
               options={[...kind.presets.map((p) => ({ value: p.id, label: p.name })), { value: 'other', label: msg('accounts.preset.other') }]}
               onChange={choosePreset}
