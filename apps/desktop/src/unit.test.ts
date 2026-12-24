@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { msg } from './i18n'
-import { sentenceCase } from './platform'
+import { mailAppLink, sentenceCase } from './platform'
 import type { SearchHit } from '@trove/core/types'
 
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -25,6 +25,19 @@ describe('a label as Windows writes it', () => {
     expect(sentenceCase('Update to Trove 0.4.0')).toBe('Update to Trove 0.4.0')
     expect(sentenceCase('Join with Copied Invite')).toBe('Join with copied invite')
     expect(sentenceCase('PDFs')).toBe('PDFs')
+  })
+})
+
+describe("a message's address for the mail app", () => {
+  it('is the form the system takes, from either form', () => {
+    for (const link of ['mid:a%2Bb%40example.org', 'message://%3Ca%2Bb%40example.org%3E']) {
+      expect(mailAppLink(link, 'darwin')).toBe('message://%3Ca%2Bb%40example.org%3E')
+      for (const platform of ['win32', 'linux'] as const) expect(mailAppLink(link, platform)).toBe('mid:a%2Bb%40example.org')
+    }
+  })
+
+  it('leaves any other address as it is', () => {
+    expect(mailAppLink('https://mail.example.org/1', 'darwin')).toBe('https://mail.example.org/1')
   })
 })
 

@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import type { SearchHit } from '@trove/core/types'
 
 import { FakeEngine } from '../dev/fake-engine'
+import { mailAppLink } from '../platform'
 import { GRID_COLUMNS, KIND_TABS } from './SearchView'
 import { HYBRID_DELAY_MS } from './search-session'
 import { FIXED_NOW, mount, sleep, until } from '../testing/harness'
@@ -432,12 +433,12 @@ describe('keyboard navigation and actions', () => {
     // A message has a link and no path: the link is what is copied and what is opened.
     await m.input.press('cmd-shift-c')
     await until(async () => m.calls.copy.length, (n) => n === 1)
-    expect(m.calls.copy).toEqual(['mid:m1'])
+    expect(m.calls.copy).toEqual([mailAppLink('mid:m1')])
     expect(await until(() => m.text('status'), (s) => s.startsWith('Copied'))).toBe('Copied the link')
     await m.input.press('cmd-enter')
     await m.input.press('enter')
     await until(async () => m.calls.browse.length, (n) => n === 1)
-    expect(m.calls.browse).toEqual(['mid:m1'])
+    expect(m.calls.browse).toEqual([mailAppLink('mid:m1')])
     expect(m.calls.reveal).toEqual([])
     expect(asked).toEqual([])
 
