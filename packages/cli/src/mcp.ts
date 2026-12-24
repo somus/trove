@@ -57,7 +57,8 @@ async function allowedDevices(engine: Engine, mcp: McpSettings) {
   const peers = (await engine.p2pStatus()).peers
   return mcp.allowedDevices.flatMap((allowed) => {
     const peer = peers.find((p) => p.id === allowed.id)
-    return peer ? [{ ...peer, scope: allowed.sourceIds ? { sourceIds: allowed.sourceIds } : {} }] : []
+    // Folders only: an account another device shares is for its owner's searches, not for an agent's.
+    return peer ? [{ ...peer, scope: { folders: true as const, ...(allowed.sourceIds ? { sourceIds: allowed.sourceIds } : {}) } }] : []
   })
 }
 

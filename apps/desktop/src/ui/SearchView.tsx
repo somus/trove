@@ -969,7 +969,7 @@ function Preview({ t, hit, whole, thumbOf, icons, textOf }: {
   const where = !p.online
     ? { text: msg('search.preview.notConnected', { volume: p.volumeName }), color: t.warn }
     : p.device
-      ? { text: msg('search.preview.onDevice', { device: p.device.name }), color: t.secondary }
+      ? { text: msg(hit.kind === 'message' ? 'search.preview.messageOnDevice' : 'search.preview.onDevice', { device: p.device.name }), color: t.secondary }
       : null
   const facts: Array<{ id: string; label: string; value: string; lines?: number }> = [
     { id: 'kind', label: msg('search.preview.kind'), value: `${hit.ext && hit.ext.length <= 5 && hit.ext.toUpperCase() === KIND_NAME[hit.kind] ? KIND_NAME[hit.kind] : kind} · ${formatSize(hit.size)}` },

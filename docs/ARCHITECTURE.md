@@ -415,7 +415,9 @@ sharing off.
 A member may ask for `search`, `text` (the extracted text of one item) and `file`. All three see only the
 sources listed in `p2p.sharedSourceIds`, which starts empty. An item outside them is reported as not existing.
 A search from another device runs with the shared sources as its filter and as its whole vocabulary, so a
-query cannot name the others. An account cannot be put in that list: `setShared` refuses it.
+query cannot name the others. An account in that list is searched and read live, by `search`, `message` and `file`: `catalog`, `vectors`
+and `text` see folders alone, so nothing of it is copied to another device. A caller that sends `folders: true`,
+as MCP does for an agent, is kept to folders in every method.
 
 ### File transfer
 

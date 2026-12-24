@@ -15,7 +15,8 @@ trove mcp save-to ~/Inbox         # optional: where get_file puts its copies (--
 trove mcp status
 ```
 
-An account, such as mail, is not open to an agent until `trove mcp allow-account` names it. Having no
+An account, such as mail, is not open to an agent until `trove mcp allow-account` names it, and an account
+on another device is never open to one. Having no
 limit opens every folder and no account, and `allow-source` and `allow-context` open folders only.
 
 The first three tools only read. `get_file` copies a file from an allowed device into the Downloads

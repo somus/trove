@@ -438,9 +438,10 @@ export const en = {
 
   // Devices: what is shared, the others, and copies.
   'devices.shared.title': 'Shared from here',
-  'devices.shared.detail': 'The folders your other devices can search and copy from. None until you turn one on.',
+  'devices.shared.detail': 'What your other devices can search and copy from. Nothing until you turn it on.',
   'devices.share': 'Share {name}',
   'devices.shareWith': 'Share {name} with your devices',
+  'devices.share.account': "Your other devices search it on this {machine}. It isn't copied to them, and it gives no results while this {machine} is off or asleep.",
   'devices.others': 'Other devices',
   'devices.peer.shares': 'Shares {names}',
   'devices.peer.sharesNone': 'Shares no folders',
@@ -621,6 +622,8 @@ export const en = {
   'message.noText': 'This message has no text.',
   'message.truncated': 'This message is longer than what is shown here.',
   'message.openFile': 'Open {name}',
+  'message.failed.away': "Couldn't open the message: {device} isn't answering. Open it again when that device is on.",
+  'message.failed.gone': "Couldn't open the message: {device} no longer has it or no longer shares it.",
   'message.action.show': 'Show Message',
   'message.action.mailApp': 'Open in Mail App',
   'message.action.browser': 'Open in Browser',
@@ -650,6 +653,7 @@ export const en = {
   'search.preview.alsoInFile': 'Also in this file',
   'search.preview.notConnected': "On {volume}, which isn't connected. Connect it to open this file.",
   'search.preview.onDevice': 'On {device}. Opening it copies it to Downloads on this {machine}.',
+  'search.preview.messageOnDevice': 'On {device}. Trove reads it from there when you open it.',
   'search.preview.kind': 'Kind',
   'search.preview.modified': 'Modified',
   'search.preview.where': 'Where',

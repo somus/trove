@@ -4,6 +4,18 @@ Each machine runs trove and indexes its own files. Your devices form one group. 
 answers the others' searches from the folders it shares, so a query on one shows results from all
 that are switched on.
 
+## Mail and other accounts
+
+An account is shared only when you choose it, like a folder, and it starts unshared. A shared account is
+searched and read on the device that signed in to it, each time you ask. Nothing of it is copied to the
+other devices, so it gives no results while its device is away, and a device that keeps text keeps none
+of it.
+
+A message found on another device opens in the panel as one of your own does. If that device is off or no
+longer shares the account, the panel says so. A file that came with it is copied to Downloads when you open
+it, as [any file](#copying-a-file) is. An agent that is allowed a device reaches its folders, never
+its accounts.
+
 ## Devices that are away
 
 Each device also keeps the names, folders, sizes and dates of the files the others share. A device
@@ -57,7 +69,7 @@ cut short continues then from where it stopped. `trove peer list` shows what is 
 
 ## In the app
 
-In the search panel, results from another device show its name. Opening one copies it to Downloads
+In the search panel, results from another device show its name. Opening a file copies it to Downloads
 first; if its device is away, the copy is made when it is back.
 
 The copy is saved under the name the result showed and marked as having come from another machine,
@@ -65,7 +77,8 @@ so macOS and Windows check it before they run it. A file that would run when ope
 or a shortcut, is shown in its folder and left for you to open.
 
 The panel opened with Cmd+comma has a Devices tab with the same controls as `trove peer`. There you
-copy an invite, join with one, choose what to share, remove a device, and see or cancel copies.
+copy an invite, join with one, choose which folders and accounts to share, remove a device, and see or
+cancel copies.
 
 MCP searches stay on the local machine unless you allow devices (see [MCP](mcp.md)).
 
@@ -129,7 +142,7 @@ are kept, in the index, and never sent anywhere.
 Text that a device takes in one go, as one that keeps text does, is one entry that names the first
 file and counts the rest.
 
-A shared source's catalog and vectors go to every device of the group, which search their own copy.
+A shared folder's catalog and vectors go to every device of the group, which search their own copy.
 Those, and the small pictures a device is sent, are not in the record.
 
 ## How devices connect

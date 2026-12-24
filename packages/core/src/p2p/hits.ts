@@ -1,12 +1,61 @@
-import type { ChunkLoc, ItemKind, Peer, SearchHit } from '../types.ts'
+import type { Person } from '../source/plugin.ts'
+import type { ChunkLoc, ItemKind, Peer, RemoteMessage, SearchHit } from '../types.ts'
 
-const KINDS = new Set<string>(['pdf', 'document', 'spreadsheet', 'presentation', 'text', 'code', 'image', 'audio', 'video', 'archive', 'other'])
+const KINDS = new Set<string>(['pdf', 'document', 'spreadsheet', 'presentation', 'text', 'code', 'image', 'audio', 'video', 'archive', 'message', 'other'])
 const MATCHED = new Set<string>(['keyword', 'semantic', 'name'])
 /** Above anything the local scoring produces (z-score, word coverage and exact-match bonuses together stay under 25). */
 const MAX_SCORE = 25
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+
+function cleanPerson(v: unknown): Person | null {
+  if (typeof v !== 'object' || v === null) return null
+  const p = v as Record<string, unknown>
+  const person = { ...(typeof p.name === 'string' && p.name ? { name: str(p.name, 200) } : {}), ...(typeof p.address === 'string' && p.address ? { address: str(p.address, 320) } : {}) }
+  return person.name || person.address ? person : null
+}
+
+/** What another device says of where a message is read. Each is opened by this system, so only its own form is taken. */
+function cleanLinks(x: Record<string, unknown>): { link?: string; webLink?: string } {
+  return {
+    ...(typeof x.link === 'string' && /^mid:[^\s]{1,1000}$/i.test(x.link) ? { link: x.link } : {}),
+    ...(typeof x.webLink === 'string' && /^https:\/\/[^\s]{1,2000}$/i.test(x.webLink) ? { webLink: x.webLink } : {}),
+  }
+}
+
+/** The accounts a device says it shares: a few, by id and name. */
+export function cleanPeerAccounts(result: unknown): Array<{ id: number; name: string }> {
+  const listed = (result as { accounts?: unknown } | null)?.accounts
+  if (!Array.isArray(listed)) return []
+  return listed.slice(0, 100).flatMap((a) => {
+    const x = (typeof a === 'object' && a !== null ? a : {}) as Record<string, unknown>
+    return typeof x.id === 'number' && Number.isInteger(x.id) && typeof x.name === 'string' && x.name ? [{ id: x.id, name: str(x.name, 200) }] : []
+  })
+}
+
+/** A message read from another device, rebuilt field by field as its hits are. */
+export function cleanPeerMessage(result: unknown, peer: { id: string; name: string }): RemoteMessage {
+  const x = (typeof result === 'object' && result !== null ? result : {}) as Record<string, unknown>
+  if (typeof x.itemId !== 'number' || !Number.isInteger(x.itemId)) throw new Error('no such message')
+  const author = cleanPerson(x.author)
+  return {
+    itemId: x.itemId,
+    title: str(x.title, 500),
+    mtime: num(x.mtime),
+    ...(author ? { author } : {}),
+    ...cleanLinks(x),
+    text: str(x.text, 2_000_000),
+    truncated: x.truncated === true,
+    recipients: (Array.isArray(x.recipients) ? x.recipients.slice(0, 500) : []).flatMap((r) => cleanPerson(r) ?? []),
+    attachments: (Array.isArray(x.attachments) ? x.attachments.slice(0, 200) : []).flatMap((a) => {
+      const f = (typeof a === 'object' && a !== null ? a : {}) as Record<string, unknown>
+      if (typeof f.itemId !== 'number' || !Number.isInteger(f.itemId)) return []
+      return [{ itemId: f.itemId, title: str(f.title, 500), ext: str(f.ext, 20), kind: (KINDS.has(f.kind as string) && f.kind !== 'message' ? f.kind : 'other') as ItemKind, size: num(f.size) }]
+    }),
+    device: { id: peer.id, name: peer.name },
+  }
+}
 
 function cleanLoc(v: unknown): ChunkLoc | null {
   if (typeof v !== 'object' || v === null) return null
@@ -33,6 +82,8 @@ export function cleanPeerHits(result: unknown, peer: Peer, max: number, members:
     // the asker's own files as someone else's.
     const of = x.onBehalf === undefined ? peer : members.find((m) => m.id === x.onBehalf)
     if (!of) return []
+    const account = p.account === true
+    const author = account ? cleanPerson(x.author) : null
     return [
       {
         itemId: x.itemId,
@@ -45,6 +96,8 @@ export function cleanPeerHits(result: unknown, peer: Peer, max: number, members:
         snippet: str(x.snippet, 2000),
         loc: cleanLoc(x.loc),
         matched: Array.isArray(x.matched) ? (x.matched.filter((m) => MATCHED.has(m as string)) as SearchHit['matched']) : [],
+        ...(author ? { author } : {}),
+        ...(account ? cleanLinks(x) : {}),
         provenance: {
           sourceId: num(p.sourceId),
           sourceName: str(p.sourceName, 200),
@@ -53,6 +106,7 @@ export function cleanPeerHits(result: unknown, peer: Peer, max: number, members:
           online: of === peer && p.online === true,
           folder: str(p.folder, 2000),
           absolutePath: null,
+          ...(account ? { account: true as const } : {}),
           device: { id: of.id, name: of.name },
         },
       },

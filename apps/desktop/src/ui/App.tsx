@@ -212,6 +212,16 @@ export function App(props: AppProps) {
       }
       const kind: FileAction = asked === 'attachment' ? 'open' : asked
       const fail = (e: unknown) => setNotice({ text: msg(FAILED[kind], { error: message(e) }), tone: 'error' })
+      if (p.account) {
+        // A message is in no folder, and its text is beside the list already.
+        if (hit.kind === 'message' && (kind === 'reveal' || kind === 'quickLook')) return
+        if (kind === 'copy') {
+          // The page of the account's webmail where it has one, else the message in this system's mail application.
+          const link = hit.webLink ?? (hit.link ? mailAppLink(hit.link) : undefined)
+          if (!link) return setNotice({ text: msg('panel.mail.noLink'), tone: 'warn' })
+          return void actions.copy(link).then(() => setNotice({ text: msg('panel.copiedLink'), tone: 'info' }), (e) => setNotice({ text: msg('panel.failed.copyLink', { error: message(e) }), tone: 'error' }))
+        }
+      }
       if (p.device) {
         // A file on another device is copied here first, into Downloads, and then opened like any other.
         const from = p.device
@@ -220,7 +230,7 @@ export function App(props: AppProps) {
           return
         }
         setNotice({ text: msg('panel.remote.copying', { device: from.name }), tone: 'info', working: true })
-        conn.engine.getRemoteFile({ device: from.id, itemId: hit.itemId }).then((got) => {
+        conn.engine.getRemoteFile({ device: from.id, itemId: hit.itemId, name: hit.title }).then((got) => {
           if (got.queued) return setNotice({ text: msg('panel.remote.queued', { device: from.name }), tone: 'warn' })
           // The other device's word is not enough to run something: a file of a kind that runs, or one that is
           // not the kind the result said, is shown in its folder and left for the user to open.
@@ -236,14 +246,6 @@ export function App(props: AppProps) {
         return
       }
       if (p.account) {
-        // The page of the account's webmail where it has one, else the message in this system's mail application.
-        const link = hit.webLink ?? (hit.link ? mailAppLink(hit.link) : undefined)
-        // A message is in no folder, and its text is beside the list already.
-        if (hit.kind === 'message' && (kind === 'reveal' || kind === 'quickLook')) return
-        if (kind === 'copy') {
-          if (!link) return setNotice({ text: msg('panel.mail.noLink'), tone: 'warn' })
-          return void actions.copy(link).then(() => setNotice({ text: msg('panel.copiedLink'), tone: 'info' }), (e) => setNotice({ text: msg('panel.failed.copyLink', { error: message(e) }), tone: 'error' }))
-        }
         if (!conn.engine) return
         setNotice({ text: msg('panel.mail.downloading', { account: p.sourceName }), tone: 'info', working: true })
         conn.engine.getAccountFile({ itemId: hit.itemId }).then((got) => {

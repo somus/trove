@@ -222,8 +222,8 @@ describe('MCP server', () => {
 
   describe('other devices', () => {
     const peers = [
-      { id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct' as const, version: '0.3.10', added: [], older: false, newer: false, files: 12, sources: [{ id: 1, name: 'Pottery', files: 10, kept: 0 }, { id: 2, name: 'Taxes', files: 2, kept: 0 }] },
-      { id: 'dev-b', name: 'Server', connected: true, path: 'direct' as const, version: '0.3.10', added: [], older: false, newer: false, files: 3, sources: [{ id: 1, name: 'Logs', files: 3, kept: 0 }] },
+      { id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct' as const, version: '0.3.10', added: [], older: false, newer: false, accounts: [], files: 12, sources: [{ id: 1, name: 'Pottery', files: 10, kept: 0 }, { id: 2, name: 'Taxes', files: 2, kept: 0 }] },
+      { id: 'dev-b', name: 'Server', connected: true, path: 'direct' as const, version: '0.3.10', added: [], older: false, newer: false, accounts: [], files: 3, sources: [{ id: 1, name: 'Logs', files: 3, kept: 0 }] },
     ]
     function grouped() {
       const engine = createFakeEngine()
@@ -253,7 +253,7 @@ describe('MCP server', () => {
     test('the allowed ones are searched, read and copied from; the others stay out', async () => {
       const { call, engine } = await connect(enabled({ allowedDevices: [{ id: 'dev-a' }, { id: 'gone' }] }), grouped())
       await call('search', { query: 'kiln' })
-      expect(engine.calls.at(-1)).toEqual(['search', { query: 'kiln', limit: 10, devices: [{ id: 'dev-a' }] }])
+      expect(engine.calls.at(-1)).toEqual(['search', { query: 'kiln', limit: 10, devices: [{ id: 'dev-a', folders: true }] }])
       expect((await call('list_sources')).json().devices).toEqual([{ name: 'Studio Mac', online: true, sources: ['Pottery', 'Taxes'], files: 12 }])
 
       const text = await call('fetch', { itemId: 1, device: 'dev-a' })
@@ -276,25 +276,25 @@ describe('MCP server', () => {
     test('a local allow-list still applies beside the devices', async () => {
       const { call, engine } = await connect(enabled({ allowedSourceIds: [1], allowedDevices: [{ id: 'dev-a' }] }), grouped())
       await call('search', { query: 'kiln' })
-      expect(engine.calls.find(([m]) => m === 'search')).toEqual(['search', { query: 'kiln', limit: 10, devices: [{ id: 'dev-a' }], filters: { sourceIds: [1] }, scopeVocabulary: true }])
+      expect(engine.calls.find(([m]) => m === 'search')).toEqual(['search', { query: 'kiln', limit: 10, devices: [{ id: 'dev-a', folders: true }], filters: { sourceIds: [1] }, scopeVocabulary: true }])
     })
 
     test('get_file copies into the folder the user chose, and takes none from the agent', async () => {
       const { call, engine } = await connect(enabled({ allowedDevices: [{ id: 'dev-a' }], saveTo: '/Users/me/Inbox' }), grouped())
       await call('get_file', { itemId: 1, device: 'dev-a', dir: '/Users/me/.ssh' })
-      expect(engine.calls.at(-1)).toEqual(['getRemoteFile', { device: 'dev-a', itemId: 1, dir: '/Users/me/Inbox' }])
+      expect(engine.calls.at(-1)).toEqual(['getRemoteFile', { device: 'dev-a', itemId: 1, dir: '/Users/me/Inbox', folders: true }])
       expect((await call('get_file', { itemId: 9, device: 'dev-a' })).json().note).toBe('Studio Mac is not connected. The file will be copied to /Users/me/Inbox when it is.')
     })
 
     test('a device can be allowed in some of its sources only', async () => {
       const { call, engine } = await connect(enabled({ allowedDevices: [{ id: 'dev-a', sourceIds: [1] }] }), grouped())
       await call('search', { query: 'kiln' })
-      expect(engine.calls.find(([m]) => m === 'search')).toEqual(['search', { query: 'kiln', limit: 10, devices: [{ id: 'dev-a', sourceIds: [1] }] }])
+      expect(engine.calls.find(([m]) => m === 'search')).toEqual(['search', { query: 'kiln', limit: 10, devices: [{ id: 'dev-a', folders: true, sourceIds: [1] }] }])
       expect((await call('list_sources')).json().devices).toEqual([{ name: 'Studio Mac', online: true, sources: ['Pottery'], files: 10 }])
       await call('fetch', { itemId: 1, device: 'dev-a' })
       await call('get_file', { itemId: 1, device: 'dev-a' })
-      expect(engine.calls.at(-2)).toEqual(['getRemoteText', { device: 'dev-a', itemId: 1, maxChars: 20_000, sourceIds: [1] }])
-      expect(engine.calls.at(-1)).toEqual(['getRemoteFile', { device: 'dev-a', itemId: 1, sourceIds: [1] }])
+      expect(engine.calls.at(-2)).toEqual(['getRemoteText', { device: 'dev-a', itemId: 1, maxChars: 20_000, sourceIds: [1], folders: true }])
+      expect(engine.calls.at(-1)).toEqual(['getRemoteFile', { device: 'dev-a', itemId: 1, sourceIds: [1], folders: true }])
     })
   })
 })

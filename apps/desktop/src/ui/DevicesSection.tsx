@@ -1,7 +1,7 @@
 // The device group in the Sources view: this Mac's place in it, what it shares, the other devices, copies that
 // are running or waiting, and what this Mac gave out. The titles and cards of the Devices tab.
 import { useEffect, useState } from 'react'
-import type { Engine, FolderStatus, Given, P2pStatus } from '@trove/core/types'
+import type { Engine, Given, P2pStatus, SourceStatus } from '@trove/core/types'
 
 import type { Actions } from '../actions'
 import { givenDetail, givenLine, sourceLocation } from '../format'
@@ -42,7 +42,8 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
   status: P2pStatus | null
   /** What this Mac gave out, newest first. */
   given: Given[]
-  sources: FolderStatus[]
+  /** What this Mac can share: its folders, then its accounts. */
+  sources: SourceStatus[]
   actions: Actions
   /** The row whose destructive button was pressed once: a device id, 'leave' or 'recovery'. */
   confirming: string | null
@@ -208,7 +209,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
     ...(sources.length ? [<SectionTitle key="share-title" t={t} title={msg('devices.shared.title')} detail={msg('devices.shared.detail')} />] : []),
     <Card key="share" t={t}>
       {sources.map((s) => (
-        <SettingRow key={s.source.id} t={t} title={msg('devices.share', { name: s.source.name })} detail={sourceLocation(s)}>
+        <SettingRow key={s.source.id} t={t} title={msg('devices.share', { name: s.source.name })} detail={s.volume ? sourceLocation(s) : msg('devices.share.account')} detailTestId={`share-detail-${s.source.id}`}>
           <Switch t={t} checked={shared.has(s.source.id)} onToggle={() => share(s.source.id)} testId={`share-${s.source.id}`} label={msg('devices.shareWith', { name: s.source.name })} />
         </SettingRow>
       ))}
@@ -222,8 +223,10 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
         const removing = confirming === p.id || withAdded
         const added = p.added.map((d) => d.name)
         const gone = msg('devices.notice.removed', { names: withAdded ? formatList([p.name, ...added]) : p.name })
+        const shares = [...p.sources, ...p.accounts].map((s) => s.name)
         const facts = [
-          ...(p.sources.length ? [msg('devices.peer.shares', { names: p.sources.map((s) => s.name).join(', ') }), msg('devices.peer.files', { count: p.files })] : [msg('devices.peer.sharesNone')]),
+          shares.length ? msg('devices.peer.shares', { names: shares.join(', ') }) : msg('devices.peer.sharesNone'),
+          ...(p.sources.length ? [msg('devices.peer.files', { count: p.files })] : []),
           ...(p.older ? [p.version ? msg('devices.peer.olderVersion', { version: p.version }) : msg('devices.peer.older')] : []),
           ...(p.newer && p.version ? [msg('devices.peer.newer', { version: p.version })] : []),
           ...(p.connected && p.path === 'direct' && p.at ? [msg('devices.peer.at', { address: p.at })] : []),

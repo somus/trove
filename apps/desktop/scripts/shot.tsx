@@ -391,6 +391,23 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('devices-address'), Boolean)
     },
   })
+  // What is shared from here, folders and then accounts, and what another device shares.
+  scenes.push({
+    name: `devices-shared-${appearance}`,
+    appearance,
+    view: 'sources',
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true, remoteAccount: true }),
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      Object.assign(m.engine.p2p.peers[0]!, { files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] })
+      await m.engine.peerInvite()
+      await m.engine.setShared({ sourceIds: [1, 6] })
+      await m.app.getByTestId('tab-devices').click()
+      await until(() => m.text('device-Studio Mac').catch(() => ''), (s) => s.includes('Pottery'))
+      for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+      await sleep(400)
+    },
+  })
   // Sharing could not start: the card says why.
   scenes.push({
     name: `devices-error-${appearance}`,
@@ -417,7 +434,7 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('devices-state'), Boolean)
       await m.app.getByTestId('devices-invite').click()
       await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac'))
-      m.engine.p2p.peers = [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', version: '0.5.0', added: [], older: false, newer: true, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] }]
+      m.engine.p2p.peers = [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', version: '0.5.0', added: [], older: false, newer: true, accounts: [], files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] }]
       await until(() => m.exists('device-Studio Mac'), Boolean)
       for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
       await sleep(400)
@@ -601,6 +618,19 @@ for (const appearance of ['dark', 'light'] as const) {
       await m.key('end')
     },
   })
+  // A message of an account another device shares, as a result and read from that device.
+  const shared = () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, remoteAccount: true })
+  scenes.push({ name: `message-remote-results-${appearance}`, appearance, engine: shared, run: (m) => typeAndSettle(m, 'glaze') })
+  scenes.push({
+    name: `message-remote-${appearance}`,
+    appearance,
+    engine: shared,
+    run: async (m) => {
+      await typeAndSettle(m, 'glaze')
+      await m.key('enter')
+      await until(() => m.exists('attachment-0'), Boolean)
+    },
+  })
   // The results with a file that came with a message selected, and what can be done with it.
   scenes.push({
     name: `message-results-${appearance}`,
@@ -614,6 +644,19 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
 }
+
+// The device of a message went away after the search that found it.
+scenes.push({
+  name: 'message-away-dark',
+  appearance: 'dark',
+  engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, remoteAccount: true }),
+  run: async (m) => {
+    await typeAndSettle(m, 'glaze')
+    m.engine.p2p.peers[0]!.connected = false
+    await m.key('enter')
+    await until(() => m.exists('message-error'), Boolean)
+  },
+})
 
 scenes.push({
   name: 'unreachable-dark',

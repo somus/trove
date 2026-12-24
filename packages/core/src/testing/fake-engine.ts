@@ -308,6 +308,10 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
       const max = input.maxChars ?? full.length
       return { item: it, provenance: provenance(it), text: full.slice(0, max), truncated: full.length > max }
     },
+    async getRemoteMessage(input) {
+      engine.calls.push(['getRemoteMessage', input])
+      throw new Error('no such message')
+    },
     async getMessage(input) {
       engine.calls.push(['getMessage', input])
       const it = items.find((i) => i.id === input.itemId)

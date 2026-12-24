@@ -252,9 +252,9 @@ describe('sources view', () => {
     expect((await m.engine.p2pStatus()).sharedSourceIds).toEqual([1])
 
     m.engine.p2p.peers = [
-      { id: 'dev-a', name: 'Studio Mac', connected: false, path: null, version: '9.0.0', added: [{ id: 'dev-c', name: 'Old Laptop' }], older: false, newer: true, files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] },
-      { id: 'dev-b', name: 'Server', connected: true, path: 'direct', at: '100.64.0.2:47610', version: '0.3.9', added: [], older: true, newer: false, files: 0, sources: [] },
-      { id: 'dev-c', name: 'Old Laptop', connected: true, path: 'direct', version: null, added: [], older: true, newer: false, files: 0, sources: [] },
+      { id: 'dev-a', name: 'Studio Mac', connected: false, path: null, version: '9.0.0', added: [{ id: 'dev-c', name: 'Old Laptop' }], older: false, newer: true, accounts: [], files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] },
+      { id: 'dev-b', name: 'Server', connected: true, path: 'direct', at: '100.64.0.2:47610', version: '0.3.9', added: [], older: true, newer: false, accounts: [], files: 0, sources: [] },
+      { id: 'dev-c', name: 'Old Laptop', connected: true, path: 'direct', version: null, added: [], older: true, newer: false, accounts: [], files: 0, sources: [] },
     ]
     m.engine.p2p.waiting = [{ device: 'dev-a', itemId: 7, name: 'kiln notes.pdf', dir: null, at: 0 }]
     await until(() => m.exists('copy-7'), Boolean)
@@ -285,6 +285,34 @@ describe('sources view', () => {
     await click(m, 'device-confirm-Studio Mac')
     await until(async () => (await m.engine.p2pStatus()).peers.length, (n) => n === 0)
     expect(await until(() => m.text('status'), (s) => s.includes('Studio Mac'))).toBe('Removed Studio Mac and Old Laptop from the group')
+  })
+
+  it('offers accounts beside the folders, not shared until one is turned on', async () => {
+    const m = await setup({ view: 'sources', engineOptions: { accounts: true } })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('devices-invite'), Boolean)
+    await click(m, 'devices-invite')
+    await until(() => m.exists('share-6'), Boolean)
+    const shared = async () => (await m.engine.p2pStatus()).sharedSourceIds
+    expect(await shared()).toEqual([])
+    expect(await m.text('share-detail-1')).toBe('/Users/sam/Documents')
+    expect(await m.text('share-detail-6')).toMatch(/^Your other devices search it on this (Mac|computer)\. It isn't copied to them, and it gives no results while this (Mac|computer) is off or asleep\.$/)
+    await click(m, 'share-6')
+    expect(await until(shared, (ids) => ids.length > 0)).toEqual([6])
+    // Off again, once the tab has read that it is on.
+    expect(await until(async () => (await click(m, 'share-6'), shared()), (ids) => !ids.length)).toEqual([])
+  })
+
+  it('names the accounts another device shares beside its folders', async () => {
+    const m = await setup({ view: 'sources', engineOptions: { remoteAccount: true } })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('device-Studio Mac'), Boolean)
+    // An account has no count of files, and is not "no folders".
+    const row = await m.text('device-Studio Mac')
+    expect(row).toContain('Shares mira@example.org')
+    expect(row).not.toMatch(/\d files?|no folders/)
+    Object.assign(m.engine.p2p.peers[0]!, { files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] })
+    expect(await until(() => m.text('device-Studio Mac'), (s) => s.includes('Pottery'))).toContain('Shares Pottery, mira@example.org · 1,204 files')
   })
 
   it('says why this device could not connect to its group', async () => {

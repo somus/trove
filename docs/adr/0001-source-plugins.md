@@ -104,6 +104,22 @@ read in the mail application.
 
 Reply, forward and anything that changes the account stay out: trove only reads.
 
+### An account on the other devices
+
+An account is shared with the group only when it is put in the list of shared sources, as a folder is. It
+is then searched and read on the device that holds it, each time it is asked for:
+
+- **Nothing is copied.** A folder's names and vectors go to every device, and its text to one that keeps text.
+  An account's do not. Mail away from the device that signed in would outlive the choice to stop sharing it,
+  and a server that keeps text would hold every member's mail.
+- **Away means not found.** A shared account gives no results while its device is asleep or off.
+- **A message is read whole** by asking its device, with the same view as on the device itself. A file that
+  came with it is fetched there first, then copied as any file is.
+- **Links are made for the asker.** The `mid:` address works where the same account is set up in a mail
+  application, and the web page is made by the holding device from its settings.
+- **Agents stay out.** An agent that is allowed a device reaches its folders alone. An account is opened to
+  agents only on the device that signed in to it.
+
 ### Wording
 
 A plugin's field labels are strings a person reads. For a plugin that ships with trove they come from the
@@ -137,7 +153,5 @@ part at a time, so the text of a message is read without downloading its attachm
 - How Google Drive signs in. An app that reads all of Drive may need Google's yearly security review, or
   each user brings an OAuth client of their own. The research is in
   [research/connectors-sync-and-auth.md](../research/connectors-sync-and-auth.md).
-- How a message is read on another device of the group. An account is not shared today. Sharing would be a
-  switch for each account, with the text asked of the device that holds it, as a file's text is.
 - A message that sits in several mailboxes, as with Gmail's labels, has one trail in the interface.
 - Where a user plugin is installed from, its sandbox and its permissions.

@@ -37,7 +37,7 @@ import { parseQuery } from './fake-parser'
 import { clock } from '../moments'
 import { type IndexingSettings, indexingInForce } from '@trove/core/settings'
 import type { UpdateStatus } from '@trove/core/update'
-import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MAIL_MESSAGES, MEDIA, NOUNS, PAGE, PHOTO, PICTURE, RELATED, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
+import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MAIL_MESSAGES, MEDIA, NOUNS, PAGE, PHOTO, PICTURE, RELATED, REMOTE_MESSAGES, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
 
 export type FakeEngineOptions = {
   /** Corpus seed. */
@@ -46,6 +46,8 @@ export type FakeEngineOptions = {
   itemCount?: number
   /** Start with two made-up mail accounts: a few messages in the first, the second signed out. */
   accounts?: boolean
+  /** Start in a group with a Studio Mac that shares a mail account. */
+  remoteAccount?: boolean
   /** Start with no sources (first run). */
   empty?: boolean
   /** Unix seconds used for dates and relative date chips. */
@@ -136,6 +138,8 @@ export class FakeEngine implements Engine {
   private readonly sources = new Map<number, SourceRuntime>()
   private readonly items = new Map<number, FakeItem[]>()
   private readonly accounts = new Map<number, AccountRuntime>()
+  /** The account another device shares. Its items are that device's: only a search and the calls that name the device find them. */
+  private remoteAccount: { id: number; name: string; device: { id: string; name: string } } | null = null
   private contexts: Context[] = []
   private paused = false
   private embedderReady: boolean
@@ -166,6 +170,11 @@ export class FakeEngine implements Engine {
     if (opts.accounts) {
       this.addMail(this.createAccount('sam@example.org', { host: 'imap.example.org', port: 993, user: 'sam@example.org' }, 12_480).source)
       this.createAccount('office@example.com', { host: 'mail.example.com', port: 993, user: 'office@example.com' }, 3_206).signedOut = true
+    }
+    if (opts.remoteAccount) {
+      this.remoteAccount = { id: this.nextSourceId++, name: 'mira@example.org', device: { id: 'dev-a', name: 'Studio Mac' } }
+      this.addMail(this.remoteAccount, REMOTE_MESSAGES)
+      Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ ...this.remoteAccount.device, connected: true, path: 'direct', version: VERSION, added: [], older: false, newer: false, accounts: [{ id: this.remoteAccount.id, name: this.remoteAccount.name }], files: 0, sources: [] }] })
     }
     this.autoUpdate = opts.autoUpdate ?? true
     this.updated = opts.updated
@@ -275,10 +284,10 @@ export class FakeEngine implements Engine {
     })
   }
 
-  private addMail(source: AccountSource) {
+  private addMail(source: { id: number }, messages = MAIL_MESSAGES) {
     const list: FakeItem[] = []
     this.items.set(source.id, list)
-    for (const m of MAIL_MESSAGES) {
+    for (const m of messages) {
       const id = this.nextItemId++
       const mtime = this.now - m.daysAgo * DAY
       const shared = { sourceId: source.id, mtime, birthtime: null, inode: null, contentHash: null, state: 'indexed' as const, error: null, indexedAt: mtime + 60, version: null, author: m.author, link: m.link ?? null, pages: null, ...(m.webLink ? { webLink: m.webLink } : {}) }
@@ -302,8 +311,9 @@ export class FakeEngine implements Engine {
 
   private provenance(item: FakeItem): Provenance {
     const slash = item.path.lastIndexOf('/')
-    const account = this.accounts.get(item.sourceId)?.source
-    if (account) return { sourceId: account.id, sourceName: account.name, volumeUuid: '', volumeName: '', online: true, folder: item.path.slice(0, slash), absolutePath: null, account: true }
+    const remote = this.remoteAccount?.id === item.sourceId ? this.remoteAccount : null
+    const account = remote ?? this.accounts.get(item.sourceId)?.source
+    if (account) return { sourceId: account.id, sourceName: account.name, volumeUuid: '', volumeName: '', online: true, folder: item.path.slice(0, slash), absolutePath: null, account: true, ...(remote ? { device: remote.device } : {}) }
     const source = this.sources.get(item.sourceId)!.source
     const volume = this.volumes.get(source.volumeUuid)!
     const mount = volume.mountPoint === '/' ? '' : volume.mountPoint
@@ -348,6 +358,7 @@ export class FakeEngine implements Engine {
     const hits: SearchHit[] = []
     for (const [sourceId, list] of this.items) {
       if (sourceIds && !sourceIds.has(sourceId)) continue
+      if (sourceId === this.remoteAccount?.id && !(this.remoteShared && this.remoteConnected())) continue
       const indexedCount = this.sources.get(sourceId)?.indexedCount ?? list.length
       for (let index = 0; index < list.length; index++) {
         const item = list[index]!
@@ -832,7 +843,7 @@ export class FakeEngine implements Engine {
       Object.assign(this.p2p, { enabled: false, id: null, joining: null })
       if (!allowed) throw new Error(allowed === null ? 'stopped waiting to join' : 'the other device did not allow this one')
     }
-    Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', version: '0.3.10', added: [], older: false, newer: false, files: 0, sources: [] }] })
+    Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', version: '0.3.10', added: [], older: false, newer: false, accounts: [], files: 0, sources: [] }] })
     return { id: 'dev-a', name: 'Studio Mac' }
   }
   async peerJoinCancel() {
@@ -842,7 +853,7 @@ export class FakeEngine implements Engine {
     const ask = this.p2p.asking
     if (!ask || ask.id !== input.id) throw new Error('no device is asking to join')
     this.p2p.asking = null
-    if (input.approve) this.p2p.peers.push({ id: ask.id, name: ask.name, connected: true, path: 'direct', version: null, added: [], older: false, newer: false, files: 0, sources: [] })
+    if (input.approve) this.p2p.peers.push({ id: ask.id, name: ask.name, connected: true, path: 'direct', version: null, added: [], older: false, newer: false, accounts: [], files: 0, sources: [] })
   }
   async removePeer(input: { id: string; code?: string; withAdded?: string[] }) {
     if (this.p2p.recovery && input.code !== 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA') throw new Error('that is not the recovery code of this group')
@@ -877,8 +888,25 @@ export class FakeEngine implements Engine {
   async getRemoteText(): Promise<{ title: string; text: string; truncated: boolean }> {
     throw new Error('not connected')
   }
-  getRemoteFile: Engine['getRemoteFile'] = async () => {
-    throw new Error('not connected')
+  /** Whether the other device still shares its account: a test turns it off after a search. */
+  remoteShared = true
+  private remoteConnected() {
+    return this.p2p.peers.some((p) => p.id === this.remoteAccount?.device.id && p.connected)
+  }
+  /** An item of the other device's account, as that device looks it up. */
+  private remoteItem(input: { device: string; itemId: number }): FakeItem {
+    const item = this.remoteAccount?.device.id === input.device && this.remoteShared ? this.items.get(this.remoteAccount.id)!.find((i) => i.id === input.itemId) : undefined
+    if (!item) throw new Error('no such file')
+    return item
+  }
+  getRemoteFile: Engine['getRemoteFile'] = async (input) => {
+    if (!this.remoteConnected()) {
+      this.p2p.waiting.push({ device: input.device, itemId: input.itemId, name: input.name ?? `item ${input.itemId}`, dir: null, at: this.now })
+      return { queued: true }
+    }
+    const item = this.remoteItem(input)
+    if (item.kind === 'message') throw new Error('no such file')
+    return { queued: false, path: `/Users/sam/Downloads/${item.title}`, size: item.size }
   }
 
   /** Whether a picture was kept of the files that are away: tests turn it off for a drive indexed before pictures were kept. */
@@ -901,7 +929,7 @@ export class FakeEngine implements Engine {
   }
 
   private itemOf(id: number): FakeItem | undefined {
-    return [...this.items.values()].flat().find((i) => i.id === id)
+    return [...this.items.values()].flat().find((i) => i.id === id && i.sourceId !== this.remoteAccount?.id)
   }
 
   getMessage: Engine['getMessage'] = async (input) => {
@@ -911,6 +939,18 @@ export class FakeEngine implements Engine {
     const read = await this.getItemText({ ...input, itemId: item.id })
     const attachments = this.items.get(item.sourceId)!.filter((i) => i.parentId === item.id).map(plain)
     return { ...read, recipients: item.recipients ?? [], attachments, ...(item.webLink ? { webLink: item.webLink } : {}) }
+  }
+
+  getRemoteMessage: Engine['getRemoteMessage'] = async (input) => {
+    if (!this.remoteConnected()) throw new Error('that device is not connected')
+    const asked = this.remoteItem(input)
+    const item = asked.parentId ? this.remoteItem({ ...input, itemId: asked.parentId }) : asked
+    const attachments = this.items.get(item.sourceId)!.filter((i) => i.parentId === item.id)
+    return {
+      itemId: item.id, title: item.title, mtime: item.mtime, ...ofAccount(item), text: item.body, truncated: false, recipients: item.recipients ?? [],
+      attachments: attachments.map(({ id, title, ext, kind, size }) => ({ itemId: id, title, ext, kind, size })),
+      device: this.remoteAccount!.device,
+    }
   }
 
   /** Mount or unmount a volume (dev and tests). */
