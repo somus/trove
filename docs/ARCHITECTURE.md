@@ -175,8 +175,9 @@ An account is read in two steps, and only the second goes through the queue loop
 - **Agents** reach an account only when `mcp.allowedAccountIds` names it. With no allow-list MCP sees every
   folder and no account, and the lists of sources and contexts open folders alone.
 - **A sender** is a filter (`from`). `from:` always filters. Plain "from Priya" filters only when a sender in
-  scope has those words as whole words of its name or address, so "from scratch" stays text. A scoped caller's
-  lookup sees its own accounts alone.
+  scope has those words as whole words of its name or address. After "from" a word like "scratch", or a journey
+  ("from pune to dehradun"), needs a sender's whole name or address. A plain sender that leaves nothing is searched
+  as words (see [Ordering and dropped filters](#ordering-and-dropped-filters)). A scoped caller's lookup sees its own accounts alone.
 - **Opening**: an item holds its standard address (`mid:` for mail), and the panel puts it in the form its
   system's mail application takes. A web page comes from the plugin's `webLink`, asked with the account's
   settings each time a result is shown. `getMessage` gives a message whole. A file is fetched by `getAccountFile` into
@@ -228,7 +229,10 @@ Three arms produce candidate files:
   for the nearest chunks of the nearest items, at most 2 per item. Those chunks are rescored with int8 dot
   products.
 - Name: BM25 over title, path and name words, weighted 10, 1 and 5. If fewer than 5 names have every word,
-  names with some of the words are added: a file with no text indexed can only be found this way.
+  names with some of the words are added: a file with no text indexed can only be found this way. When the
+  whole query is a sender's name, address or domain, what they sent is added, and counts as a folder's name does.
+  The name index has no senders: they are read into a temporary table, so a name beside other words finds
+  nothing without `from`.
 
 Filters apply inside every arm. If the embedder is not ready or fails, the semantic part is skipped and the
 response says `keywordOnly`. Queries use a model server of their own (see [Processes](#processes)), so they
@@ -345,8 +349,13 @@ Written dates only ever prefer; they never filter.
 ### Ordering and dropped filters
 
 `latest`, `newest`, `most recent`, `oldest` or `earliest` at the start of a query orders the matches above
-the weak fold by modified date. When a filter leaves nothing, its words are searched instead and the answer
-lists the filter in `parsed.dropped`, which the panel and the CLI show.
+the weak fold by modified date.
+
+When a kind, period or sender given in plain words leaves nothing, its words are searched instead and the answer
+lists the filter in `parsed.dropped`, which the panel and the CLI show. A sender beside other filters is tried
+without them first, then they without the sender: "code review from farhan" is mail from Farhan, and no code file.
+"Nothing" means no match by words. For mail and senders it means none by meaning either, and for pictures and
+recordings none by what they show or sound like. Filters typed as `type:`, `kind:` or `from:` always stand.
 
 ## History
 

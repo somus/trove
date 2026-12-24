@@ -1915,6 +1915,36 @@ describe('accounts', () => {
     }
   })
 
+  test('mail asked for in words gives way when nothing matches, and asked for outright does not', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'hampi.md'), 'The sleeper bus leaves Pune at nine for Hosapete.')
+    w.write(join(w.corpus, 'broadband.md'), 'Complaint about the broadband line.')
+    const account = new FakeAccount()
+    const mail = { mime: 'message/rfc822' }
+    account.put('m1', { ...mail, name: 'Mosquito control', text: 'A drive in your ward.', author: { name: 'Pune Municipal Corporation', address: 'noreply@pmc.example' } })
+    account.put('m2', { ...mail, name: 'Your roster branch', text: 'My review is done, two small changes.', author: { name: 'Farhan Shaikh', address: 'farhan@example.org' } })
+    const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: null })
+    await engine.addFolder({ path: w.corpus })
+    await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await settled(engine)
+
+    for (const mode of ['hybrid', 'keyword'] as const) {
+      const ask = async (query: string, settled?: number) => {
+        const r = await engine.search({ query, mode, ...(settled ? { settled } : {}) })
+        return { titles: r.hits.map((h) => h.title), chips: r.parsed.chips.map((c) => c.label), dropped: r.parsed.dropped?.map((c) => c.label) }
+      }
+      const corporation = 'From: Pune Municipal Corporation'
+      // Nothing of theirs is about a bus: Pune was the place. Not when the sender was asked for outright, or settled on.
+      expect(await ask('sleeper bus from pune')).toEqual({ titles: ['hampi.md'], chips: [], dropped: [corporation] })
+      expect(await ask('sleeper bus from:pune')).toEqual({ titles: [], chips: [corporation], dropped: undefined })
+      expect(await ask('from pune sleeper bus', 'from pune '.length)).toEqual({ titles: [], chips: [corporation], dropped: undefined })
+      // No message is a code file: the sender was meant.
+      expect(await ask('code review from farhan')).toEqual({ titles: ['Your roster branch'], chips: ['From: Farhan Shaikh'], dropped: ['Code'] })
+      expect(await ask('email broadband')).toEqual({ titles: ['broadband.md'], chips: [], dropped: ['Mail'] })
+      for (const query of ['type:message broadband', 'kind:email broadband']) expect(await ask(query)).toEqual({ titles: [], chips: ['Mail'], dropped: undefined })
+    }
+  })
+
   test('a context holds an account beside a folder, and loses it when the account is removed', async () => {
     const w = workspace()
     w.write(join(w.corpus, 'budget notes.md'), 'The budget for the offsite is four thousand.')

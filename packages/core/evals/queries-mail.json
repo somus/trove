@@ -201,16 +201,14 @@
    "mail/nimbus-pickup",
    "mail/nimbus-csr"
   ],
-  "tag": "m-sender",
-  "known": "senders are not searched as words, only through from"
+  "tag": "m-sender"
  },
  {
   "q": "fabnest.example.com",
   "expect": [
    "mail/fabnest-shipped"
   ],
-  "tag": "m-sender",
-  "known": "senders are not searched as words, only through from"
+  "tag": "m-sender"
  },
  {
   "q": "emails from imran",
@@ -250,8 +248,7 @@
   "tag": "m-from",
   "from": [
    "Farhan Shaikh"
-  ],
-  "known": "code is read as a kind of file beside the sender, and no message is a code file"
+  ]
  },
  {
   "q": "seat belts from farhan",
@@ -311,8 +308,7 @@
   "tag": "m-from",
   "from": [
    "Scratch Educators"
-  ],
-  "known": "from scratch is never read as a sender, not even in a sender's whole name"
+  ]
  },
  {
   "q": "type:mail annual report",
@@ -341,21 +337,19 @@
    "mail/neha-rishikesh"
   ],
   "tag": "m-kind",
-  "known": "a kind asked for is given up when no message has the words, though one matches by meaning"
+  "known": "the message has only one of the two words and never names the place, and its meaning is not close enough to count"
  },
  {
   "q": "email scooter insurance renewal",
   "expect": [
    "mail/raksha-reminder"
   ],
-  "tag": "m-kind",
-  "known": "a kind asked for is given up when no message has the words, though one matches by meaning"
+  "tag": "m-kind"
  },
  {
   "q": "type:message broadband",
   "expect": [],
-  "tag": "m-none",
-  "known": "a kind asked for with type: is given up when no message has the words, and files are shown"
+  "tag": "m-none"
  },
  {
   "q": "email from priya in april 2026",
@@ -402,8 +396,7 @@
   "tag": "m-date",
   "from": [
    "Scratch Educators"
-  ],
-  "known": "from scratch is never read as a sender, not even in a sender's whole name"
+  ]
  },
  {
   "q": "latest email from revati",
@@ -581,24 +574,21 @@
   "expect": [
    "travel/hampi-itinerary-2025.md"
   ],
-  "tag": "m-guard",
-  "known": "a place after from is taken for a sender with that word in its name, and the filter hides every file"
+  "tag": "m-guard"
  },
  {
   "q": "flights from pune to dehradun",
   "expect": [
    "travel/doc-7f3a.txt"
   ],
-  "tag": "m-guard",
-  "known": "a place after from is taken for a sender with that word in its name, and the filter hides every file"
+  "tag": "m-guard"
  },
  {
   "q": "train from pune to ernakulam",
   "expect": [
    "travel/kerala-trip-plan.md"
   ],
-  "tag": "m-guard",
-  "known": "a place after from is taken for a sender with that word in its name, and the filter hides every file"
+  "tag": "m-guard"
  },
  {
   "q": "quote from urja power",

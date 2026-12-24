@@ -39,7 +39,7 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
   const db = store.db
   const index = new BinaryIndex(db)
 
-  const { matchCount, commonCap, has, alternatives, keywordArm, queryStats, termMatches, semanticArm, nameArm, exactMatches } = createArms({ db, index, commonTermDocs, minSimilarity })
+  const { matchCount, commonCap, has, alternatives, keywordArm, queryStats, termMatches, semanticArm, nameArm, senderArm, exactMatches } = createArms({ db, index, commonTermDocs, minSimilarity })
   const { hits } = createResults({ db })
 
   return {
@@ -192,7 +192,9 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
         const seen = new Set(names.map((r) => r.item))
         for (const r of nameArm(nameWords.map((p) => p.q).join(' OR '), f)) if (!seen.has(r.item)) names.push(r)
       }
-      addRanked('name', names)
+      const sent = nameWords.length ? senderArm(req.text, f) : []
+      const named = new Set(names.map((r) => r.item))
+      addRanked('name', [...names, ...sent.filter((r) => !named.has(r.item))])
 
       // Exact-match lookups stop after BOOST_MAX_CHUNKS rows, but with a selective filter they may scan every
       // match first, so they run only when a selective term bounds the work.
@@ -245,6 +247,12 @@ export function createSearcher({ store, embedder, commonTermDocs = COMMON_TERM_D
             title: new Map<number, number>(),
             missing: new Map<number, number>(),
           }
+      // A sender counts as the name of a folder does.
+      for (const { item } of sent) {
+        found.text.set(item, 1)
+        found.name.set(item, 1)
+        found.missing.delete(item)
+      }
       const stats = qvec ? queryStats(qvec, VECTOR_KIND.text) : null
       // Files of the period the query prefers: by one of their own dates, or by the dates written in their text.
       const preferred = new Set<number>()

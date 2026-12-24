@@ -7,7 +7,7 @@ import type { P2pNode } from './p2p/node.ts'
 import { parseQuery } from './query/index.ts'
 import { narrowFilters, scopedVocabulary } from './search/filters.ts'
 import { type createSearcher, WEAK_RATIO } from './search/searcher.ts'
-import type { Engine, Peer, SearchHit } from './types.ts'
+import type { Chip, Engine, ParsedQuery, Peer, SearchHit, SearchResponse } from './types.ts'
 
 export const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 1000
@@ -47,7 +47,8 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     // The same for senders: a caller kept to some sources learns of no sender outside them.
     const scope = input.scopeVocabulary && input.filters ? vocab.sources.map((s) => s.id) : undefined
     const accounts = all.filter((s) => s.kind === 'account' && (!scope || scope.includes(s.id)))
-    let parsed = parseQuery(input.query, { ...vocab, now: now(), timeZone, ...(accounts.length ? { mail: true, sender: (words: string) => store.senderNamed(words, scope) } : {}) })
+    const vocabulary = { ...vocab, now: now(), timeZone, ...(accounts.length ? { mail: true, sender: (words: string) => store.senderNamed(words, scope) } : {}) }
+    let parsed = parseQuery(input.query, vocabulary)
     const limit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(input.limit ?? DEFAULT_LIMIT)))
     const started = performance.now()
     // A caller that narrows the search (the MCP allow-list) stays on this machine unless it names devices: the
@@ -65,42 +66,59 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
             PEER_TIMEOUT_MS[input.mode ?? 'hybrid'],
             devices?.map((d) => d.id),
           )
-    // "picture of …": the videos a frame of which shows it are found too, and no other videos (ParsedQuery.frames).
-    const framed = parsed.frames ? { ...parsed.filters, kinds: [...new Set([...(parsed.filters.kinds ?? []), 'video' as const])] } : parsed.filters
-    const stills = (r: Awaited<ReturnType<typeof searcher.search>>) =>
-      parsed.frames && !parsed.filters.kinds?.includes('video') ? { ...r, hits: r.hits.filter((h) => h.kind !== 'video' || h.matchedIn === 'picture') } : r
-    let res = stills(await searcher.search({
-      text: parsed.text,
-      filters: narrowFilters(framed, input.filters, contexts),
-      limit,
-      ...(input.mode ? { mode: input.mode } : {}),
-      ...(parsed.prefer ? { prefer: parsed.prefer } : {}),
-      ...(parsed.shown ? { shown: parsed.shown } : {}),
-      ...(input.personal && historyOn() ? { history: { now: now(), query: input.query } } : {}),
-    }))
-    // A word read as a kind or date filter ("photos", "2025") that leaves nothing was probably meant as a word:
-    // search again with the whole query as text. Explicit scopes ("in Backup", "@NGO") are never dropped. The chips are dropped from the answer so the client shows what was searched.
-    // The decision rests on keyword matches in both modes, so the keyword and hybrid answers to one query always
-    // agree on its chips (a client that saw them disagree would search again, and again).
+    type Mode = 'keyword' | 'hybrid' | undefined
+    const run = async (p: ParsedQuery, mode: Mode) => {
+      // "picture of …": the videos a frame of which shows it are found too, and no other videos (ParsedQuery.frames).
+      const framed = p.frames ? { ...p.filters, kinds: [...new Set([...(p.filters.kinds ?? []), 'video' as const])] } : p.filters
+      const r = await searcher.search({
+        text: p.text,
+        filters: narrowFilters(framed, input.filters, contexts),
+        limit,
+        ...(mode ? { mode } : {}),
+        ...(p.prefer ? { prefer: p.prefer } : {}),
+        ...(p.shown ? { shown: p.shown } : {}),
+        ...(input.personal && historyOn() ? { history: { now: now(), query: input.query } } : {}),
+      })
+      return p.frames && !p.filters.kinds?.includes('video') ? { ...r, hits: r.hits.filter((h) => h.kind !== 'video' || h.matchedIn === 'picture') } : r
+    }
+    let res = await run(parsed, input.mode)
+    // A word read as a kind, date or sender ("photos", "2025", "from pune") that leaves nothing was probably meant as
+    // a word: search again with it as text. Explicit scopes ("in Backup", "@NGO", "type:email") are never dropped. The
+    // chips are dropped from the answer so the client shows what was searched.
+    // The decision is the same in both modes, so the keyword and hybrid answers to one query always agree on its
+    // chips (a client that saw them disagree would search again, and again).
     const filtering = parsed.chips.filter((c) => !c.soft && c.kind !== 'sort')
     // Not one the user has settled on: a tab chosen, a token left standing. Those are meant as filters.
     const settled = filtering.some((c) => c.start < (input.settled ?? 0))
-    const guessed = filtering.length > 0 && !settled && filtering.every((c) => c.kind === 'kind' || c.kind === 'date')
-    // Pictures, recordings and videos have little text or none: for them, what they show or sound like counts as
-    // much as words do ("giraffe photos"), and is judged by a full search in both modes alike. Matches by the
-    // meaning of text alone do not count, as they do not in keyword mode.
-    const media = parsed.filters.kinds?.some((k) => k === 'image' || k === 'audio' || k === 'video')
+    const guess = (c: Chip) => c.kind === 'date' || ((c.kind === 'kind' || c.kind === 'from') && !/^(type|kind|from):/i.test(c.raw))
+    const guessed = filtering.length > 0 && !settled && filtering.every(guess)
     const byMeaningAlone = (h: SearchHit) => h.matchedIn === 'text' && !h.matched.includes('keyword') && !h.matched.includes('name')
-    const noKeywordHits = async () =>
-      media
-        ? (input.mode !== 'keyword' ? res : stills(await searcher.search({ text: parsed.text, filters: narrowFilters(framed, input.filters, contexts), limit, mode: 'hybrid' }))).hits.every(byMeaningAlone)
-        : input.mode === 'keyword'
-          ? res.hits.length === 0
-          : (await searcher.search({ text: parsed.text, filters: narrowFilters(parsed.filters, input.filters, contexts), limit: 1, mode: 'keyword' })).hits.length === 0
-    if (guessed && (await noKeywordHits())) {
+    const inMode = async (p: ParsedQuery, r: SearchResponse, mode: 'keyword' | 'hybrid') => ((input.mode ?? 'hybrid') === mode ? r : run(p, mode))
+    const leavesNothing = async (p: ParsedQuery, r: SearchResponse) => {
+      const kinds = p.filters.kinds ?? []
+      // Pictures, recordings and videos have little text or none: for them, what they show or sound like counts as
+      // much as words do ("giraffe photos"), and is judged by a full search in both modes alike. Matches by the
+      // meaning of text alone do not count, as they do not in keyword mode.
+      if (kinds.some((k) => k === 'image' || k === 'audio' || k === 'video')) return (await inMode(p, r, 'hybrid')).hits.every(byMeaningAlone)
+      if ((await inMode(p, r, 'keyword')).hits.length) return false
+      // Mail seldom has the words it is remembered by, so a message found by its meaning keeps "email" and "from priya".
+      return !(kinds.includes('message') || p.filters.from) || !(await inMode(p, r, 'hybrid')).hits.length
+    }
+    if (guessed && (await leavesNothing(parsed, res))) {
+      // With a sender beside other filters, one of the two may still be meant: "code review from farhan" is mail from
+      // Farhan, and "photos from pune" is photos.
+      const [senders, others] = [filtering.filter((c) => c.kind === 'from'), filtering.filter((c) => c.kind !== 'from')]
+      let kept: { parsed: ParsedQuery; res: SearchResponse } | undefined
+      for (const drop of senders.length && others.length ? [others, senders] : []) {
+        const p = parseQuery(input.query, vocabulary, drop)
+        const r = await run(p, input.mode)
+        if (await leavesNothing(p, r)) continue
+        kept = { parsed: { ...p, dropped: drop }, res: r }
+        break
+      }
       // `dropped` tells the client, so "nothing from last week" does not pass for "here is last week".
-      parsed = { text: input.query, filters: {}, chips: [], dropped: filtering }
-      res = await searcher.search({ text: parsed.text, filters: narrowFilters({}, input.filters, contexts), limit, guessed: filtering.map((c) => c.raw).join(' '), ...(input.mode ? { mode: input.mode } : {}) })
+      parsed = kept?.parsed ?? { text: input.query, filters: {}, chips: [], dropped: filtering }
+      res = kept?.res ?? (await searcher.search({ text: parsed.text, filters: narrowFilters({}, input.filters, contexts), limit, guessed: filtering.map((c) => c.raw).join(' '), ...(input.mode ? { mode: input.mode } : {}) }))
     }
     // "latest minutes": the matches worth showing, in date order. Weaker ones stay below them.
     const inOrder = (hits: SearchHit[]) =>

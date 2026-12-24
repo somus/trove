@@ -69,7 +69,7 @@ const MAIL_RE = /(?<![\p{L}\p{N}_\-./:#@])(e-?mails?|mails?)(?![\p{L}\p{N}_\-/:@
 /** "from" and up to three words after it, which may name a sender. */
 const FROM_RE = new RegExp(`${B}from\\s+([\\p{L}\\p{N}][\\p{L}\\p{N}.@_'+-]*(?:\\s+[\\p{L}\\p{N}][\\p{L}\\p{N}.@_'+-]*){0,2})`, 'giu')
 
-/** Words that follow "from" without naming anyone, whatever a sender is called: "from the", "from last". */
+/** Words that follow "from" without naming anyone, unless a sender's whole name starts with them ("Scratch Educators"). */
 const NOT_A_NAME = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'his', 'her', 'their', 'its', 'this', 'that', 'these', 'those', 'last', 'next', 'all', 'any', 'some', 'each', 'every', 'here', 'there', 'now', 'then', 'me', 'us', 'it', 'home', 'work', 'scratch'])
 
 const OPERATORS = ['type', 'kind', 'ext', 'path', 'in', 'source', 'context', 'from', 'after', 'before', 'newer_than', 'older_than'] as const
@@ -250,7 +250,7 @@ function sortCandidate(start: number, end: number, sort: 'newest' | 'oldest'): C
 }
 
 /** Candidates inside one plain-text run. */
-function plainCandidates(input: string, start: number, end: number, vocab: ParserVocabulary, targets: NamedTarget[]): Candidate[] {
+function plainCandidates(input: string, start: number, end: number, vocab: ParserVocabulary, targets: NamedTarget[], asksForMail: boolean): Candidate[] {
   const text = input.slice(start, end)
   const out: Candidate[] = []
 
@@ -274,14 +274,19 @@ function plainCandidates(input: string, start: number, end: number, vocab: Parse
   }
   if (vocab.sender) {
     for (const m of text.matchAll(FROM_RE)) {
+      // The start of a journey, not a sender: "from pune to dehradun". Mail goes from someone to someone too.
+      const route = !asksForMail && /^\S+(?:\s+\S+){0,2}?\s+to\s+\S/i.test(text.slice(m.index).replace(/^from\s+/i, ''))
       // The most words that name a sender: "from priya nair last week" is Priya Nair, and "last" is left alone.
       const words = [...m[1]!.matchAll(/\S+/g)]
-      if (NOT_A_NAME.has(words[0]![0].toLowerCase()) || /^\d+$/.test(words[0]![0])) continue
+      if (/^\d+$/.test(words[0]![0])) continue
+      const doubtful = route || NOT_A_NAME.has(words[0]![0].toLowerCase())
       for (let n = words.length; n > 0; n--) {
         const last = words[n - 1]!
         const named = m[1]!.slice(0, last.index + last[0].length)
         const label = vocab.sender(named.replace(/\s+/g, ' '))
         if (label === null) continue
+        // In doubt, only an address or a whole name of several words: a sender may well be called just "Scratch" or "Pune".
+        if (doubtful && !named.includes('@') && !(n > 1 && normName(named) === normName(label))) continue
         out.push(fromCandidate(start + m.index, start + m.index + m[0].length - (m[1]!.length - named.length), named.replace(/\s+/g, ' '), label))
         break
       }
@@ -305,26 +310,30 @@ function plainCandidates(input: string, start: number, end: number, vocab: Parse
  * then by kind (context, source, path, date, kind), then leftmost.
  * Several dates intersect; kinds, extensions, sources and contexts union;
  * the first path: wins.
+ *
+ * `asWords`: chips of an earlier reading whose words are to be searched instead.
  */
-export function parseQuery(input: string, vocab: ParserVocabulary): ParsedQuery {
+export function parseQuery(input: string, vocab: ParserVocabulary, asWords: Chip[] = []): ParsedQuery {
   const targets: NamedTarget[] = [
     ...vocab.contexts.map((c) => ({ kind: 'context' as const, id: c.id, name: c.name })),
     ...vocab.sources.map((s) => ({ kind: 'source' as const, id: s.id, name: s.name })),
   ]
   const segments = segment(input)
+  const asksForMail = segments.some((s) => (s.type === 'plain' ? input.slice(s.start, s.end).search(MAIL_RE) >= 0 : s.type === 'operator' && /^(type|kind)$/.test(s.op) && kindSpec(s.value)?.kinds?.includes('message')))
   const candidates: Candidate[] = []
   for (const s of segments) {
     if (s.type === 'operator') {
       const c = operatorCandidate(s, vocab, targets)
       if (c) candidates.push(c)
     } else if (s.type === 'plain') {
-      candidates.push(...plainCandidates(input, s.start, s.end, vocab, targets))
+      candidates.push(...plainCandidates(input, s.start, s.end, vocab, targets, asksForMail))
     }
   }
 
   candidates.sort((a, b) => b.end - b.start - (a.end - a.start) || b.priority - a.priority || a.start - b.start)
   const accepted: Candidate[] = []
   for (const c of candidates) {
+    if (asWords.some((w) => c.start < w.end && c.end > w.start)) continue
     if (accepted.every((a) => c.end <= a.start || c.start >= a.end)) accepted.push(c)
   }
   accepted.sort((a, b) => a.start - b.start)

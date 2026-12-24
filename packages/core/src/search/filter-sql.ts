@@ -25,18 +25,19 @@ export function datedIn(range: { from?: number; to?: number }): { where: string;
  * A condition on `items i`: its author is the one `words` name. A name matches by whole words of it ("priya",
  * "nair", "priya nair"), an address by its part before the @, by its domain or its domain's first part, or whole.
  * Never by the start of a word: "from work" would otherwise be whoever's name begins with it.
+ * `bare`: the words were typed without "from", and a part of an address is then no sender: "orders" and "gmail" are.
  */
-export function senderMatches(words: string): { where: string; params: string[] } {
+export function senderMatches(words: string, bare = false): { where: string; params: string[] } {
   const typed = words.trim().replace(/\s+/g, ' ')
   // LIKE folds the case of ASCII letters only: "élodie" is tried as Élodie and ÉLODIE too.
   const cased = [...new Set([typed, typed.toLowerCase(), typed.toUpperCase(), typed.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase())])]
   const like = (column: string) => `${column} like ? escape '\\'`
-  const one = `${like(`(' ' || replace(replace(i.author_name, ',', ' '), '"', ' ') || ' ')`)} or ${like('i.author_address')} or ${like('i.author_address')} or ${like('i.author_address')} or ${like('i.author_address')}`
+  const one = `${like(`(' ' || replace(replace(i.author_name, ',', ' '), '"', ' ') || ' ')`)} or ${Array(bare ? 2 : 4).fill(like('i.author_address')).join(' or ')}`
   return {
     where: `(${cased.map(() => one).join(' or ')})`,
     params: cased.flatMap((c) => {
       const w = c.replace(/[\\%_]/g, '\\$&')
-      return [`% ${w} %`, w, `${w}@%`, `%@${w}`, `%@${w}.%`]
+      return [`% ${w} %`, w, `%@${w}`, ...(bare ? [] : [`${w}@%`, `%@${w}.%`])]
     }),
   }
 }
@@ -83,7 +84,7 @@ export function buildFilter(f: SearchFilters): Filter {
     params.push(`%${f.pathContains.replace(/[\\%_]/g, '\\$&')}%`)
   }
   if (f.from) {
-    const each = f.from.map(senderMatches)
+    const each = f.from.map((words) => senderMatches(words))
     // No sender named allows nothing, as an empty list of sources does.
     conds.push(each.length ? `(${each.map((e) => e.where).join(' or ')})` : '0')
     params.push(...each.flatMap((e) => e.params))
