@@ -1,5 +1,5 @@
-// The device group in the Sources view: this Mac's place in it, what it shares, the other devices, copies that
-// are running or waiting, and what this Mac gave out. The titles and cards of the Devices tab.
+// The device group in Settings, as the rows of two panes: this Mac's place in it, the other devices and the copies
+// that are running or waiting; and what this Mac shares and gave out.
 import { useEffect, useState } from 'react'
 import type { Engine, Given, P2pStatus, SourceStatus } from '@trove/core/types'
 
@@ -8,7 +8,7 @@ import { givenDetail, givenLine, sourceLocation } from '../format'
 import { formatList, msg } from '../i18n'
 import type { Theme } from '../theme'
 import type { Notice } from './App'
-import { Button, Card, ProgressBar, SectionTitle, SettingRow, StatusDot, Switch } from './components'
+import { Button, Card, ProgressBar, SectionTitle, SettingRow, sourceIcon, StatusDot, Switch } from './components'
 
 const REFRESH_MS = 1500
 /** How many entries of what was given out are shown: `trove log` lists the rest. */
@@ -36,14 +36,21 @@ export function useDevices(engine: Engine | null): { status: P2pStatus | null; g
   return { status, given, refresh: () => setTick((n) => n + 1) }
 }
 
-export function deviceRows({ t, engine, status, given, sources, actions, confirming, onConfirm, recoveryCode, onRecoveryCode, onNotice, refresh }: {
+/** Does something to the group, says so, and reads the group again. */
+const runner = (onNotice: (notice: Notice | null) => void, refresh: () => void) => (work: () => Promise<unknown>, done?: string) =>
+  void work().then(
+    () => {
+      if (done) onNotice({ text: done, tone: 'info' })
+      refresh()
+    },
+    (e) => onNotice({ text: msg('devices.error', { error: e instanceof Error ? e.message : String(e) }), tone: 'error' }),
+  )
+
+/** The pane of this Mac's own place in the group, the other devices and the copies between them. */
+export function deviceRows({ t, engine, status, actions, confirming, onConfirm, recoveryCode, onRecoveryCode, onNotice, refresh }: {
   t: Theme
   engine: Engine | null
   status: P2pStatus | null
-  /** What this Mac gave out, newest first. */
-  given: Given[]
-  /** What this Mac can share: its folders, then its accounts. */
-  sources: SourceStatus[]
   actions: Actions
   /** The row whose destructive button was pressed once: a device id, 'leave' or 'recovery'. */
   confirming: string | null
@@ -55,15 +62,10 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
   refresh: () => void
 }) {
   if (!engine || !status) return []
+  const act = runner(onNotice, refresh)
   const run = (work: () => Promise<unknown>, done?: string) => {
     onConfirm(null)
-    work().then(
-      () => {
-        if (done) onNotice({ text: done, tone: 'info' })
-        refresh()
-      },
-      (e) => onNotice({ text: msg('devices.error', { error: e instanceof Error ? e.message : String(e) }), tone: 'error' }),
-    )
+    act(work, done)
   }
   const invite = () => run(async () => actions.copy((await engine.peerInvite()).invite), msg('devices.notice.invite'))
   // Joining waits for the user of the other device. The digits to compare show meanwhile, from the status.
@@ -84,7 +86,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
     ? [
         <SectionTitle key="asking-title" t={t} title={msg('devices.asking.title')} />,
         <Card key="asking" t={t}>
-          <SettingRow t={t} testId="devices-asking" title={`${status.asking.name} · ${status.asking.code}`} titleTestId="devices-asking-code" detail={msg('devices.asking.detail')}>
+          <SettingRow t={t} icon="laptop" testId="devices-asking" title={`${status.asking.name} · ${status.asking.code}`} titleTestId="devices-asking-code" detail={msg('devices.asking.detail')}>
             <Button t={t} testId="devices-decline" label={msg('devices.dontAllow')} onClick={() => answer(false)} />
             <Button t={t} testId="devices-approve" tone="primary" label={msg('devices.allow')} onClick={() => answer(true)} />
           </SettingRow>
@@ -100,21 +102,6 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
     }, msg('devices.notice.recoveryCopied'))
   const nameOf = (device: string) => status.peers.find((p) => p.id === device)?.name ?? msg('devices.aDevice')
 
-  // An agent is given things through MCP by a device in no group too, so the record shows either way.
-  const givenOut = given.length
-    ? [
-        <SectionTitle key="given-title" t={t} title={msg('devices.given.title')} detail={msg('devices.given.detail')} />,
-        <Card key="given" t={t}>
-          {given.map((g, i) => (
-            <SettingRow key={`${g.at}-${i}`} t={t} title={givenLine(g)} titleTestId={`given-${i}`} detail={givenDetail(g)} />
-          ))}
-          <SettingRow t={t} title={given.length < GIVEN_SHOWN ? msg('devices.given.kept') : msg('devices.given.newestKept', { count: GIVEN_SHOWN })} titleTestId="given-count" detail={msg('devices.given.days')}>
-            <Button t={t} testId="given-clear" label={msg('common.clear')} onClick={() => run(() => engine.given({ clear: true }), msg('devices.notice.givenCleared'))} />
-          </SettingRow>
-        </Card>,
-      ]
-    : []
-
   if (status.joining) {
     return [
       <SectionTitle key="devices-title" t={t} title={msg('devices.this')} />,
@@ -123,7 +110,6 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
           <Button t={t} testId="devices-join-cancel" label={msg('common.cancel')} onClick={() => run(() => engine.peerJoinCancel())} />
         </SettingRow>
       </Card>,
-      ...givenOut,
     ]
   }
   if (!status.enabled) {
@@ -135,13 +121,8 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
           <Button t={t} testId="devices-invite" tone="primary" label={msg('devices.copyInvite')} onClick={invite} />
         </SettingRow>
       </Card>,
-      ...givenOut,
     ]
   }
-  const shared = new Set(status.sharedSourceIds)
-  const share = (id: number) => run(() => engine.setShared({ sourceIds: shared.has(id) ? [...shared].filter((x) => x !== id) : [...shared, id] }))
-  const found = new Set(status.catalogAccountIds)
-  const findAway = (id: number) => run(() => engine.setShared({ sourceIds: [...shared], catalogAccountIds: found.has(id) ? [...found].filter((x) => x !== id) : [...found, id] }))
   const copies = [...status.transfers.map((x) => ({ ...x, running: true })), ...status.waiting.map((w) => ({ ...w, running: false, received: 0, size: 0 }))]
   return [
     ...asking,
@@ -208,22 +189,6 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
       )}
     </Card>,
 
-    ...(sources.length ? [<SectionTitle key="share-title" t={t} title={msg('devices.shared.title')} detail={msg('devices.shared.detail')} />] : []),
-    <Card key="share" t={t}>
-      {sources.flatMap((s) => [
-        <SettingRow key={s.source.id} t={t} title={msg('devices.share', { name: s.source.name })} detail={s.volume ? sourceLocation(s) : msg(found.has(s.source.id) ? 'devices.share.accountFound' : 'devices.share.account')} detailTestId={`share-detail-${s.source.id}`}>
-          <Switch t={t} checked={shared.has(s.source.id)} onToggle={() => share(s.source.id)} testId={`share-${s.source.id}`} label={msg('devices.shareWith', { name: s.source.name })} />
-        </SettingRow>,
-        ...(s.source.kind === 'account' && shared.has(s.source.id)
-          ? [
-              <SettingRow key={`${s.source.id}-away`} t={t} indent title={msg('devices.share.whileAway')} detail={msg('devices.share.whileAway.detail')} detailTestId={`share-away-detail-${s.source.id}`}>
-                <Switch t={t} checked={found.has(s.source.id)} onToggle={() => findAway(s.source.id)} testId={`share-away-${s.source.id}`} label={msg('devices.share.whileAwayOf', { name: s.source.name })} />
-              </SettingRow>,
-            ]
-          : []),
-      ])}
-    </Card>,
-
     ...(status.peers.length ? [<SectionTitle key="peers-title" t={t} title={msg('devices.others')} />] : []),
     <Card key="peers" t={t}>
       {status.peers.flatMap((p) => {
@@ -245,6 +210,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
         <SettingRow
           key={p.id}
           t={t}
+          icon="laptop"
           testId={`device-${p.name}`}
           title={p.name}
           detail={facts.join(' · ')}
@@ -266,7 +232,7 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
         </SettingRow>,
         ...(removing && p.added.length
           ? [
-              <SettingRow key={`${p.id}-added`} t={t} title={msg('devices.alsoRemove', { names: formatList(added) })} detail={msg('devices.alsoRemove.detail', { name: p.name, count: p.added.length })}>
+              <SettingRow key={`${p.id}-added`} t={t} indent="icon" title={msg('devices.alsoRemove', { names: formatList(added) })} detail={msg('devices.alsoRemove.detail', { name: p.name, count: p.added.length })}>
                 <Switch t={t} checked={withAdded} onToggle={() => onConfirm(withAdded ? p.id : `${p.id}+`)} testId={`device-with-added-${p.name}`} label={msg('devices.alsoRemove', { names: formatList(added) })} />
               </SettingRow>,
             ]
@@ -289,6 +255,68 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
         </SettingRow>
       ))}
     </Card>,
-    ...givenOut,
   ]
+}
+
+/** The pane of what this Mac shares with the group, and of what it gave out. */
+export function sharedRows({ t, engine, status, given, sources, onDevices, onNotice, refresh }: {
+  t: Theme
+  engine: Engine | null
+  status: P2pStatus | null
+  /** What this Mac gave out, newest first. */
+  given: Given[]
+  /** What this Mac can share: its folders, then its accounts. */
+  sources: SourceStatus[]
+  /** Goes to the pane where a group is started or joined. */
+  onDevices: () => void
+  onNotice: (notice: Notice | null) => void
+  refresh: () => void
+}) {
+  if (!engine || !status) return []
+  const run = runner(onNotice, refresh)
+  const shared = new Set(status.sharedSourceIds)
+  const share = (id: number) => run(() => engine.setShared({ sourceIds: shared.has(id) ? [...shared].filter((x) => x !== id) : [...shared, id] }))
+  const found = new Set(status.catalogAccountIds)
+  const findAway = (id: number) => run(() => engine.setShared({ sourceIds: [...shared], catalogAccountIds: found.has(id) ? [...found].filter((x) => x !== id) : [...found, id] }))
+  // An agent is given things through MCP by a device in no group too, so the record shows either way.
+  const givenOut = given.length
+    ? [
+        <SectionTitle key="given-title" t={t} title={msg('devices.given.title')} detail={msg('devices.given.detail')} />,
+        <Card key="given" t={t}>
+          {given.map((g, i) => (
+            <SettingRow key={`${g.at}-${i}`} t={t} title={givenLine(g)} titleTestId={`given-${i}`} detail={givenDetail(g)} />
+          ))}
+          <SettingRow t={t} title={given.length < GIVEN_SHOWN ? msg('devices.given.kept') : msg('devices.given.newestKept', { count: GIVEN_SHOWN })} titleTestId="given-count" detail={msg('devices.given.days')}>
+            <Button t={t} testId="given-clear" label={msg('common.clear')} onClick={() => run(() => engine.given({ clear: true }), msg('devices.notice.givenCleared'))} />
+          </SettingRow>
+        </Card>,
+      ]
+    : []
+  const list = !status.enabled ? (
+    <Card key="share-off" t={t}>
+      <SettingRow t={t} title={msg('devices.off.title')} titleTestId="shared-state" detail={msg('shared.off.detail')}>
+        <Button t={t} testId="shared-devices" label={msg('shared.off.devices')} onClick={onDevices} />
+      </SettingRow>
+    </Card>
+  ) : !sources.length ? (
+    <Card key="share-none" t={t}>
+      <SettingRow t={t} title={msg('shared.none.title')} titleTestId="shared-state" detail={msg('shared.none.detail')} />
+    </Card>
+  ) : (
+    <Card key="share" t={t}>
+      {sources.flatMap((s) => [
+        <SettingRow key={s.source.id} t={t} icon={sourceIcon(s)} title={msg('devices.share', { name: s.source.name })} detail={s.volume ? sourceLocation(s) : msg(found.has(s.source.id) ? 'devices.share.accountFound' : 'devices.share.account')} detailTestId={`share-detail-${s.source.id}`}>
+          <Switch t={t} checked={shared.has(s.source.id)} onToggle={() => share(s.source.id)} testId={`share-${s.source.id}`} label={msg('devices.shareWith', { name: s.source.name })} />
+        </SettingRow>,
+        ...(s.source.kind === 'account' && shared.has(s.source.id)
+          ? [
+              <SettingRow key={`${s.source.id}-away`} t={t} indent="icon" title={msg('devices.share.whileAway')} detail={msg('devices.share.whileAway.detail')} detailTestId={`share-away-detail-${s.source.id}`}>
+                <Switch t={t} checked={found.has(s.source.id)} onToggle={() => findAway(s.source.id)} testId={`share-away-${s.source.id}`} label={msg('devices.share.whileAwayOf', { name: s.source.name })} />
+              </SettingRow>,
+            ]
+          : []),
+      ])}
+    </Card>
+  )
+  return [list, ...givenOut]
 }

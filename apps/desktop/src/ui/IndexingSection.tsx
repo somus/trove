@@ -162,10 +162,12 @@ export function indexingRows({ t, engine, settings, pictures, audio, video, tran
     <SettingRow key="ix-warm" t={t} title={msg('indexing.warm.title')} detail={msg('indexing.warm.detail')}>
       <Switch t={t} checked={inForce.slowWhenWarm} onToggle={() => change((n) => (n.slowWhenWarm = !inForce.slowWhenWarm))} testId="indexing-warm" label={msg('indexing.warm.title')} />
     </SettingRow>,
+  ]
+  const ocr = (
     <SettingRow key="ix-ocr" t={t} title={msg('indexing.ocr.title')} detail={msg('indexing.ocr.detail')}>
       <Switch t={t} checked={inForce.ocr} onToggle={() => change((n) => (n.ocr = !inForce.ocr))} testId="indexing-ocr" label={msg('indexing.ocr.title')} />
-    </SettingRow>,
-  ]
+    </SettingRow>
+  )
   const what = [
     media({
       key: 'pictures', checked: inForce.pictures, title: msg('indexing.pictures.title'), detail: PICTURES_COST,
@@ -228,5 +230,5 @@ export function indexingRows({ t, engine, settings, pictures, audio, video, tran
       </div>,
     )
   }
-  return { when, what, exclusions, unread }
+  return { when, ocr, what, exclusions, unread }
 }

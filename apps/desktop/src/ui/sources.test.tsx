@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import type { SourceConfig } from '@trove/core/types'
 import { FakeEngine } from '../dev/fake-engine'
 import { FIXED_NOW, mount, sleep, until } from '../testing/harness'
+import { PANES } from './SourcesView'
 
 let close: (() => Promise<void>) | null = null
 afterEach(async () => {
@@ -205,7 +206,7 @@ describe('sources view', () => {
   it('starting at sign-in is a switch in Settings that shows what is so, and is not there for a run that cannot be started', async () => {
     const m = await setup({ view: 'sources', login: true })
     await click(m, 'tab-general')
-    await until(() => m.exists('history-state'), Boolean)
+    await until(() => m.exists('update-state'), Boolean)
     for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
     await click(m, 'login-toggle')
     await until(async () => m.calls.login, (on) => on === false)
@@ -215,21 +216,18 @@ describe('sources view', () => {
 
     const source = await setup({ view: 'sources', login: null })
     await click(source, 'tab-general')
-    await until(() => source.exists('history-state'), Boolean)
+    await until(() => source.exists('update-state'), Boolean)
     for (let i = 0; i < 2; i++) await source.app.getByTestId('sources-view').wheel(0, -20000)
-    expect(await source.exists('history-toggle')).toBe(true)
+    expect(await source.exists('show-setup')).toBe(true)
     expect(await source.exists('login-toggle')).toBe(false)
   })
 
   it('shows the history, turns it off and clears it', async () => {
     const m = await setup({ view: 'sources' })
-    await click(m, 'tab-general')
+    await click(m, 'tab-privacy')
     await until(() => m.exists('history-state'), Boolean)
     await m.engine.recordOpen({ query: 'budget', itemId: 1, rank: 1 })
     expect(await m.text('history-state')).toBe('On · 0 opened results recorded')
-    // The section is the last one, below the fold: scroll the list to its end, then click. Twice: the list learns
-    // the height of the rows the first scroll brings in, and its end is further down than it took it to be.
-    for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
     await click(m, 'history-toggle')
     await until(() => m.text('history-state'), (s) => s.startsWith('Off · 1 opened result '))
     await click(m, 'history-clear')
@@ -247,8 +245,11 @@ describe('sources view', () => {
     expect(m.calls.copy).toEqual(['trove2.fake-invite'])
     await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac · reachable'))
 
+    await click(m, 'tab-shared')
+    await until(() => m.exists('share-1'), Boolean)
     await click(m, 'share-1')
     await until(async () => (await m.engine.p2pStatus()).sharedSourceIds, (ids) => ids.length === 1)
+    await click(m, 'tab-devices')
     expect((await m.engine.p2pStatus()).sharedSourceIds).toEqual([1])
 
     m.engine.p2p.peers = [
@@ -292,6 +293,8 @@ describe('sources view', () => {
     await click(m, 'tab-devices')
     await until(() => m.exists('devices-invite'), Boolean)
     await click(m, 'devices-invite')
+    await until(() => m.text('devices-state'), (s) => s.includes('reachable'))
+    await click(m, 'tab-shared')
     await until(() => m.exists('share-6'), Boolean)
     const shared = async () => (await m.engine.p2pStatus()).sharedSourceIds
     expect(await shared()).toEqual([])
@@ -309,7 +312,7 @@ describe('sources view', () => {
     const calls: Array<{ sourceIds: number[]; catalogAccountIds?: number[] }> = []
     const set = m.engine.setShared.bind(m.engine)
     m.engine.setShared = async (input) => (calls.push(input), set(input))
-    await click(m, 'tab-devices')
+    await click(m, 'tab-shared')
     await until(() => m.exists('share-6'), Boolean)
     expect(await m.exists('share-away-6')).toBe(false)
 
@@ -475,8 +478,8 @@ describe('sources view', () => {
 
   it('lists what this device gave out, newest first, and forgets it', async () => {
     const m = await setup({ view: 'sources' })
-    await click(m, 'tab-devices')
-    await until(() => m.exists('devices-state'), Boolean)
+    await click(m, 'tab-shared')
+    await until(() => m.exists('shared-state'), Boolean)
     // Nothing was given: no section. An agent is given things by a device in no group too.
     expect(await m.exists('given-count')).toBe(false)
     m.engine.givenOut = [
@@ -565,7 +568,7 @@ describe('sources view', () => {
   it('changes when indexing runs and what is left out, list entries included', async () => {
     const m = await setup({ view: 'sources' })
     await until(() => m.exists('source-1'), Boolean)
-    await click(m, 'tab-indexing')
+    await click(m, 'tab-schedule')
     expect(await m.exists('source-1')).toBe(false)
     // The settings are fetched when the view opens: their rows can be a frame behind the tab.
     await until(() => m.exists('indexing-battery'), Boolean)
@@ -604,7 +607,7 @@ describe('sources view', () => {
     engine.indexing = { pictures: false, audio: false, video: false, transcripts: true }
     const m = await setup({ view: 'sources', engine })
     await until(() => m.exists('source-1'), Boolean)
-    await click(m, 'tab-indexing')
+    await click(m, 'tab-media')
     await until(() => m.exists('indexing-transcripts-state'), Boolean)
     // On with nothing to write down from: said, not silent.
     expect(await m.text('indexing-transcripts-state')).toContain('Turn on recordings or videos first')
@@ -648,9 +651,9 @@ describe('sources view', () => {
     await until(() => m.exists('devices-state'), Boolean)
     expect(await m.exists('source-1')).toBe(false)
     expect(await m.exists('add-folder')).toBe(false)
-    // Cmd-7 is the seventh pane, Cmd-1 the first again. The field above the panes has the keys.
-    await m.app.getByTestId('find-setting').press('cmd-7')
-    await until(() => m.exists('history-state'), Boolean)
+    // Cmd-9 is the ninth pane, Cmd-1 the first again. The field above the panes has the keys.
+    await m.app.getByTestId('find-setting').press('cmd-9')
+    await until(() => m.exists('update-state'), Boolean)
     expect(await m.text('pane-title')).toBe('General')
     await m.app.getByTestId('find-setting').press('cmd-1')
     await until(() => m.exists('source-1'), Boolean)
@@ -677,10 +680,10 @@ describe('sources view', () => {
     expect(await m.exists('sources-view')).toBe(true)
   })
 
-  it('says in the General pane when the disk is not encrypted, and nothing when it is or is not known', async () => {
+  it('says in the Privacy pane when the disk is not encrypted, and nothing when it is or is not known', async () => {
     const m = await setup({ view: 'sources' })
-    await click(m, 'tab-general')
-    await until(() => m.exists('show-setup'), Boolean)
+    await click(m, 'tab-privacy')
+    await until(() => m.exists('history-state'), Boolean)
     expect(await m.exists('disk-state')).toBe(false)
     m.engine.setDiskEncrypted(false)
     expect(await until(() => m.exists('disk-state'), Boolean)).toBe(true)
@@ -689,10 +692,10 @@ describe('sources view', () => {
     await until(() => m.exists('disk-state'), (there) => !there)
   })
 
-  it('says in the General pane when files are read without a sandbox, and what to do where something can be done', async () => {
+  it('says in the Privacy pane when files are read without a sandbox, and what to do where something can be done', async () => {
     const m = await setup({ view: 'sources' })
-    await click(m, 'tab-general')
-    await until(() => m.exists('show-setup'), Boolean)
+    await click(m, 'tab-privacy')
+    await until(() => m.exists('history-state'), Boolean)
     expect(await m.exists('sandbox-state')).toBe(false)
     m.engine.setSandbox('install')
     expect(await until(() => m.exists('sandbox-state'), Boolean)).toBe(true)
@@ -722,14 +725,82 @@ describe('sources view', () => {
     await m.tap('pause', 'space')
     await until(() => m.text('pause'), (s) => s === 'Pause Indexing')
     // The keys of the view work from a control as they do from the field.
-    await m.key('cmd-7')
+    await m.key('cmd-9')
     await until(() => m.text('pane-title'), (s) => s === 'General')
     // A pane opens with the keys in the field again, where the arrows go through the panes.
     await m.key('up')
-    await until(() => m.text('pane-title'), (s) => s === 'Devices')
+    await until(() => m.text('pane-title'), (s) => s === 'Shared from here')
     await m.key('down')
     await until(() => m.text('pane-title'), (s) => s === 'General')
-    expect(m.calls.panes).toEqual(['general', 'devices', 'general'])
+    expect(m.calls.panes).toEqual(['general', 'shared', 'general'])
+  })
+
+  it('reaches every pane by the keys: the first nine by number, and all of them by the arrows', async () => {
+    const m = await setup({ view: 'sources' })
+    await until(() => m.exists('source-1'), Boolean)
+    const titles = ['Folders', 'Accounts', 'Contexts', 'Schedule', 'Media', 'Exclusions', 'Devices', 'Shared from here', 'General', 'Privacy']
+    for (const [i, title] of titles.slice(0, 9).entries()) {
+      await m.key(`cmd-${i + 1}`)
+      await until(() => m.text('pane-title'), (s) => s === title)
+    }
+    await m.key('down')
+    await until(() => m.text('pane-title'), (s) => s === 'Privacy')
+    // The last one is the end: the arrows do not go round.
+    await m.key('down')
+    for (const title of titles.slice(0, 9).reverse()) {
+      await m.key('up')
+      await until(() => m.text('pane-title'), (s) => s === title)
+    }
+    expect(m.calls.panes).toEqual([...PANES.slice(1), ...PANES.slice(0, 9).reverse()])
+    expect(await m.text('pane-keys')).toBe('Panes⌘1-9↑↓')
+  })
+
+  it('names the groups of panes without stopping Tab at them or answering a click', async () => {
+    const m = await setup({ view: 'sources', pane: 'general' })
+    await until(() => m.exists('update-state'), Boolean)
+    expect(await Promise.all(['search', 'indexing', 'sharing', 'trove'].map((g) => m.text(`group-${g}`)))).toEqual(['Search in', 'Indexing', 'Sharing', 'Trove'])
+    await m.app.getByTestId('group-search').click()
+    expect(await m.text('pane-title')).toBe('General')
+    // The first stop after the field is the first control of the pane.
+    await m.app.getByTestId('find-setting').click()
+    await m.key('tab')
+    await m.key('enter')
+    await until(async () => m.calls.login, (on) => on === true)
+    expect(m.calls.panes).toEqual([])
+  })
+
+  it('finds a setting in the pane it is in, and by the group of that pane', async () => {
+    const m = await setup({ view: 'sources' })
+    await until(() => m.exists('source-1'), Boolean)
+    for (const [word, title, pane, row] of [
+      ['battery', 'On battery', 'Schedule', 'indexing-battery'],
+      ['ocr', 'Read scanned pages and the text in pictures', 'Media', 'indexing-ocr'],
+      ['transcripts', 'Transcribe recordings and videos', 'Media', 'indexing-transcripts'],
+      ['share folders', 'Shared from here', 'Shared from Here', 'shared-state'],
+      ['clear searches', 'History', 'Privacy', 'history-state'],
+      ['sharing invite', 'Your devices', 'Devices', 'devices-state'],
+    ] as const) {
+      await m.app.getByTestId('find-setting').fill(word)
+      await until(() => m.exists('found-0').then((on) => (on ? m.text('found-0') : '')), (s) => s === `${title}${pane}`)
+      await m.app.getByTestId('find-setting').press('enter')
+      await until(() => m.exists(row), Boolean)
+    }
+  })
+
+  it('says in the pane of what is shared that there is no group yet, and goes to where one is started', async () => {
+    const m = await setup({ view: 'sources', pane: 'shared' })
+    await until(() => m.exists('shared-state'), Boolean)
+    expect(await m.text('shared-state')).toBe("This Mac isn't in a group")
+    expect(await m.exists('share-1')).toBe(false)
+    await m.app.getByTestId('shared-devices').click()
+    await until(() => m.exists('devices-invite'), Boolean)
+    expect(await m.text('pane-title')).toBe('Devices')
+  })
+
+  it('says in the pane of what is shared when there is nothing to share', async () => {
+    const m = await setup({ view: 'sources', pane: 'shared', engineOptions: { empty: true } })
+    await m.engine.peerInvite()
+    expect(await until(() => m.exists('shared-state').then((on) => (on ? m.text('shared-state') : '')), (s) => s.startsWith('Nothing'))).toBe('Nothing to share yet')
   })
 
   it('pauses and resumes indexing', async () => {

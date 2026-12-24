@@ -8,7 +8,7 @@ import { sourceStateLabel } from '../format'
 import { msg, msgIf } from '../i18n'
 import { SPACE, TYPE, type Theme } from '../theme'
 import type { Notice } from './App'
-import { Button, Card, Checkbox, EmptyState, Muted, Picker, SecretField, Segmented, SettingRow, SourceRow, Switch, TextField } from './components'
+import { Button, Card, Checkbox, EmptyState, Muted, PAST_ICON, Picker, SecretField, Segmented, SettingRow, SourceRow, Switch, TextField } from './components'
 
 const FIELD_WIDTH = 260
 
@@ -267,7 +267,7 @@ export function AccountsPane({ t, engine, accounts, actions, heading, listStyle,
     return (
       <div testId={`mailboxes-${id}`} style={{ display: 'flex', flexDirection: 'column', paddingBottom: SPACE.small }}>
         {collections.rows.map((c) => (
-          <div key={c.id} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 30, paddingLeft: SPACE.wide + SPACE.large, paddingRight: SPACE.medium }}>
+          <div key={c.id} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 30, paddingLeft: PAST_ICON, paddingRight: SPACE.medium }}>
             <Checkbox t={t} testId={`mailbox-${id}-${c.id}`} label={msg('accounts.mailboxes.include', { name: c.name })} checked={c.read} onToggle={() => void tick(id, c.id, !c.read)} />
             <text style={{ color: t.text, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{c.name}</text>
           </div>

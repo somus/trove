@@ -83,7 +83,7 @@ trove sources | remove 3 | rescan 3
 - **New mail** is found within seconds in the inbox, and within a quarter of an hour elsewhere.
 - **Nothing is changed** in the account: trove only reads, and marks no message as read.
 - **Agents and other devices:** an account is not open to MCP until `trove mcp allow-account` names it
-  ([MCP](mcp.md)), and it is shared with your other devices only once `trove peer share` or the Devices tab names it
+  ([MCP](mcp.md)), and it is shared with your other devices only once `trove peer share` or Settings > Shared from Here names it
   ([Devices](devices.md)).
 
 What does not work yet is in [limitations.md](limitations.md#mail).
@@ -129,9 +129,9 @@ and installs it by itself the next time the panel is off the screen, so a search
 restarts, indexing carries on where it stopped, and the next time the panel is shown its footer says
 "Updated to" with the version, once. A release that could not be installed this way is tried again the next day.
 
-With that turned off, in Settings or with `trove update auto off`, a row above the results says that the
+With that turned off, in Settings > General or with `trove update auto off`, a row above the results says that the
 release is available, with What's New, Later and Install. Later puts the row away for that release and leaves
-"Update to" with its version in the footer. `trove status` says that a release is out either way, and Settings
+"Update to" with its version in the footer. `trove status` says that a release is out either way, and Settings > General
 has What's New and Install. In a group, each device is told which of the others runs an older release
 ([devices](devices.md)).
 

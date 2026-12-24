@@ -53,7 +53,7 @@ What does not work yet is in [docs/limitations.md](docs/limitations.md).
 |---|---|
 | ![The files opened most recently, listed before anything is typed](apps/desktop/screenshots/recent-dark.png) Recently opened files, before you type | ![A recording found by what is said in it, with the actions menu open](apps/desktop/screenshots/actions-dark.png) A recording found by what is said, and the actions menu |
 | ![A search that found nothing, with ways to widen it](apps/desktop/screenshots/no-results-dark.png) Nothing found: one key widens the search | ![The sources, their state and the contexts that group them](apps/desktop/screenshots/sources-dark.png) Sources and contexts |
-| ![The indexing settings](apps/desktop/screenshots/settings-dark.png) When indexing runs and what it reads | ![The devices tab in the light appearance](apps/desktop/screenshots/devices-light.png) Sharing with your other devices |
+| ![The indexing schedule](apps/desktop/screenshots/schedule-dark.png) When Trove indexes, and how fast | ![The Devices pane in the light appearance](apps/desktop/screenshots/devices-light.png) Sharing with your other devices |
 
 The pictures come from the panel's test renderer with made-up files (`bun run shot` in `apps/desktop`).
 
@@ -166,3 +166,7 @@ Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBU
 MIT, see [LICENSE](LICENSE). The packaged builds also ship Xberg's native libraries, including libheif
 and libde265 under LGPL-3.0 as separate replaceable libraries; their licence texts are included in each
 build.
+
+Icons in the settings window are from the [Solar icon set](https://solar-icons.dev) by
+[480 Design](https://www.figma.com/community/file/1166831539721848736), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
