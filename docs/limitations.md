@@ -37,8 +37,11 @@
 - A recording or a video attached to a message is found by its name, not by what is in it.
 - A sender is matched by name or address as the message gives them. A query cannot name who a message
   was sent to.
-- Only Dovecot has been tested. Other servers follow the same protocol, and none was run. How Gmail is
-  read follows Google's documentation and has not been run against Gmail.
+- Dovecot, Purelymail and Gmail have been run. The other presets (Fastmail, iCloud, mailbox.org, Yahoo
+  and Proton Mail Bridge) follow each service's documentation and have not been run, and neither has a
+  Roundcube webmail link.
+- Gmail's documentation does not say how a changed label is reported. Trove relies on what a real account
+  did when it was checked.
 
 ## OCR
 
