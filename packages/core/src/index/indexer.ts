@@ -1,15 +1,11 @@
-// The indexer: scans sources into the store, drains the queue (extract -> OCR -> chunk -> embed -> store), follows
-// live changes and volume mounts, and reports status.
-//
-// Deletion rule: an item is dropped only on positive evidence that its file is gone, meaning ENOENT (or a different
-// real casing) for that exact path while the source root still exists, is readable and its volume is online. Any other
-// failure (unreadable folder, I/O error, vanished root, unplugged drive) leaves the item as it is.
-import { accessSync, constants, statSync } from 'node:fs'
+// The indexer: drains the queue (extract -> OCR -> chunk -> embed -> store), waits for the battery, heat and hours,
+// and reports status. Folders are listed in folders.ts and accounts in accounts.ts.
+import { statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { createAccountSync } from './accounts.ts'
 import { isEmbedderUnavailable } from '../embed/embedder.ts'
 import { chunkText } from '../extract/chunk.ts'
-import { type Classification, classify, type MediaFormats } from '../extract/classify.ts'
+import { classify, type MediaFormats } from '../extract/classify.ts'
 import { createExtractor, type Extracted, MAX_TEXT_CHARS, Unreadable } from '../extract/extractor.ts'
 import { defaultOcr, TextTimeout, TIMEOUTS_IN_A_ROW } from '../extract/ocr.ts'
 import { defaultAudio, HOP_SECONDS, SPEECH_SECONDS } from '../extract/audio.ts'
@@ -17,18 +13,16 @@ import { defaultVideo, FRAME_SECONDS } from '../extract/video.ts'
 import { defaultPictures } from '../extract/picture.ts'
 import { fileFlags, SF_DATALESS } from '../fs/flags.ts'
 import { hashFile, sameHash, statChanged } from '../fs/hash.ts'
-import { helperVolumes, type VolumeEvent } from '../fs/volumes.ts'
-import { folderFiles, type IgnoreFn, isIgnoredPath, makeIgnore, type SkipReason, walk, type WalkEntry } from '../fs/walk.ts'
+import { helperVolumes } from '../fs/volumes.ts'
+import { isIgnoredPath } from '../fs/walk.ts'
 import { indexingInForce } from '../settings.ts'
-import { type TreeWatcher, watchTree } from '../fs/watcher.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
 import type { Chunk } from '../extract/chunk.ts'
-import type { ChunkInput, Item, ItemKind, ItemStat, ItemState, MediaProgress, QueueEntry, QueueOp, FolderSource, StoredVector } from '../types.ts'
-import { NOT_ALLOWED } from '../types.ts'
-import { datasetFiles, mediaKindOf } from './dataset.ts'
+import type { ChunkInput, Item, ItemKind, MediaProgress, QueueEntry, StoredVector } from '../types.ts'
+import { createFolderSync, span, Stopped } from './folders.ts'
 import { pmsetPower, shouldPauseForPower, thermalPressure, withinHours } from './power.ts'
-import { addDirs, entryOf, folderOf, message, probe, statOf, under } from './fs-probe.ts'
-import { type Indexer, type IndexerOptions, type IndexerStatus, type LeftOut, OCR_OFF_NOTE, SPEECH_REASON, type ScanOptions, type ScanResult, type SourceState } from './indexer-types.ts'
+import { entryOf, message, probe, statOf } from './fs-probe.ts'
+import { type Indexer, type IndexerOptions, type IndexerStatus, OCR_OFF_NOTE, SPEECH_REASON, type SourceState } from './indexer-types.ts'
 
 export { type Indexer, type IndexerOptions, type IndexerStatus, type LeftOut, OCR_OFF_NOTE, SPEECH_REASON, type ScanOptions, type ScanResult, type SourceState } from './indexer-types.ts'
 
@@ -39,8 +33,6 @@ const ETA_MIN_MS = 15_000
 const ETA_MIN_FILES = 5
 /** How long the answer to whether a recording or video is queued is used for the time estimate before it is asked again. */
 const MEDIA_QUEUED_MS = 10_000
-/** Above this many removals in one batch, moved files are not looked for (one lookup per removal). */
-const MOVE_SEARCH_MAX = 20_000
 /** An extraction that took at least this long is kept for a long file's second pass. */
 const EXTRACT_KEEP_MS = 1000
 const IDLE_POLL_MS = 5_000
@@ -62,7 +54,6 @@ const RECENT_S = 86_400
 const EMBEDDER_RETRY_MAX_MS = 300_000
 const FLUSH_ITEMS = 16
 const FLUSH_MS = 1_000
-const SCAN_BATCH = 500
 /** Passages of a long file indexed on its first pass (about 30,000 tokens). */
 const FIRST_STEP_CHUNKS = 64
 /** Windows of a long recording, or frames of a long video, indexed on its first pass: its first five minutes. */
@@ -78,11 +69,8 @@ const REST = 'rest'
 /** How the note on a recording or video read in part names each part of it. */
 const PART_NAMES = { speech: 'what is said', picture: 'what it shows', audio: 'how it sounds' } as const
 
-class Stopped extends Error {}
 /** Why indexing waits altogether, as the log says it. */
 const HELD = { battery: 'the machine is on battery', heat: 'the machine is hot', hours: 'it is outside the hours set' }
-/** A length of time for the log: "42 s", "3 min". */
-const span = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`)
 
 /** The embedder is unavailable: the current entry stays queued, untouched, until it comes back. */
 class EmbedderWait extends Error {}
@@ -91,12 +79,6 @@ class PicturesWait extends Error {}
 
 export function createIndexer(opts: IndexerOptions): Indexer {
   const { store, embedder } = opts
-  // Folders are read here. An account is read through its plugin.
-  const folders = () => store.listSources().filter((s) => s.kind === 'folder')
-  const folder = (id: number) => {
-    const s = store.getSource(id)
-    return s?.kind === 'folder' ? s : null
-  }
   const ownExtractor = !opts.extractor
   const policy = opts.policy ?? (() => indexingInForce())
   const ocr = defaultOcr()
@@ -131,70 +113,24 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   let backlogWaits = false
   // A caller that turns the battery check off (tests, the evals) is not waiting on the machine's state at all.
   const heat = opts.heat === undefined ? (power && process.platform === 'darwin' ? thermalPressure : null) : opts.heat
-  const leftOut = new Map<number, LeftOut>()
-  /**
-   * Per source, the folders that look like a dataset, with how many of their files are listed by name for it. Kept
-   * in memory: the first scan after a start decides again, by the bar a folder has to clear to become one.
-   */
-  const datasets = new Map<number, Map<string, number>>()
-  const datasetsOf = (sourceId: number) => {
-    let d = datasets.get(sourceId)
-    if (!d) datasets.set(sourceId, (d = new Map()))
-    return d
-  }
-  /**
-   * Decides from the names of its files whether a folder looks like a dataset. Never the source's root, which the
-   * user chose, nor a folder they asked to have read. True when the answer changed.
-   */
-  function judgeFolder(source: FolderSource, dir: string, names: string[]): boolean {
-    const known = datasetsOf(source.id)
-    const was = known.has(dir)
-    const files = dir === '' || readAnyway(source, dir) ? 0 : datasetFiles(names, mediaKindOf(media()), was)
-    if (files) known.set(dir, files)
-    else known.delete(dir)
-    return was !== files > 0
-  }
-  /** Asked to be read: from the moment it is asked, before the scan that follows has reached the folder. */
-  const readAnyway = (source: FolderSource, dir: string) => (source.config.readAnyway ?? []).some((r) => under(dir, r))
-  /** The folders of a source that look like a dataset, with how many files each lists by name. */
-  const datasetsIn = (source: FolderSource) => [...(datasets.get(source.id) ?? [])].filter(([dir]) => !readAnyway(source, dir))
-  /** How a file is read: as classify says, except that the media of a folder that looks like a dataset is listed by name. */
-  function classifyIn(source: FolderSource, rel: string, size: number): Classification {
-    const c = classify(rel, size, source.config, policy().unread, media())
-    const timed = c.mode === 'picture' || c.mode === 'audio' || c.mode === 'video'
-    const dir = folderOf(rel)
-    return timed && datasets.get(source.id)?.has(dir) && !readAnyway(source, dir) ? { ...c, mode: 'meta_only' } : c
-  }
-  const ignoreFor = (source: FolderSource, root: string): IgnoreFn => {
-    const g = policy().exclude
-    return makeIgnore(root, { excludeGlobs: [...g.patterns, ...source.config.excludeGlobs], includeHidden: !g.hidden, folders: g.folders, projectFolders: g.projectFolders, projectMarkers: g.projectMarkers, packages: g.packages })
-  }
   let loop: Promise<void> | null = null
   const accounts = opts.accounts ? createAccountSync({ ...opts.accounts, log, changed, kick: () => kick(), paused: () => paused() }) : null
+  const folders = createFolderSync({
+    store, policy, media, volumes, log, changed, kick: () => kick(), running: () => running, stopping: () => !running && loop !== null, datalessFlag,
+    ...(opts.watch === undefined ? {} : { watch: opts.watch }),
+    ...(opts.watchDebounceMs === undefined ? {} : { watchDebounceMs: opts.watchDebounceMs }),
+    ...(opts.rootCheckMs === undefined ? {} : { rootCheckMs: opts.rootCheckMs }),
+  })
+  const { folder, sourceRoot, rootPresent, markMissing, ignoreFor, classifyIn } = folders
   let wakeUp: (() => void) | null = null
   let currentPath: string | null = null
   let draining = false
   let checkpointed = true
-  let volumeWatch: { stop(): void } | null = null
   let powerTimer: ReturnType<typeof setTimeout> | null = null
-  let rootTimer: ReturnType<typeof setInterval> | null = null
   /** Aborted by stop(): kills the extractor child or OCR helper working on the current file. */
   let abort = new AbortController()
   let embedderDown: { error: string; waitMs: number; retryAt: number } | null = null
   let picturesDown: { waitMs: number; retryAt: number } | null = null
-  const watchers = new Map<number, TreeWatcher>()
-  const scanning = new Set<number>()
-  /** Sources to scan again once the running scan ends; the value is retryErrors. */
-  const rescanAgain = new Map<number, boolean>()
-  /** Folders to scan once the running scan of their source ends. */
-  const pendingFolders = new Map<number, Set<string>>()
-  /** Folders known to hold items, per source, so a vanished path can be told apart from a temp file. */
-  const knownDirs = new Map<number, Set<string>>()
-  /** Sources whose root folder was missing; the root check rescans them when it is back. */
-  const missingRoot = new Set<number>()
-  /** Sources whose watcher failed and was closed; the root check starts a new one. */
-  const deadWatch = new Set<number>()
-  const lastError = new Map<number, string>()
   const rate: { t: number; n: number }[] = []
   /** When each recent queue entry finished, for the time estimate. */
   const finished: number[] = []
@@ -206,7 +142,6 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   let timedUntil = 0
   let mediaQueued = { at: 0, value: 0 }
   let currentSource: number | null = null
-  let startupScans: Promise<void> | null = null
   let loopError: string | null = null
 
   // ---------- status ----------
@@ -257,16 +192,9 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     const pauseReason = userPaused ? 'user' : (held ?? (backlogWaits && recentOnly ? 'battery' : embedderDown ? 'embedder' : picturesDown ? 'pictures' : null))
     const sources: IndexerStatus['sources'] = {}
     const current = currentPath
-    for (const s of folders()) {
-      let state: SourceState = 'idle'
-      if (!sourceRoot(s)) state = 'offline'
-      else if (scanning.has(s.id)) state = 'scanning'
-      else if (lastError.has(s.id)) state = 'error'
-      else if (pauseReason) state = 'paused'
-      else if (current && currentSource === s.id) state = 'indexing'
-      const ds = datasetsIn(s)
-      const out: LeftOut | undefined = ds.length ? { ...leftOut.get(s.id), dataset: { folders: ds.length, files: ds.reduce((n, [, files]) => n + files, 0) } } : leftOut.get(s.id)
-      sources[s.id] = { state, lastError: lastError.get(s.id) ?? null, ...(out ? { leftOut: out } : {}) }
+    for (const f of folders.states()) {
+      const state: SourceState = f.state ?? (pauseReason ? 'paused' : current && currentSource === f.id ? 'indexing' : 'idle')
+      sources[f.id] = { state, lastError: f.lastError, ...(f.leftOut ? { leftOut: f.leftOut } : {}) }
     }
     for (const s of accounts ? store.listSources() : []) {
       if (s.kind !== 'account') continue
@@ -277,7 +205,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       paused: pauseReason !== null,
       pauseReason,
       embedderError: embedderDown?.error ?? null,
-      active: draining || scanning.size > 0 || (accounts?.busy() ?? false),
+      active: draining || folders.busy() || (accounts?.busy() ?? false),
       slowed: pace > 0,
       currentPath: current,
       chunksPerSecond: chunksPerSecond(),
@@ -286,465 +214,6 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       error: loopError,
       sources,
     }
-  }
-
-  // ---------- sources and volumes ----------
-
-  /** Absolute root of an online source, null while its volume is offline. */
-  function sourceRoot(s: FolderSource): string | null {
-    const v = store.getVolume(s.volumeUuid)
-    if (!v || !v.online || !v.mountPoint) return null
-    return s.root ? join(v.mountPoint, s.root) : v.mountPoint
-  }
-
-  /** The root, when it is an existing, readable folder on an online volume: only then is a missing file really gone. */
-  function rootPresent(s: FolderSource): string | null {
-    const root = sourceRoot(s)
-    if (!root) return null
-    try {
-      if (!statSync(root).isDirectory()) return null
-      // Windows has no search permission on a folder to ask about.
-      accessSync(root, process.platform === 'win32' ? constants.R_OK : constants.R_OK | constants.X_OK)
-    } catch {
-      return null
-    }
-    return root
-  }
-
-  /** Never delete items because a root went missing: the user may have moved, renamed or unplugged it. */
-  function markMissing(sourceId: number, root: string): void {
-    if (!missingRoot.has(sourceId)) log(`source ${sourceId}: folder not found or unreadable: ${root}; its items are kept`)
-    missingRoot.add(sourceId)
-    lastError.set(sourceId, `folder not found: ${root}`)
-    void unwatch(sourceId)
-    changed()
-  }
-
-  function dirsOf(sourceId: number): Set<string> {
-    let d = knownDirs.get(sourceId)
-    if (!d) knownDirs.set(sourceId, (d = new Set()))
-    return d
-  }
-
-  async function refreshVolumes(): Promise<void> {
-    if (!volumes) return
-    const mounted = new Map((await volumes.listMounted()).map((v) => [v.uuid, v]))
-    for (const m of mounted.values()) store.upsertVolume({ ...m, online: true })
-    for (const v of store.listVolumes()) if (v.online && !mounted.has(v.uuid)) store.setVolumeMount(v.uuid, null)
-  }
-
-  const rescanLogged = (sourceId: number) =>
-    void rescan(sourceId).catch((err) => {
-      if (!(err instanceof Stopped)) log(`rescan of source ${sourceId} failed: ${message(err)}`)
-    })
-
-  function onVolumeEvent(e: VolumeEvent): void {
-    // A store error here must not escape into the helper's read loop.
-    try {
-      if (e.type === 'mount' || e.type === 'rename') {
-        if (!store.getVolume(e.volume.uuid)) return
-        store.upsertVolume({ ...e.volume, online: true })
-        // Mount: FSEvents history is not reliable on external volumes, so rescan by stat. Rename: the mount point moved,
-        // so every watcher on the volume points at a path that no longer exists. rescan() re-watches either way.
-        for (const s of folders()) if (s.volumeUuid === e.volume.uuid && s.enabled) rescanLogged(s.id)
-      } else if (e.type === 'unmount') {
-        const v = store.listVolumes().find((x) => x.online && x.mountPoint === e.mountPoint)
-        if (!v) return
-        for (const s of folders()) if (s.volumeUuid === v.uuid) void unwatch(s.id)
-        store.setVolumeMount(v.uuid, null)
-      } else {
-        void resync().catch((err) => log(`volume resync failed: ${message(err)}`))
-      }
-    } catch (err) {
-      log(`volume event ${e.type} failed: ${message(err)}`)
-    } finally {
-      changed()
-    }
-  }
-
-  /** The volume watch restarted and may have missed events: re-read the mounts and follow what changed. */
-  async function resync(): Promise<void> {
-    const before = new Map(store.listVolumes().map((v) => [v.uuid, v.mountPoint]))
-    await refreshVolumes()
-    for (const v of store.listVolumes()) {
-      if (before.get(v.uuid) === v.mountPoint) continue
-      for (const s of folders()) {
-        if (s.volumeUuid !== v.uuid) continue
-        if (v.online && s.enabled) rescanLogged(s.id)
-        else void unwatch(s.id)
-      }
-    }
-  }
-
-  /** Picks up roots that came back, and drops watchers on roots that went away. */
-  function checkRoots(): void {
-    try {
-      for (const s of folders()) {
-        if (!s.enabled || scanning.has(s.id) || !sourceRoot(s)) continue
-        const root = rootPresent(s)
-        if (!root) {
-          if (watchers.has(s.id) || deadWatch.has(s.id)) markMissing(s.id, sourceRoot(s)!)
-        } else if (missingRoot.has(s.id) || deadWatch.has(s.id)) {
-          log(`source ${s.id}: ${missingRoot.has(s.id) ? 'folder is back' : 'watching again'}: ${root}`)
-          rescanLogged(s.id)
-        }
-      }
-    } catch (err) {
-      log(`root check failed: ${message(err)}`)
-    }
-  }
-
-  // ---------- scanning ----------
-
-  type Known = ItemStat & { id: number; state: ItemState }
-
-  /** Upserts metadata for one file and returns the queue entry it needs, if any. */
-  function noteFile(source: FolderSource, f: WalkEntry, known: Known | undefined, force: boolean, retryErrors = false): { reason: string; mtime: number } | null {
-    const stat = statOf(f.rel, f)
-    const c = classifyIn(source, f.rel, f.size)
-    // A cloud placeholder: reading it would download it. Catalogue it by name until it is local.
-    const dataless = (f.flags & datalessFlag) !== 0
-    const mode = dataless ? 'meta_only' : c.mode
-    if (known && !statChanged(known, stat) && !force) {
-      // A file part read is read on, unless it is no longer to be read (its kind was turned off on the way).
-      if (known.state === 'pending') return { reason: mode === 'meta_only' ? 'reclassify' : 'resume', mtime: stat.mtime }
-      if (known.state === 'error') return retryErrors ? { reason: 'retry', mtime: stat.mtime } : null
-      // Evicted to the cloud after indexing: the indexed text still matches the bytes.
-      if (dataless && known.state === 'indexed') return null
-      // Classification changed (includeCode toggled, or a placeholder was downloaded) without a content change.
-      if ((mode === 'meta_only') !== (known.state === 'meta_only')) {
-        // Listed by name and now to be read (its kind was turned on): it counts among what waits to be read from here on.
-        if (known.state === 'meta_only') store.setItemState(known.id, 'pending')
-        return { reason: 'reclassify', mtime: stat.mtime }
-      }
-      return null
-    }
-    const id = store.upsertItem({ ...stat, sourceId: source.id, kind: c.kind, title: basename(f.rel), ext: c.ext })
-    // Media and other catalogue-only files never need the queue unless they used to have content.
-    if (mode === 'meta_only' && !(known && known.state === 'indexed')) {
-      store.setItemState(id, 'meta_only')
-      return null
-    }
-    return { reason: known ? 'changed' : 'new', mtime: stat.mtime }
-  }
-
-  async function enqueue(sourceId: number, deletes: string[], upserts: { path: string; mtime: number; reason: string }[]) {
-    // A file that vanished from one path and appeared at another is the same file moved or renamed: its item takes
-    // the new path and keeps its passages, instead of being removed and indexed again.
-    const fresh = upserts.filter((u) => u.reason === 'new')
-    if (deletes.length && fresh.length && deletes.length <= MOVE_SEARCH_MAX) {
-      const oldPath = new Map<number, string>()
-      for (const path of deletes) {
-        const it = store.getItemByPath(sourceId, path)
-        if (it && it.inode !== null && it.state === 'indexed') oldPath.set(it.inode, path)
-      }
-      const moved = new Set<string>()
-      if (oldPath.size) {
-        for (const u of fresh) {
-          const inode = store.getItemByPath(sourceId, u.path)?.inode
-          const from = inode == null ? undefined : oldPath.get(inode)
-          if (from === undefined || !store.moveItem(sourceId, from, u.path)) continue
-          oldPath.delete(inode!)
-          moved.add(from).add(u.path)
-        }
-      }
-      if (moved.size) {
-        deletes = deletes.filter((p) => !moved.has(p))
-        upserts = upserts.filter((u) => !moved.has(u.path))
-        changed()
-      }
-    }
-    // Newest files first, for a store that hands out entries in the order they were queued.
-    upserts.sort((a, b) => b.mtime - a.mtime)
-    const entries: { sourceId: number; path: string; op: QueueOp; reason: string }[] = []
-    for (const path of deletes) entries.push({ sourceId, path, op: 'delete', reason: 'vanished' })
-    for (const u of upserts) entries.push({ sourceId, path: u.path, op: 'upsert', reason: u.reason })
-    // A first scan queues every file; in one transaction that would hold up search for seconds.
-    for (let i = 0; i < entries.length; i += SCAN_BATCH) {
-      if (i > 0) await Bun.sleep(0)
-      store.enqueue(entries.slice(i, i + SCAN_BATCH))
-    }
-    if (entries.length) kick()
-  }
-
-  /**
-   * Scans a whole source, or only `folders` below its root (new, moved or vanished folders from the watcher). Runs in
-   * batches that yield to the event loop, so search and RPC stay responsive.
-   */
-  async function scan(sourceId: number, o: ScanOptions & { folders?: string[]; again?: boolean } = {}): Promise<ScanResult> {
-    const result: ScanResult = { files: 0, added: 0, changed: 0, deleted: 0, unchanged: 0 }
-    if (scanning.has(sourceId)) {
-      if (o.folders) {
-        const set = pendingFolders.get(sourceId) ?? new Set()
-        for (const f of o.folders) set.add(f)
-        pendingFolders.set(sourceId, set)
-      } else rescanAgain.set(sourceId, (rescanAgain.get(sourceId) ?? false) || (o.retryErrors ?? false))
-      return result
-    }
-    const source = folder(sourceId)
-    if (!source || !source.enabled) return { ...result, skipped: 'disabled' }
-    const root = sourceRoot(source)
-    if (!root) {
-      changed()
-      return { ...result, skipped: 'offline' }
-    }
-    if (rootPresent(source) !== root) {
-      markMissing(sourceId, root)
-      return { ...result, skipped: 'missing_root' }
-    }
-    if (!o.folders) {
-      missingRoot.delete(sourceId)
-      deadWatch.delete(sourceId)
-      lastError.delete(sourceId)
-    }
-    scanning.add(sourceId)
-    changed()
-    const startedAt = Date.now()
-    // A scan of single folders is what the watcher asks for all day, and a short scan is walked once more for what
-    // the watcher missed while it started (rescan): those are only worth a line when they found something.
-    const always = !o.folders && !o.again
-    if (always) log(`scan of ${source.name} started`)
-    try {
-      await walkAndDiff(source, root, o.folders ?? null, o.retryErrors ?? false, result)
-      if (always || result.added + result.changed + result.deleted > 0) {
-        const what = o.folders ? `${o.folders.length} changed folder(s) of ${source.name}` : source.name
-        log(`scan of ${what} done in ${span(Date.now() - startedAt)}: ${result.files} files, ${result.added} added, ${result.changed} changed, ${result.deleted} deleted`)
-      }
-      return result
-    } finally {
-      scanning.delete(sourceId)
-      changed()
-      const again = rescanAgain.get(sourceId)
-      rescanAgain.delete(sourceId)
-      const folders = pendingFolders.get(sourceId)
-      pendingFolders.delete(sourceId)
-      const next = again !== undefined ? { retryErrors: again } : folders?.size ? { folders: [...folders] } : null
-      if (next && running) {
-        void scan(sourceId, next).catch((err) => {
-          if (!(err instanceof Stopped)) log(`scan of source ${sourceId} failed: ${message(err)}`)
-        })
-      }
-    }
-  }
-
-  async function walkAndDiff(source: FolderSource, root: string, folderList: string[] | null, retryErrors: boolean, result: ScanResult) {
-    const ignore = ignoreFor(source, root)
-    const dirs = dirsOf(source.id)
-    // Nested folders are covered by their parent.
-    const folders = folderList
-      ?.filter((f) => !isIgnoredPath(ignore, f, true))
-      .filter((f, _, all) => !all.some((g) => g !== f && under(f, g)))
-    const inScope = (path: string) => !folders || folders.some((f) => under(path, f))
-
-    const known = new Map<string, Known>()
-    // A folder scan only needs the known items below folders that held some.
-    if (!folders || folders.some((f) => dirs.has(f))) {
-      for (const s of store.iterateItemStats(source.id)) if (inScope(s.path)) known.set(s.path, s)
-    }
-    if (!folders) {
-      dirs.clear()
-      for (const p of known.keys()) addDirs(dirs, p)
-    }
-
-    // Folders and files the walk could not read: their absence proves nothing, so their items are kept.
-    const failedDirs: { rel: string; code: string }[] = []
-    const failedFiles = new Set<string>()
-    const onError = (rel: string, err: NodeJS.ErrnoException, isDir: boolean) => {
-      if (isDir) failedDirs.push({ rel, code: err.code ?? err.message })
-      else if (err.code !== 'ENOENT') failedFiles.add(rel)
-    }
-    // What a scan of the whole source leaves out, for the user to see (a scan of some folders says nothing of the rest).
-    const skipped: LeftOut = {}
-    const onSkip = (_rel: string, isDir: boolean, why: SkipReason) => {
-      const n = (skipped[why] ??= { folders: 0, files: 0 })
-      if (isDir) n.folders++
-      else n.files++
-    }
-    const starts: string[] = []
-    if (!folders) starts.push('')
-    for (const f of folders ?? []) {
-      const p = probe(join(root, f), f)
-      if (p.kind === 'present' && p.stats.isDirectory()) starts.push(f)
-      else if (p.kind === 'unknown') failedDirs.push({ rel: f, code: p.error })
-      else {
-        // Gone (deleted, moved away or renamed): everything known below it is a delete candidate.
-        dirs.delete(f)
-        for (const d of dirs) if (d.startsWith(`${f}/`)) dirs.delete(d)
-      }
-    }
-
-    // Each folder is judged from its names before its files are noted, so they are noted as it now is.
-    const seen = new Set<string>()
-    const onFolder = (dir: string, names: string[]) => {
-      seen.add(dir)
-      judgeFolder(source, dir, names)
-    }
-    const upserts: { path: string; mtime: number; reason: string }[] = []
-    let batch: WalkEntry[] = []
-    const flush = () => {
-      store.transaction(() => {
-        for (const f of batch) {
-          const k = known.get(f.rel)
-          known.delete(f.rel)
-          addDirs(dirs, f.rel)
-          const q = noteFile(source, f, k, false, retryErrors)
-          if (!k) result.added++
-          else if (statChanged(k, statOf(f.rel, f))) result.changed++
-          else result.unchanged++
-          if (q) upserts.push({ path: f.rel, ...q })
-        }
-      })
-      batch = []
-    }
-    for (const from of starts) {
-      for (const f of walk(root, ignore, { from, onError, onSkip, onFolder })) {
-        if (!running && loop) throw new Stopped()
-        result.files++
-        batch.push(f)
-        if (batch.length >= SCAN_BATCH) {
-          flush()
-          changed()
-          await Bun.sleep(0) // let watchers, RPC and the queue loop run
-        }
-      }
-    }
-    flush()
-    if (!folders) leftOut.set(source.id, skipped)
-    // A folder the walk did not reach (gone, or now left out) is no longer a dataset; one it could not read stays as it was.
-    const ds = datasetsOf(source.id)
-    for (const d of ds.keys()) if (inScope(d) && !seen.has(d) && !failedDirs.some((f) => under(d, f.rel))) ds.delete(d)
-
-    let deletes: string[] = []
-    if (rootPresent(source) !== root) {
-      // The root vanished, became unreadable or its volume went offline during the walk: nothing is proven gone.
-      log(`scan of ${source.name}: the folder disappeared during the scan; no items were removed`)
-      markMissing(source.id, root)
-    } else {
-      deletes = [...known.keys()].filter((p) => !failedFiles.has(p) && !failedDirs.some((d) => under(p, d.rel)))
-    }
-    if (failedDirs.length) {
-      const sample = failedDirs.slice(0, 3).map((d) => `${d.rel || '.'} (${d.code})`).join(', ')
-      log(`scan of ${source.name}: could not read ${failedDirs.length} folder(s), their items are kept: ${sample}`)
-      // The folder itself is there and may not be listed: said on the source, where an empty folder would look the same.
-      if (!folders && failedDirs.some((d) => d.rel === '' && (d.code === 'EPERM' || d.code === 'EACCES'))) lastError.set(source.id, `${NOT_ALLOWED} ${root}`)
-    }
-    result.deleted = deletes.length
-    await enqueue(source.id, deletes, upserts)
-  }
-
-  // ---------- watching ----------
-
-  async function watchSource(source: FolderSource): Promise<void> {
-    if (opts.watch === false || watchers.has(source.id)) return
-    const root = rootPresent(source)
-    if (!root) return
-    const ignore = ignoreFor(source, root)
-    const w = await watchTree(root, {
-      ignore,
-      ...(opts.watchDebounceMs ? { debounceMs: opts.watchDebounceMs } : {}),
-      onChanges: (paths) => onChanges(source.id, root, ignore, paths),
-      onOverflow: () => rescanLogged(source.id),
-      onError: (err) => {
-        // A watcher that failed reports nothing more: on Windows that is what deleting the folder does to it, and the
-        // folder can be back before the next look at the roots. That look starts a new one.
-        log(`source ${source.id}: watcher failed: ${err.message}`)
-        lastError.set(source.id, `watcher: ${err.message}`)
-        deadWatch.add(source.id)
-        void unwatch(source.id)
-        changed()
-      },
-    })
-    if (watchers.has(source.id) || !running) await w.close()
-    else watchers.set(source.id, w)
-  }
-
-  /** Watchers being closed. Not everyone who closes one waits for it (markMissing), and the next one must. */
-  const closes = new Map<number, Promise<void>>()
-
-  /** Resolves when the source has no watcher, one closed earlier and still on its way out included. */
-  async function unwatch(sourceId: number): Promise<void> {
-    const w = watchers.get(sourceId)
-    watchers.delete(sourceId)
-    if (w) {
-      const before = closes.get(sourceId)
-      const p: Promise<void> = (async () => {
-        await before?.catch(() => {})
-        await w.close()
-      })().finally(() => {
-        if (closes.get(sourceId) === p) closes.delete(sourceId)
-      })
-      closes.set(sourceId, p)
-    }
-    await closes.get(sourceId)
-  }
-
-  function onChanges(sourceId: number, root: string, ignore: IgnoreFn, paths: Set<string>): void {
-    // Runs on a timer: a throw here would be an uncaught exception that ends the daemon.
-    try {
-      handleChanges(sourceId, root, ignore, paths)
-    } catch (err) {
-      log(`watcher update for source ${sourceId} failed: ${message(err)}`)
-    }
-  }
-
-  function handleChanges(sourceId: number, root: string, ignore: IgnoreFn, paths: Set<string>): void {
-    const source = folder(sourceId)
-    if (!source || !source.enabled || sourceRoot(source) !== root) return
-    if (paths.has('') || rootPresent(source) !== root) {
-      // The root itself was deleted, moved or replaced. Its subscription may be dead: start over (or wait for it).
-      rescanLogged(sourceId)
-      return
-    }
-    const dirs = dirsOf(sourceId)
-    const deletes: string[] = []
-    const upserts: { path: string; mtime: number; reason: string }[] = []
-    const folders: string[] = []
-    // A picture, recording or video that came or went can make its folder a dataset, or stop it being one: the folder
-    // is judged again from its names, as a scan does, before its files are noted. One that changed is scanned, so
-    // what was read in it goes back to its name, or what was listed by name is read.
-    const kindOf = mediaKindOf(media())
-    for (const dir of new Set([...paths].filter((rel) => kindOf(rel)).map(folderOf))) {
-      if (!dir) continue
-      let names: string[]
-      try {
-        names = folderFiles(root, dir, ignore)
-      } catch {
-        continue // gone or unreadable: its own event, or the next scan, settles it
-      }
-      if (judgeFolder(source, dir, names)) folders.push(dir)
-    }
-    store.transaction(() => {
-      for (const rel of paths) {
-        const abs = join(root, rel)
-        const p = probe(abs, rel)
-        if (p.kind === 'unknown') continue
-        if (p.kind === 'gone') {
-          if (store.getItemByPath(sourceId, rel)) deletes.push(rel)
-          // A folder with indexed files went away (or was renamed; the new name arrives as its own event).
-          else if (dirs.has(rel)) folders.push(rel)
-        } else if (p.stats.isDirectory()) {
-          // Moved or copied in: FSEvents may report only the folder itself. Scanned in yielding batches.
-          if (!isIgnoredPath(ignore, rel, true)) folders.push(rel)
-        } else if (p.stats.isFile()) {
-          const q = noteFile(source, entryOf(rel, p.stats, fileFlags(abs)), knownItem(sourceId, rel), true)
-          addDirs(dirs, rel)
-          if (q) upserts.push({ path: rel, ...q })
-        }
-      }
-    })
-    // Deletes are confirmed again when the queue runs them.
-    void enqueue(sourceId, deletes, upserts).catch((err) => log(`could not queue changes: ${message(err)}`))
-    if (folders.length) {
-      void scan(sourceId, { folders }).catch((err) => {
-        if (!(err instanceof Stopped)) log(`scan of changed folders in source ${sourceId} failed: ${message(err)}`)
-      })
-    }
-    changed()
-  }
-
-  function knownItem(sourceId: number, rel: string): Known | undefined {
-    const it = store.getItemByPath(sourceId, rel)
-    return it ? { path: it.path, size: it.size, mtime: it.mtime, birthtime: it.birthtime, inode: it.inode, id: it.id, state: it.state } : undefined
   }
 
   // ---------- queue ----------
@@ -1408,34 +877,6 @@ export function createIndexer(opts: IndexerOptions): Indexer {
 
   // ---------- controls ----------
 
-  async function rescan(sourceId: number, o: ScanOptions = {}): Promise<ScanResult> {
-    if (store.getSource(sourceId)?.kind === 'account') {
-      accounts?.sync(sourceId, o)
-      return { files: 0, added: 0, changed: 0, deleted: 0, unchanged: 0 }
-    }
-    // A watcher on a root that was deleted or moved away can be dead while still in the map: always start a new one.
-    const closing = unwatch(sourceId)
-    // scan() marks the source as scanning before its first await, so status never shows a gap.
-    const scanned = scan(sourceId, o)
-    scanned.catch(() => {}) // handled by the await below; this keeps an early failure from counting as unhandled
-    // @parcel/watcher shares one stream per path: the old subscription must be gone before the new one starts.
-    // The new one is up while the walk runs, so changes made during a long scan are not missed.
-    let walked = false
-    scanned.then(() => (walked = true), () => {})
-    await closing
-    const source = folder(sourceId)
-    if (source && source.enabled && running) await watchSource(source)
-    // On Windows the watcher's addon says it is subscribed before it has asked the system for changes (it queues that
-    // for its own thread), and what happens until then is never reported: on a busy machine a write 20 ms later was
-    // missed, one 100 ms later was not. The wait is here, where stop() can already close the watcher.
-    if (process.platform === 'win32' && watchers.has(sourceId)) await Bun.sleep(250)
-    // A short walk can be over before the watcher is up. A file made in between was seen by neither: walk once more.
-    const again = walked && running && watchers.has(sourceId)
-    let r = await scanned
-    if (again && !r.skipped) r = await scan(sourceId, { ...o, again: true })
-    if (r.skipped) await unwatch(sourceId)
-    return r
-  }
 
   /** Reads the battery, the heat and the clock against the settings. Runs every minute, more often while the machine is warm, and when the settings change. */
   async function pollPower(): Promise<void> {
@@ -1484,8 +925,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       running = true
       stopped = false
       abort = new AbortController()
-      await refreshVolumes()
-      if (volumes) volumeWatch = volumes.watch(onVolumeEvent)
+      await folders.start()
       await pollPower()
       const pollAgain = () => {
         powerTimer = setTimeout(async () => {
@@ -1495,21 +935,9 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         powerTimer.unref?.()
       }
       pollAgain()
-      rootTimer = setInterval(checkRoots, opts.rootCheckMs ?? 30_000)
-      rootTimer.unref?.()
       loop = drainLoop()
       accounts?.start()
-      startupScans = (async () => {
-        for (const s of folders()) {
-          if (!s.enabled || !running) continue
-          await rescan(s.id).catch((err) => {
-            if (err instanceof Stopped) return
-            log(`scan of ${s.name} failed: ${message(err)}`)
-            lastError.set(s.id, message(err))
-          })
-        }
-        changed()
-      })()
+      folders.scanAll()
     },
 
     async stop() {
@@ -1518,14 +946,9 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       // Kill the extractor child or OCR helper now rather than wait minutes for a long document.
       abort.abort()
       kick()
-      volumeWatch?.stop()
-      volumeWatch = null
       if (powerTimer) clearTimeout(powerTimer)
       powerTimer = null
-      if (rootTimer) clearInterval(rootTimer)
-      rootTimer = null
-      await startupScans
-      await Promise.all([...watchers.keys()].map(unwatch))
+      await folders.stop()
       await accounts?.stop()
       await loop
       loop = null
@@ -1543,40 +966,33 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       changed()
     },
 
-    scanSource: (sourceId, o) => scan(sourceId, o),
-    rescan,
+    scanSource: (sourceId, o) => folders.scan(sourceId, o),
+    async rescan(sourceId, o = {}) {
+      if (store.getSource(sourceId)?.kind === 'account') {
+        accounts?.sync(sourceId, o)
+        return { files: 0, added: 0, changed: 0, deleted: 0, unchanged: 0 }
+      }
+      return folders.rescan(sourceId, o)
+    },
     wake,
     policyChanged: pollPower,
-    listSkipped(sourceId, limit) {
-      const source = folder(sourceId)
-      const root = source && rootPresent(source)
-      if (!source || !root) return []
-      const out: Array<{ path: string; folder: boolean; why: SkipReason; files?: number }> = datasetsIn(source)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .slice(0, limit)
-        .map(([path, files]) => ({ path, folder: true, why: 'dataset' as const, files }))
-      if (out.length < limit) for (const _ of walk(root, ignoreFor(source, root), { onSkip: (path, folder, why) => void (out.length < limit && out.push({ path, folder, why })) })) if (out.length >= limit) break
-      return out
-    },
+    listSkipped: folders.listSkipped,
     status,
 
     forgetAccount: async (sourceId) => accounts?.forget(sourceId),
     accountContent: async (item) => accounts?.content(item) ?? null,
 
     async removeSource(sourceId) {
-      await unwatch(sourceId)
+      await folders.unwatch(sourceId)
       await accounts?.forget(sourceId)
       store.removeSource(sourceId)
-      lastError.delete(sourceId)
-      datasets.delete(sourceId)
-      missingRoot.delete(sourceId)
-      knownDirs.delete(sourceId)
+      folders.forget(sourceId)
       changed()
     },
 
     async idle() {
-      await startupScans
-      while (scanning.size > 0 || store.peekQueue(1).length > 0 || currentPath !== null || accounts?.busy() || accounts?.due(1).length) await Bun.sleep(20)
+      await folders.ready()
+      while (folders.busy() || store.peekQueue(1).length > 0 || currentPath !== null || accounts?.busy() || accounts?.due(1).length) await Bun.sleep(20)
     },
   }
 }

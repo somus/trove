@@ -27,7 +27,7 @@ Under `packages/core/src`:
 | `engine.ts`, `engine-search.ts` | The engine: what it owns and starts, and its search across this device and the group |
 | `settings.ts` | `settings.json`: defaults, validation, reading and writing |
 | `db/` | Schema and migrations (`schema.ts`), the store (`store.ts`, `rows.ts`) and its part about other devices (`remote-store.ts`) |
-| `index/` | The indexer (`indexer.ts`, its types in `indexer-types.ts`), sources, reading accounts (`accounts.ts`), datasets, battery and heat (`power.ts`) |
+| `index/` | The indexer's queue loop (`indexer.ts`, its types in `indexer-types.ts`), listing folders (`folders.ts`) and accounts (`accounts.ts`), sources, datasets, battery and heat (`power.ts`) |
 | `fs/` | Walking, watching, volumes, hashing |
 | `extract/` | Classifying files, the parser child, OCR, chunking, pictures, sound and video |
 | `embed/` | The pinned models and their download (`model.ts`), llama-server (`server.ts`), the embedder and transcriber, and how the engine runs them (`background.ts`) |
