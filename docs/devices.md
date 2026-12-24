@@ -15,8 +15,8 @@ account in Settings > Shared from Here, or with `trove peer share 1 7 --while-aw
 the subject, sender, mailbox and date of each message and the names of its files, and find it by those.
 The text of a message is never copied, on a device that keeps text included, so a message found this way
 is read once its device is back. It opens at once in your mail app where the same account is set up
-there. Turning this off, or no longer sharing the account, removes the copies as each device next
-connects.
+there. Turning this off, or no longer sharing the account, removes the copies (see
+[When you stop sharing](#when-you-stop-sharing)).
 
 A message found on another device opens in the panel as one of your own does. If that device is away,
 the panel says so and offers Open in Mail App and Copy Link in place of the text. It also says when the
@@ -45,6 +45,24 @@ found by meaning as well as by their words. The keeping device runs the embeddin
 query.
 
 The text and vectors are kept in that device's database; the files stay where they were.
+
+## When you stop sharing
+
+When you stop sharing a folder or an account, or stop listing an account, the other devices drop what they
+keep of it: the names, any text and vectors, and the small pictures.
+
+- **A connected device** does so at once.
+- **A device that is away** does so when it next connects. Until then the Shared from Here pane names it under
+  the folder or account, and so do `trove peer list` and `trove peer share`.
+- **A device on an older Trove** drops its copy too, but can't say that it has. It is named as one that may still
+  have a copy until it is updated and has connected.
+
+Two things stay on the other device, since they are its user's own copies: files copied to its Downloads or to
+another folder, and files opened there, with whatever the app that opened them kept.
+
+The notice rests on what each device says it holds. A device that was tampered with could say otherwise.
+A folder removed from Trove is dropped by the other devices too, within a minute when they are connected, but no
+notice names the ones that are away.
 
 ## Commands
 

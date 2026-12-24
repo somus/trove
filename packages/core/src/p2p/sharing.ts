@@ -8,11 +8,13 @@ import type { TroveStore } from '../db/store.ts'
 import { DEFAULT_LIMIT, PEER_MAX_LIMIT } from '../engine-search.ts'
 import { provenanceOf } from '../search/provenance.ts'
 import { type P2pSettings, readSettings, updateSettings } from '../settings.ts'
-import { isSmallJpeg, MAX_KEPT_BYTES } from '../thumbs.ts'
+import { dropRemotePictures, isSmallJpeg, MAX_KEPT_BYTES } from '../thumbs.ts'
 import type { Embedder, Engine, Item, Peer, SearchHit, Wanted } from '../types.ts'
 import { createAwayHits } from './away-hits.ts'
 import { cleanPeerAccounts, cleanPeerMessage } from './hits.ts'
 import { BUCKET, cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
+import { members } from './group.ts'
+import { createHoldings } from './holdings.ts'
 import { type SecretStore, forgetKey } from './key.ts'
 import { type P2pNode, isHostName, startP2p } from './node.ts'
 import { markFromElsewhere, safeName, sizeLimit } from './received.ts'
@@ -27,9 +29,9 @@ const GIVEN_JOIN_S = 60
 /** Passages of one file sent per reply, and the most kept for one file. */
 const VECTOR_PAGE = 400
 const MAX_ITEM_PASSAGES = 5000
+/** What this release can take from another device, told to each as they connect. `holdings`: it says what it holds copies of, and is told so. */
+export const PEER_CAPABILITIES = ['accounts', 'holdings']
 /** The most files of one device that are listed here. A device that says it has more is one that was taken over, or a mistake. */
-/** What this release can take from another device, told to each as they connect. */
-export const PEER_CAPABILITIES = ['accounts']
 export const MAX_DEVICE_FILES = 2_000_000
 /** How often the copy of each connected device's catalog is brought up to date. */
 const CATALOG_INTERVAL_MS = 10 * 60 * 1000
@@ -108,6 +110,7 @@ export function createSharing(deps: SharingOptions) {
   // a release from before them would keep a message as a file it cannot read.
   const can = new Map<string, Set<string>>()
   const plain = (peer: { id: string }) => !can.get(peer.id)?.has('accounts')
+  const holdings = createHoldings(store, () => ({ devices: p2p.group ? members(p2p.group) : [], sourceIds: listedSources() }))
   // The address found on a tailnet stands in for one typed in, on the port the endpoint has.
   let tailnet: string | null = null
   const looksForTailnet = () => deps.tailnet !== undefined && !p2p.address && p2p.tailscale !== false
@@ -151,6 +154,7 @@ export function createSharing(deps: SharingOptions) {
             delete p.group
           })
           store.keepRemoteDevices([])
+          holdings.keep([])
           void stopNode()
         },
         log,
@@ -158,6 +162,11 @@ export function createSharing(deps: SharingOptions) {
         connected(peer) {
           void syncCatalog(peer.id).catch((err) => log(`p2p: catalog of ${peer.name}: ${(err as Error).message}`))
           void fetchWanted(peer.id)
+        },
+        // A catalog given or taken before the two had said what they can take is a guess: both are done again.
+        told(peer) {
+          void connected().then((n) => n.call(peer.id, 'catalogChanged', {}, PEER_FETCH_TIMEOUT_MS)).catch(() => {})
+          void syncCatalog(peer.id).catch(() => {})
         },
         async file(params, peer) {
           const item = sharedItem(params, plain(peer))
@@ -170,6 +179,10 @@ export function createSharing(deps: SharingOptions) {
         async handle(method, params, peer) {
           // What the device shares has changed: bring the copy of its catalog up to date now, not at the next round.
           if (method === 'catalogChanged') return void syncCatalog(peer.id).catch(() => {})
+          if (method === 'holds') {
+            if (can.get(peer.id)?.has('holdings')) holdings.reported(peer.id, (params as { sourceIds?: unknown } | null)?.sourceIds)
+            return
+          }
           // A search is coming: the query model, stopped after a while without one, takes longer to start than
           // the asking device waits for an answer.
           if (method === 'warm') return deps.warm()
@@ -218,6 +231,7 @@ export function createSharing(deps: SharingOptions) {
           }
           const shared = p2p.sharedSourceIds ?? []
           // The catalog is copied to every device and stays there while this one is away: folders, and the accounts chosen for it.
+          if (method === 'catalog' || method === 'catalogPage') holdings.sent(peer.id, plain(peer) ? sharedFolders() : listedSources())
           if (method === 'catalog') return { buckets: [...fingerprints(store.catalogItems(plain(peer) ? sharedFolders() : listedSources()))], accounts: plain(peer) ? [] : sharedAccounts() }
           if (method === 'catalogPage') {
             const bucket = (params as { bucket?: unknown } | null)?.bucket
@@ -310,10 +324,14 @@ export function createSharing(deps: SharingOptions) {
   async function syncCatalog(device: string): Promise<void> {
     if (syncing.has(device)) return void syncing.set(device, true)
     syncing.set(device, false)
+    /** What the device shares changed again: the text and vectors still to fetch wait, for some of what is here may have to go. */
+    const outdated = () => syncing.get(device) === true
+    const theirSources = () => new Set([...store.remoteSources(device), ...(theirAccounts.get(device) ?? [])].map((s) => s.id))
     try {
       const n = await connected()
       const listed = await n.call(device, 'catalog', {}, PEER_FETCH_TIMEOUT_MS)
       const theirs = cleanFingerprints(listed)
+      const before = theirSources()
       theirAccounts.set(device, cleanPeerAccounts(listed))
       const mine = fingerprints(store.remoteCatalog(device))
       const name = n.peers().find((p) => p.id === device)?.name ?? device.slice(0, 10)
@@ -326,22 +344,26 @@ export function createSharing(deps: SharingOptions) {
       let over = false
       for (const [bucket, hash] of theirs) {
         if (mine.get(bucket) === hash) continue
-        if ((!mine.has(bucket) && room < BUCKET) || sizeLimit(dataDir, null) === 0) {
+        const full = sizeLimit(dataDir, null) === 0
+        if (!mine.has(bucket) && (full || room < BUCKET)) {
           over = true
           continue
         }
-        const items = cleanItems(await n.call(device, 'catalogPage', { bucket }, PEER_FETCH_TIMEOUT_MS), bucket)
+        let items = cleanItems(await n.call(device, 'catalogPage', { bucket }, PEER_FETCH_TIMEOUT_MS), bucket)
         // A part seen before may grow too: it is kept only while the whole stays within the bound.
-        const grew = items.length - (had.get(bucket) ?? 0)
-        if (grew > room) {
+        // Without the room, nothing new is taken, and what is no longer shared goes all the same.
+        if (full || items.length - (had.get(bucket) ?? 0) > room) {
           over = true
-          continue
+          items = items.filter((i) => store.getRemoteItem(device, i.itemId))
         }
-        room -= grew
+        room -= items.length - (had.get(bucket) ?? 0)
         store.setRemoteBucket(device, bucket, items)
         changed++
       }
       for (const bucket of mine.keys()) if (!theirs.has(bucket)) (store.setRemoteBucket(device, bucket, []), changed++)
+      const now = theirSources()
+      if ([...before].some((id) => !now.has(id))) dropRemotePictures(join(dataDir, 'thumbs'), device, (id) => store.getRemoteItem(device, id) !== null)
+      if (can.get(device)?.has('holdings')) await n.call(device, 'holds', { sourceIds: [...new Set(store.remoteSources(device).map((s) => s.id))] }, PEER_FETCH_TIMEOUT_MS).catch(() => {})
       // Said when the number of files moves. One file that is written all day (a log among the shared folders)
       // changes the catalog every half minute, and would fill this device's log with the same line.
       const files = changed ? store.remoteSources(device).reduce((sum, s) => sum + s.files, 0) : counted.get(device)
@@ -353,10 +375,11 @@ export function createSharing(deps: SharingOptions) {
       let kept = 0
       // A device asked to keep the others' text fetches what is new or changed, one file at a time: the vectors of
       // its passages, to find it by meaning (a device on another model keeps its own), and then the text.
-      while (p2p.keepText && !deps.closing() && sizeLimit(dataDir, null) > 0) {
+      while (p2p.keepText && !outdated() && !deps.closing() && sizeLimit(dataDir, null) > 0) {
         const due = store.remoteVectorsDue(device, 20)
         if (!due.length) break
         for (const item of due) {
+          if (outdated()) break
           const passages: ReturnType<typeof cleanPassages> = []
           try {
             for (let more = true; more && passages.length < MAX_ITEM_PASSAGES; ) {
@@ -372,10 +395,11 @@ export function createSharing(deps: SharingOptions) {
           store.setRemoteVectors(device, item.itemId, item.indexedAt, passages)
         }
       }
-      while (p2p.keepText && !deps.closing() && sizeLimit(dataDir, null) > 0) {
+      while (p2p.keepText && !outdated() && !deps.closing() && sizeLimit(dataDir, null) > 0) {
         const due = store.remoteTextDue(device, 20)
         if (!due.length) break
         for (const item of due) {
+          if (outdated()) break
           let text = ''
           try {
             text = String(((await n.call(device, 'text', { itemId: item.itemId }, PEER_FETCH_TIMEOUT_MS)) as { text?: unknown } | null)?.text ?? '').slice(0, PEER_MAX_TEXT_CHARS)
@@ -397,6 +421,7 @@ export function createSharing(deps: SharingOptions) {
   /** Removes what belongs to devices no longer in the group, and transfers nobody is waiting for. */
   function tidy(peerIds: string[]): void {
     store.keepRemoteDevices(peerIds)
+    holdings.keep(peerIds)
     try {
       const allowed = readSettings(dataDir).mcp.allowedDevices
       if (allowed?.some((d) => !peerIds.includes(d.id))) updateSettings((s) => (s.mcp.allowedDevices = s.mcp.allowedDevices?.filter((d) => peerIds.includes(d.id))), dataDir)
@@ -419,7 +444,7 @@ export function createSharing(deps: SharingOptions) {
   // The others are told when what this device shares has changed, so their copies follow within the minute.
   let announced = ''
   const announceTimer = setInterval(() => {
-    if (!node || !p2p.sharedSourceIds?.length) return
+    if (!node) return
     const stamp = store.catalogStamp(listedSources())
     if (stamp === announced) return
     announced = stamp
@@ -526,6 +551,8 @@ export function createSharing(deps: SharingOptions) {
     async p2pStatus() {
       // Just after the daemon starts, the endpoint is still coming up.
       const running = (await starting?.catch(() => null)) ?? null
+      const listed = new Set(listedSources())
+      const unlisted = store.listSources().map((s) => s.id).filter((id) => !listed.has(id))
       return {
         enabled: p2p.enabled,
         id: running?.id ?? null,
@@ -550,7 +577,8 @@ export function createSharing(deps: SharingOptions) {
           const listed = held.filter((s) => s.account)
           const accounts = [...listed.map((s) => ({ id: s.id, name: s.name, files: s.files })), ...(p.connected ? (theirAccounts.get(p.id) ?? []) : []).filter((a) => !listed.some((s) => s.id === a.id)).map((a) => ({ ...a, files: 0 }))]
           const names = new Map(running!.peers().map((x) => [x.id, x.name]))
-          return { ...p, added: running!.addedBy(p.id).flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : [])), sources, accounts, files: sources.reduce((n, s) => n + s.files, 0) }
+          const copies = holdings.of(p.id, unlisted)
+          return { ...p, ...(copies.length ? { copies } : {}), added: running!.addedBy(p.id).flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : [])), sources, accounts, files: sources.reduce((n, s) => n + s.files, 0) }
         }),
       }
     },

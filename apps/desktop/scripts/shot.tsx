@@ -465,6 +465,25 @@ for (const appearance of ['dark', 'light'] as const) {
       },
     })
   }
+  // No longer shared, with copies left: a folder on two devices that are away and maybe on an older one, and an account.
+  scenes.push({
+    name: `shared-copies-${appearance}`,
+    appearance,
+    view: 'sources',
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true }),
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.engine.peerJoin({ invite: 'trove2.fake-invite' })
+      m.engine.p2p.peers.push({ ...m.engine.p2p.peers[0]!, id: 'dev-b', name: 'Laptop' }, { ...m.engine.p2p.peers[0]!, id: 'dev-c', name: 'Office PC' })
+      await m.engine.setShared({ sourceIds: [1, 6], catalogAccountIds: [6] })
+      m.engine.setConnected('Studio Mac', false)
+      m.engine.setConnected('Laptop', false)
+      await m.engine.setShared({ sourceIds: [6], catalogAccountIds: [] })
+      m.engine.p2p.peers[2]!.copies = [{ id: 1, sure: false }]
+      await m.app.getByTestId('tab-shared').click()
+      await until(() => m.exists('share-copies-maybe-1'), Boolean)
+    },
+  })
   // What another device shares, its folders and then its accounts.
   scenes.push({
     name: `devices-others-${appearance}`,

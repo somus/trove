@@ -415,7 +415,8 @@ sharing off.
 Beside its version, a device sends `can`: the names of what it can take beyond what every release could
 (`PEER_CAPABILITIES` in `p2p/sharing.ts`). A version says how old a device is, and this says what it
 understands, so a new kind of data is held back from a device that would store it wrongly. A device that
-has not sent `accounts` is treated in every method as a caller that sent `folders: true`. Add a name here
+has not sent `accounts` is treated in every method as a caller that sent `folders: true`. One that sends
+`holdings` reports what it holds copies of (see [What the others still hold](#what-the-others-still-hold)), and is reported to. Add a name here
 when a reply gains something an older release would mishandle, not for a field it would ignore.
 
 ### What a member may ask for
@@ -509,6 +510,27 @@ The copy is kept current without the sender tracking changes (`p2p/catalog.ts`):
 This runs when a device connects, every ten minutes while it stays connected, and when it says that what it
 shares has changed. It says so this way: every 30 seconds a device compares a cheap stamp of its shared items
 (count, newest id, sums of size and dates). It tells the others when the stamp moved.
+
+A change of what is shared or listed is told at once (`setShared`). The asker then drops the rows that are gone,
+with their entry in the name index, text, vectors and small pictures:
+
+- A fetch of text or vectors that is under way stops at the next file, so that the drop does not wait for it.
+- With the disk down to its reserve nothing new is taken, and rows that are gone still go.
+- The first exchange after a start may come before the two have sent `can`. Once they have, both sync again.
+
+#### What the others still hold
+
+After each sync, before it fetches text, a device sends the holder the ids of the holder's sources it has rows of
+(`holds`). `p2p/holdings.ts` keeps two lists per device in the `meta` table, under `peer_holdings`:
+
+- `held`: what the device last reported. It is absent for one that never did.
+- `sent`: the sources the device was given a catalog of since that report.
+
+`p2pStatus().peers[].copies` is what those lists name and the catalog no longer does, with `sure` for the ids in
+`held`. A device without `holdings` only ever has `sent`, so its entry stays until it is updated and reports.
+
+A report is the other device's word. It is cut at 10,000 entries, and only integers that are in one of the two
+lists count. Nothing but the notice depends on it.
 
 #### Kept text
 

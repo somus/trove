@@ -1,7 +1,7 @@
 // Small pictures of pictures, of videos and of a PDF's pages, shown beside their results. Made when first asked for and kept as files
 // in the data directory until the daemon next starts. One of a file that can go away, on a drive that is unplugged
 // or on another device, is kept in the index instead (see Store.thumbsDue), and is a file here while it is shown.
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Unreadable } from './extract/extractor.ts'
 import type { PageReader } from './extract/pages.ts'
@@ -23,6 +23,17 @@ export const MAX_KEPT_BYTES = 200 * 1024
 
 /** Whether `data` is a JPEG small enough to be a small picture: what another device sent is not trusted to be. */
 export const isSmallJpeg = (data: Uint8Array) => data.length > 3 && data.length <= MAX_KEPT_BYTES && data[0] === 0xff && data[1] === 0xd8
+
+const remotePrefix = (device: string) => `${device.replace(/[^A-Za-z0-9]/g, '').slice(0, 24)}-`
+/** The name of the file that shows the small picture of another device's item. */
+export const remotePictureName = (device: string, itemId: number, mtime: number) => `${remotePrefix(device)}${itemId}-${mtime}`
+
+/** Deletes the files that show the small pictures of a device's items, but for those `listed` says are still known here. */
+export function dropRemotePictures(dir: string, device: string, listed: (itemId: number) => boolean): void {
+  if (!existsSync(dir)) return
+  const prefix = remotePrefix(device)
+  for (const name of readdirSync(dir)) if (name.startsWith(prefix) && !listed(parseInt(name.slice(prefix.length), 10))) rmSync(join(dir, name), { force: true })
+}
 
 export interface Thumbs {
   /**

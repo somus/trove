@@ -343,6 +343,49 @@ describe('sources view', () => {
     expect((await m.engine.p2pStatus()).catalogAccountIds).toEqual([])
   })
 
+  it('says which devices still have a copy of what is no longer shared, until each has been back', async () => {
+    const m = await setup({ view: 'sources', engineOptions: { accounts: true } })
+    await m.engine.peerJoin({ invite: 'trove2.fake-invite' })
+    const [mac] = m.engine.p2p.peers
+    m.engine.p2p.peers.push({ ...mac!, id: 'dev-b', name: 'Laptop' }, { ...mac!, id: 'dev-c', name: 'Server' })
+    await m.engine.setShared({ sourceIds: [1, 6], catalogAccountIds: [6] })
+    m.engine.setConnected('Studio Mac', false)
+    m.engine.setConnected('Laptop', false)
+    await click(m, 'tab-shared')
+    await until(() => m.exists('share-away-6'), Boolean)
+    expect([await m.exists('share-copies-1'), await m.exists('share-copies-6')]).toEqual([false, false])
+
+    // The server is connected, and drops its copy without a word.
+    await click(m, 'share-1')
+    await until(() => m.exists('share-copies-1'), Boolean)
+    expect(await m.text('share-copies-1')).toBe('A copy of the index of Documents is still on Studio Mac and Laptop')
+    expect(await m.text('share-copies-1-detail')).toBe('Trove removes it from each device when that one next connects.')
+    // An account that is shared still, and no longer found while this device is away.
+    expect(await m.exists('share-copies-6')).toBe(false)
+    await click(m, 'share-away-6')
+    await until(() => m.exists('share-copies-6'), Boolean)
+    expect(await m.text('share-copies-6')).toMatch(/^A copy of the subjects and senders in .+ is still on Studio Mac and Laptop$/)
+
+    m.engine.setConnected('Laptop', true)
+    expect(await until(() => m.text('share-copies-1'), (s) => !s.includes('Laptop'))).toBe('A copy of the index of Documents is still on Studio Mac')
+    expect(await m.text('share-copies-1-detail')).toBe('Trove removes it when that device next connects.')
+    m.engine.setConnected('Studio Mac', true)
+    await until(() => m.exists('share-copies-1'), (is) => !is)
+    expect(await m.exists('share-copies-6')).toBe(false)
+  })
+
+  it('says only that a device may have a copy when it is on a release that cannot tell', async () => {
+    const m = await setup({ view: 'sources' })
+    await m.engine.peerJoin({ invite: 'trove2.fake-invite' })
+    // It was connected and dropped its copy, or it did not: it never says.
+    m.engine.p2p.peers[0]!.copies = [{ id: 1, sure: false }]
+    await click(m, 'tab-shared')
+    await until(() => m.exists('share-copies-maybe-1'), Boolean)
+    expect(await m.text('share-copies-maybe-1')).toBe('A copy from Documents may still be on Studio Mac')
+    expect(await m.text('share-copies-maybe-1-detail')).toBe('Trove can tell once that device is updated and connects.')
+    expect(await m.exists('share-copies-1')).toBe(false)
+  })
+
   it('names the accounts another device shares beside its folders', async () => {
     const m = await setup({ view: 'sources', engineOptions: { remoteAccount: true } })
     await click(m, 'tab-devices')
