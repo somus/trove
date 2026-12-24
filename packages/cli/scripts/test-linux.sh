@@ -33,6 +33,11 @@ for _ in $(seq 1 300); do
 done
 trove status | head -2
 fail=0
+# The build with the panel puts it in the launcher, under Trove's icon.
+if [ -f "/tmp/$NAME/trove-app" ]; then
+  if grep -qx 'Icon=trove' "$HOME/.local/share/applications/trove.desktop" && [ -s "$HOME/.local/share/icons/hicolor/48x48/apps/trove.png" ]; then echo "ok    the launcher entry has its icon"
+  else echo "FAIL  the launcher entry has no icon"; fail=1; fi
+fi
 # A query and the file that must come first.
 check() {
   got=$(trove search "$1" --limit 1 2>&1 | grep -E '^1\. ' | cut -c4- || true)
