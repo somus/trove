@@ -166,7 +166,9 @@ An account is read in two steps, and only the second goes through the queue loop
   can hold two items at one path. Each round of the queue loop takes up to 16 of them after its files, newest
   first, so pausing, battery, heat and the embedder apply to mail as to files.
 - **A file from a plugin** is written into a folder of its own under `fetched/` in the data folder, read as a
-  file of a folder is, and removed. A file outside that folder is refused. A recording or video is listed by name.
+  file of a folder is, and removed. A file outside that folder is refused. A recording or video is read whole in
+  one pass, without the first step a file of a folder has, since an item has no queue entry to sort last. What was
+  made of it is kept in `extract_cache` as for a file, so after a stop it is fetched again and read on from there.
 - **A stale cursor** clears the `version` of every item of the account before it is listed from the start. An
   item named again gets its version back, and what still has none when the list is whole is deleted. Content
   whose hash did not change is not embedded again.

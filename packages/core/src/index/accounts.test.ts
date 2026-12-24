@@ -1,6 +1,6 @@
 // Reading an account through a plugin, into the real store: a fake account, a fake embedder and no folders.
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore } from '../db/store.ts'
@@ -8,7 +8,9 @@ import { SignInFailed, Unreachable } from '../source/plugin.ts'
 import { FakeAccount } from '../testing/fake-plugin.ts'
 import { FakeEmbedder } from '../testing/fakes.ts'
 import type { AccountSource } from '../types.ts'
-import { createIndexer } from './indexer.ts'
+import type { Extractor } from '../extract/extractor.ts'
+import { indexingInForce } from '../settings.ts'
+import { createIndexer, type IndexerOptions } from './indexer.ts'
 import { kindOf } from './accounts.ts'
 
 const cleanups: (() => Promise<void> | void)[] = []
@@ -16,7 +18,7 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c()
 })
 
-function setup(collections: Record<string, boolean> = {}) {
+function setup(collections: Record<string, boolean> = {}, more: Partial<IndexerOptions> = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'trove-acct-')))
   const store = openStore(join(dir, 'index.db'))
   const account = new FakeAccount()
@@ -27,6 +29,7 @@ function setup(collections: Record<string, boolean> = {}) {
   const indexer = createIndexer({
     store, embedder, volumes: null, watch: false, power: null, heat: null, log: (l) => logs.push(l), embedderRetryMs: 20,
     accounts: { store, plugins: [account.plugin], secrets: async () => ({ password: 'pw' }), dir: fetched, pollMs: 3_600_000, retryMs: 30 },
+    ...more,
   })
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
   cleanups.push(() => store.close())
@@ -147,6 +150,87 @@ describe('reading an account', () => {
     await indexer.idle()
     expect(item('m1')).toBeNull()
     expect(item('j1')!.state).toBe('indexed')
+  })
+})
+
+describe('a recording that came with a message', () => {
+  /** A recording of 30 seconds: six windows of sound, and one stretch to write down. */
+  const reads: Array<[part: string, from: number]> = []
+  const extractor: Extractor = {
+    audioExts: new Set(['m4a']),
+    extract: async (file) => ({
+      text: '',
+      ocrPages: 0,
+      truncated: false,
+      sound: async function* (from) {
+        reads.push(['sound', from])
+        // The file is there for as long as it is read.
+        for (let i = from / 5; i < 6; i++) if (existsSync(file)) yield { start: i * 5, data: new Uint8Array([i]), duration: 30 }
+      },
+      speech: async function* (from) {
+        reads.push(['speech', from])
+        if (from < 30) yield { start: 0, data: new Uint8Array([0]), duration: 30 }
+      },
+    }),
+    close: async () => {},
+  }
+  const transcriber = { transcribe: async () => 'the heron lands at noon', stop: async () => {} }
+  const heard = () => new Float32Array(768).fill(1 / Math.sqrt(768))
+  const memo = { name: 'memo.m4a', parent: 'm1', file: { name: 'memo.m4a', body: new Uint8Array(2000) } }
+  const seconds = (store: ReturnType<typeof setup>['store'], id: number) => store.mediaVectors(id).map((m) => [m.media, m.second])
+  const windows = [0, 5, 10, 15, 20, 25].map((second) => ['audio' as const, second])
+
+  test('is read as one in a folder is, for what is said in it and how it sounds, and its file is removed', async () => {
+    reads.length = 0
+    const { account, store, embedder, indexer, item, text, fetched } = setup({}, { extractor, transcriber, policy: () => ({ ...indexingInForce(), audio: true, transcripts: true }) })
+    embedder.embedSounds = async (wavs) => wavs.map(heard)
+    account.put('m1', { name: 'Voice memo', mime: 'message/rfc822' })
+    account.put('m1/a', memo)
+    await indexer.start()
+    await indexer.idle()
+    expect(item('m1/a')).toMatchObject({ state: 'indexed', kind: 'audio', error: null })
+    expect(text('m1/a').trim()).toBe('the heron lands at noon')
+    expect(seconds(store, item('m1/a')!.id)).toEqual(windows)
+    expect(store.untranscribed()).toEqual([])
+    expect(readdirSync(fetched)).toEqual([])
+  })
+
+  test('is listed by name while recordings are turned off', async () => {
+    const { account, embedder, indexer, item } = setup({}, { extractor, transcriber, policy: () => ({ ...indexingInForce(), audio: false }) })
+    embedder.embedSounds = async (wavs) => wavs.map(heard)
+    account.put('m1', { name: 'Voice memo', mime: 'message/rfc822' })
+    account.put('m1/a', memo)
+    await indexer.start()
+    await indexer.idle()
+    expect(item('m1/a')!.state).toBe('meta_only')
+  })
+
+  test('stopped part way, it is fetched again and read on from where it was', async () => {
+    reads.length = 0
+    const { account, store, embedder, indexer, item, fetched } = setup({}, { extractor, transcriber, policy: () => ({ ...indexingInForce(), audio: true, transcripts: true }) })
+    let sounds = 0
+    let stopping: Promise<void> | undefined
+    embedder.embedSounds = async (wavs) => {
+      if (++sounds === 3) stopping = indexer.stop()
+      return wavs.map(heard)
+    }
+    account.put('m1', { name: 'Voice memo', mime: 'message/rfc822' })
+    account.put('m1/a', memo)
+    await indexer.start()
+    await until(() => stopping !== undefined)
+    await stopping
+    expect(item('m1/a')!.state).toBe('pending')
+    expect(readdirSync(fetched)).toEqual([])
+
+    await indexer.start()
+    await indexer.idle()
+    expect(item('m1/a')).toMatchObject({ state: 'indexed', error: null })
+    expect(account.fetched).toEqual(['m1/a', 'm1/a'])
+    // Its words were written down before the stop, and three of its six windows were heard.
+    expect(reads).toEqual([['speech', 0], ['sound', 0], ['sound', 15]])
+    expect(sounds).toBe(6)
+    expect(seconds(store, item('m1/a')!.id)).toEqual(windows)
+    expect(readdirSync(fetched)).toEqual([])
   })
 })
 

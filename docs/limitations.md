@@ -34,7 +34,10 @@
 - A Gmail message with several labels shows one of them, and a path filter finds it by that one alone.
 - Gmail can limit how many messages a folder shows over IMAP. Mail past the limit in All Mail is not
   found. The limit is in Gmail's settings, under Forwarding and POP/IMAP.
-- A recording or a video attached to a message is found by its name, not by what is in it.
+- A picture, a recording or a video attached to a message is read with the settings as they are when the
+  message is indexed. Turning its kind or transcripts on later does not read the attachments already listed.
+- A recording or a video attached to a message is read from start to end in one go, and other files wait
+  until it is done. One in a folder gives way to them after its first five minutes.
 - A sender is matched by name or address as the message gives them. A query cannot name who a message
   was sent to.
 - Dovecot, Purelymail and Gmail have been run. The other presets (Fastmail, iCloud, mailbox.org, Yahoo

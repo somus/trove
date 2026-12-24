@@ -900,6 +900,12 @@ export function createIndexer(opts: IndexerOptions): Indexer {
           await processAccountItem(item, writes)
           finished.push(Date.now())
           worked++
+          if (currentTimed) {
+            currentTimed = false
+            mediaAt = null
+            timedUntil = Date.now()
+            finished.length = 0
+          }
           if (writes.length >= FLUSH_ITEMS || Date.now() - firstWriteAt > FLUSH_MS) flush()
         }
         flush()
@@ -1010,7 +1016,8 @@ export function createIndexer(opts: IndexerOptions): Indexer {
 
   /**
    * Fetches the content of an account's item and indexes it: the text its plugin gives, or the file, read as a file
-   * of a folder is. A recording or a video that came with a message is listed by name.
+   * of a folder is. A recording or a video is read whole in one pass: what was made of it is kept as for a file, so
+   * after a stop it is fetched again and read on from where it was.
    */
   async function processAccountItem(it: Item, writes: (() => void)[]): Promise<void> {
     const source = store.getSource(it.sourceId)
@@ -1025,6 +1032,9 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     currentSource = source.id
     changed()
     let got: Awaited<ReturnType<typeof accounts.content>> = null
+    /** Its kind is still read, by the settings as they are now. */
+    let stillOn = () => true
+    let timed = false
     try {
       got = await accounts.content(it)
       // The account cannot be asked now: the item waits until it can.
@@ -1036,7 +1046,12 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         extracted = { text: got.text.slice(0, MAX_TEXT_CHARS), ocrPages: 0, truncated: got.text.length > MAX_TEXT_CHARS }
       } else {
         const c = classify(basename(got.file), statSync(got.file).size, { includeCode: true }, policy().unread, media())
-        if (c.mode === 'meta_only' || c.mode === 'audio' || c.mode === 'video') return void write(() => store.setItemState(it.id, 'meta_only'))
+        if (c.mode === 'meta_only') return void write(() => store.setItemState(it.id, 'meta_only'))
+        const { file } = got
+        stillOn = () => classify(basename(file), statSync(file).size, { includeCode: true }, policy().unread, media()).mode === c.mode
+        timed = c.mode === 'audio' || c.mode === 'video'
+        currentTimed = timed
+        mediaAt = null
         hash = await hashFile(got.file)
         extracted = sameHash(it.contentHash, hash) ? null : await extractor.extract(got.file, c, { signal: abort.signal, beforePage: waitWhilePaused })
       }
@@ -1054,7 +1069,12 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         inputs.push({ text: '', loc: { charStart: 0, charEnd: 0 }, vector: vector!, media: 'picture' })
         rate.push({ t: Date.now(), n: 1 })
       }
-      const content = { contentHash: hash, chunks: inputs, ...(extracted.taken ? { days: [extracted.taken] } : {}) }
+      const transcriber = timed && policy().transcripts ? opts.transcriber : undefined
+      if (extracted.frames || extracted.sound) {
+        const read = await readTimed(it, hash, extracted, inputs, { title: it.title, transcriber, forSpeech: false, stillOn, giveWay: false })
+        if (read.turnedOff) return void write(() => store.setItemState(it.id, 'meta_only'))
+      }
+      const content = { contentHash: hash, chunks: inputs, listened: transcriber !== undefined, ...(extracted.taken ? { days: [extracted.taken] } : {}) }
       const note = extracted.truncated ? `text truncated to its first ${extracted.text.length} characters (per-file limit)` : undefined
       write(() => {
         store.setItemContent(it.id, content)
@@ -1076,6 +1096,124 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     } finally {
       got?.done()
     }
+  }
+
+  /**
+   * Reads a recording or a video a piece at a time and adds its vectors to `inputs`, for a file of a folder and for
+   * one that came with a message. `stillOn`: asked for each piece, false once it is no longer to be read. `giveWay`:
+   * after its first five minutes other work that is waiting goes first, and `firstNote` says what was read by then.
+   */
+  async function readTimed(
+    it: Item,
+    hash: Uint8Array,
+    extracted: Extracted,
+    inputs: ChunkInput[],
+    o: { title: string; transcriber: IndexerOptions['transcriber']; forSpeech: boolean; stillOn: () => boolean; giveWay: boolean },
+  ): Promise<{ turnedOff?: boolean; firstNote?: string }> {
+    // What was made so far is kept with the second to go on from, so a recording or a video of hours that was
+    // stopped part way, or whose opening was indexed first, is not read from its start again.
+    type Piece = { second: number; i8: string; bin: string; text?: string }
+    /** `whole`: nothing more of this is to be read. */
+    type Kept = { next: number; pieces: Piece[]; whole?: true }
+    type Part = 'speech' | 'picture' | 'audio'
+    const base64 = (v: StoredVector): Pick<Piece, 'i8' | 'bin'> => ({ i8: Buffer.from(v.i8).toString('base64'), bin: Buffer.from(v.bin).toString('base64') })
+    const saved = store.loadExtract(it.id, hash)
+    const done: Record<Part, Kept> = { speech: { next: 0, pieces: [] }, picture: { next: 0, pieces: [] }, audio: { next: 0, pieces: [] }, ...(saved ? JSON.parse(saved) : {}) }
+    if (o.forSpeech && !saved) {
+      // What it shows and how it sounds were read from these same bytes: only its words are missing.
+      for (const media of ['picture', 'audio'] as const) done[media].whole = true
+      for (const m of store.mediaVectors(it.id)) done[m.media].pieces.push({ second: m.second, ...base64(m.vector) })
+    }
+    /** What is said comes first among the passages, as text does: see Store.itemVectors. */
+    const spoken: ChunkInput[] = []
+    const add = (part: Part, p: Piece) => {
+      const vector = { i8: new Uint8Array(Buffer.from(p.i8, 'base64')), bin: new Uint8Array(Buffer.from(p.bin, 'base64')) }
+      if (part !== 'speech') return void inputs.push({ text: '', loc: { charStart: 0, charEnd: 0, second: p.second }, vector, media: part })
+      const charStart = spoken.at(-1)?.loc.charEnd ?? 0
+      spoken.push({ text: p.text!, loc: { charStart, charEnd: charStart + p.text!.length, second: p.second }, vector })
+    }
+    for (const part of ['speech', 'picture', 'audio'] as const) for (const p of done[part].pieces) add(part, p)
+    const keep = () => store.saveExtract(it.id, hash, JSON.stringify(done))
+    // What is said, then for a video its frames, then the sound.
+    const parts: Array<{ part: Part; read: ((from: number) => AsyncIterable<{ start: number; data: Uint8Array; duration?: number }>) | undefined; hop: number; make: (data: Uint8Array) => Promise<{ vector: Float32Array; text?: string } | null> }> = [
+      {
+        part: 'speech',
+        read: o.transcriber && extracted.speech,
+        hop: SPEECH_SECONDS,
+        // A stretch in which nothing is said has no passage.
+        make: async (data) => {
+          const text = await o.transcriber!.transcribe(data)
+          return text ? { text, vector: (await embedder.embedDocuments([{ text, title: o.title }]))[0]! } : null
+        },
+      },
+      { part: 'picture', read: extracted.frames, hop: FRAME_SECONDS, make: async (data) => ({ vector: (await embedder.embedPictures!([data]))[0]! }) },
+      { part: 'audio', read: extracted.sound, hop: HOP_SECONDS, make: async (data) => ({ vector: (await embedder.embedSounds!([data]))[0]! }) },
+    ]
+    let fresh = 0
+    /** How long the file is, once a decoder has said so: shown with how far the reading has got. */
+    let duration: number | undefined
+    let keptAt = Date.now()
+    let turnedOff = false
+    let firstNote: string | undefined
+    try {
+      parts: for (const part of parts) {
+        const kept = done[part.part]
+        if (!part.read || firstNote || kept.whole) continue
+        mediaAt = { part: part.part, second: kept.next, ...(duration ? { duration } : {}) }
+        changed()
+        for await (const piece of part.read(kept.next)) {
+          await waitWhilePaused()
+          if (!running) throw new Stopped()
+          // Its kind was turned off, or its folder came to look like a dataset, while it was read: it goes back to being listed by name.
+          if (!o.stillOn()) {
+            turnedOff = true
+            break parts
+          }
+          const began = Date.now()
+          duration = piece.duration ?? duration
+          mediaAt = { part: part.part, second: piece.start, ...(duration ? { duration } : {}) }
+          changed()
+          // The model refusing a piece does so every time; a server that is down does not.
+          const made = await part.make(piece.data).catch((err) => {
+            throw isEmbedderUnavailable(err) || !running ? err : new Unreadable(`the file could not be read: ${message(err)}`)
+          })
+          noteEmbedderUp()
+          if (made) {
+            const p = { second: piece.start, ...base64({ i8: new Uint8Array(toInt8(made.vector).buffer), bin: toBinary(made.vector) }), ...(made.text ? { text: made.text } : {}) }
+            add(part.part, p)
+            kept.pieces.push(p)
+          }
+          kept.next = piece.start + part.hop
+          // The last of it: going on from past the end, after other work went first, a decoder calls a failure.
+          if (duration !== undefined && kept.next >= duration) kept.whole = true
+          rate.push({ t: Date.now(), n: 1 })
+          changed()
+          // Counted in the five seconds a frame or a window of sound stands for, so the first pass is as long for words.
+          fresh += part.hop / HOP_SECONDS
+          // After five minutes of it, other work that is waiting goes first, however long this file has been read:
+          // what was made is kept, and this pass goes on from there once that is done.
+          if (o.giveWay && fresh >= FIRST_STEP_PIECES && othersWaiting()) {
+            // The parts before this one were read in full, the ones after it not at all.
+            const whole = parts.slice(0, parts.indexOf(part)).filter((p) => p.read).map((p) => PART_NAMES[p.part])
+            const upTo = `${PART_NAMES[part.part]} in the first ${Math.round(kept.next / 60)} minutes`
+            firstNote = `${whole.length ? `${whole.join(' and ')} ${whole.length > 1 ? 'are' : 'is'} indexed, and ${upTo}` : `${upTo} is indexed`}; the rest follows`
+            break
+          }
+          if (Date.now() - keptAt >= MEDIA_KEEP_MS) {
+            keep()
+            keptAt = Date.now()
+          }
+          await rest(began)
+        }
+      }
+    } catch (err) {
+      if (fresh) keep()
+      throw err
+    }
+    if (turnedOff) return { turnedOff }
+    inputs.unshift(...spoken)
+    if (firstNote) keep()
+    return { firstNote }
   }
 
   async function processEntry(e: QueueEntry, writes: (() => void)[]): Promise<void> {
@@ -1210,110 +1348,12 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         await rest(2 * began - Date.now(), false)
       }
       if (extracted.frames || extracted.sound) {
-        // What was made so far is kept with the second to go on from, so a recording or a video of hours that was
-        // stopped part way, or whose opening was indexed first, is not read from its start again.
-        type Piece = { second: number; i8: string; bin: string; text?: string }
-        /** `whole`: nothing more of this is to be read. */
-        type Kept = { next: number; pieces: Piece[]; whole?: true }
-        type Part = 'speech' | 'picture' | 'audio'
-        const base64 = (v: StoredVector): Pick<Piece, 'i8' | 'bin'> => ({ i8: Buffer.from(v.i8).toString('base64'), bin: Buffer.from(v.bin).toString('base64') })
-        const saved = store.loadExtract(it.id, hash)
-        const done: Record<Part, Kept> = { speech: { next: 0, pieces: [] }, picture: { next: 0, pieces: [] }, audio: { next: 0, pieces: [] }, ...(saved ? JSON.parse(saved) : {}) }
-        if (forSpeech && !saved) {
-          // What it shows and how it sounds were read from these same bytes: only its words are missing.
-          for (const media of ['picture', 'audio'] as const) done[media].whole = true
-          for (const m of store.mediaVectors(it.id)) done[m.media].pieces.push({ second: m.second, ...base64(m.vector) })
+        const read = await readTimed(it, hash, extracted, inputs, { title: basename(e.path), transcriber, forSpeech, stillOn: () => modeNow() === c.mode, giveWay: true })
+        if (read.turnedOff) return void writes.push(nameOnly)
+        if (read.firstNote) {
+          firstStep = true
+          firstNote = read.firstNote
         }
-        /** What is said comes first among the passages, as text does: see Store.itemVectors. */
-        const spoken: ChunkInput[] = []
-        const add = (part: Part, p: Piece) => {
-          const vector = { i8: new Uint8Array(Buffer.from(p.i8, 'base64')), bin: new Uint8Array(Buffer.from(p.bin, 'base64')) }
-          if (part !== 'speech') return void inputs.push({ text: '', loc: { charStart: 0, charEnd: 0, second: p.second }, vector, media: part })
-          const charStart = spoken.at(-1)?.loc.charEnd ?? 0
-          spoken.push({ text: p.text!, loc: { charStart, charEnd: charStart + p.text!.length, second: p.second }, vector })
-        }
-        for (const part of ['speech', 'picture', 'audio'] as const) for (const p of done[part].pieces) add(part, p)
-        const keep = () => store.saveExtract(it.id, hash, JSON.stringify(done))
-        const title = basename(e.path)
-        // What is said, then for a video its frames, then the sound.
-        const parts: Array<{ part: Part; read: ((from: number) => AsyncIterable<{ start: number; data: Uint8Array; duration?: number }>) | undefined; hop: number; make: (data: Uint8Array) => Promise<{ vector: Float32Array; text?: string } | null> }> = [
-          {
-            part: 'speech',
-            read: transcriber && extracted.speech,
-            hop: SPEECH_SECONDS,
-            // A stretch in which nothing is said has no passage.
-            make: async (data) => {
-              const text = await transcriber!.transcribe(data)
-              return text ? { text, vector: (await embedder.embedDocuments([{ text, title }]))[0]! } : null
-            },
-          },
-          { part: 'picture', read: extracted.frames, hop: FRAME_SECONDS, make: async (data) => ({ vector: (await embedder.embedPictures!([data]))[0]! }) },
-          { part: 'audio', read: extracted.sound, hop: HOP_SECONDS, make: async (data) => ({ vector: (await embedder.embedSounds!([data]))[0]! }) },
-        ]
-        let fresh = 0
-        /** How long the file is, once a decoder has said so: shown with how far the reading has got. */
-        let duration: number | undefined
-        let keptAt = Date.now()
-        let turnedOff = false
-        try {
-          parts: for (const part of parts) {
-            const kept = done[part.part]
-            if (!part.read || firstStep || kept.whole) continue
-            mediaAt = { part: part.part, second: kept.next, ...(duration ? { duration } : {}) }
-            changed()
-            for await (const piece of part.read(kept.next)) {
-              await waitWhilePaused()
-              if (!running) throw new Stopped()
-              // Its kind was turned off, or its folder came to look like a dataset, while it was read: it goes back to being listed by name.
-              if (modeNow() !== c.mode) {
-                turnedOff = true
-                break parts
-              }
-              const began = Date.now()
-              duration = piece.duration ?? duration
-              mediaAt = { part: part.part, second: piece.start, ...(duration ? { duration } : {}) }
-              changed()
-              // The model refusing a piece does so every time; a server that is down does not.
-              const made = await part.make(piece.data).catch((err) => {
-                throw isEmbedderUnavailable(err) || !running ? err : new Unreadable(`the file could not be read: ${message(err)}`)
-              })
-              noteEmbedderUp()
-              if (made) {
-                const p = { second: piece.start, ...base64({ i8: new Uint8Array(toInt8(made.vector).buffer), bin: toBinary(made.vector) }), ...(made.text ? { text: made.text } : {}) }
-                add(part.part, p)
-                kept.pieces.push(p)
-              }
-              kept.next = piece.start + part.hop
-              // The last of it: going on from past the end, after other work went first, a decoder calls a failure.
-              if (duration !== undefined && kept.next >= duration) kept.whole = true
-              rate.push({ t: Date.now(), n: 1 })
-              changed()
-              // Counted in the five seconds a frame or a window of sound stands for, so the first pass is as long for words.
-              fresh += part.hop / HOP_SECONDS
-              // After five minutes of it, other work that is waiting goes first, however long this file has been read:
-              // what was made is kept, and this pass goes on from there once that is done.
-              if (fresh >= FIRST_STEP_PIECES && othersWaiting()) {
-                firstStep = true
-                // The parts before this one were read in full, the ones after it not at all.
-                const whole = parts.slice(0, parts.indexOf(part)).filter((p) => p.read).map((p) => PART_NAMES[p.part])
-                const upTo = `${PART_NAMES[part.part]} in the first ${Math.round(kept.next / 60)} minutes`
-                firstNote = `${whole.length ? `${whole.join(' and ')} ${whole.length > 1 ? 'are' : 'is'} indexed, and ${upTo}` : `${upTo} is indexed`}; the rest follows`
-                break
-              }
-              if (Date.now() - keptAt >= MEDIA_KEEP_MS) {
-                keep()
-                keptAt = Date.now()
-              }
-              await rest(began)
-            }
-          }
-        } catch (err) {
-          if (fresh) keep()
-          throw err
-        }
-        if (turnedOff) return void writes.push(nameOnly)
-        inputs.unshift(...spoken)
-        if (firstStep) keep()
       }
       // A long document is stored here, a slice at a time; in the round's one transaction it would block search for a second.
       const sliced = !firstStep && inputs.length > SLICED_CHUNKS

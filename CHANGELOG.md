@@ -8,6 +8,8 @@ the index format and settings can change in any release.
 - Trove has an icon, a cluster of dots with the found one lit, on the app, in setup and in the Mac's menu bar.
 - Trove reads mail over IMAP: `trove account add imap` adds an account, and its messages and attachments
   are found among your files.
+- A recording or a video attached to a message is found by what is said or shown in it, when recordings and
+  videos are turned on.
 - A mail account can have a webmail link, which adds Open in Browser to its messages. Presets fill it
   in for Gmail, Purelymail and Roundcube, and others set the server for Fastmail, iCloud, mailbox.org, Yahoo and
   Proton Mail Bridge, in Settings and with `trove account add imap --preset`.

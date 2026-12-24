@@ -57,7 +57,8 @@ trove sources | remove 3 | rescan 3
 - **A sender's name on its own**, such as `Tanvi Kapoor` or `acme.example`, finds what they sent beside the files
   that have those words.
 - **A message** is one result, found by its subject and its text. What it quotes from earlier messages
-  and its signature are left out. Each attachment is a result of its own, read as a file is.
+  and its signature are left out. Each attachment is a result of its own, read as a file is: a recording
+  or a video is found by what is said or shown in it when [those are turned on](settings.md#indexing-settings).
 - **Opening a message** shows it in the panel, in place of the results: who it is from and to, its date, its
   text and the files that came with it. Esc goes back to the results. The text is plain, and nothing is
   fetched for it, so its sender does not learn that it was read. A message of an account that another device
