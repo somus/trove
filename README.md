@@ -169,4 +169,5 @@ build.
 
 Icons in the settings window are from the [Solar icon set](https://solar-icons.dev) by
 [480 Design](https://www.figma.com/community/file/1166831539721848736), under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The packaged builds carry this credit with
+the other licence texts.
