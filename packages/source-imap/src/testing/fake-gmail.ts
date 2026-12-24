@@ -8,6 +8,8 @@ interface Held {
   subject: string
   labels: string[]
   body: string
+  /** A file that came with it, as the base64 it is sent in. */
+  file?: { name: string; mime: string; base64: string }
   modseq: number
 }
 interface Conn {
@@ -64,10 +66,10 @@ export class FakeGmail {
     this.server.stop(true)
   }
 
-  /** Adds a message and returns its UID. Without labels it is archived. */
-  add(subject: string, labels: string[] = [], body = `Body of ${subject}.`): number {
+  /** Adds a message and returns its UID. Without labels it is archived. `file` comes with it as an attachment. */
+  add(subject: string, labels: string[] = [], body = `Body of ${subject}.`, file?: { name: string; mime: string; bytes: Uint8Array }): number {
     const uid = this.nextUid++
-    this.held.push({ uid, subject, labels, body, modseq: ++this.modseq })
+    this.held.push({ uid, subject, labels, body, modseq: ++this.modseq, ...(file ? { file: { name: file.name, mime: file.mime, base64: Buffer.from(file.bytes).toString('base64') } } : {}) })
     for (const s of this.conns.keys()) if (s.data.idling && s.data.selected) s.write(`* ${this.in(s.data.selected).length} EXISTS\r\n`)
     return uid
   }
@@ -135,11 +137,21 @@ export class FakeGmail {
       const said = [`UID ${m.uid}`, `MODSEQ (${m.modseq})`, `X-GM-MSGID ${1278455344230334865n + BigInt(m.uid)}`]
       if (arg.includes('X-GM-LABELS')) said.push(`X-GM-LABELS (${m.labels.map((l) => `"${l.replaceAll('\\', '\\\\')}"`).join(' ')})`)
       if (arg.includes('ENVELOPE')) said.push(`ENVELOPE ("Mon, 1 Jan 2024 10:00:00 +0000" "${m.subject}" (("Priya" NIL "priya" "example.org")) NIL NIL (("" NIL "me" "example.org")) NIL NIL NIL "<m${m.uid}@example.org>")`)
-      if (arg.includes('BODYSTRUCTURE')) said.push(`BODYSTRUCTURE ("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "7BIT" ${m.body.length} 1)`)
+      const text = `("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "7BIT" ${m.body.length} 1)`
+      const [type, subtype] = (m.file?.mime ?? '').toUpperCase().split('/')
+      const file = m.file && `("${type}" "${subtype}" ("NAME" "${m.file.name}") NIL NIL "BASE64" ${m.file.base64.length} NIL ("ATTACHMENT" ("FILENAME" "${m.file.name}")) NIL)`
+      if (arg.includes('BODYSTRUCTURE')) said.push(`BODYSTRUCTURE ${file ? `(${text} ${file} "MIXED" ("BOUNDARY" "b") NIL NIL)` : text}`)
       if (arg.includes('INTERNALDATE')) said.push('INTERNALDATE "01-Jan-2024 10:00:00 +0000"')
       if (arg.includes('RFC822.SIZE')) said.push(`RFC822.SIZE ${m.body.length}`)
       for (const [, part, from, length] of arg.matchAll(/BODY\.PEEK\[([^\]]*)\](?:<(\d+)\.(\d+)>)?/g)) {
-        const whole = /^(1|TEXT)$/.test(part!) ? m.body : 'Content-Type: text/plain; charset=utf-8\r\n\r\n'
+        const whole =
+          m.file && part === '2'
+            ? m.file.base64
+            : m.file && part === '2.MIME'
+              ? `Content-Type: ${m.file.mime}; name="${m.file.name}"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="${m.file.name}"\r\n\r\n`
+              : /^(1|TEXT)$/.test(part!)
+                ? m.body
+                : 'Content-Type: text/plain; charset=utf-8\r\n\r\n'
         const text = from === undefined ? whole : whole.slice(Number(from), Number(from) + Number(length))
         said.push(`BODY[${part}]${from === undefined ? '' : `<${from}>`} {${text.length}}\r\n${text}`)
       }

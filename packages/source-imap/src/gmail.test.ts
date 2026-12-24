@@ -197,7 +197,7 @@ describe('mail on a Gmail server', () => {
 
   test('the engine finds a message once, and drops what it held from reading each mailbox', async () => {
     gmail.add('Invoice', ['\\Inbox', 'Receipts'], 'Total due: forty-two heron feathers.')
-    gmail.add('Archived note', [], 'The plumber comes on Thursday.')
+    gmail.add('Archived note', [], 'The plumber comes on Thursday.', { name: 'quote.txt', mime: 'text/plain', bytes: new TextEncoder().encode('Two brass taps and a washer.') })
     const dataDir = mkdtempSync(join(tmpdir(), 'trove-gmail-'))
     const engine = await createEngine({ dataDir, embedder: new FakeEmbedder(), volumes: { info: async () => { throw new Error('no folders') }, listMounted: async () => [], watch: () => ({ stop() {} }) }, power: null, secrets: null, plugins: [imap], log: () => {} })
     try {
@@ -220,12 +220,14 @@ describe('mail on a Gmail server', () => {
 
       gmail.showsAllMail = true
       await engine.updateAccount({ id: source.id, fields: account })
-      expect(await settled()).toMatchObject({ items: 2, errors: 0 })
+      expect(await settled()).toMatchObject({ items: 3, errors: 0 })
       const [invoice, ...others] = await hits('heron feathers')
       expect(others).toEqual([])
       expect(invoice!.title).toBe('Invoice')
       expect(invoice!.copies).toBeUndefined()
       expect(await titles('plumber')).toEqual(['Archived note'])
+      // What came with it is read as a file is.
+      expect(await titles('brass taps')).toEqual(['quote.txt'])
     } finally {
       await engine.shutdown()
       rmSync(dataDir, { recursive: true, force: true })

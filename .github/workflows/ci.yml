@@ -174,7 +174,7 @@ jobs:
       - run: TROVE_OCR_MODELS="$RUNNER_TEMP/ocr-models" bun test packages --parallel=4
       # The real model server and the models, from the fetched data folder.
       - if: always()
-        run: bun test packages/core/src/embed/embedder.real.test.ts packages/core/src/embed/server.real.test.ts
+        run: bun test packages/core/src/embed/embedder.real.test.ts packages/core/src/embed/server.real.test.ts packages/source-imap/src/media.real.test.ts
         env:
           TROVE_REAL_EMBEDDER: 1
           TROVE_DATA_DIR: ${{ runner.temp }}/trove-data
