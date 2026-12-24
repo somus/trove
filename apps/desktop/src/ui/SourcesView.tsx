@@ -9,7 +9,7 @@ import { msg } from '../i18n'
 import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { FooterInfo, HotkeyInfo, Notice } from './App'
 import { Badge, Button, Card, Checkbox, EmptyState, Footer, Hint, Icon, Keys, Muted, PAST_ICON, SectionTitle, SettingRow, SourceRow, StatusDot, Switch, TextField } from './components'
-import type { IconName } from './icons'
+import { ICONS, type IconName } from './icons'
 import type { Connection } from './use-engine'
 import type { Actions } from '../actions'
 import { AccountsPane, kindName } from './AccountsSection'
@@ -667,7 +667,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
         <div style={{ width: SIDEBAR_WIDTH, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: SPACE.hair, paddingTop: SPACE.medium, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRightWidth: 1, borderColor: t.separator }}>
           {/* The field has the keys as a pane opens: what is typed finds a setting, the arrows go through the panes, and Tab goes on to the pane's controls. */}
           <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 28, marginBottom: SPACE.small, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: t.raised, borderWidth: 1, borderColor: t.border, flexShrink: 0 }}>
-            <svg source={FIND_SVG} style={{ width: 13, height: 13, color: t.tertiary, flexShrink: 0 }} />
+            <svg source={ICONS.magnifier} style={{ width: 13, height: 13, color: t.tertiary, flexShrink: 0 }} />
             <input
               key={tab}
               testId="find-setting"
@@ -736,8 +736,6 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     </div>
   )
 }
-
-const FIND_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg>'
 
 const LEFT_OUT_SHOWN = 60
 
