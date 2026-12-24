@@ -21,6 +21,21 @@
 - Only the first 20 million characters of text in one file are indexed; the rest is skipped and the
   daemon log notes the file.
 
+## Mail
+
+- Accounts are added and changed from the command line. The app's Settings do not list them.
+- The panel shows a message or an attachment among the results and cannot open it yet.
+- Sign-in is by password or app password. Signing in through a browser (OAuth) is not supported, so an
+  account that allows nothing else, such as a Microsoft 365 account with basic sign-in turned off,
+  cannot be added.
+- Gmail keeps archived mail only in All Mail, which is left out because it repeats every other
+  mailbox. Archived mail is found once `trove account read <id> "[Gmail]/All Mail"` is run, and every
+  message then appears once for each label it has.
+- A recording or a video attached to a message is found by its name, not by what is in it.
+- A query cannot name a sender yet: `invoice from Priya` looks for those words in the text.
+- An account is not shared with the other devices of a group.
+- Only Dovecot has been tested. Other servers follow the same protocol, and none was run.
+
 ## OCR
 
 A scan indexed while OCR was off (`trove config set ocr off`) is marked, and is read again when OCR is

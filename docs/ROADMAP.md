@@ -9,7 +9,8 @@ not a schedule. What does not work today is in [limitations.md](limitations.md).
 ### Connectors
 
 Mail and cloud accounts as sources beside folders, starting with IMAP mail and Google Drive, indexed on
-your own device like a folder is. Every source, folders included, is a plugin behind one interface, so an
+your own device like a folder is. Mail over IMAP is read today, from the command line
+([usage.md](usage.md#mail)); what is still missing for it is in [limitations.md](limitations.md#mail). Every source, folders included, is a plugin behind one interface, so an
 account trove does not support can be added by a plugin of your own once the interface opens. What was
 decided and why is in [adr/0001-source-plugins.md](adr/0001-source-plugins.md). The research on incremental
 sync and on authentication for an open source desktop app is in

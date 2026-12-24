@@ -25,9 +25,10 @@ afterAll(async () => {
 })
 
 /** Runs the CLI in a subprocess. Async so the in-process daemon keeps serving. */
-async function trove(args: string[], dataDir = dir) {
+async function trove(args: string[], dataDir = dir, stdin?: string) {
   const proc = Bun.spawn([process.execPath, MAIN, ...args], {
     env: { ...process.env, TROVE_DATA_DIR: dataDir, TZ: 'UTC' },
+    stdin: stdin === undefined ? 'ignore' : new Blob([stdin]),
     stdout: 'pipe',
     stderr: 'pipe',
   })
@@ -38,6 +39,62 @@ async function trove(args: string[], dataDir = dir) {
 const lastCall = (method: string) => engine.calls.filter(([m]) => m === method).at(-1)?.[1]
 
 describe('trove against a running daemon', () => {
+  test('an account is added with its password read from standard input, never from the command line', async () => {
+    const kinds = await trove(['account', 'kinds'])
+    expect(kinds.stdout).toBe('imap  Mail (IMAP): --host Server, --port Port (993), --user User name, Password or app password (asked for)\n')
+
+    const added = await trove(['account', 'add', 'imap', '--host', 'imap.example.org', '--user', 'me@example.org', '--name', 'Work'], dir, 'hunter2\n')
+    expect(added).toMatchObject({ code: 0, stdout: 'Added source 9 "Work"; reading started. `trove account show 9` lists its mailboxes.\n' })
+    expect(lastCall('addAccount')).toEqual({ plugin: 'imap', name: 'Work', fields: { host: 'imap.example.org', user: 'me@example.org', password: 'hunter2' } })
+
+    const flag = await trove(['account', 'add', 'imap', '--host', 'h', '--user', 'u', '--password', 'hunter2'])
+    expect(flag.code).toBe(2)
+    expect(flag.stderr).toContain('--password is not taken on the command line')
+    // A setting that is missing is asked for too, in the order the kind lists them.
+    await trove(['account', 'add', 'imap', '--host', 'h'], dir, 'u\nsecret\n')
+    expect(lastCall('addAccount')).toEqual({ plugin: 'imap', fields: { host: 'h', user: 'u', password: 'secret' } })
+    const none = await trove(['account', 'add', 'imap', '--host', 'h', '--user', 'u'], dir, '')
+    expect(none.stderr).toContain('Password or app password is missing')
+    const refused = await trove(['account', 'add', 'imap', '--host', 'h', '--user', 'u'], dir, 'wrong\n')
+    expect(refused).toMatchObject({ code: 1, stderr: 'trove: the sign-in was refused\n' })
+    expect((await trove(['account', 'add', 'pop3'])).stderr).toContain('no kind of account named pop3; there is: imap')
+    expect((await trove(['account'])).stderr).toContain('usage: trove account kinds')
+  })
+
+  test('an account shows its mailboxes, reads or skips them by name, and signs in again', async () => {
+    const shown = await trove(['account', 'show', '9'])
+    expect(shown.stdout.replace(/Last read .*/, 'Last read <when>')).toBe(
+      [
+        'me@example.org  (Mail (IMAP))',
+        '  Server: imap.example.org',
+        '  Port: 993',
+        '  User name: me@example.org',
+        '  Last read <when>',
+        '',
+        'Mailboxes',
+        '  [x] INBOX',
+        '  [x] Clubs/Chess',
+        '  [ ] Junk',
+        '',
+        'Read or leave out a mailbox with: trove account read | skip 9 <mailbox>',
+        '',
+      ].join('\n'),
+    )
+    const read = await trove(['account', 'read', '9', 'junk'])
+    expect(read.stdout).toBe('Changed. me@example.org is being read again.\n')
+    expect(lastCall('updateAccount')).toEqual({ id: 9, collections: { Junk: true } })
+    await trove(['account', 'skip', '9', 'Clubs/Chess', 'INBOX'])
+    expect(lastCall('updateAccount')).toEqual({ id: 9, collections: { 'Clubs.Chess': false, INBOX: false } })
+    expect((await trove(['account', 'skip', '9', 'Nowhere'])).stderr).toBe('trove: me@example.org has no mailbox named Nowhere; `trove account show 9` lists them\n')
+
+    const signin = await trove(['account', 'signin', '9'], dir, 'new password\n')
+    expect(signin.stdout).toBe('Signed in. me@example.org is being read again.\n')
+    expect(lastCall('updateAccount')).toEqual({ id: 9, fields: { password: 'new password' } })
+    await trove(['account', 'signin', '9', '--host', 'mail.example.org'], dir, 'pw\n')
+    expect(lastCall('updateAccount')).toEqual({ id: 9, fields: { host: 'mail.example.org', password: 'pw' } })
+    expect((await trove(['account', 'signin', '9'], dir, 'wrong\n')).stderr).toBe('trove: the sign-in was refused\n')
+  })
+
   test('search prints chips, ranked hits, provenance and snippets', async () => {
     const r = await trove(['search', 'budget', 'pdf', 'in', 'ngo'])
     expect(r.code).toBe(0)

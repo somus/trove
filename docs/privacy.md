@@ -1,6 +1,6 @@
 # Privacy
 
-trove has no telemetry, no analytics, no crash reporting and no account. File contents, file names
+trove has no telemetry, no analytics, no crash reporting and no account of its own. File contents, file names
 and queries never leave your own devices: with device sharing off, which is how it starts, they stay on
 the machine they are on. With it on, the devices you allowed into your group can search and copy what is
 in the folders you share with them, and nothing else. See [What is and is not protected](#what-is-and-is-not-protected).
@@ -27,7 +27,12 @@ in the folders you share with them, and nothing else. See [What is and is not pr
 - The data directory is set to mode 0700 every time the daemon starts, and the files it creates are
   readable only by your user.
 
-With device sharing off (the default), the only outbound connections are the daily check for a new
+A mail account you add is read from its own server, over an encrypted connection, and indexed on this
+device: its messages go nowhere else. Its password is kept in the system keychain, not in the index or
+`settings.json` ([usage.md](usage.md#mail) says where it is kept without a keychain). Trove connects to
+that server for as long as the account is added, and to nothing else on its behalf.
+
+With device sharing off (the default) and no account added, the only outbound connections are the daily check for a new
 release, described below, and the one-time downloads that start with the first folder, both pinned to an exact version and
 verified by size and SHA-256:
 

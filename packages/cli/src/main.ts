@@ -8,6 +8,7 @@ import { mcp } from './commands/mcp-access.ts'
 import { peer } from './commands/peer.ts'
 import { get, history, log, search } from './commands/search.ts'
 import { UsageError } from './commands/shared.ts'
+import { account } from './commands/account.ts'
 import { add, exclude, excluded, failed, pauseOrResume, read, removeOrRescan, sources } from './commands/sources.ts'
 import { status, stop } from './commands/status.ts'
 import { update } from './commands/update.ts'
@@ -17,6 +18,14 @@ const USAGE = `Usage: trove <command> [options]
   daemon                         Run the core in the foreground
   add <folder> [--name N] [--code]
                                  Index a folder (--code also indexes source code)
+  account add <kind> [--name N] [--<setting> <value>...]
+                                 Add an account, such as mail: \`trove account kinds\` lists the kinds and
+                                 their settings. What is not given is asked for; a password always is, or is
+                                 read from standard input.
+  account show <id>              An account's settings and mailboxes, and which of them are read
+  account read | skip <id> <mailbox...>
+                                 Read a mailbox, or leave it out
+  account signin <id>            Sign in again, as after a changed password
   sources                        List sources
   remove <id>                    Remove a source and its index
   rescan <id>                    Rescan a source
@@ -97,6 +106,8 @@ async function main(argv: string[]): Promise<void> {
       return runDaemon()
     case 'add':
       return add(rest)
+    case 'account':
+      return account(rest)
     case 'sources':
       return sources()
     case 'remove':

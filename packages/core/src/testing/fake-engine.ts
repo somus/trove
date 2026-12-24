@@ -4,6 +4,7 @@ import { parseQuery } from '../query/index.ts'
 import { narrowFilters, scopedVocabulary } from '../search/filters.ts'
 import { type IndexingSettings, indexingInForce } from '../settings.ts'
 import type { AccountSource, Context, Engine, EngineEvent, EngineStatus, FolderSource, Given, Item, Provenance, SearchHit, Source, SourceStatus, Volume } from '../types.ts'
+import type { Manifest } from '../source/plugin.ts'
 
 export interface FakeEngine extends Engine {
   /** Every call as [method, input]. */
@@ -31,6 +32,19 @@ const volume: Volume = {
 const backup: Volume = { ...volume, uuid: 'VOL-2', name: 'Backup', mountPoint: null, isExternal: true, online: false }
 
 const ACCOUNT: AccountSource = { id: 9, kind: 'account', plugin: 'imap', name: 'me@example.org', enabled: true, createdAt: 1_780_000_000, config: { settings: { host: 'imap.example.org', port: 993, user: 'me@example.org' }, collections: {} } }
+/** The one kind of account the fake reads. */
+const MAIL: Manifest = {
+  id: 'imap',
+  name: 'Mail (IMAP)',
+  api: 1,
+  fields: [
+    { key: 'host', type: 'text', label: 'Server' },
+    { key: 'port', type: 'number', label: 'Port', default: 993 },
+    { key: 'user', type: 'text', label: 'User name' },
+    { key: 'password', type: 'secret', label: 'Password or app password' },
+  ],
+  watches: true,
+}
 
 function source(id: number, name: string, vol: Volume, root: string): FolderSource {
   return { id, kind: 'folder', name, volumeUuid: vol.uuid, root, enabled: true, config: { includeCode: false, excludeGlobs: [] }, createdAt: 1_780_000_000 }
@@ -179,18 +193,29 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
     },
     async accountKinds() {
       engine.calls.push(['accountKinds', undefined])
-      return []
+      return [MAIL]
     },
     async addAccount(input) {
       engine.calls.push(['addAccount', input])
-      throw new Error(`this build has no plugin named ${input.plugin}`)
+      if (input.plugin !== MAIL.id) throw new Error(`this build has no plugin named ${input.plugin}`)
+      if (input.fields.password === 'wrong') throw new Error('the sign-in was refused')
+      return { id: 9, kind: 'account', plugin: MAIL.id, name: input.name ?? String(input.fields.user), enabled: true, createdAt: 1_780_000_000, config: { settings: {}, collections: {} } }
     },
     async getAccount(input) {
       engine.calls.push(['getAccount', input])
-      throw new Error(`no source with id ${input.id}`)
+      if (input.id !== 9) throw new Error(`no source with id ${input.id}`)
+      return {
+        source: ACCOUNT,
+        collections: [{ id: 'INBOX', name: 'INBOX', read: true }, { id: 'Clubs.Chess', name: 'Clubs/Chess', read: true }, { id: 'Junk', name: 'Junk', offByDefault: true, read: false }],
+        signedOut: false,
+        complete: true,
+        error: null,
+        syncedAt: 1_790_000_000,
+      }
     },
     async updateAccount(input) {
       engine.calls.push(['updateAccount', input])
+      if (input.fields?.password === 'wrong') throw new Error('the sign-in was refused')
     },
     async listContexts() {
       engine.calls.push(['listContexts', undefined])
