@@ -539,7 +539,7 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('source-6'), Boolean)
       // The kinds of account are asked for as the tab opens: until they are here the button does nothing.
       await until(async () => (await m.app.getByTestId('add-account').click(), m.exists('account-card')), Boolean)
-      await m.app.getByTestId('account-field-host').fill('imap.example.org')
+      await m.app.getByTestId('account-preset-gmail').click()
       await m.app.getByTestId('account-field-user').fill('mira@example.org')
       await m.app.getByTestId('account-field-password').click()
       await m.key([...REFUSED_PASSWORD].join(' '))
@@ -548,6 +548,19 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
 }
+// The link of a preset with a site that is still to be replaced.
+scenes.push({
+  name: 'accounts-roundcube-light',
+  appearance: 'light',
+  view: 'sources',
+  engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } }),
+  run: async (m) => {
+    await m.app.getByTestId('tab-accounts').click()
+    await until(async () => (await m.app.getByTestId('add-account').click(), m.exists('account-card')), Boolean)
+    await m.app.getByTestId('account-preset-roundcube').click()
+    await until(() => m.text('account-detail-link'), (s) => s.startsWith('Replace'))
+  },
+})
 scenes.push({
   name: 'accounts-remove-dark',
   appearance: 'dark',

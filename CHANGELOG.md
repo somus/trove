@@ -8,7 +8,7 @@ the index format and settings can change in any release.
 - Trove reads mail over IMAP: `trove account add imap` adds an account, and its messages and attachments
   are found among your files.
 - A mail account can have a webmail link, so that opening a message opens it in your browser. Presets fill it
-  in for Gmail and Roundcube.
+  in for Gmail and Roundcube, in Settings and with `trove account add imap --preset`.
 - Settings have an Accounts tab, where mail accounts are added, signed in to again and removed, and their
   mailboxes selected.
 - Opening a message in the panel opens it in your mail app, and a file that came with a message is

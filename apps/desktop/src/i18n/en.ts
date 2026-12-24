@@ -233,6 +233,9 @@ export const en = {
   'accounts.empty.body': 'Add a mail account to find its messages and attachments beside your files. The index stays on this {machine}.',
   'accounts.kind.title': 'Kind of account',
   'accounts.kind.imap': 'Mail (IMAP)',
+  'accounts.preset.title': 'Provider',
+  'accounts.preset.other': 'Other',
+  'accounts.preset.replaceSite': "Replace {site} at the start of the link with your webmail site's name.",
   // The fields of each kind of account, by the plugin's id and the field's key.
   'accounts.field.imap.host': 'Server',
   'accounts.field.imap.host.detail': "Your mail provider's server for incoming mail.",
