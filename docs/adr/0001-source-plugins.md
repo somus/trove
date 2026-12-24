@@ -81,12 +81,54 @@ labels of a message (`X-GM-LABELS`) say which mailboxes it is in.
 An account that keeps All Mail out of IMAP is read by its mailboxes, as any other server is. A server that is
 not Gmail is too, and a message copied into two folders there is two items.
 
+### Folders
+
+Folders are one plugin, `folder`, in `packages/core/src/source/folder/`. It runs in the daemon, and its session is
+called as any other session is: trove asks, and it answers with objects that are handed over, not written out
+and read back. What a folder needs beyond what mail needs is below.
+
+| Question | Decision | Why |
+| --- | --- | --- |
+| Many changes at once | The plugin holds what its watcher reported and says that something changed. Trove asks at once and is given them, 500 an answer. | One writer to the index, and one place that decides when a source is read. A call by which a plugin pushes changes would be a second of each. |
+| Listing while indexing is paused | A folder is listed, so a new file is found by its name. An account is not asked. | Listing a disk costs no network and little power. That a plugin runs in the daemon is said by the engine that starts it, never by the plugin. |
+| Telling what changed | The plugin is given the ids and versions trove holds for the source (`Host`), and gives only what differs. | A walk of 100,000 files would otherwise hand trove 100,000 items to find that one changed. |
+| A file that is gone | The plugin gives a removal only on proof: the path answers ENOENT while the folder is there, readable, and its volume is mounted. | A folder that cannot be read, or a drive that was unplugged, says nothing about its files. Only the plugin can tell these apart. |
+| A file already on disk | `Content` has a third form, `path`: the file where it lives. Trove reads it there and leaves it. It is refused from a plugin that runs as a process. | Copying a video to read it would double the work and the disk it takes. |
+| What an item is called | Its path below the folder. A file that left one path and came at another with the same inode is one change, `moved`, and the item keeps its text and vectors. | A path is what the index holds for every folder today, so no item changes. An id that survives a move does not exist on every file system. |
+| When it changed | Its version is its size, its times and its inode. The content hash stays trove's, and unchanged bytes are not read again. | A scan compares a string. The inode travels in it, so the interface needs no field for one. |
+| A cloud placeholder | Given with `content: 'none'`, and found by its name. A file evicted after it was read has the version it had, so it is not given again. | Reading a placeholder downloads it. |
+| What is read | The plugin says `none` for what the folder decides: a placeholder, code where the folder leaves it out, the media of a dataset. Trove decides by the settings: pictures, recordings, videos and the kinds listed as unread. | The settings hold for every source. The rest is known only where the folder is. |
+| What is left out | The plugin's walk and watcher apply the exclude rules. What they left out, and why, is asked of the folder plugin by the engine, outside the interface. | No other source has rules about paths. |
+| A drive that is away | The session answers `Unreachable`. The items stay, and the plugin says that something changed when the volume is mounted or the folder is back. | An account that cannot be reached is the same case. |
+| The queue | An entry names an item. Every source's items wait in it, so mail has the retries and waits a file has, and a long file from an account has its opening read first. A removal is not queued. | Second passes, the five-minute give-way and backing off are the queue's, and belong to no kind of source. |
+| Opening, revealing, copying a path | Unchanged. A folder keeps its volume and its root in `sources`, and a result's path is made of them. | Results are built in one query, for thousands of rows. |
+| Pausing, battery, heat, hours | Trove's, as for accounts. | One place. |
+| Where the plugin lives | In core, and no package of its own. | Volumes are in the schema, `addFolder` is the engine's, and core's tests and evals index folders. |
+
+`Host`, `path` and `moved` are additions a plugin need not know, so `SOURCE_API` stays 1.
+
+Two changes reach the index on disk, each a migration of its own:
+
+- `index_queue` names an item. Its entries are work to do and are made again from the items that wait.
+- `items.version` is filled in for the files of folders from the size, times and inode they have. Without it the
+  first scan after an update would find every file changed and read it again.
+
+The folder indexer is moved in this order. Each step leaves one working product:
+
+1. Listing (volumes, roots, scans, the watcher, datasets) apart from the queue loop, in `index/folders.ts`.
+2. One function that reads an item, for a file of a folder and for what an account gives.
+3. `Content` takes a `path`.
+4. The queue names items, and accounts go through it.
+5. What the queue loop asks of the disk about a file moves behind the folder plugin's `content`.
+6. Scans and the watcher answer `sync`, with `Host`, `moved` and versions.
+7. The folder indexer goes, and `accounts.ts` reads every source.
+
 ### Order of work
 
 1. This record and the interface.
 2. IMAP on the interface, beside the folder indexer.
 3. Folders moved onto it, as one plugin. What differs by system (volumes, file flags, cloud placeholders)
-   stays as parts inside it.
+   stays as parts inside it. See [Folders](#folders).
 4. Google Drive, once Google's rules for an app that reads all of Drive are settled.
 5. The interface opened to users.
 
@@ -170,7 +212,8 @@ that uses it.
 
 A plugin that ships with trove is a workspace package of its own, such as `packages/source-imap`. It imports
 the interface from core and nothing else, as a user's plugin would. Core does not import a plugin: whatever
-starts the engine hands it the plugins. A plugin's dependencies stay out of core.
+starts the engine hands it the plugins. A plugin's dependencies stay out of core. The folder plugin is the one
+exception: see [Folders](#folders).
 
 ### New dependencies
 
