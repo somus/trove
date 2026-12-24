@@ -1,13 +1,14 @@
-// Puts the screenshots a pull request changes into its description, before and after side by side, under the
-// evidence summary, where a later run replaces them. The pictures are the ones in screenshots/, as the two sides of
-// the pull request have them, served by GitHub at those commits: push first, and nothing is uploaded.
+// Publishes the screenshots a pull request changes as its Screenshots artifact, before and after side by side, and
+// links it under the evidence summary of the description. A later run replaces both. The pictures are the ones in
+// screenshots/, as the two sides of the pull request have them, served by GitHub at those commits: push first, and
+// nothing is uploaded. They are not in the Evidence artifact because each `boat-kit verify` replaces that one.
 //   bun scripts/pr-screenshots.ts <pr number>
 // Run it after `boat-kit verify --pr <n>`, which writes that summary and keeps what it did not write. scripts/shot.tsx
 // makes the pictures.
 //
 // One picture stands for the others with the same change (screenshot-groups.ts), unless the pull request changes
 // src/theme.ts: then one of each appearance is shown. Reading the pictures takes ffmpeg and both commits in this
-// checkout.
+// checkout, and publishing them takes the github/gh-pr-artifact extension of gh.
 import { writeFileSync } from 'node:fs'
 import { type Changed, groupShots } from './screenshot-groups.ts'
 
@@ -16,9 +17,10 @@ if (!pr) throw new Error('usage: pr-screenshots.ts <pr number>')
 
 const START = '<!-- screenshots:start -->'
 const END = '<!-- screenshots:end -->'
+const ARTIFACT = 'Screenshots'
 const FOLDER = 'apps/desktop/screenshots/'
 const THEME = 'apps/desktop/src/theme.ts'
-/** A picture is 1520 or 1720 points wide at twice the size: two to a row of a description read at 900 or so. */
+/** A picture is 1520 or 1720 points wide at twice the size: two to a row of an artifact read at 900 or so. */
 const WIDTH = 420
 
 const gh = (...args: string[]) => {
@@ -75,9 +77,9 @@ const count = shots.length === 1 ? 'picture' : `${shots.length} pictures`
 const intro = stoodFor.length
   ? `This changes ${count} in \`${FOLDER}\`, from the fake engine on macOS. ${groups.length === 1 ? 'One is' : `${groups.length} are`} shown: a picture stands for the others with the same change.`
   : `The ${count} in \`${FOLDER}\` that this changes, from the fake engine on macOS.`
-const section = shots.length
-  ? [START, `### Screenshots`, '', intro, '', '| | Before | After |', '| --- | --- | --- |', ...rows, ...(stoodFor.length ? ['', ...stoodFor] : []), END].join('\n')
-  : ''
+const report = [`## Screenshots for ${headRefOid.slice(0, 9)}`, '', intro, '', '| | Before | After |', '| --- | --- | --- |', ...rows, ...(stoodFor.length ? ['', ...stoodFor] : [])].join('\n')
+const shown = `${shots.length} changed, ${groups.length} shown`
+const section = shots.length ? [START, `- **Screenshots:** ${shown}, in [Screenshots](https://github.com/${repo}/pull/${pr}/artifacts) on the Artifacts tab.`, END].join('\n') : ''
 
 const start = body.indexOf(START)
 const end = body.indexOf(END)
@@ -87,10 +89,13 @@ const EVIDENCE_END = '<!-- evidence:end -->'
 const evidence = without.indexOf(EVIDENCE_END)
 if (section && evidence < 0) throw new Error(`PR #${pr} has no evidence summary: run \`boat-kit verify --pr ${pr}\` first.`)
 const at = evidence + EVIDENCE_END.length
+// The artifact goes first, so the description never links to one that isn't there.
+if (section) gh('pr-artifact', 'publish', String(pr), '--name', ARTIFACT, '--body', report, '--commit', headRefOid)
+else if (gh('pr-artifact', 'list', String(pr), '--commit', 'all', '--json', 'name', '--jq', '.[].name').split('\n').includes(ARTIFACT)) gh('pr-artifact', 'delete', String(pr), ARTIFACT, '--yes')
 const next = (section ? `${without.slice(0, at)}\n\n${section}\n${without.slice(at)}` : without).replace(/\n{3,}/g, '\n\n')
 if (next !== body) {
   const file = `${process.env.TMPDIR ?? '/tmp'}/pr-screenshots-${pr}.md`
   writeFileSync(file, next)
   gh('pr', 'edit', String(pr), '--body-file', file)
 }
-console.log(shots.length ? `${groups.length} of ${count} ${next === body ? 'already' : 'put'} in the description of PR #${pr}.` : `PR #${pr} changes no screenshots.`)
+console.log(section ? `${shown} in the ${ARTIFACT} artifact of PR #${pr}.` : `PR #${pr} changes no screenshots.`)

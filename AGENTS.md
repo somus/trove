@@ -54,5 +54,5 @@ wait for the choice.
 2. If a screen changed, re-render its pictures on a Mac with `bun scripts/shot.tsx <part of the name>` in
    `apps/desktop`, look at them, and commit them. Add a scene for a new screen or state. Revert a picture
    that changed without its screen changing.
-3. Follow [.boat/README.md](.boat/README.md) for the evidence and the screenshots section of the description.
+3. Follow [.boat/README.md](.boat/README.md) for the evidence and the Screenshots artifact.
 4. Say in the description what was not seen in a real window, and on which system.
