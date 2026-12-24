@@ -62,6 +62,24 @@ export const MAIL_MESSAGES: FakeMail[] = [
     text: 'The sample from the borewell passed on every count. The full report follows by post.',
   },
 ]
+/** The mail of the account another device shares. Found by "glaze". */
+export const REMOTE_MESSAGES: FakeMail[] = [
+  {
+    title: 'Glaze order for the spring workshop',
+    daysAgo: 4,
+    author: person('Joana Prado'),
+    recipients: [person('Mira Holm')],
+    link: 'mid:glaze-31%40example.org',
+    webLink: 'https://mail.example.org/?_mbox=INBOX&_uid=31',
+    text: [
+      'Hi Mira,',
+      'The glaze for the spring workshop is ordered: two buckets of the celadon, one of the tenmoku and a small tin of the red. It should arrive on Thursday.',
+      'The list with the prices is attached. Could you check that the celadon is the one that goes on at cone 6? The shop has two with nearly the same name.',
+      'Joana',
+    ].join('\n\n'),
+    files: [{ name: 'Glaze order.pdf', kind: 'pdf', size: 86_200, text: 'Celadon, tenmoku and iron red glaze for the spring workshop, with prices.' }],
+  },
+]
 export const ENCODER_BYTES = 555e6
 export const SPEECH_BYTES = 1.0e9
 export const PICTURE = join(import.meta.dir, '..', '..', '..', '..', 'packages', 'core', 'test-fixtures', 'sample-picture.jpg')
