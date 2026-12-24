@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { BUCKET, type CatalogItem, cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
 
-const item = (itemId: number, title = `file-${itemId}.txt`): CatalogItem => ({ itemId, sourceId: 1, sourceName: 'Docs', path: `notes/${title}`, title, ext: 'txt', kind: 'text', size: 10, mtime: 1_700_000_000, indexedAt: 1_700_000_500 })
+const item = (itemId: number, title = `file-${itemId}.txt`): CatalogItem => ({ itemId, sourceId: 1, sourceName: 'Docs', path: `notes/${title}`, title, ext: 'txt', kind: 'text', size: 10, mtime: 1_700_000_000, indexedAt: 1_700_000_500, account: 0, authorName: '', authorAddress: '', link: '' })
 
 test('only the bucket of a changed item gets a new hash', () => {
   const items = [1, 2, BUCKET + 1, BUCKET * 5].map((id) => item(id))

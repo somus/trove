@@ -84,7 +84,8 @@ The Accounts tab of the app's Settings lists the mail accounts Trove searches, a
 - **Remove** takes the account out of the index. Nothing in the account is changed.
 
 An account can be part of a context. The Devices tab lists it below the folders, to share it with your
-[other devices](devices.md#mail-and-other-accounts).
+[other devices](devices.md#mail-and-other-accounts). Once it is shared, a second switch under it lets them find
+its messages by subject and sender while this device is off or asleep.
 
 ## Folders of numbered files
 

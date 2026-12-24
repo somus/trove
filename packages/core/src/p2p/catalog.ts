@@ -10,7 +10,7 @@ import type { ItemKind } from '../types.ts'
 /** Items per bucket. A bucket is one reply, which has to fit the transport's limit even with long paths. */
 export const BUCKET = 512
 const MAX_BUCKETS = 20_000
-const KINDS = new Set<string>(['pdf', 'document', 'spreadsheet', 'presentation', 'text', 'code', 'image', 'audio', 'video', 'archive', 'other'])
+const KINDS = new Set<string>(['pdf', 'document', 'spreadsheet', 'presentation', 'text', 'code', 'image', 'audio', 'video', 'archive', 'message', 'other'])
 
 export interface CatalogItem {
   itemId: number
@@ -26,6 +26,12 @@ export interface CatalogItem {
   mtime: number
   /** When its device last indexed its text, unix seconds; 0 if it has not. A device keeping text fetches it again when this moves. */
   indexedAt: number
+  /** 1 for an item of an account, whose text and vectors are never copied. */
+  account: number
+  /** Who sent a message, and its standard address (`mid:`); empty for a file. */
+  authorName: string
+  authorAddress: string
+  link: string
 }
 
 const bucketOf = (itemId: number) => Math.floor(itemId / BUCKET)
@@ -49,6 +55,10 @@ function bounded(i: CatalogItem): CatalogItem {
     size: Math.max(0, int(i.size)),
     mtime: int(i.mtime),
     indexedAt: Math.max(0, int(i.indexedAt)),
+    account: i.account ? 1 : 0,
+    authorName: str(i.authorName, 200),
+    authorAddress: str(i.authorAddress, 320),
+    link: /^mid:/.test(str(i.link, 1000)) ? str(i.link, 1000) : '',
   }
 }
 
@@ -67,7 +77,8 @@ export function fingerprints(items: Iterable<CatalogItem>): Map<number, string> 
       bucket = bucketOf(i.itemId)
       hash = createHash('sha1')
     }
-    hash.update(JSON.stringify([i.itemId, i.sourceId, i.sourceName, i.path, i.title, i.ext, i.kind, i.size, i.mtime, i.indexedAt]))
+    // A file is hashed as releases before accounts hashed it, so a device on one of those still matches its copy.
+    hash.update(JSON.stringify([i.itemId, i.sourceId, i.sourceName, i.path, i.title, i.ext, i.kind, i.size, i.mtime, i.indexedAt, ...(i.account ? [i.authorName, i.authorAddress, i.link] : [])]))
   }
   close()
   return out

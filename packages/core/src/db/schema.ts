@@ -723,6 +723,13 @@ const MIGRATIONS: Array<string | ((db: Database) => void)> = [
       db.query("insert into sqlite_sequence(name, seq) values ('sources', ?)").run(seq.seq)
     }
   },
+  // A copy of a device's catalog may hold an account's messages, by subject and sender: no text is kept for them.
+  `
+  alter table remote_items add column account integer not null default 0;
+  alter table remote_items add column author_name text not null default '';
+  alter table remote_items add column author_address text not null default '';
+  alter table remote_items add column link text not null default '';
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

@@ -303,6 +303,43 @@ describe('sources view', () => {
     expect(await until(async () => (await click(m, 'share-6'), shared()), (ids) => !ids.length)).toEqual([])
   })
 
+  it('lists a shared account on the other devices only once that is turned on', async () => {
+    const m = await setup({ view: 'sources', engineOptions: { accounts: true } })
+    await m.engine.peerInvite()
+    const calls: Array<{ sourceIds: number[]; catalogAccountIds?: number[] }> = []
+    const set = m.engine.setShared.bind(m.engine)
+    m.engine.setShared = async (input) => (calls.push(input), set(input))
+    await click(m, 'tab-devices')
+    await until(() => m.exists('share-6'), Boolean)
+    expect(await m.exists('share-away-6')).toBe(false)
+
+    await click(m, 'share-1')
+    await until(async () => (await m.engine.p2pStatus()).sharedSourceIds, (ids) => ids.length === 1)
+    await sleep(100)
+    await click(m, 'share-6')
+    await until(() => m.exists('share-away-6'), Boolean)
+    // Neither a folder nor an account that is not shared has it, and sharing alone does not turn it on.
+    expect([await m.exists('share-away-1'), await m.exists('share-away-7')]).toEqual([false, false])
+    expect((await m.engine.p2pStatus()).catalogAccountIds).toEqual([])
+    expect(await m.text('share-away-detail-6')).toBe("Copies each message's subject, sender, mailbox and date, and the names of its files, to your other devices. The text is never copied.")
+    expect(await m.text('share-detail-6')).toContain("It isn't copied to them")
+
+    await click(m, 'share-away-6')
+    // The row above no longer says that nothing is copied.
+    await until(() => m.text('share-detail-6'), (s) => !s.includes('copied'))
+    expect(calls.at(-1)).toEqual({ sourceIds: [1, 6], catalogAccountIds: [6] })
+    await click(m, 'share-away-6')
+    await until(() => m.text('share-detail-6'), (s) => s.includes('copied'))
+    expect(calls.at(-1)).toEqual({ sourceIds: [1, 6], catalogAccountIds: [] })
+
+    // An account that is no longer shared leaves the list, and is not on it when shared again.
+    await click(m, 'share-away-6')
+    await until(() => m.text('share-detail-6'), (s) => !s.includes('copied'))
+    await click(m, 'share-6')
+    await until(() => m.exists('share-away-6'), (is) => !is)
+    expect((await m.engine.p2pStatus()).catalogAccountIds).toEqual([])
+  })
+
   it('names the accounts another device shares beside its folders', async () => {
     const m = await setup({ view: 'sources', engineOptions: { remoteAccount: true } })
     await click(m, 'tab-devices')
@@ -313,6 +350,9 @@ describe('sources view', () => {
     expect(row).not.toMatch(/\d files?|no folders/)
     Object.assign(m.engine.p2p.peers[0]!, { files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] })
     expect(await until(() => m.text('device-Studio Mac'), (s) => s.includes('Pottery'))).toContain('Shares Pottery, mira@example.org · 1,204 files')
+    // One listed here is still named while its device is away.
+    m.engine.remoteLeaves()
+    expect(await until(() => m.text('device-Studio Mac'), (s) => s.includes('Not connected'))).toContain('Shares Pottery, mira@example.org · 1,204 files')
   })
 
   it('says why this device could not connect to its group', async () => {

@@ -1009,6 +1009,53 @@ describe('engine', () => {
     await expect(eb.getRemoteMessage({ device, itemId: hit.itemId })).rejects.toThrow()
   }, 60_000)
 
+  test('an account chosen for it is listed on the other devices by subject and sender, and found there while its device is away', async () => {
+    const [a, b] = [workspace(), workspace()]
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop', keepText: true } }, b.dataDir)
+    const account = new FakeAccount()
+    account.put('m1', { name: 'Kiln repair quote', mime: 'message/rfc822', text: 'The stoneware element costs four thousand.', author: { name: 'Priya Nair', address: 'priya@example.org' }, link: 'mid:m1' })
+    const held = new Map<string, string>()
+    const secrets = { get: async (name: string) => held.get(name) ?? null, set: async (name: string, value: string) => void held.set(name, value), delete: async (name: string) => void held.delete(name) }
+    const [ea, eb] = [await start(a.dataDir, a.volumes, undefined, undefined, { plugins: [account.plugin], secrets }), await start(b.dataDir, b.volumes)]
+    const mail = await ea.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await settled(ea)
+    await letIn(eb, ea)
+    const listed = async () => (await eb.p2pStatus()).peers[0]!.accounts.map((x) => x.files)
+
+    // Shared alone, nothing of it is kept on the laptop. Only an account that is shared can be listed.
+    await ea.setShared({ sourceIds: [mail.id] })
+    await soon(async () => (await listed()).join() === '0')
+    await expect(ea.setShared({ sourceIds: [], catalogAccountIds: [mail.id] })).rejects.toThrow(/not a shared account/)
+
+    await ea.setShared({ sourceIds: [mail.id], catalogAccountIds: [mail.id] })
+    expect((await ea.p2pStatus()).catalogAccountIds).toEqual([mail.id])
+    await soon(async () => (await listed()).join() === '1')
+    // Taken off the list, the copy goes; an account that stops being shared leaves the list too.
+    await ea.setShared({ sourceIds: [mail.id], catalogAccountIds: [] })
+    await soon(async () => (await listed()).join() === '0')
+    await ea.setShared({ sourceIds: [mail.id], catalogAccountIds: [mail.id] })
+    await ea.setShared({ sourceIds: [] })
+    expect((await ea.p2pStatus()).catalogAccountIds).toEqual([])
+    await ea.setShared({ sourceIds: [mail.id], catalogAccountIds: [mail.id] })
+    await soon(async () => (await listed()).join() === '1')
+    const device = (await eb.p2pStatus()).peers[0]!.id
+
+    await ea.shutdown()
+    await soon(async () => !(await eb.p2pStatus()).peers[0]!.connected)
+    const away = async (query: string, more = {}) => (await eb.search({ query, limit: 10, ...more })).hits
+    // Found by subject and by sender, marked offline, with the address a mail application opens.
+    const [hit] = await away('kiln quote')
+    expect(hit).toMatchObject({ title: 'Kiln repair quote', kind: 'message', author: { name: 'Priya Nair', address: 'priya@example.org' }, link: 'mid:m1', provenance: { account: true, online: false } })
+    expect((await away('priya quote')).map((h) => h.title)).toEqual(['Kiln repair quote'])
+    // Its text was never copied, though the laptop keeps the text of what is shared, so its words find nothing.
+    expect(await away('stoneware element')).toEqual([])
+    // The account stays known by name, and an agent on the laptop does not see it.
+    expect((await eb.p2pStatus()).peers[0]!.accounts).toEqual([{ id: mail.id, name: mail.name, files: 1 }])
+    expect(await away('kiln quote', { devices: [{ id: device, folders: true }] })).toEqual([])
+    await expect(eb.getRemoteText({ device, itemId: hit!.itemId, folders: true })).rejects.toThrow(/no such file/)
+  }, 60_000)
+
   test('a device fetches text and files from another, from the folders that one shares and no others', async () => {
     const [a, b] = [workspace(), workspace()]
     const body = `Firing schedule for the stoneware kiln.\n${'Cone six, slow cool. '.repeat(40_000)}`

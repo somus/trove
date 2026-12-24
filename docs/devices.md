@@ -8,13 +8,21 @@ that are switched on.
 
 An account is shared only when you choose it, like a folder, and it starts unshared. A shared account is
 searched and read on the device that signed in to it, each time you ask. Nothing of it is copied to the
-other devices, so it gives no results while its device is away, and a device that keeps text keeps none
-of it.
+other devices, so it gives no results while its device is away.
 
-A message found on another device opens in the panel as one of your own does. If that device is off or no
-longer shares the account, the panel says so. A file that came with it is copied to Downloads when you open
-it, as [any file](#copying-a-file) is. An agent that is allowed a device reaches its folders, never
-its accounts.
+A shared account can also be found while its device is away. This is off at first: turn it on under the
+account in the Devices tab, or with `trove peer share 1 7 --while-away 7`. The other devices then keep
+the subject, sender, mailbox and date of each message and the names of its files, and find it by those.
+The text of a message is never copied, on a device that keeps text included, so a message found this way
+is read once its device is back. It opens at once in your mail app where the same account is set up
+there. Turning this off, or no longer sharing the account, removes the copies as each device next
+connects.
+
+A message found on another device opens in the panel as one of your own does. If that device is away,
+the panel says so and offers Open in Mail App and Copy Link in place of the text. It also says when the
+device no longer shares the account. A file that came with it is copied to Downloads when you open it,
+as [any file](#copying-a-file) is. An agent that is allowed a device reaches its folders, never its
+accounts.
 
 ## Devices that are away
 
@@ -50,6 +58,7 @@ trove peer remove <id>       # takes a device out of the group, on every device 
 trove peer recovery on       # make a recovery code; removing a device then needs it
 trove peer leave             # this device leaves the group
 trove peer share 1 3         # the sources (by id, from `trove sources`) the group may search and fetch from
+trove peer share 1 7 --while-away 7  # also list account 7 on the other devices, by subject and sender
 trove peer share none        # the default: nothing
 trove search <query> --local # this machine only
 trove get <ref>              # copy a file from another device into Downloads (--to <folder> for elsewhere)
@@ -76,9 +85,9 @@ The copy is saved under the name the result showed and marked as having come fro
 so macOS and Windows check it before they run it. A file that would run when opened, such as a script
 or a shortcut, is shown in its folder and left for you to open.
 
-The panel opened with Cmd+comma has a Devices tab with the same controls as `trove peer`. There you
-copy an invite, join with one, choose which folders and accounts to share, remove a device, and see or
-cancel copies.
+The panel opened with Cmd+comma has a Devices tab with the same controls as `trove peer`. There you copy
+an invite, join with one, choose which folders and accounts to share and which accounts to find while
+this device is away, remove a device, and see or cancel copies.
 
 MCP searches stay on the local machine unless you allow devices (see [MCP](mcp.md)).
 

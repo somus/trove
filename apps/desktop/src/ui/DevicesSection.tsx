@@ -140,6 +140,8 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
   }
   const shared = new Set(status.sharedSourceIds)
   const share = (id: number) => run(() => engine.setShared({ sourceIds: shared.has(id) ? [...shared].filter((x) => x !== id) : [...shared, id] }))
+  const found = new Set(status.catalogAccountIds)
+  const findAway = (id: number) => run(() => engine.setShared({ sourceIds: [...shared], catalogAccountIds: found.has(id) ? [...found].filter((x) => x !== id) : [...found, id] }))
   const copies = [...status.transfers.map((x) => ({ ...x, running: true })), ...status.waiting.map((w) => ({ ...w, running: false, received: 0, size: 0 }))]
   return [
     ...asking,
@@ -208,11 +210,18 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
 
     ...(sources.length ? [<SectionTitle key="share-title" t={t} title={msg('devices.shared.title')} detail={msg('devices.shared.detail')} />] : []),
     <Card key="share" t={t}>
-      {sources.map((s) => (
-        <SettingRow key={s.source.id} t={t} title={msg('devices.share', { name: s.source.name })} detail={s.volume ? sourceLocation(s) : msg('devices.share.account')} detailTestId={`share-detail-${s.source.id}`}>
+      {sources.flatMap((s) => [
+        <SettingRow key={s.source.id} t={t} title={msg('devices.share', { name: s.source.name })} detail={s.volume ? sourceLocation(s) : msg(found.has(s.source.id) ? 'devices.share.accountFound' : 'devices.share.account')} detailTestId={`share-detail-${s.source.id}`}>
           <Switch t={t} checked={shared.has(s.source.id)} onToggle={() => share(s.source.id)} testId={`share-${s.source.id}`} label={msg('devices.shareWith', { name: s.source.name })} />
-        </SettingRow>
-      ))}
+        </SettingRow>,
+        ...(s.source.kind === 'account' && shared.has(s.source.id)
+          ? [
+              <SettingRow key={`${s.source.id}-away`} t={t} indent title={msg('devices.share.whileAway')} detail={msg('devices.share.whileAway.detail')} detailTestId={`share-away-detail-${s.source.id}`}>
+                <Switch t={t} checked={found.has(s.source.id)} onToggle={() => findAway(s.source.id)} testId={`share-away-${s.source.id}`} label={msg('devices.share.whileAwayOf', { name: s.source.name })} />
+              </SettingRow>,
+            ]
+          : []),
+      ])}
     </Card>,
 
     ...(status.peers.length ? [<SectionTitle key="peers-title" t={t} title={msg('devices.others')} />] : []),

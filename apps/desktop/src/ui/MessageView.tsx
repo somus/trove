@@ -7,7 +7,7 @@ import { formatList, msg } from '../i18n'
 import { keys, mod } from '../platform'
 import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { FooterInfo, HitAction } from './App'
-import { ActionsMenu, FileIcon, firstEnabled, Footer, Hint, type Icons, type MenuItem, nextEnabled, press, ring, TabStops } from './components'
+import { ActionsMenu, Button, FileIcon, firstEnabled, Footer, Hint, type Icons, type MenuItem, nextEnabled, press, ring, TabStops } from './components'
 
 /** The most of a message that is read into the panel. */
 const MAX_CHARS = 60_000
@@ -51,12 +51,12 @@ async function read(engine: Engine, hit: SearchHit): Promise<Read> {
 }
 const pick = ({ id, kind, title, ext, size, mtime }: Message['item']) => ({ itemId: id, kind, title, ext, size, mtime })
 
-/** Why a message could not be read, in words for what another device answers. */
-function whyNot(e: unknown, device: string | undefined): string {
+/** Why a message could not be read, in words for what another device answers. `away` is one that can be read later. */
+function whyNot(e: unknown, device: string | undefined): { text: string; away?: true } {
   const error = e instanceof Error ? e.message : String(e)
-  if (device && /not connected|timed out/.test(error)) return msg('message.failed.away', { device })
-  if (device && /no such (file|message)|no message with id/.test(error)) return msg('message.failed.gone', { device })
-  return msg('panel.failed.openMessage', { error })
+  if (device && /not connected|timed out/.test(error)) return { text: msg('message.failed.away', { device }), away: true }
+  if (device && /no such (file|message)|no message with id/.test(error)) return { text: msg('message.failed.gone', { device }) }
+  return { text: msg('panel.failed.openMessage', { error }) }
 }
 
 /**
@@ -80,7 +80,7 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
   /** How tall the text is, and the room it is shown in. */
   const height = useRef({ text: 0, room: 0 })
   const [message, setMessage] = useState<Read | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<ReturnType<typeof whyNot> | null>(null)
   const [menu, setMenu] = useState<number | null>(null)
 
   useEffect(() => {
@@ -173,7 +173,7 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
           {/* The result of a file is not called what its message is: that is known once the message is read. */}
           <text testId="message-subject" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, lineHeight: 20, lineClamp: 2, minHeight: 20, marginBottom: SPACE.tight }}>{shown.kind === 'message' ? shown.title : ''}</text>
           {from && field('from', msg('message.from'), whom(from), from.name ? from.address : undefined)}
-          {(!message || to) && field('to', msg('message.to'), to)}
+          {(message ? to : !error) && field('to', msg('message.to'), to)}
           {field('date', msg('message.date'), formatDateTime(shown.mtime))}
         </div>
         <div
@@ -184,7 +184,16 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
           style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, overflow: 'scroll', scrollbarColor: t.scrollbar, scrollbarWidth: 5, keyboardFocusDim: false, selectionColor: t.selection }}
         >
           <div onLayout={(e) => void (height.current.text = e.height ?? 0)} style={{ display: 'flex', flexDirection: 'column', gap: SPACE.medium, flexShrink: 0, paddingTop: SPACE.medium, paddingBottom: SPACE.medium, paddingLeft: SPACE.large, paddingRight: SPACE.large }}>
-            {error && !message && note('message-error', error, t.danger)}
+            {error && !message && note('message-error', error.text, error.away ? t.warn : t.danger)}
+            {error?.away && !message && shown.link && (
+              <>
+                {note('message-away-mail-app', msg('message.failed.awayMailApp'), t.secondary)}
+                <div style={{ display: 'flex', flexDirection: 'row', gap: SPACE.small }}>
+                  <Button t={t} testId="message-mail-app" label={msg('message.action.mailApp')} onClick={() => onAction('mailApp', shown)} />
+                  <Button t={t} testId="message-copy-link" label={msg('search.action.copyLink')} onClick={() => onAction('copy', shown)} />
+                </div>
+              </>
+            )}
             {message && (message.text.trim() ? <text testId="message-text" style={{ color: t.text, fontSize: TYPE.body, lineHeight: LINE }}>{message.text}</text> : note('message-empty', msg('message.noText')))}
             {message?.truncated && note('message-truncated', msg('message.truncated'))}
           </div>

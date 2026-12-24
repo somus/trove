@@ -966,8 +966,11 @@ function Preview({ t, hit, whole, thumbOf, icons, textOf }: {
   const found =
     hit.loc?.page !== undefined ? msg('search.preview.onPage', { page: String(hit.loc.page) }) : moment ? msg('search.preview.atMoment', { moment }) : passage ? (hit.snippet ? msg('search.preview.matchingText') : msg('search.preview.fromFile')) : null
   const kind = hit.ext && hit.ext.length <= 5 ? `${hit.ext.toUpperCase()} · ${KIND_NAME[hit.kind]}` : KIND_NAME[hit.kind]
-  const where = !p.online
+  // A device that is away names no drive.
+  const where = !p.online && p.volumeName
     ? { text: msg('search.preview.notConnected', { volume: p.volumeName }), color: t.warn }
+    : p.device && !p.online
+      ? { text: msg(hit.kind === 'message' ? 'search.preview.messageAway' : 'search.preview.deviceAway', { device: p.device.name }), color: t.warn }
     : p.device
       ? { text: msg(hit.kind === 'message' ? 'search.preview.messageOnDevice' : 'search.preview.onDevice', { device: p.device.name }), color: t.secondary }
       : null

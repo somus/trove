@@ -27,7 +27,7 @@ function keep(texts: Record<string, string>) {
   store.setRemoteBucket(
     device.id,
     0,
-    names.map((title, i) => ({ itemId: i + 1, sourceId: 1, sourceName: 'Docs', path: title, title, ext: 'txt', kind: 'text', size: 1, mtime: 1, indexedAt: 5 })),
+    names.map((title, i) => ({ itemId: i + 1, sourceId: 1, sourceName: 'Docs', path: title, title, ext: 'txt', kind: 'text', size: 1, mtime: 1, indexedAt: 5, account: 0, authorName: '', authorAddress: '', link: '' })),
   )
   names.forEach((title, i) => store.setRemoteText(device.id, i + 1, 5, texts[title]!))
 }

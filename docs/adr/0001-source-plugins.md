@@ -109,10 +109,14 @@ Reply, forward and anything that changes the account stay out: trove only reads.
 An account is shared with the group only when it is put in the list of shared sources, as a folder is. It
 is then searched and read on the device that holds it, each time it is asked for:
 
-- **Nothing is copied.** A folder's names and vectors go to every device, and its text to one that keeps text.
-  An account's do not. Mail away from the device that signed in would outlive the choice to stop sharing it,
-  and a server that keeps text would hold every member's mail.
-- **Away means not found.** A shared account gives no results while its device is asleep or off.
+- **Nothing is copied unless asked.** A folder's names go to every device, and its text and vectors to one
+  that keeps text. An account's do not. Mail away from the device that signed in would outlive the choice to
+  stop sharing it, and a server that keeps text would hold every member's mail.
+- **Away means not found**, so a shared account gives no results while its device is asleep or off.
+- **A second choice lists it.** A shared account can also have its subjects, senders, mailboxes, dates and
+  the names of attached files copied to the other devices, as a folder's names are. Its messages are then found by those while the device
+  is away or slow, and read once it is back. Subjects and senders are what mail is searched by. The text of
+  a message is never copied, on a device that keeps text included.
 - **A message is read whole** by asking its device, with the same view as on the device itself. A file that
   came with it is fetched there first, then copied as any file is.
 - **Links are made for the asker.** The `mid:` address works where the same account is set up in a mail

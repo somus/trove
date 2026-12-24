@@ -17,6 +17,8 @@ the index format and settings can change in any release.
   messages.
 - A mail account can be shared with your other devices, where its messages are found and read while the
   device that holds it is on. It is not shared until you choose it, and nothing of it is copied to them.
+- A shared mail account can also be found while its device is away, by subject and sender, once you turn that on
+  in the Devices tab or with `trove peer share --while-away`. The text of a message is never copied.
 - An agent reaches an account only once `trove mcp allow-account` names it, and `trove mcp status` says
   "all folders" where it said "all sources".
 - The Devices tab says why this device could not connect to its group.

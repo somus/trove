@@ -371,10 +371,10 @@ export interface Store {
    * Items in the catalogs of `devices` whose names or folders have every one of `terms`, best first. If none has
    * them all, those with any.
    */
-  searchRemote(devices: string[], terms: string[], filters: Pick<SearchFilters, 'kinds' | 'exts' | 'modified'>, limit: number): Array<CatalogItem & { device: string }>
+  searchRemote(devices: string[], terms: string[], filters: Pick<SearchFilters, 'kinds' | 'exts' | 'modified' | 'from'>, limit: number): Array<CatalogItem & { device: string }>
   getRemoteItem(device: string, itemId: number): CatalogItem | null
   /** The sources `device` shares, as known here, with how many files of each. */
-  remoteSources(device: string): Array<{ id: number; name: string; files: number; kept: number }>
+  remoteSources(device: string): Array<{ id: number; name: string; files: number; kept: number; /** 1 for an account. */ account: number }>
   /** Items of `device` whose text is not held here, or is older than the device's. */
   remoteTextDue(device: string, limit: number): Array<{ itemId: number; indexedAt: number }>
   /** Keeps the text of another device's item, as of `indexedAt`. */
@@ -929,7 +929,7 @@ export interface Engine {
   /** Leaves the group and turns device sharing off. */
   leaveGroup(): Promise<void>
   /** Chooses the sources the other devices in the group may search and fetch from. */
-  setShared(input: { sourceIds: number[] }): Promise<void>
+  setShared(input: { sourceIds: number[]; /** Shared accounts to list on the other devices too; left as they were when absent. */ catalogAccountIds?: number[] }): Promise<void>
   /** The extracted text of a file on another device, by the `itemId` and `provenance.device.id` of a search hit. */
   /** A message of an account another device shares, read from that device now. Nothing of it is kept here. */
   getRemoteMessage(input: { device: string; itemId: number }): Promise<RemoteMessage>
@@ -997,6 +997,8 @@ export interface P2pStatus {
   addressOff: boolean
   /** The sources (folders) the other devices may search and fetch from. Empty shares nothing. */
   sharedSourceIds: number[]
+  /** The shared accounts whose subjects and senders are also copied to the other devices, to be found while this one is away. */
+  catalogAccountIds: number[]
   /** Whether this device keeps the text of what the others share. */
   keepText: boolean
   /** Whether the group has a recovery code, which removing a device then needs. */
@@ -1012,7 +1014,7 @@ export interface P2pStatus {
   /** Copies in progress. */
   transfers: Array<{ device: string; itemId: number; name: string; received: number; size: number }>
   /** The other devices in the group. */
-  peers: Array<{ id: string; name: string; connected: boolean; path: 'direct' | 'relay' | null; /** Where the connection goes now: the device's address on a direct path, the relay's on the other. */ at?: string; /** The Trove version it said it runs; null when it is not known. */ version: string | null; /** The devices that are in the group only because this one let them in. */ added: Array<{ id: string; name: string }>; /** It runs an older Trove than this device, or sent no version since it connected, as releases up to 0.3.10 do. Not set for a device that has not connected since the daemon started. */ older: boolean; /** It runs a newer release than this device, which is the one to update. */ newer: boolean; /** Files it shares, as known here by name. */ files: number; /** The sources those are in, and for how many of the files the text is kept here. */ sources: Array<{ id: number; name: string; files: number; kept: number }>; /** The accounts it shares, known only while it is connected: they are searched there and copied nowhere. */ accounts: Array<{ id: number; name: string }> }>
+  peers: Array<{ id: string; name: string; connected: boolean; path: 'direct' | 'relay' | null; /** Where the connection goes now: the device's address on a direct path, the relay's on the other. */ at?: string; /** The Trove version it said it runs; null when it is not known. */ version: string | null; /** The devices that are in the group only because this one let them in. */ added: Array<{ id: string; name: string }>; /** It runs an older Trove than this device, or sent no version since it connected, as releases up to 0.3.10 do. Not set for a device that has not connected since the daemon started. */ older: boolean; /** It runs a newer release than this device, which is the one to update. */ newer: boolean; /** Files it shares, as known here by name. */ files: number; /** The sources those are in, and for how many of the files the text is kept here. */ sources: Array<{ id: number; name: string; files: number; kept: number }>; /** The accounts it shares. `files` counts what is listed here of one, to be found while it is away; an account with none is known only while its device is connected. */ accounts: Array<{ id: number; name: string; files: number }> }>
 }
 
 // ---------- paths ----------
