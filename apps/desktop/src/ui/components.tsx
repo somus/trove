@@ -169,24 +169,20 @@ export function Badge({ t, label, tone = 'neutral', testId }: { t: Theme; label:
   )
 }
 
-const icon = (body: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
-const PAGE = '<path d="M13.5 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M13.5 3v5.5H19"/>'
-
-/** One glyph a kind, in the colour of the text beside it: the kinds differ by shape, not by hue. */
-const KIND_SVG: Record<ItemKind, string> = {
-  pdf: icon(`${PAGE}<path d="M8.5 13h7M8.5 16.5h7"/>`),
-  document: icon(`${PAGE}<path d="M8.5 13h7M8.5 16.5h4.5"/>`),
-  text: icon(`${PAGE}<path d="M8.5 13h7M8.5 16.5h4.5"/>`),
-  spreadsheet: icon('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 14.5h16M10 4v16"/>'),
-  presentation: icon('<rect x="3.5" y="4" width="17" height="11.5" rx="1.5"/><path d="M12 15.5V20M8.5 20h7"/>'),
-  code: icon('<path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.3 5.5l-2.6 13"/>'),
-  image: icon('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4.5 17.5 5-4.5 3.5 3 2.5-2 4.5 4"/>'),
-  audio: icon('<path d="M5 10v4M8.5 7v10M12 4.5v15M15.5 8v8M19 10.5v3"/>'),
-  video: icon('<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m10.5 9.3 4.5 2.7-4.5 2.7z"/>'),
-  archive: icon('<rect x="4" y="4" width="16" height="5" rx="1"/><path d="M5.5 9v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9M10 13h4"/>'),
-  message: icon('<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4.5 7.5 7.5 6 7.5-6"/>'),
-  other: icon(PAGE),
+/** One icon a kind, in the colour of the text beside it: the kinds differ by shape, not by hue, down to the 11 points of an attachment's. */
+const KIND_ICON: Record<ItemKind, IconName> = {
+  pdf: 'file-text',
+  document: 'document-text',
+  text: 'text-align-left',
+  spreadsheet: 'table',
+  presentation: 'presentation-graph',
+  code: 'code',
+  image: 'gallery',
+  audio: 'soundwave',
+  video: 'clapperboard-play',
+  archive: 'archive',
+  message: 'letter',
+  other: 'file',
 }
 
 /** The tile a file shows where it has no picture of its own. */
@@ -205,7 +201,7 @@ export function KindIcon({ t, kind, dim = false, size = 32 }: { t: Theme; kind: 
         opacity: dim ? 0.55 : 1,
       }}
     >
-      <svg source={KIND_SVG[kind]} style={{ width: Math.round(size * 0.56), height: Math.round(size * 0.56), color: t.icon }} />
+      <svg source={ICONS[KIND_ICON[kind]]} style={{ width: Math.round(size * 0.56), height: Math.round(size * 0.56), color: t.icon }} />
     </div>
   )
 }
@@ -234,7 +230,6 @@ export function FileIcon({ t, hit, icons: given, dim = false, size = 32, testId 
   return <img testId={testId} src={icon} style={{ width: size, height: size, flexShrink: 0, opacity: dim ? 0.55 : 1 }} />
 }
 
-const SEARCH_SVG = icon('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>')
 const CLOSE_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>'
 const CHECK_SVG =
@@ -242,14 +237,9 @@ const CHECK_SVG =
 const CHOICES_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="#000" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5 6 2l2.5 2.5M3.5 7.5 6 10l2.5-2.5"/></svg>'
 const MORE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#000"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>'
-const FOLDER_SVG = icon('<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>')
 
 export function SearchGlyph({ color }: { color: string }) {
-  return <svg source={SEARCH_SVG} style={{ width: 20, height: 20, color, flexShrink: 0 }} />
-}
-
-export function FolderGlyph({ color }: { color: string }) {
-  return <svg source={FOLDER_SVG} style={{ width: 18, height: 18, color, flexShrink: 0 }} />
+  return <svg source={ICONS.magnifier} style={{ width: 20, height: 20, color, flexShrink: 0 }} />
 }
 
 export function Checkbox({ t, checked, onToggle, testId, label }: {
