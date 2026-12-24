@@ -182,6 +182,7 @@ const KIND_SVG: Record<ItemKind, string> = {
   audio: icon('<path d="M5 10v4M8.5 7v10M12 4.5v15M15.5 8v8M19 10.5v3"/>'),
   video: icon('<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m10.5 9.3 4.5 2.7-4.5 2.7z"/>'),
   archive: icon('<rect x="4" y="4" width="16" height="5" rx="1"/><path d="M5.5 9v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9M10 13h4"/>'),
+  message: icon('<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4.5 7.5 7.5 6 7.5-6"/>'),
   other: icon(PAGE),
 }
 

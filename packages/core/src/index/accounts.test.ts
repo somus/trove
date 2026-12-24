@@ -1,0 +1,248 @@
+// Reading an account through a plugin, into the real store: a fake account, a fake embedder and no folders.
+import { afterEach, describe, expect, test } from 'bun:test'
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openStore } from '../db/store.ts'
+import { SignInFailed, Unreachable } from '../source/plugin.ts'
+import { FakeAccount } from '../testing/fake-plugin.ts'
+import { FakeEmbedder } from '../testing/fakes.ts'
+import type { AccountSource } from '../types.ts'
+import { createIndexer } from './indexer.ts'
+import { kindOf } from './accounts.ts'
+
+const cleanups: (() => Promise<void> | void)[] = []
+afterEach(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c()
+})
+
+function setup(collections: Record<string, boolean> = {}) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'trove-acct-')))
+  const store = openStore(join(dir, 'index.db'))
+  const account = new FakeAccount()
+  const source = store.addSource({ kind: 'account', plugin: 'fake', name: 'me@example.org', enabled: true, config: { settings: { host: 'example.org' }, collections } }) as AccountSource
+  const embedder = new FakeEmbedder()
+  const logs: string[] = []
+  const fetched = join(dir, 'fetched')
+  const indexer = createIndexer({
+    store, embedder, volumes: null, watch: false, power: null, heat: null, log: (l) => logs.push(l), embedderRetryMs: 20,
+    accounts: { store, plugins: [account.plugin], secrets: async () => ({ password: 'pw' }), dir: fetched, pollMs: 3_600_000, retryMs: 30 },
+  })
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+  cleanups.push(() => store.close())
+  cleanups.push(() => indexer.stop())
+  const item = (id: string) => store.getItemByExternalId(source.id, id)
+  const text = (id: string) => (store.db.query('select text from chunks where item_id = ? order by ord').all(item(id)!.id) as Array<{ text: string }>).map((c) => c.text).join(' ')
+  const again = async () => {
+    await indexer.rescan(source.id)
+    await indexer.idle()
+  }
+  return { store, account, source, embedder, indexer, logs, item, text, again, fetched }
+}
+
+async function until(ok: () => boolean, timeoutMs = 5000) {
+  const end = Date.now() + timeoutMs
+  while (!ok()) {
+    if (Date.now() > end) throw new Error('condition not reached')
+    await Bun.sleep(10)
+  }
+}
+
+describe('reading an account', () => {
+  test('a first sync stores every item and indexes what has content', async () => {
+    const { account, store, source, indexer, item, text, fetched } = setup()
+    account.put('m1', { name: 'Budget for the offsite', text: 'The venue costs four thousand.', mime: 'message/rfc822', author: { name: 'Priya', address: 'priya@example.org' }, recipients: [{ address: 'me@example.org' }], link: 'mid:1' })
+    account.put('m1/a', { name: 'quote.txt', trail: ['Inbox', 'Budget for the offsite'], parent: 'm1', file: { name: 'quote.txt', body: 'Catering quote: nine hundred.' } })
+    account.put('m2', { name: 'Empty', mime: 'message/rfc822' })
+    account.put('m3', { name: 'photo.mov', parent: 'm2', file: { name: 'photo.mov', body: 'not a film' } })
+    account.put('j1', { name: 'You won', collection: 'junk', text: 'Claim your prize.' })
+    await indexer.start()
+    await indexer.idle()
+
+    expect(item('m1')).toMatchObject({ state: 'indexed', kind: 'message', ext: '', title: 'Budget for the offsite', path: 'Inbox/Budget for the offsite', link: 'mid:1', author: { name: 'Priya', address: 'priya@example.org' } })
+    expect(text('m1')).toBe('The venue costs four thousand.')
+    expect(item('m1/a')).toMatchObject({ state: 'indexed', kind: 'text', ext: 'txt', parentId: item('m1')!.id })
+    expect(text('m1/a')).toBe('Catering quote: nine hundred.')
+    // Nothing to read, and a film that came with a message: both are found by name.
+    expect(item('m2')!.state).toBe('meta_only')
+    expect(item('m3')!.state).toBe('meta_only')
+    // Junk is left out unless it is ticked.
+    expect(item('j1')).toBeNull()
+    expect(account.requests[0]).toMatchObject({ cursor: null, collections: ['inbox'] })
+    expect(store.syncState(source.id)).toMatchObject({ complete: true, error: null, signInFailed: false, account: { label: 'pw@example.org' } })
+    expect(indexer.status().sources[source.id]).toEqual({ state: 'idle', lastError: null })
+    // The file a plugin wrote is removed once it is read.
+    expect(readdirSync(fetched)).toEqual([])
+  })
+
+  test('what came, changed and went since the last answer', async () => {
+    const { account, embedder, indexer, item, text, again } = setup()
+    account.put('m1', { text: 'first words' })
+    account.put('m2', { text: 'stays as it is' })
+    await indexer.start()
+    await indexer.idle()
+    const fetchedBefore = account.fetched.length
+    const callsBefore = embedder.calls.length
+
+    account.put('m1', { text: 'second words', version: '2' })
+    account.held.delete('m2')
+    account.put('m3', { text: 'a new message' })
+    await again()
+    expect(text('m1')).toBe('second words')
+    expect(item('m2')).toBeNull()
+    expect(text('m3')).toBe('a new message')
+    expect(account.fetched.slice(fetchedBefore).sort()).toEqual(['m1', 'm3'])
+
+    // Nothing changed: nothing is fetched or embedded.
+    const calls = embedder.calls.length
+    expect(calls).toBeGreaterThan(callsBefore)
+    await again()
+    expect(account.fetched.length).toBe(fetchedBefore + 2)
+    expect(embedder.calls.length).toBe(calls)
+  })
+
+  test('an account with more than one answer holds is asked until it has named everything', async () => {
+    const { account, store, source, indexer } = setup()
+    for (let i = 0; i < 450; i++) account.put(`m${i}`)
+    await indexer.start()
+    await indexer.idle()
+    expect(account.requests.length).toBe(3)
+    expect(store.sourceStats(source.id).items).toBe(450)
+    expect(store.syncState(source.id).complete).toBe(true)
+  })
+
+  test('a plugin that says something changed is asked at once', async () => {
+    const { account, indexer, item } = setup()
+    await indexer.start()
+    await indexer.idle()
+    account.put('m1', { text: 'just arrived' })
+    account.notify()
+    await until(() => item('m1')?.state === 'indexed')
+  })
+
+  test('a stale cursor lists the account from its start and drops what it no longer holds', async () => {
+    const { account, embedder, indexer, item, text, again, logs } = setup()
+    account.put('m1', { text: 'kept through it' })
+    account.put('m2', { text: 'gone by then' })
+    await indexer.start()
+    await indexer.idle()
+    const calls = embedder.calls.length
+
+    account.generation++
+    account.held.delete('m2')
+    await again()
+    expect(item('m1')).toMatchObject({ state: 'indexed', version: '1' })
+    expect(text('m1')).toBe('kept through it')
+    expect(item('m2')).toBeNull()
+    // The same words as before are not embedded again.
+    expect(embedder.calls.length).toBe(calls)
+    expect(logs.some((l) => l.includes('read from the start'))).toBe(true)
+  })
+
+  test('ticked and unticked parts', async () => {
+    const { account, indexer, item } = setup({ junk: true, inbox: false })
+    account.put('m1', { text: 'in the inbox' })
+    account.put('j1', { collection: 'junk', text: 'in junk' })
+    await indexer.start()
+    await indexer.idle()
+    expect(item('m1')).toBeNull()
+    expect(item('j1')!.state).toBe('indexed')
+  })
+})
+
+describe('an account that cannot be read', () => {
+  test('a refused sign-in is not tried again until asked', async () => {
+    const { account, store, source, indexer, item } = setup()
+    account.put('m1', { text: 'behind the sign-in' })
+    account.failOpen = new SignInFailed('the password is wrong')
+    await indexer.start()
+    await indexer.idle()
+    expect(store.syncState(source.id)).toMatchObject({ signInFailed: true, error: 'the password is wrong' })
+    expect(indexer.status().sources[source.id]).toEqual({ state: 'error', lastError: 'the password is wrong' })
+    await indexer.rescan(source.id)
+    await indexer.idle()
+    expect(account.opens).toBe(1)
+
+    account.failOpen = null
+    await indexer.rescan(source.id, { retryErrors: true })
+    await indexer.idle()
+    expect(item('m1')!.state).toBe('indexed')
+    expect(store.syncState(source.id)).toMatchObject({ signInFailed: false, error: null })
+  })
+
+  test('one that is not reached is tried again, and keeps what is indexed', async () => {
+    const { account, store, source, indexer, item, again } = setup()
+    account.put('m1', { text: 'indexed before the outage' })
+    await indexer.start()
+    await indexer.idle()
+
+    account.failCall = new Unreachable('no route to the server')
+    account.put('m2', { text: 'arrived during it' })
+    await again()
+    expect(store.syncState(source.id).error).toBe('no route to the server')
+    expect(indexer.status().sources[source.id]!.state).toBe('offline')
+    expect(item('m1')!.state).toBe('indexed')
+
+    account.failCall = null
+    await until(() => item('m2')?.state === 'indexed')
+    expect(store.syncState(source.id).error).toBeNull()
+  })
+
+  test('an item whose content cannot be fetched is an error of that item alone', async () => {
+    const { account, indexer, item, again, source, store } = setup()
+    account.put('m1', { text: 'fine' })
+    await indexer.start()
+    await indexer.idle()
+    account.put('m3', { file: { name: 'x.txt', body: 'outside', outside: join(tmpdir(), `trove-outside-${process.pid}.txt`) } })
+    await again()
+    expect(item('m1')!.state).toBe('indexed')
+    expect(item('m3')).toMatchObject({ state: 'error', error: 'the plugin gave a file outside the folder it was given' })
+    rmSync(join(tmpdir(), `trove-outside-${process.pid}.txt`), { force: true })
+
+    // Asked to read it again, once the plugin behaves.
+    account.put('m3', { file: { name: 'x.txt', body: 'inside now' } })
+    await indexer.rescan(source.id, { retryErrors: true })
+    await indexer.idle()
+    expect(item('m3')!.state).toBe('indexed')
+    expect(store.sourceStats(source.id).errors).toBe(0)
+  })
+
+  test('items wait while the embedder is away', async () => {
+    const { account, embedder, indexer, item } = setup()
+    account.put('m1', { text: 'waits for the model' })
+    embedder.unavailable = 'the model is not running'
+    await indexer.start()
+    await until(() => indexer.status().pauseReason === 'embedder')
+    expect(item('m1')!.state).toBe('pending')
+    embedder.unavailable = null
+    indexer.wake()
+    await until(() => item('m1')?.state === 'indexed')
+  })
+
+  test('nothing is read while indexing is paused', async () => {
+    const { account, indexer, item } = setup()
+    account.put('m1', { text: 'not yet' })
+    indexer.setPaused(true)
+    await indexer.start()
+    await Bun.sleep(100)
+    expect(account.opens).toBe(0)
+    expect(item('m1')).toBeNull()
+  })
+
+  test('a removed account is signed out of', async () => {
+    const { account, store, source, indexer } = setup()
+    account.put('m1', { text: 'soon forgotten' })
+    await indexer.start()
+    await indexer.idle()
+    await indexer.removeSource(source.id)
+    expect(account.closes).toBe(1)
+    expect(store.getSource(source.id)).toBeNull()
+    expect(store.stats().items).toBe(0)
+  })
+})
+
+test('what an item is filed as', () => {
+  expect(kindOf({ name: 'Re: report.pdf', mime: 'message/rfc822' })).toEqual({ kind: 'message', ext: '' })
+  expect(kindOf({ name: 'report.PDF', size: 10 })).toEqual({ kind: 'pdf', ext: 'pdf' })
+  expect(kindOf({ name: 'notes' })).toEqual({ kind: 'other', ext: '' })
+})

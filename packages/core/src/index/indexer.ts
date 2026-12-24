@@ -6,10 +6,11 @@
 // failure (unreadable folder, I/O error, vanished root, unplugged drive) leaves the item as it is.
 import { accessSync, constants, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { createAccountSync } from './accounts.ts'
 import { isEmbedderUnavailable } from '../embed/embedder.ts'
 import { chunkText } from '../extract/chunk.ts'
 import { type Classification, classify, type MediaFormats } from '../extract/classify.ts'
-import { createExtractor, type Extracted, Unreadable } from '../extract/extractor.ts'
+import { createExtractor, type Extracted, MAX_TEXT_CHARS, Unreadable } from '../extract/extractor.ts'
 import { defaultOcr, TextTimeout, TIMEOUTS_IN_A_ROW } from '../extract/ocr.ts'
 import { defaultAudio, HOP_SECONDS, SPEECH_SECONDS } from '../extract/audio.ts'
 import { defaultVideo, FRAME_SECONDS } from '../extract/video.ts'
@@ -21,7 +22,8 @@ import { folderFiles, type IgnoreFn, isIgnoredPath, makeIgnore, type SkipReason,
 import { indexingInForce } from '../settings.ts'
 import { type TreeWatcher, watchTree } from '../fs/watcher.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
-import type { ChunkInput, ItemKind, ItemStat, ItemState, MediaProgress, QueueEntry, QueueOp, FolderSource, StoredVector } from '../types.ts'
+import type { Chunk } from '../extract/chunk.ts'
+import type { ChunkInput, Item, ItemKind, ItemStat, ItemState, MediaProgress, QueueEntry, QueueOp, FolderSource, StoredVector } from '../types.ts'
 import { NOT_ALLOWED } from '../types.ts'
 import { datasetFiles, mediaKindOf } from './dataset.ts'
 import { pmsetPower, shouldPauseForPower, thermalPressure, withinHours } from './power.ts'
@@ -69,6 +71,8 @@ const FIRST_STEP_PIECES = 60
 const MEDIA_KEEP_MS = 30_000
 /** Documents with more passages than this are stored a slice at a time. */
 const SLICED_CHUNKS = 500
+/** Items of accounts read in one round of the queue loop, after the files of that round. */
+const ACCOUNT_ROUND = 16
 /** Queue reason of the second pass over a long file. The store hands these out last. */
 const REST = 'rest'
 /** How the note on a recording or video read in part names each part of it. */
@@ -166,6 +170,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     return makeIgnore(root, { excludeGlobs: [...g.patterns, ...source.config.excludeGlobs], includeHidden: !g.hidden, folders: g.folders, projectFolders: g.projectFolders, projectMarkers: g.projectMarkers, packages: g.packages })
   }
   let loop: Promise<void> | null = null
+  const accounts = opts.accounts ? createAccountSync({ ...opts.accounts, log, changed, kick: () => kick(), paused: () => paused() }) : null
   let wakeUp: (() => void) | null = null
   let currentPath: string | null = null
   let draining = false
@@ -263,11 +268,16 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       const out: LeftOut | undefined = ds.length ? { ...leftOut.get(s.id), dataset: { folders: ds.length, files: ds.reduce((n, [, files]) => n + files, 0) } } : leftOut.get(s.id)
       sources[s.id] = { state, lastError: lastError.get(s.id) ?? null, ...(out ? { leftOut: out } : {}) }
     }
+    for (const s of accounts ? store.listSources() : []) {
+      if (s.kind !== 'account') continue
+      const a = accounts!.state(s.id)
+      sources[s.id] = a.state !== 'idle' ? a : { state: pauseReason ? 'paused' : current && currentSource === s.id ? 'indexing' : 'idle', lastError: null }
+    }
     return {
       paused: pauseReason !== null,
       pauseReason,
       embedderError: embedderDown?.error ?? null,
-      active: draining || scanning.size > 0,
+      active: draining || scanning.size > 0 || (accounts?.busy() ?? false),
       slowed: pace > 0,
       currentPath: current,
       chunksPerSecond: chunksPerSecond(),
@@ -813,7 +823,8 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         continue
       }
       const entries = store.peekQueue(queueWindow)
-      if (!entries.length) {
+      const fetched = accounts?.due(ACCOUNT_ROUND) ?? []
+      if (!entries.length && !fetched.length) {
         if (draining) {
           draining = false
           // One saved file is not worth a line; a run of them is, as is how long it took.
@@ -850,11 +861,13 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         // On battery, by default, only what was changed in the last day is indexed: the file just saved, not the
         // backlog of a folder just added. Each group of the queue is newest first, so those are at its head.
         const round = recentOnly ? prioritize(entries).filter((e) => e.op === 'delete' || recent(e)) : prioritize(entries)
-        if (backlogWaits !== (round.length === 0)) {
-          backlogWaits = round.length === 0
+        const items = recentOnly ? fetched.filter((it) => it.mtime > Date.now() / 1000 - RECENT_S) : fetched
+        const nothing = round.length === 0 && items.length === 0
+        if (backlogWaits !== nothing) {
+          backlogWaits = nothing
           changed()
         }
-        if (!round.length) {
+        if (nothing) {
           await sleep(IDLE_POLL_MS)
           continue
         }
@@ -878,6 +891,14 @@ export function createIndexer(opts: IndexerOptions): Indexer {
             timedUntil = Date.now()
             finished.length = 0
           }
+          if (writes.length >= FLUSH_ITEMS || Date.now() - firstWriteAt > FLUSH_MS) flush()
+        }
+        for (const item of items) {
+          if (!running || paused()) break
+          if (!writes.length) firstWriteAt = Date.now()
+          await processAccountItem(item, writes)
+          finished.push(Date.now())
+          worked++
           if (writes.length >= FLUSH_ITEMS || Date.now() - firstWriteAt > FLUSH_MS) flush()
         }
         flush()
@@ -955,6 +976,105 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     // Its failure is the file's when its turn comes; one never taken up (the round ended first) is nobody's.
     extracted.catch(() => {})
     ahead.set(e.id, { abs, extracted })
+  }
+
+  /** The passages of a file or a message with their vectors, embedded a batch at a time. */
+  async function embedPassages(title: string, chunks: Chunk[]): Promise<ChunkInput[]> {
+    const inputs: ChunkInput[] = []
+    for (let i = 0; i < chunks.length; i += embedBatch) {
+      await waitWhilePaused()
+      const slice = chunks.slice(i, i + embedBatch)
+      // A passage the index already holds under this name (a copy, an unchanged part of an edited file, the
+      // opening of a long file on its second pass) keeps its vector.
+      const vectors: ChunkInput['vector'][] = store.storedVectors(title, slice.map((ch) => ch.text)).map((v) => v ?? new Float32Array(0))
+      const fresh = slice.flatMap((ch, j) => (vectors[j] instanceof Float32Array ? [{ j, text: ch.text }] : []))
+      if (fresh.length) {
+        const began = Date.now()
+        const embedded = await embedder.embedDocuments(fresh.map((f) => ({ text: f.text, title })))
+        fresh.forEach((f, k) => (vectors[f.j] = embedded[k]!))
+        noteEmbedderUp()
+        await rest(began)
+      }
+      slice.forEach((ch, j) => {
+        const loc: ChunkInput['loc'] = { charStart: ch.charStart, charEnd: ch.charEnd }
+        if (ch.page !== undefined) loc.page = ch.page
+        if (ch.headingPath) loc.headingPath = ch.headingPath
+        inputs.push({ text: ch.text, loc, vector: vectors[j]! })
+      })
+      rate.push({ t: Date.now(), n: slice.length })
+      changed()
+    }
+    return inputs
+  }
+
+  /**
+   * Fetches the content of an account's item and indexes it: the text its plugin gives, or the file, read as a file
+   * of a folder is. A recording or a video that came with a message is listed by name.
+   */
+  async function processAccountItem(it: Item, writes: (() => void)[]): Promise<void> {
+    const source = store.getSource(it.sourceId)
+    if (!accounts || !source) return
+    /** Stored only if the item is still there as it was fetched: a sync in between may have removed or changed it. */
+    const write = (fn: () => void) =>
+      writes.push(() => {
+        const now = store.getItem(it.id)
+        if (now && now.version === it.version) fn()
+      })
+    currentPath = `${source.name}/${it.path}`
+    currentSource = source.id
+    changed()
+    let got: Awaited<ReturnType<typeof accounts.content>> = null
+    try {
+      got = await accounts.content(it)
+      // The account cannot be asked now: the item waits until it can.
+      if (!got) return
+      let hash: Uint8Array
+      let extracted: Extracted | null
+      if ('text' in got) {
+        hash = new Uint8Array(new Bun.CryptoHasher('sha256').update(got.text).digest())
+        extracted = { text: got.text.slice(0, MAX_TEXT_CHARS), ocrPages: 0, truncated: got.text.length > MAX_TEXT_CHARS }
+      } else {
+        const c = classify(basename(got.file), statSync(got.file).size, { includeCode: true }, policy().unread, media())
+        if (c.mode === 'meta_only' || c.mode === 'audio' || c.mode === 'video') return void write(() => store.setItemState(it.id, 'meta_only'))
+        hash = await hashFile(got.file)
+        extracted = sameHash(it.contentHash, hash) ? null : await extractor.extract(got.file, c, { signal: abort.signal, beforePage: waitWhilePaused })
+      }
+      // The same bytes as before, as after the account was listed from its start: what is indexed stays.
+      if (it.indexedAt !== null && sameHash(it.contentHash, hash)) return void write(() => store.setItemState(it.id, 'indexed'))
+      if (!extracted) return void write(() => store.setItemState(it.id, 'meta_only'))
+      if (!running) throw new Stopped()
+      const inputs = await embedPassages(it.title, chunkText(extracted.text, { pages: extracted.pages }))
+      if (extracted.picture) {
+        await waitWhilePaused()
+        const [vector] = await embedder.embedPictures!([extracted.picture]).catch((err) => {
+          throw isEmbedderUnavailable(err) || !running ? err : new Unreadable(`the picture could not be read: ${message(err)}`)
+        })
+        noteEmbedderUp()
+        inputs.push({ text: '', loc: { charStart: 0, charEnd: 0 }, vector: vector!, media: 'picture' })
+        rate.push({ t: Date.now(), n: 1 })
+      }
+      const content = { contentHash: hash, chunks: inputs, ...(extracted.taken ? { days: [extracted.taken] } : {}) }
+      const note = extracted.truncated ? `text truncated to its first ${extracted.text.length} characters (per-file limit)` : undefined
+      write(() => {
+        store.setItemContent(it.id, content)
+        store.setItemState(it.id, 'indexed', note)
+      })
+    } catch (err) {
+      if (err instanceof Stopped || !running) throw new Stopped()
+      if (isEmbedderUnavailable(err)) {
+        noteEmbedderDown(err)
+        throw new EmbedderWait()
+      }
+      if (err instanceof TextTimeout && err.inARow >= TIMEOUTS_IN_A_ROW) {
+        notePicturesDown()
+        throw new PicturesWait()
+      }
+      const msg = message(err)
+      log(`not indexed: ${source.name}/${it.path}: ${msg}`)
+      write(() => store.setItemState(it.id, 'error', msg))
+    } finally {
+      got?.done()
+    }
   }
 
   async function processEntry(e: QueueEntry, writes: (() => void)[]): Promise<void> {
@@ -1073,30 +1193,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       let firstNote = `the first ${FIRST_STEP_CHUNKS} of ${all.length} passages are indexed; the rest follows`
       const chunks = firstStep ? all.slice(0, FIRST_STEP_CHUNKS) : all
       // Bounded by the extractor's MAX_TEXT_CHARS (about 12,000 chunks); all vectors are held until the file is stored.
-      const inputs: ChunkInput[] = []
-      for (let i = 0; i < chunks.length; i += embedBatch) {
-        await waitWhilePaused()
-        const slice = chunks.slice(i, i + embedBatch)
-        // A passage the index already holds under this name (a copy, an unchanged part of an edited file, the
-        // opening of a long file on its second pass) keeps its vector.
-        const vectors: ChunkInput['vector'][] = store.storedVectors(basename(e.path), slice.map((ch) => ch.text)).map((v) => v ?? new Float32Array(0))
-        const fresh = slice.flatMap((ch, j) => (vectors[j] instanceof Float32Array ? [{ j, text: ch.text }] : []))
-        if (fresh.length) {
-          const began = Date.now()
-          const embedded = await embedder.embedDocuments(fresh.map((f) => ({ text: f.text, title: basename(e.path) })))
-          fresh.forEach((f, k) => (vectors[f.j] = embedded[k]!))
-          noteEmbedderUp()
-          await rest(began)
-        }
-        slice.forEach((ch, j) => {
-          const loc: ChunkInput['loc'] = { charStart: ch.charStart, charEnd: ch.charEnd }
-          if (ch.page !== undefined) loc.page = ch.page
-          if (ch.headingPath) loc.headingPath = ch.headingPath
-          inputs.push({ text: ch.text, loc, vector: vectors[j]! })
-        })
-        rate.push({ t: Date.now(), n: slice.length })
-        changed()
-      }
+      const inputs = await embedPassages(basename(e.path), chunks)
       if (extracted.picture) {
         await waitWhilePaused()
         const began = Date.now()
@@ -1271,6 +1368,10 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   // ---------- controls ----------
 
   async function rescan(sourceId: number, o: ScanOptions = {}): Promise<ScanResult> {
+    if (store.getSource(sourceId)?.kind === 'account') {
+      accounts?.sync(sourceId, o)
+      return { files: 0, added: 0, changed: 0, deleted: 0, unchanged: 0 }
+    }
     // A watcher on a root that was deleted or moved away can be dead while still in the map: always start a new one.
     const closing = unwatch(sourceId)
     // scan() marks the source as scanning before its first await, so status never shows a gap.
@@ -1356,6 +1457,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       rootTimer = setInterval(checkRoots, opts.rootCheckMs ?? 30_000)
       rootTimer.unref?.()
       loop = drainLoop()
+      accounts?.start()
       startupScans = (async () => {
         for (const s of folders()) {
           if (!s.enabled || !running) continue
@@ -1383,6 +1485,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       rootTimer = null
       await startupScans
       await Promise.all([...watchers.keys()].map(unwatch))
+      await accounts?.stop()
       await loop
       loop = null
       draining = false
@@ -1416,8 +1519,11 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     },
     status,
 
+    forgetAccount: async (sourceId) => accounts?.forget(sourceId),
+
     async removeSource(sourceId) {
       await unwatch(sourceId)
+      await accounts?.forget(sourceId)
       store.removeSource(sourceId)
       lastError.delete(sourceId)
       datasets.delete(sourceId)
@@ -1428,7 +1534,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
 
     async idle() {
       await startupScans
-      while (scanning.size > 0 || store.peekQueue(1).length > 0 || currentPath !== null) await Bun.sleep(20)
+      while (scanning.size > 0 || store.peekQueue(1).length > 0 || currentPath !== null || accounts?.busy() || accounts?.due(1).length) await Bun.sleep(20)
     },
   }
 }
