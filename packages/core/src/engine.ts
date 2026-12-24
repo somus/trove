@@ -13,7 +13,7 @@ import { helperVolumes, linuxVolumes, windowsVolumes, type VolumeEvent, type Vol
 import { createIndexer, type Indexer, OCR_OFF_NOTE, SPEECH_REASON } from './index/indexer.ts'
 import type { PowerSource } from './index/power.ts'
 import { addFolderSource } from './index/sources.ts'
-import { COMPILED, troveCommand, trovePaths } from './paths.ts'
+import { COMPILED, dataDirEnv, troveCommand, trovePaths } from './paths.ts'
 import { latestRelease, newerThan, type Release, UPDATED_FILE, type UpdateStatus } from './update.ts'
 import { VERSION } from './version.ts'
 import { Unreadable } from './extract/extractor.ts'
@@ -651,7 +651,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       statusChanged()
     },
     async getMcp() {
-      return { settings: readSettings(paths.dataDir).mcp, command: troveCommand('mcp') }
+      return { settings: readSettings(paths.dataDir).mcp, command: troveCommand('mcp'), env: dataDirEnv(paths.dataDir) }
     },
     async setMcp(input) {
       checkMcpChange(input, store.listSources())

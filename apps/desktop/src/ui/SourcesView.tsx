@@ -125,6 +125,15 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   const wanted = find.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const foundSettings = wanted.length ? FINDABLE.filter((f) => wanted.every((w) => `${f.title} ${f.words ?? ''} ${groupLabel(f.pane)} ${paneLabel(f.pane)}`.toLowerCase().includes(w))) : []
   const devices = useDevices(conn.engine)
+  // Show Activity goes to the shared activity itself, which the folders above it can push out of view.
+  const sharedList = useRef<PublicInstance | null>(null)
+  const [toActivity, setToActivity] = useState(false)
+  const activityRead = !!devices.status && !!devices.given
+  useEffect(() => {
+    if (!toActivity || tab !== 'shared' || !activityRead) return
+    if (sharedList.current) renderer.scrollToItem?.(sharedList.current.id, 1)
+    setToActivity(false)
+  }, [toActivity, tab, activityRead, renderer])
   const [confirmDevice, setConfirmDevice] = useState<string | null>(null)
   /** The recovery code just made, shown until Done or until the tab is left. It is kept nowhere else. */
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null)
@@ -532,7 +541,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     pane = (
       <>
         {heading(msg('devices.shared.title'), msg('devices.shared.detail'))}
-        <virtual-list style={list}>
+        <virtual-list ref={sharedList} style={list}>
           {sharedRows({ t, engine, status: devices.status, given: devices.given, sources: all, onDevices: () => setTab('devices'), onNotice, refresh: devices.refresh })}
         </virtual-list>
       </>
@@ -542,7 +551,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       <>
         {heading(paneLabel('agents'), msg('agents.detail'))}
         <virtual-list style={list}>
-          {agentRows({ t, held: agents.held, change: agents.change, sources: all, contexts: conn.contexts, group: devices.status, actions, chooseFolder, onDevices: () => setTab('devices'), onActivity: () => setTab('shared'), onNotice })}
+          {agentRows({ t, held: agents.held, change: agents.change, sources: all, contexts: conn.contexts, group: devices.status, actions, chooseFolder, onDevices: () => setTab('devices'), onActivity: () => (setTab('shared'), setToActivity(true)), onNotice })}
         </virtual-list>
       </>
     )

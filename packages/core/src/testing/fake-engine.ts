@@ -253,7 +253,7 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
       engine.indexing = input
     },
     async getMcp() {
-      return { settings: engine.mcp, command: ['/Applications/Trove.app/Contents/MacOS/trove', 'mcp'] }
+      return { settings: engine.mcp, command: ['/Applications/Trove.app/Contents/MacOS/trove', 'mcp'], env: {} }
     },
     async setMcp(input) {
       engine.calls.push(['setMcp', input])

@@ -14,9 +14,10 @@ afterEach(async () => {
 const TROVE = '/Applications/Trove.app/Contents/MacOS/trove'
 
 /** The Agents pane, on a device with folders 1 to 5, accounts 6 and 7, and, with `peer`, a group with one other device. */
-async function setup(opts: { mcp?: McpSettings; peer?: boolean; folder?: string } = {}) {
+async function setup(opts: { mcp?: McpSettings; env?: Record<string, string>; peer?: boolean; folder?: string } = {}) {
   const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true })
   if (opts.mcp) engine.mcp = opts.mcp
+  if (opts.env) engine.mcpEnv = opts.env
   if (opts.peer) {
     const peer = { id: 'dev-a', name: 'Studio', connected: true, path: 'direct' as const, version: null, added: [], older: false, newer: false, accounts: [{ id: 9, name: 'mira@example.org', files: 4 }], files: 12, sources: [{ id: 1, name: 'Pottery', files: 8, kept: 0 }, { id: 2, name: 'Invoices', files: 4, kept: 0 }] }
     Object.assign(engine.p2p, { enabled: true, id: 'self', peers: [peer] })
@@ -65,8 +66,21 @@ describe('the Agents pane', () => {
     await until(() => m.exists('agents-copy-command'), (there) => !there)
   })
 
-  it('quotes a command with a space in its path', () => {
-    if (process.platform !== 'win32') expect(commandLine(["/Users/sam/My Apps/it's/trove", 'mcp'])).toBe(`'/Users/sam/My Apps/it'\\''s/trove' mcp`)
+  it('gives an agent the data folder when Trove is not in the default one', async () => {
+    const env = { TROVE_DATA_DIR: '/Users/sam/Trove Data' }
+    const m = await setup({ mcp: { enabled: true }, env })
+    await click(m, 'agents-copy-command')
+    await click(m, 'agents-copy-configuration')
+    await until(async () => m.calls.copy.length, (n) => n === 2)
+    expect(m.calls.copy[0]).toBe(`TROVE_DATA_DIR='/Users/sam/Trove Data' ${TROVE} mcp`)
+    expect(JSON.parse(m.calls.copy[1]!)).toEqual({ mcpServers: { trove: { command: TROVE, args: ['mcp'], env } } })
+  })
+
+  it('writes the command for the shell of the system', () => {
+    expect(commandLine({ command: ["/Users/sam/My Apps/it's/trove", 'mcp'], env: {} }, 'darwin')).toBe(`'/Users/sam/My Apps/it'\\''s/trove' mcp`)
+    const command = ['C:\\Programs\\trove\\trove.exe', 'mcp']
+    expect(commandLine({ command, env: {} }, 'win32')).toBe('C:\\Programs\\trove\\trove.exe mcp')
+    expect(commandLine({ command, env: { TROVE_DATA_DIR: 'D:\\R&D index' } }, 'win32')).toBe('cmd /c "set TROVE_DATA_DIR=D:\\R^&D index&& C:\\Programs\\trove\\trove.exe mcp"')
   })
 
   it('opens every folder until that is turned off, and then keeps the ones that are there', async () => {
@@ -124,7 +138,22 @@ describe('the Agents pane', () => {
     await until(() => m.exists('agents-state'), Boolean)
     await until(async () => m.exists('agents-activity').then(async (there) => there || (await m.app.getByTestId('sources-view').wheel(0, -150), false)), Boolean)
     await click(m, 'agents-activity')
-    await until(() => m.exists('shared-state'), Boolean)
+    // Nothing was given yet, and the pane it leads to says so.
+    expect(await until(() => m.exists('given-none').then((on) => (on ? m.text('given-none') : '')), Boolean)).toBe('No shared activity yet')
+  })
+
+  it('brings the shared activity into view below more folders than the window shows', async () => {
+    const m = await setup({ peer: true })
+    for (let i = 0; i < 12; i++) await m.engine.addFolder({ path: `/Users/sam/Extra ${i}` })
+    await m.app.getByTestId('tab-shared').click()
+    await until(() => m.exists('share-1'), Boolean)
+    const inView = async () => m.app.getByTestId('given-none').bounds().then((b) => b.y + b.height < 560, () => false)
+    expect(await inView()).toBe(false)
+    await m.app.getByTestId('tab-agents').click()
+    await until(() => m.exists('agents-state'), Boolean)
+    await until(async () => m.exists('agents-activity').then(async (there) => there || (await m.app.getByTestId('sources-view').wheel(0, -150), false)), Boolean)
+    await click(m, 'agents-activity')
+    await until(inView, Boolean)
   })
 
   it('does not undo a change with one made right after it, and puts back what could not be saved', async () => {

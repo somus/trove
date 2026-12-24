@@ -526,6 +526,8 @@ export const en = {
 
   'devices.given.title': 'Shared activity',
   'devices.given.detail': 'What your other devices and agents searched, read and copied on this {machine}.',
+  'devices.given.none': 'No shared activity yet',
+  'devices.given.none.detail': 'Let agents search, or share a folder with your other devices. What they are given is then listed here.',
   'devices.given.kept': 'Kept on this {machine} only',
   'devices.given.newestKept': 'The newest {count} · kept on this {machine} only',
   'devices.given.days': 'Trove keeps 90 days of it.',

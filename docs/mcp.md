@@ -19,7 +19,7 @@ Settings > Agents has the same choices as the commands below:
 - **Other devices** are off until you turn one on, wholly or for some of the folders it shares. Where agents save
   copies is chosen there too.
 
-What agents were given is in Settings > Shared from Here.
+What agents were given is in Settings > Shared from Here, which Show Activity opens.
 
 ## From the command line
 
@@ -53,6 +53,11 @@ whose text it read, and each file it copied. `trove log` prints it (see [Devices
 
 Here `trove` is the installed command, `Trove.app/Contents/MacOS/trove` in the Mac app, or
 `bun packages/cli/src/main.ts` in a checkout. Then configure your client to run `trove mcp` (or `bun /path/to/packages/cli/src/main.ts mcp`).
+
+A Trove whose data folder was moved with `TROVE_DATA_DIR` needs that variable in the client's configuration as well
+(`"env": { "TROVE_DATA_DIR": "/path/to/folder" }`), or the agent searches the default index. Copy Command and
+Copy Configuration put it in.
+
 Settings are re-read on every call, so `trove mcp disable` takes effect immediately. The allow-list is
 applied inside the engine as a filter; a query cannot widen it.
 
