@@ -4,6 +4,17 @@ Each machine runs trove and indexes its own files. Your devices form one group. 
 answers the others' searches from the folders it shares, so a query on one shows results from all
 that are switched on.
 
+## Mail and other accounts
+
+An account is shared only when you choose it, like a folder, and it starts unshared. A shared account is
+searched and read on the device that signed in to it, each time you ask. Nothing of it is copied to the
+other devices, so it gives no results while its device is away, and a device that keeps text keeps none
+of it.
+
+A message found on another device opens in the panel as one of your own does. A file that came with it
+is copied to this device when you ask for it. An agent that is allowed a device reaches its folders, never
+its accounts.
+
 ## Devices that are away
 
 Each device also keeps the names, folders, sizes and dates of the files the others share. A device
@@ -129,7 +140,7 @@ are kept, in the index, and never sent anywhere.
 Text that a device takes in one go, as one that keeps text does, is one entry that names the first
 file and counts the rest.
 
-A shared source's catalog and vectors go to every device of the group, which search their own copy.
+A shared folder's catalog and vectors go to every device of the group, which search their own copy.
 Those, and the small pictures a device is sent, are not in the record.
 
 ## How devices connect

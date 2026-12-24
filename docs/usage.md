@@ -77,7 +77,8 @@ trove sources | remove 3 | rescan 3
 - **New mail** is found within seconds in the inbox, and within a quarter of an hour elsewhere.
 - **Nothing is changed** in the account: trove only reads, and marks no message as read.
 - **Agents and other devices:** an account is not open to MCP until `trove mcp allow-account` names it
-  ([MCP](mcp.md)), and it is not shared with your other devices.
+  ([MCP](mcp.md)), and it is shared with your other devices only once `trove peer share` or the Devices tab names it
+  ([Devices](devices.md)).
 
 What does not work yet is in [limitations.md](limitations.md#mail).
 
