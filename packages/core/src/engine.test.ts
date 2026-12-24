@@ -507,7 +507,8 @@ describe('engine', () => {
     expect(await titles(engine, 'giraffes')).toEqual([])
     expect((await engine.status()).sources).toEqual([])
     await expect(engine.removeSource({ id: source.id })).rejects.toThrow('no source')
-  })
+    // Longer than the waits above, so a change that is never seen fails in `eventually`, which names it.
+  }, 60_000)
 
   test('a pattern of one source leaves its folder out of that source only, and comes back when removed', async () => {
     const w = workspace()
