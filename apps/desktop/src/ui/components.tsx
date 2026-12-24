@@ -2,6 +2,7 @@ import { Children, createContext, Fragment, useContext, useEffect, useState, typ
 import { motion, type KeyEvent } from '@gpuix/react'
 import { buttonProps } from '@gpuix/react/button'
 import { FloatingLayer } from '@gpuix/react/floating'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@gpuix/react/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@gpuix/react/tooltip'
 import type { ItemKind, SearchHit, SourceStatus } from '@trove/core/types'
 import { msg } from '../i18n'
@@ -237,6 +238,8 @@ const CLOSE_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>'
 const CHECK_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2l2.4 2.4 4.6-5"/></svg>'
+const CHOICES_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="#000" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5 6 2l2.5 2.5M3.5 7.5 6 10l2.5-2.5"/></svg>'
 const MORE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#000"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>'
 const FOLDER_SVG = icon('<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>')
 
@@ -536,6 +539,10 @@ export type MenuItem = { id: string; label: string; keys?: string; tone?: 'dange
 export const menuSurface = (t: Theme) =>
   ({ display: 'flex', flexDirection: 'column', minWidth: 170, padding: SPACE.tight, borderRadius: RADIUS.card, borderWidth: 1, borderColor: t.border, backgroundColor: t.menu, boxShadow: { offsetX: 0, offsetY: 8, blurRadius: 24, spreadRadius: 0, color: t.shadow } }) as const
 
+/** A row of a menu. `active` is the one the arrow keys are on. */
+const menuRow = (t: Theme, active: boolean) =>
+  ({ display: 'flex', flexDirection: 'row', alignItems: 'center', height: 28, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: active ? t.selectedRow : undefined }) as const
+
 /** The items of a menu, for a floating layer with `menuSurface`. `active` is the one the arrow keys are on, where the keys move it. */
 export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuItem[]; active?: number; onDone: () => void }) {
   const stops = useContext(TabStops)
@@ -551,7 +558,7 @@ export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuI
           aria-label={item.label}
           aria-selected={i === active}
           {...press(stops, () => (onDone(), item.run()), item.disabled)}
-          style={{ ...ring(stops, t), display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.large, height: 28, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, opacity: item.disabled ? 0.45 : 1, cursor: item.disabled ? 'default' : 'pointer', backgroundColor: i === active ? t.selectedRow : undefined, hover: item.disabled ? undefined : { backgroundColor: t.selectedRow }, active: item.disabled ? undefined : { backgroundColor: t.buttonActive } }}
+          style={{ ...ring(stops, t), ...menuRow(t, i === active), gap: SPACE.large, opacity: item.disabled ? 0.45 : 1, cursor: item.disabled ? 'default' : 'pointer', hover: item.disabled ? undefined : { backgroundColor: t.selectedRow }, active: item.disabled ? undefined : { backgroundColor: t.buttonActive } }}
         >
           <text style={{ color: item.tone === 'danger' ? t.danger : t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{caps(item.label)}</text>
           {item.keys && <Keys t={t} keys={item.keys} />}
@@ -614,6 +621,47 @@ export function MoreMenu({ t, testId, label, items, open, onOpenChange }: { t: T
         </FloatingLayer>
       )}
     </div>
+  )
+}
+
+/** One of many choices, for a window whose controls are stops for Tab: the chosen one, and a menu of them all with a tick at it. */
+export function Picker({ t, value, options, onChange, testId, label, width }: {
+  t: Theme
+  value: string
+  options: ReadonlyArray<{ value: string; label: string }>
+  onChange: (value: string) => void
+  /** Each choice is `${testId}-${value}`. */
+  testId: string
+  label: string
+  width: number
+}) {
+  return (
+    <Select value={value} onValueChange={onChange} style={{ flexShrink: 0 }}>
+      <SelectTrigger
+        testId={testId}
+        role="button"
+        aria-label={label}
+        style={({ open }) => ({ ...ring(true, t), display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, width, height: 26, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, backgroundColor: open ? t.buttonHover : t.button, cursor: 'pointer', hover: { backgroundColor: t.buttonHover }, active: { backgroundColor: t.buttonActive } })}
+      >
+        <text style={{ color: t.text, fontSize: TYPE.small, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{options.find((o) => o.value === value)?.label ?? ''}</text>
+        <svg source={CHOICES_SVG} style={{ width: 12, height: 12, color: t.secondary, flexShrink: 0 }} />
+      </SelectTrigger>
+      <SelectContent
+        side="bottom"
+        align="end"
+        sideOffset={4}
+        // Escape is the menu's alone: what the control is in would close on it too.
+        onKeyDown={(event) => event.key === 'escape' && event.stopPropagation()}
+        style={{ ...menuSurface(t), width }}
+      >
+        {options.map((o) => (
+          <SelectItem key={o.value} value={o.value} testId={`${testId}-${o.value}`} role="button" aria-label={o.label} aria-selected={o.value === value} style={({ highlighted }) => ({ ...menuRow(t, highlighted), gap: SPACE.small, cursor: 'pointer', active: { backgroundColor: t.buttonActive } })}>
+            <div style={{ width: 10, height: 10, flexShrink: 0 }}>{o.value === value && <svg source={CHECK_SVG} style={{ width: 10, height: 10, color: t.text }} />}</div>
+            <text style={{ color: t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{o.label}</text>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 

@@ -18,6 +18,12 @@ async function typeAndSettle(m: Awaited<ReturnType<typeof mount>>, query: string
   await sleep(150)
 }
 
+async function chooseProvider(m: Awaited<ReturnType<typeof mount>>, provider: string) {
+  await m.app.getByTestId('account-preset').click()
+  await until(() => m.exists(`account-preset-${provider}`), Boolean)
+  await m.app.getByTestId(`account-preset-${provider}`).click()
+}
+
 const scenes: Array<Shot & { appearance: Appearance; engine?: () => FakeEngine; view?: 'sources'; setup?: true; started?: { searched?: boolean }; folder?: string }> = []
 /** What first-run setup offers, under the home folder so the paths read the same on every machine. */
 const USUAL = ['Documents', 'Desktop', 'Downloads'].map((name) => ({ name, path: path.join(homedir(), name) }))
@@ -556,12 +562,29 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('source-6'), Boolean)
       // The kinds of account are asked for as the tab opens: until they are here the button does nothing.
       await until(async () => (await m.app.getByTestId('add-account').click(), m.exists('account-card')), Boolean)
-      await m.app.getByTestId('account-preset-gmail').click()
+      await chooseProvider(m, 'gmail')
       await m.app.getByTestId('account-field-user').fill('mira@example.org')
       await m.app.getByTestId('account-field-password').click()
       await m.key([...REFUSED_PASSWORD].join(' '))
       await m.key('enter')
       await until(() => m.exists('account-error'), Boolean)
+    },
+  })
+}
+// The providers to choose from, with one chosen and the arrow keys on another.
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `accounts-provider-${appearance}`,
+    appearance,
+    view: 'sources',
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } }),
+    run: async (m) => {
+      await m.app.getByTestId('tab-accounts').click()
+      await until(async () => (await m.app.getByTestId('add-account').click(), m.exists('account-card')), Boolean)
+      await chooseProvider(m, 'fastmail')
+      await m.key('enter')
+      await until(() => m.exists('account-preset-other'), Boolean)
+      await m.key('down')
     },
   })
 }
@@ -574,7 +597,7 @@ scenes.push({
   run: async (m) => {
     await m.app.getByTestId('tab-accounts').click()
     await until(async () => (await m.app.getByTestId('add-account').click(), m.exists('account-card')), Boolean)
-    await m.app.getByTestId('account-preset-roundcube').click()
+    await chooseProvider(m, 'roundcube')
     await until(() => m.text('account-detail-link'), (s) => s.startsWith('Replace'))
   },
 })

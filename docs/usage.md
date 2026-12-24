@@ -71,6 +71,10 @@ trove sources | remove 3 | rescan 3
 - **Presets** fill in what a provider fixes: `trove account add imap --preset gmail --user you@gmail.com`
   sets Gmail's server and a link that finds the message in Gmail's search. `--preset roundcube` sets the
   link for Roundcube webmail, which also needs `--host` and a `--link` with your webmail site's name in it.
+  `--preset purelymail` sets Purelymail's server and the link to its webmail. `fastmail`, `icloud`,
+  `mailbox` (mailbox.org) and `yahoo` set the server. Fastmail, iCloud and Yahoo take an app password
+  made in the account's settings, not the account's own. Outlook.com and Microsoft 365 accept no password
+  over IMAP, so they cannot be added.
 - **Proton Mail** is read through Proton Mail Bridge, which must be running on this computer:
   `trove account add imap --preset proton --user you@proton.me`, with the password Bridge shows for the
   account, not your Proton password. Its messages have Open in Mail App and not Open in Browser.

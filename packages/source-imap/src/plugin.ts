@@ -89,12 +89,19 @@ export const imap: SourcePlugin = {
       { key: 'password', type: 'secret', label: 'Password or app password' },
       { key: 'link', type: 'text', label: 'Webmail link to a message', placeholder: 'https://mail.example.org/?_mbox={mailbox}&_uid={uid}', optional: true },
     ],
+    // In the order of their names. Each host is the one its provider documents for IMAP over TLS on 993.
     presets: [
+      { id: 'fastmail', name: 'Fastmail', values: { host: 'imap.fastmail.com', port: 993 } },
       // Gmail has no address for a message by what IMAP knows of it: a search for the one message is the nearest.
       { id: 'gmail', name: 'Gmail', values: { host: 'imap.gmail.com', port: 993, link: 'https://mail.google.com/mail/u/?authuser={user}#search/rfc822msgid%3A{messageId}' } },
+      { id: 'icloud', name: 'iCloud', values: { host: 'imap.mail.me.com', port: 993 } },
+      { id: 'mailbox', name: 'mailbox.org', values: { host: 'imap.mailbox.org', port: 993 } },
       // Proton's mail is read through its Bridge on this machine: the user name and password are the ones Bridge shows.
       { id: 'proton', name: 'Proton Bridge', values: { host: '127.0.0.1', port: 1143 } },
+      // Its webmail is Roundcube, at one address for everyone.
+      { id: 'purelymail', name: 'Purelymail', values: { host: 'imap.purelymail.com', port: 993, link: 'https://inbox.purelymail.com/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show' } },
       { id: 'roundcube', name: 'Roundcube', values: { port: 993, link: `https://${YOUR_SITE}/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show` } },
+      { id: 'yahoo', name: 'Yahoo', values: { host: 'imap.mail.yahoo.com', port: 993 } },
     ],
     watches: true,
   },

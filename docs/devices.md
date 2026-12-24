@@ -154,7 +154,8 @@ are kept, in the index, and never sent anywhere.
 Text that a device takes in one go, as one that keeps text does, is one entry that names the first
 file and counts the rest.
 
-A shared folder's catalog and vectors go to every device of the group, which search their own copy.
+A shared folder's catalog goes to every device of the group, which search their own copy, and its
+vectors to a device that keeps text.
 Those, and the small pictures a device is sent, are not in the record.
 
 ## How devices connect

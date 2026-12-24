@@ -28,8 +28,20 @@ const accounts = async (m: Mounted) => (await m.engine.status()).sources.filter(
 /** The keys of a text, one at a time, as a person types them. */
 const keysOf = (text: string) => [...text].join(' ')
 
+async function choose(m: Mounted, provider: string) {
+  await press(m, 'account-preset')
+  await until(() => m.exists(`account-preset-${provider}`), Boolean)
+  await press(m, `account-preset-${provider}`)
+  await until(() => m.exists(`account-preset-${provider}`), (there) => !there)
+}
 async function openCard(m: Mounted) {
   await until(async () => (await press(m, 'add-account'), m.exists('account-card')), Boolean)
+}
+/** Waits for the kinds of account: until they are read, Add Account and Sign In Again are drawn but disabled, and a click on one is lost. */
+async function kindsRead(m: Mounted) {
+  await openCard(m)
+  await press(m, 'account-cancel')
+  await until(() => m.exists('account-card'), (there) => !there)
 }
 async function fillIn(m: Mounted, password: string, host: string | null = 'imap.example.org') {
   if (host !== null) await field(m, 'host').fill(host)
@@ -129,7 +141,7 @@ describe('accounts', () => {
     const m = await setup()
     const sent = sentBy(m)
     await openCard(m)
-    await press(m, 'account-preset-gmail')
+    await choose(m, 'gmail')
     await fillIn(m, 'made-up-1', null)
     await press(m, 'account-submit')
     await until(() => m.exists('source-6'), Boolean)
@@ -137,7 +149,7 @@ describe('accounts', () => {
     // An account that is there already is not asked for its provider.
     await act(m, 6, 'menu-sign-in')
     await until(() => m.exists('account-card'), Boolean)
-    expect(await m.exists('account-preset-gmail')).toBe(false)
+    expect(await m.exists('account-preset')).toBe(false)
   })
 
   it('takes back what a preset filled in, and keeps what was changed since', async () => {
@@ -153,10 +165,10 @@ describe('accounts', () => {
       return sent.at(-1)
     }
     await openCard(m)
-    await press(m, 'account-preset-gmail')
+    await choose(m, 'gmail')
     await fillIn(m, REFUSED_PASSWORD, null)
     expect(await send()).toEqual({ ...GMAIL, ...typed })
-    await press(m, 'account-preset-other')
+    await choose(m, 'other')
     // Without a server there is nothing to send.
     await until(() => m.exists('account-error'), (there) => !there)
     await press(m, 'account-submit')
@@ -166,14 +178,14 @@ describe('accounts', () => {
     expect(await send()).toEqual({ host: 'imap.example.org', port: '993', ...typed })
 
     // What was typed over a preset stays when it is taken back.
-    await press(m, 'account-preset-gmail')
+    await choose(m, 'gmail')
     await field(m, 'host').fill('imap.acme.example')
-    await press(m, 'account-preset-other')
+    await choose(m, 'other')
     expect(await send()).toEqual({ host: 'imap.acme.example', port: '993', ...typed })
 
     // From one preset to another, the first one's server does not stay.
-    await press(m, 'account-preset-gmail')
-    await press(m, 'account-preset-roundcube')
+    await choose(m, 'gmail')
+    await choose(m, 'roundcube')
     await linkDetail(m, REPLACE)
     await field(m, 'link').fill('')
     await linkDetail(m, 'Optional.')
@@ -186,7 +198,7 @@ describe('accounts', () => {
     const m = await setup()
     const sent = sentBy(m)
     await openCard(m)
-    await press(m, 'account-preset-roundcube')
+    await choose(m, 'roundcube')
     expect(await linkDetail(m, 'Replace')).toBe(REPLACE)
     await fillIn(m, 'made-up-1')
     await m.key('enter')
@@ -205,18 +217,43 @@ describe('accounts', () => {
     expect(sent).toEqual([{ host: 'imap.example.org', port: '993', user: 'mira@example.org', password: 'made-up-1', link }])
   })
 
-  it('reaches the presets by Tab, before the fields', async () => {
+  it('fills in the server and the link of Purelymail, with no site to replace', async () => {
     const m = await setup()
     const sent = sentBy(m)
     await openCard(m)
-    // Server has the keys as the card opens. Back from it: Other, Roundcube, Gmail.
-    for (const key of ['shift-tab', 'shift-tab', 'enter']) await m.key(key)
+    await choose(m, 'purelymail')
+    expect(await m.text('account-preset')).toBe('Purelymail')
+    expect(await m.text('account-detail-link')).toStartWith('Optional.')
+    await fillIn(m, 'made-up-1', null)
+    await press(m, 'account-submit')
+    await until(() => m.exists('source-6'), Boolean)
+    expect(sent).toEqual([{ host: 'imap.purelymail.com', port: '993', link: `https://inbox.purelymail.com${ROUNDCUBE_LINK}`, user: 'mira@example.org', password: 'made-up-1' }])
+  })
+
+  const menuOpen = (m: Mounted, open: boolean) => until(() => m.exists('account-preset-other'), (there) => there === open)
+
+  it('reaches the provider by Tab, before the fields, and chooses by the keys', async () => {
+    const m = await setup()
+    const sent = sentBy(m)
+    await openCard(m)
+    expect(await m.text('account-preset')).toBe('Other')
+    // Server has the keys as the card opens. Back from it is the provider, whose menu opens at what is chosen.
+    await m.key('shift-tab')
+    await m.key('enter')
+    await menuOpen(m, true)
+    // Up from Other: Yahoo, Roundcube.
+    for (const key of ['up', 'up', 'enter']) await m.key(key)
+    await menuOpen(m, false)
+    expect(await m.text('account-preset')).toBe('Roundcube')
     await linkDetail(m, 'Replace')
-    for (const key of ['tab', 'enter']) await m.key(key)
-    await linkDetail(m, 'Optional.')
-    for (const key of ['shift-tab', 'shift-tab', 'enter']) await m.key(key)
-    // On past Roundcube, Other, Server and Port to the user name.
-    for (let i = 0; i < 5; i++) await m.key('tab')
+    // The provider has the keys again, and Space opens it too. Down past Yahoo and Other to the top: Fastmail, Gmail.
+    await m.key('space')
+    await menuOpen(m, true)
+    for (const key of ['down', 'down', 'down', 'down', 'enter']) await m.key(key)
+    await menuOpen(m, false)
+    expect(await m.text('account-preset')).toBe('Gmail')
+    // On past Server and Port to the user name.
+    for (let i = 0; i < 3; i++) await m.key('tab')
     await m.key(keysOf('mira'))
     await m.key('tab')
     await m.key(keysOf('made-up-1'))
@@ -224,6 +261,25 @@ describe('accounts', () => {
     await m.key('enter')
     await until(() => m.exists('source-6'), Boolean)
     expect(sent).toEqual([{ ...GMAIL, user: 'mira', password: 'made-up-1' }])
+  })
+
+  it('leaves the provider as it was on Escape, and the card open', async () => {
+    const m = await setup()
+    await openCard(m)
+    await choose(m, 'gmail')
+    await m.key('enter')
+    await menuOpen(m, true)
+    await m.key('down')
+    await m.key('escape')
+    await menuOpen(m, false)
+    expect(await m.exists('account-card')).toBe(true)
+    expect(await m.text('account-preset')).toBe('Gmail')
+    // The keys are back on the provider: Return opens it at Gmail, and the next one down is iCloud.
+    for (const key of ['enter', 'down', 'enter']) await m.key(key)
+    await until(() => m.text('account-preset'), (s) => s === 'iCloud')
+    // With the menu closed, Escape closes the card.
+    await m.key('escape')
+    await until(() => m.exists('account-card'), (there) => !there)
   })
 
   it('keeps the card and what was typed when the sign-in is refused', async () => {
@@ -339,6 +395,7 @@ describe('accounts', () => {
   it('says that an account is signed out, and signs in again from its row', async () => {
     const m = await setup({ accounts: true })
     await until(() => m.exists('sign-in-7'), Boolean)
+    await kindsRead(m)
     expect(await m.exists('sign-in-6')).toBe(false)
     expect(await m.text('state-7')).toBe('Signed out')
     expect(await m.text('detail-7')).toBe('Signed out. Sign in again to index new messages.')
@@ -377,6 +434,7 @@ describe('accounts', () => {
   it('reaches every control by Tab', async () => {
     const m = await setup({ accounts: true })
     await until(() => m.exists('sign-in-7'), Boolean)
+    await kindsRead(m)
     // One key to a call: a burst goes to what had the keys when the view was last drawn.
     /** Tabs from the field above the panes and presses what has the keys, until `done`. */
     const tabTo = async (steps: number, key?: string) => {
