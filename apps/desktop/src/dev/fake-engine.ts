@@ -25,7 +25,6 @@ import type {
   ParsedQuery,
   Provenance,
   SearchHit,
-  SearchResponse,
   SkipReason,
   FolderSource,
   FolderStatus,
@@ -56,6 +55,8 @@ export type FakeEngineOptions = {
   latency?: {
     keyword?: number | ((query: string) => number)
     hybrid?: number | ((query: string) => number)
+    /** Added to a search that asks a connected device: how long that device takes to answer. */
+    live?: number | ((query: string, mode: 'hybrid' | 'keyword') => number)
   }
   /** ms until the embedder reports ready. 0 means ready at once, Infinity never. */
   embedderReadyAfterMs?: number
@@ -150,7 +151,7 @@ export class FakeEngine implements Engine {
   private timer: ReturnType<typeof setInterval> | null = null
   private closed = false
   /** Call counts per mode, for tests. */
-  readonly calls: Array<{ query: string; mode: 'hybrid' | 'keyword'; settled?: number }> = []
+  readonly calls: Array<{ query: string; mode: 'hybrid' | 'keyword'; settled?: number; live?: false }> = []
 
   constructor(opts: FakeEngineOptions = {}) {
     this.opts = opts
@@ -328,6 +329,11 @@ export class FakeEngine implements Engine {
     }
   }
 
+  private peerLatency(mode: 'hybrid' | 'keyword', query: string): number {
+    const l = this.opts.latency?.live ?? 0
+    return typeof l === 'function' ? l(query, mode) : l
+  }
+
   private latency(mode: 'hybrid' | 'keyword', query: string): number {
     const l = this.opts.latency?.[mode]
     if (typeof l === 'function') return l(query)
@@ -335,18 +341,20 @@ export class FakeEngine implements Engine {
     return mode === 'keyword' ? 8 + Math.floor(Math.random() * 25) : 120 + Math.floor(Math.random() * 160)
   }
 
-  async search(input: { query: string; limit?: number; mode?: 'hybrid' | 'keyword'; settled?: number }): Promise<SearchResponse & { query: string; parsed: ParsedQuery }> {
+  async search(input: { query: string; limit?: number; mode?: 'hybrid' | 'keyword'; settled?: number; live?: boolean }): ReturnType<Engine['search']> {
     const started = performance.now()
     const mode = input.mode ?? 'hybrid'
-    this.calls.push({ query: input.query, mode, ...(input.settled ? { settled: input.settled } : {}) })
+    this.calls.push({ query: input.query, mode, ...(input.settled ? { settled: input.settled } : {}), ...(input.live === false ? { live: false as const } : {}) })
     const parsed = parseQuery(input.query, this.vocabulary())
     const semantic = mode === 'hybrid' && this.embedderReady
-    await sleep(this.latency(mode, input.query))
-    const hits = this.rank(parsed, semantic).slice(0, input.limit ?? 50)
-    return { hits, tookMs: Math.round(performance.now() - started), keywordOnly: !semantic, query: input.query, parsed }
+    const live = input.live !== false
+    const connected = this.p2p.peers.some((p) => p.connected)
+    await sleep(this.latency(mode, input.query) + (live && connected ? this.peerLatency(mode, input.query) : 0))
+    const hits = this.rank(parsed, semantic, live).slice(0, input.limit ?? 50)
+    return { hits, tookMs: Math.round(performance.now() - started), keywordOnly: !semantic, query: input.query, parsed, ...(!live && connected ? { unasked: true as const } : {}) }
   }
 
-  private rank(parsed: ParsedQuery, semantic: boolean): SearchHit[] {
+  private rank(parsed: ParsedQuery, semantic: boolean, live: boolean): SearchHit[] {
     const f = parsed.filters
     const terms = words(parsed.text)
     const related = semantic ? terms.flatMap((t) => RELATED[t] ?? []) : []
@@ -359,8 +367,9 @@ export class FakeEngine implements Engine {
     for (const [sourceId, list] of this.items) {
       if (sourceIds && !sourceIds.has(sourceId)) continue
       const remote = sourceId === this.remoteAccount?.id
-      const away = remote && !this.remoteConnected()
-      if (remote && !(this.remoteShared && (!away || this.remoteListed()))) continue
+      // Searched in the copy kept here: its device is away, or was not asked.
+      const copied = remote && !(live && this.remoteConnected())
+      if (remote && !(this.remoteShared && (!copied || this.remoteListed()))) continue
       const indexedCount = this.sources.get(sourceId)?.indexedCount ?? list.length
       for (let index = 0; index < list.length; index++) {
         const item = list[index]!
@@ -379,8 +388,8 @@ export class FakeEngine implements Engine {
           }
         }
         const indexed = index < indexedCount
-        // Only the subject and the sender of a message are listed here, so nothing else finds it while its device is away.
-        const scored = away ? this.score({ ...item, title: [item.title, item.author?.name, item.author?.address].join(' '), body: '' }, terms, [], false) : this.score(item, terms, related, indexed)
+        // Only the subject and the sender of a message are listed here, so nothing else finds it in the copy.
+        const scored = copied ? this.score({ ...item, title: [item.title, item.author?.name, item.author?.address].join(' '), body: '' }, terms, [], false) : this.score(item, terms, related, indexed)
         if (!scored) continue
         hits.push({
           itemId: item.id,
@@ -394,7 +403,7 @@ export class FakeEngine implements Engine {
           loc: item.pages && scored.snippetTerms.length ? { page: 1 + (item.id % item.pages), charStart: 0, charEnd: 0 } : null,
           matched: scored.matched,
           ...(scored.snippetTerms.length ? { matchedIn: 'text' as const } : {}),
-          ...ofAccount(away ? { ...item, webLink: undefined } : item),
+          ...ofAccount(copied ? { ...item, webLink: undefined } : item),
           provenance: prov,
         })
       }

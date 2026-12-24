@@ -490,7 +490,9 @@ A file is hashed without those fields, as before accounts, and an account's item
 Each device keeps a copy of what the others share, by name. `remote_items` holds id, source, path, name, kind,
 size, mtime and when its text was last indexed. `remote_fts` indexes names and folders.
 
-A search asks the connected devices as before, and a member that does not answer is searched in this copy. A
+A search asks the connected devices as before, and a member that does not answer is searched in this copy.
+With `live: false` no device is asked and every member is searched in this copy, so the answer does not wait
+on the network. The panel shows that answer first, and the full one takes its place when it arrives. A
 file with every query word in its name or folders scores as a full name match. With fewer, the score falls
 with the square of the share, and under half is no match. Such hits have `online: false` unless the device is
 connected.

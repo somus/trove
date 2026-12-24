@@ -22,6 +22,7 @@ the index format and settings can change in any release.
 - A device on an older Trove is given the folders you share and none of the accounts, until it is updated.
 - An agent reaches an account only once `trove mcp allow-account` names it, and `trove mcp status` says
   "all folders" where it said "all sources".
+- In the search panel, files on your other devices are found by name at once, before those devices answer.
 - The Devices tab says why this device could not connect to its group.
 - Trove installs on a Mac with Homebrew: `brew install --cask somus/trove/trove`.
 
