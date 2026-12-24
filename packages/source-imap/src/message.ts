@@ -58,13 +58,17 @@ export function partsOf(structure: MessageStructureObject | undefined): Parts {
 const person = (a: MessageAddressObject): Person => ({ ...(a.name ? { name: a.name } : {}), ...(a.address ? { address: a.address } : {}) })
 
 /** What an account's own link to a message may hold, each filled in as part of an address. */
-const PLACES = /\{(mailbox|uid|messageId)\}/g
+const PLACES = /\{(mailbox|uid|messageId|user)\}/g
+
+/** The site in the link a preset fills in for webmail that everyone hosts at an address of their own. */
+export const YOUR_SITE = 'webmail.example.org'
 
 /** Why a link given for an account cannot be used, or null. It is opened by the system, so only a web page is taken. */
 export function linkFault(template: string): string | null {
   if (!/^https:\/\/[^/{}]+\//.test(template)) return 'the link must start with https:// and the name of the site'
+  if (template.startsWith(`https://${YOUR_SITE}/`)) return `the link still has ${YOUR_SITE} where the name of your webmail site goes`
   if (!template.includes('{uid}') && !template.includes('{messageId}')) return 'the link must hold {uid} or {messageId}, or every message would open the same page'
-  return /[{}]/.test(template.replace(PLACES, '')) ? 'the link may hold {mailbox}, {uid} and {messageId}, and no other braces' : null
+  return /[{}]/.test(template.replace(PLACES, '')) ? 'the link may hold {mailbox}, {uid}, {messageId} and {user}, and no other braces' : null
 }
 
 /**
@@ -75,7 +79,7 @@ function linkTo(at: { path: string; uid: number }, messageId: string | undefined
   const id = messageId?.trim().replace(/^<|>$/g, '')
   if (where.link) {
     if (!id && where.link.includes('{messageId}')) return undefined
-    const values: Record<string, string> = { mailbox: at.path, uid: String(at.uid), messageId: id ?? '' }
+    const values: Record<string, string> = { mailbox: at.path, uid: String(at.uid), messageId: id ?? '', user: where.user ?? '' }
     return where.link.replace(PLACES, (_, place: string) => encodeURIComponent(values[place]!))
   }
   if (!id) return undefined
@@ -85,6 +89,8 @@ function linkTo(at: { path: string; uid: number }, messageId: string | undefined
 /** How a message is opened: by the account's own link when it has one, else as the system's mail application does. */
 export interface Where {
   link?: string
+  /** The user name of the account, for webmail that is told which of several accounts to show. */
+  user?: string
   platform?: NodeJS.Platform
 }
 

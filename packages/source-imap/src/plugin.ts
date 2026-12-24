@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { ImapFlow, type ListResponse } from 'imapflow'
 import { type Change, type Collection, type Content, type Session, SignInFailed, SOURCE_API, type SourcePlugin, StaleCursor, type SyncRequest, type SyncResult, Unreachable } from '@trove/core/source/plugin'
-import { itemId, itemsOf, linkFault, parseItemId, partsOf, visibleText } from './message.ts'
+import { itemId, itemsOf, linkFault, parseItemId, partsOf, visibleText, YOUR_SITE } from './message.ts'
 import { formatUids, parseUids } from './uids.ts'
 
 /** Mailboxes left out unless ticked: junk, deleted mail and drafts, and the views that repeat mail held elsewhere. */
@@ -90,6 +90,13 @@ export const imap: SourcePlugin = {
       { key: 'user', type: 'text', label: 'User name', placeholder: 'you@example.org' },
       { key: 'password', type: 'secret', label: 'Password or app password' },
       { key: 'link', type: 'text', label: 'Webmail link to a message', placeholder: 'https://mail.example.org/?_mbox={mailbox}&_uid={uid}', optional: true },
+    ],
+    presets: [
+      // Gmail has no address for a message by what IMAP knows of it: a search for the one message is the nearest.
+      { id: 'gmail', name: 'Gmail', values: { host: 'imap.gmail.com', port: 993, link: 'https://mail.google.com/mail/u/?authuser={user}#search/rfc822msgid%3A{messageId}' } },
+      // Proton's mail is read through its Bridge on this machine: the user name and password are the ones Bridge shows.
+      { id: 'proton', name: 'Proton Bridge', values: { host: '127.0.0.1', port: 1143 } },
+      { id: 'roundcube', name: 'Roundcube', values: { port: 993, link: `https://${YOUR_SITE}/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show` } },
     ],
     watches: true,
   },
@@ -197,7 +204,7 @@ export const imap: SourcePlugin = {
             const box = { path, delimiter: boxes.get(path)!.delimiter, validity }
             const found = await client.fetchAll(formatUids(take), { uid: true, envelope: true, bodyStructure: true, internalDate: true, size: true }, { uid: true })
             for (const m of found.sort((a, b) => b.uid - a.uid)) {
-              for (const item of itemsOf(box, m, { ...(link ? { link } : {}) })) changes.push({ item })
+              for (const item of itemsOf(box, m, link ? { link, user } : {})) changes.push({ item })
               known.add(m.uid)
             }
           }

@@ -31,12 +31,19 @@ const keysOf = (text: string) => [...text].join(' ')
 async function openCard(m: Mounted) {
   await until(async () => (await press(m, 'add-account'), m.exists('account-card')), Boolean)
 }
-async function fillIn(m: Mounted, password: string) {
-  await field(m, 'host').fill('imap.example.org')
+async function fillIn(m: Mounted, password: string, host: string | null = 'imap.example.org') {
+  if (host !== null) await field(m, 'host').fill(host)
   await field(m, 'user').fill('mira@example.org')
   await press(m, 'account-field-password')
   await m.key(keysOf(password))
   await until(() => bullets(m), (s) => s.length === password.length)
+}
+/** What the engine is given as accounts are added. */
+function sentBy(m: Mounted) {
+  const sent: Record<string, unknown>[] = []
+  const add = m.engine.addAccount.bind(m.engine)
+  m.engine.addAccount = (input) => (sent.push(input.fields), add(input))
+  return sent
 }
 async function act(m: Mounted, id: number, item: string) {
   await press(m, `more-${id}`)
@@ -82,9 +89,7 @@ describe('accounts', () => {
 
   it('takes a webmail link, and does without one', async () => {
     const m = await setup()
-    const sent: Record<string, unknown>[] = []
-    const add = m.engine.addAccount.bind(m.engine)
-    m.engine.addAccount = (input) => (sent.push(input.fields), add(input))
+    const sent = sentBy(m)
     await openCard(m)
     expect(await m.exists('account-field-link')).toBe(true)
     expect(await m.text('account-card')).toContain('{mailbox} and {uid}')
@@ -113,6 +118,112 @@ describe('accounts', () => {
     await press(m, 'account-submit')
     await until(() => m.exists('account-card'), (there) => !there)
     expect(await settings()).toEqual({ host: 'imap.example.org', port: 993, user: 'mira@example.org' })
+  })
+
+  const GMAIL = { host: 'imap.gmail.com', port: '993', link: 'https://mail.google.com/mail/u/?authuser={user}#search/rfc822msgid%3A{messageId}' }
+  const ROUNDCUBE_LINK = '/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show'
+  const REPLACE = "Replace webmail.example.org at the start of the link with your webmail site's name."
+  const linkDetail = (m: Mounted, start: string) => until(() => m.text('account-detail-link'), (s) => s.startsWith(start))
+
+  it('fills in what a preset gives', async () => {
+    const m = await setup()
+    const sent = sentBy(m)
+    await openCard(m)
+    await press(m, 'account-preset-gmail')
+    await fillIn(m, 'made-up-1', null)
+    await press(m, 'account-submit')
+    await until(() => m.exists('source-6'), Boolean)
+    expect(sent).toEqual([{ ...GMAIL, user: 'mira@example.org', password: 'made-up-1' }])
+    // An account that is there already is not asked for its provider.
+    await act(m, 6, 'menu-sign-in')
+    await until(() => m.exists('account-card'), Boolean)
+    expect(await m.exists('account-preset-gmail')).toBe(false)
+  })
+
+  it('takes back what a preset filled in, and keeps what was changed since', async () => {
+    const m = await setup()
+    const sent = sentBy(m)
+    // A refused sign-in leaves the card open, so one card can be sent again and again.
+    const typed = { user: 'mira@example.org', password: REFUSED_PASSWORD }
+    const send = async () => {
+      const before = sent.length
+      await press(m, 'account-submit')
+      await until(async () => sent.length, (n) => n > before)
+      await until(() => m.exists('account-error'), Boolean)
+      return sent.at(-1)
+    }
+    await openCard(m)
+    await press(m, 'account-preset-gmail')
+    await fillIn(m, REFUSED_PASSWORD, null)
+    expect(await send()).toEqual({ ...GMAIL, ...typed })
+    await press(m, 'account-preset-other')
+    // Without a server there is nothing to send.
+    await until(() => m.exists('account-error'), (there) => !there)
+    await press(m, 'account-submit')
+    await sleep(50)
+    expect(sent).toHaveLength(1)
+    await field(m, 'host').fill('imap.example.org')
+    expect(await send()).toEqual({ host: 'imap.example.org', port: '993', ...typed })
+
+    // What was typed over a preset stays when it is taken back.
+    await press(m, 'account-preset-gmail')
+    await field(m, 'host').fill('imap.acme.example')
+    await press(m, 'account-preset-other')
+    expect(await send()).toEqual({ host: 'imap.acme.example', port: '993', ...typed })
+
+    // From one preset to another, the first one's server does not stay.
+    await press(m, 'account-preset-gmail')
+    await press(m, 'account-preset-roundcube')
+    await linkDetail(m, REPLACE)
+    await field(m, 'link').fill('')
+    await linkDetail(m, 'Optional.')
+    await press(m, 'account-submit')
+    await sleep(50)
+    expect(sent).toHaveLength(3)
+  })
+
+  it('waits for the site of a Roundcube link', async () => {
+    const m = await setup()
+    const sent = sentBy(m)
+    await openCard(m)
+    await press(m, 'account-preset-roundcube')
+    expect(await linkDetail(m, 'Replace')).toBe(REPLACE)
+    await fillIn(m, 'made-up-1')
+    await m.key('enter')
+    await press(m, 'account-submit')
+    // A change past the site leaves the site to be replaced.
+    await field(m, 'link').fill(`https://webmail.example.org/mail${ROUNDCUBE_LINK}`)
+    await press(m, 'account-submit')
+    await sleep(50)
+    expect(await m.text('account-detail-link')).toBe(REPLACE)
+    expect(sent).toEqual([])
+    const link = `https://post.acme.example${ROUNDCUBE_LINK}`
+    await field(m, 'link').fill(link)
+    await linkDetail(m, 'Optional.')
+    await press(m, 'account-submit')
+    await until(() => m.exists('source-6'), Boolean)
+    expect(sent).toEqual([{ host: 'imap.example.org', port: '993', user: 'mira@example.org', password: 'made-up-1', link }])
+  })
+
+  it('reaches the presets by Tab, before the fields', async () => {
+    const m = await setup()
+    const sent = sentBy(m)
+    await openCard(m)
+    // Server has the keys as the card opens. Back from it: Other, Roundcube, Gmail.
+    for (const key of ['shift-tab', 'shift-tab', 'enter']) await m.key(key)
+    await linkDetail(m, 'Replace')
+    for (const key of ['tab', 'enter']) await m.key(key)
+    await linkDetail(m, 'Optional.')
+    for (const key of ['shift-tab', 'shift-tab', 'enter']) await m.key(key)
+    // On past Roundcube, Other, Server and Port to the user name.
+    for (let i = 0; i < 5; i++) await m.key('tab')
+    await m.key(keysOf('mira'))
+    await m.key('tab')
+    await m.key(keysOf('made-up-1'))
+    await until(() => bullets(m), (s) => s.length === 9)
+    await m.key('enter')
+    await until(() => m.exists('source-6'), Boolean)
+    expect(sent).toEqual([{ ...GMAIL, user: 'mira', password: 'made-up-1' }])
   })
 
   it('keeps the card and what was typed when the sign-in is refused', async () => {

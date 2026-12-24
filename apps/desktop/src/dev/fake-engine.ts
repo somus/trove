@@ -90,7 +90,7 @@ type AccountRuntime = { source: AccountSource; items: number; signedOut: boolean
 /** The one password the made-up mail server refuses. */
 export const REFUSED_PASSWORD = 'wrong-password'
 
-/** The mail kind, with the fields of packages/source-imap. */
+/** The mail kind, with the fields and presets of packages/source-imap. */
 const MAIL: Manifest = {
   id: 'imap',
   name: 'Mail (IMAP)',
@@ -101,6 +101,10 @@ const MAIL: Manifest = {
     { key: 'user', type: 'text', label: 'User name', placeholder: 'you@example.org' },
     { key: 'password', type: 'secret', label: 'Password or app password' },
     { key: 'link', type: 'text', label: 'Webmail link to a message', placeholder: 'https://mail.example.org/?_mbox={mailbox}&_uid={uid}', optional: true },
+  ],
+  presets: [
+    { id: 'gmail', name: 'Gmail', values: { host: 'imap.gmail.com', port: 993, link: 'https://mail.google.com/mail/u/?authuser={user}#search/rfc822msgid%3A{messageId}' } },
+    { id: 'roundcube', name: 'Roundcube', values: { port: 993, link: 'https://webmail.example.org/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show' } },
   ],
   watches: true,
 }

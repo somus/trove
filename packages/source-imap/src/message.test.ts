@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { FetchMessageObject, MessageStructureObject } from 'imapflow'
+import { imap } from './plugin.ts'
 import { itemId, itemsOf, linkFault, parseItemId, partsOf, visibleText } from './message.ts'
 
 const leaf = (part: string, type: string, over: Partial<MessageStructureObject> = {}): MessageStructureObject => ({ part, type, size: 100, ...over }) as MessageStructureObject
@@ -106,6 +107,17 @@ describe('the items of a message', () => {
     expect(linkFault('https://{mailbox}/{uid}')).toContain('https://')
     expect(linkFault('https://mail.example.org/inbox')).toContain('{uid}')
     expect(linkFault('https://mail.example.org/{uid}/{folder}')).toContain('no other braces')
+    // What a preset fills in for the site is not a site.
+    expect(linkFault('https://webmail.example.org/?_uid={uid}')).toContain('your webmail site')
+  })
+
+  test('every preset of the plugin gives a link that reads, once it names a site', () => {
+    for (const p of imap.manifest.presets!) {
+      if (p.values.link !== undefined) expect(linkFault(String(p.values.link).replace('webmail.example.org', 'mail.example.net'))).toBeNull()
+      for (const key of Object.keys(p.values)) expect(imap.manifest.fields.map((f) => f.key)).toContain(key)
+    }
+    const gmail = String(imap.manifest.presets!.find((p) => p.id === 'gmail')!.values.link)
+    expect(itemsOf(box, fetched(), { link: gmail, user: 'me@gmail.com' })[0]!.link).toBe('https://mail.google.com/mail/u/?authuser=me%40gmail.com#search/rfc822msgid%3Aabc%2B1%40example.org')
   })
 
   test('a message with little in its envelope is still an item', () => {

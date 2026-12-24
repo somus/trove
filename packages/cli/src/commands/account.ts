@@ -4,7 +4,7 @@ import { clean } from '../format.ts'
 import { id, UsageError, withEngine } from './shared.ts'
 
 const USAGE = `usage: trove account kinds
-       trove account add <kind> [--name N] [--<setting> <value>...]
+       trove account add <kind> [--preset P] [--name N] [--<setting> <value>...]
        trove account show <id>
        trove account read | skip <id> <mailbox...>
        trove account signin <id> [--<setting> <value>...]`
@@ -64,17 +64,24 @@ let piped: string[] | undefined
 function given(kind: Manifest, rest: string[]): { name?: string; fields: Record<string, string> } {
   const fields: Record<string, string> = {}
   let name: string | undefined
+  let preset: Record<string, string> = {}
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i]!
     const value = rest[i + 1]
     const key = flag.startsWith('--') ? flag.slice(2) : ''
     const field = kind.fields.find((f) => f.key === key)
     if (key === 'name' && value !== undefined) name = value
-    else if (!field || value === undefined) throw new UsageError(`${kind.name} takes ${['--name', ...kind.fields.filter((f) => f.type !== 'secret').map((f) => `--${f.key}`)].join(', ')}, each with a value`)
+    else if (key === 'preset' && value !== undefined) {
+      const found = kind.presets?.find((p) => p.id === value)
+      if (!found) throw new UsageError(`${kind.name} has no preset named ${value}; there ${kind.presets?.length ? `are: ${kind.presets.map((p) => p.id).join(', ')}` : 'are none'}`)
+      preset = Object.fromEntries(Object.entries(found.values).map(([k, v]) => [k, String(v)]))
+    }
+    else if (!field || value === undefined) throw new UsageError(`${kind.name} takes ${['--name', ...(kind.presets?.length ? ['--preset'] : []), ...kind.fields.filter((f) => f.type !== 'secret').map((f) => `--${f.key}`)].join(', ')}, each with a value`)
     else if (field.type === 'secret') throw new UsageError(`--${key} is not taken on the command line: it is asked for, or read from standard input`)
     else fields[key] = value
   }
-  return { ...(name === undefined ? {} : { name }), fields }
+  // What is given outright stands over what the preset fills in.
+  return { ...(name === undefined ? {} : { name }), fields: { ...preset, ...fields } }
 }
 
 /** Asks for each field not given that has no default. `only`: of the fields it names. */
@@ -116,7 +123,7 @@ export async function account(rest: string[]): Promise<void> {
   const [action, ...more] = rest
   if (action === 'kinds' && !more.length) {
     return withEngine(async (e) => {
-      for (const k of await e.accountKinds()) console.log(clean(`${k.id}  ${k.name}: ${k.fields.map((f) => (f.type === 'secret' ? `${f.label} (asked for)` : `--${f.key} ${f.label}${f.default === undefined ? '' : ` (${f.default})`}`)).join(', ')}`))
+      for (const k of await e.accountKinds()) console.log(clean(`${k.id}  ${k.name}: ${k.fields.map((f) => (f.type === 'secret' ? `${f.label} (asked for)` : `--${f.key} ${f.label}${f.default === undefined ? '' : ` (${f.default})`}`)).join(', ')}${k.presets?.length ? `; --preset ${k.presets.map((p) => p.id).join(' | ')}` : ''}`))
     })
   }
   if (action === 'add' && more[0]) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { KeyEvent } from '@gpuix/react'
-import type { Field, Manifest } from '@trove/core/source/plugin'
+import type { Field, Manifest, Preset } from '@trove/core/source/plugin'
 import type { AccountDetails, AccountStatus, Engine } from '@trove/core/types'
 
 import type { Actions } from '../actions'
@@ -43,6 +43,15 @@ const startValues = (kind: Manifest | undefined, settings: Record<string, string
     return [f.key, typeof value === 'boolean' ? value : String(value)]
   }))
 
+/**
+ * The site a preset leaves for the person to replace, while a field still has it: webmail everyone hosts at an address
+ * of their own. example.org is reserved for such stand-ins, so a preset for a real site is never taken for one.
+ */
+function standIn(kind: Manifest | undefined, field: Field, value: string | boolean): string | undefined {
+  const sites = (kind?.presets ?? []).map((p) => /^https:\/\/((?:[^/]+\.)?example\.org)\//.exec(String(p.values[field.key] ?? ''))?.[1])
+  return sites.find((site) => site && String(value).trim().startsWith(`https://${site}/`))
+}
+
 /** The fields of a kind of account, and Sign In. For an account that is there already, signs in to it again. */
 function SignInCard({ t, engine, kinds, account, actions, onNotice, onSignedIn, onClose }: {
   t: Theme
@@ -56,6 +65,8 @@ function SignInCard({ t, engine, kinds, account, actions, onNotice, onSignedIn, 
 }) {
   const [kind, setKind] = useState<Manifest | undefined>(account ? kinds.find((k) => k.id === account.plugin) : kinds.length === 1 ? kinds[0] : undefined)
   const [values, setValues] = useState<Values>(() => startValues(kind, account?.config.settings))
+  /** The preset chosen last, or none: Other. */
+  const [preset, setPreset] = useState<Preset | undefined>()
   /** Held apart from the settings, so that nothing that shows or names a setting can reach them. */
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const [working, setWorking] = useState(false)
@@ -68,8 +79,21 @@ function SignInCard({ t, engine, kinds, account, actions, onNotice, onSignedIn, 
 
   const fields = kind?.fields ?? []
   const given = (f: Field) => (f.type === 'secret' ? secrets[f.key] : values[f.key]) ?? ''
-  const ready = kind !== undefined && fields.every((f) => f.optional || f.default !== undefined || f.type === 'toggle' || (f.type === 'secret' ? given(f) !== '' : String(given(f)).trim() !== ''))
+  const ready = kind !== undefined && fields.every((f) => !standIn(kind, f, given(f)) && (f.optional || f.default !== undefined || f.type === 'toggle' || (f.type === 'secret' ? given(f) !== '' : String(given(f)).trim() !== '')))
   const first = fields.find((f) => (account ? f.type === 'secret' : f.type !== 'toggle' && f.type !== 'choice'))
+
+  /** Fills in what a preset gives. What the last one filled in goes, unless it was changed since. */
+  const choosePreset = (id: string) => {
+    const next = kind?.presets?.find((p) => p.id === id)
+    const [blank, last, filled] = [startValues(kind), startValues(kind, preset?.values), startValues(kind, next?.values)]
+    const pick = (key: string, value: string | boolean) => {
+      if (next && key in next.values) return filled[key]!
+      return preset && key in preset.values && value === last[key] ? blank[key]! : value
+    }
+    setValues((v) => Object.fromEntries(Object.entries(v).map(([key, value]) => [key, pick(key, value)])))
+    setPreset(next)
+    setRefusal(null)
+  }
 
   const signIn = async () => {
     if (!kind || !ready || working) return
@@ -135,16 +159,29 @@ function SignInCard({ t, engine, kinds, account, actions, onNotice, onSignedIn, 
                 const next = kinds.find((k) => k.id === id)
                 setKind(next)
                 setValues(startValues(next))
+                setPreset(undefined)
                 setSecrets({})
                 setRefusal(null)
               }}
             />
           </SettingRow>
         )}
+        {!account && !!kind?.presets?.length && (
+          <SettingRow t={t} title={msg('accounts.preset.title')}>
+            <Segmented
+              t={t}
+              testId="account-preset"
+              value={preset?.id ?? 'other'}
+              options={[...kind.presets.map((p) => ({ value: p.id, label: p.name })), { value: 'other', label: msg('accounts.preset.other') }]}
+              onChange={choosePreset}
+            />
+          </SettingRow>
+        )}
         {kind && fields.map((f) => {
           const { label, detail } = fieldWords(kind.id, f)
+          const site = standIn(kind, f, given(f))
           return (
-            <SettingRow key={`${kind.id}-${f.key}`} t={t} title={label} detail={detail}>
+            <SettingRow key={`${kind.id}-${f.key}`} t={t} title={label} detail={site ? msg('accounts.preset.replaceSite', { site }) : detail} detailTestId={`account-detail-${f.key}`}>
               {control(kind.id, f)}
             </SettingRow>
           )

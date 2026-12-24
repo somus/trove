@@ -32,8 +32,17 @@ export interface Manifest {
   name: string
   api: typeof SOURCE_API
   fields: Field[]
+  /** Fields filled in for a provider many people have, by the fields' keys. What they leave out is asked for. */
+  presets?: Preset[]
   /** The plugin can say that something changed, so trove does not have to ask on a timer alone. */
   watches: boolean
+}
+
+export interface Preset {
+  id: string
+  /** What the provider is called: 'Gmail'. */
+  name: string
+  values: Config
 }
 
 export type Config = Record<string, string | number | boolean>
