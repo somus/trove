@@ -203,12 +203,12 @@ export function createSharing(deps: SharingOptions) {
             }
           }
           const shared = p2p.sharedSourceIds ?? []
-          // The catalog is copied to every device and stays there while this one is away: folders only.
-          if (method === 'catalog') return { buckets: [...fingerprints(store.catalogItems(sharedFolders()))], accounts: sharedAccounts() }
+          // The catalog is copied to every device and stays there while this one is away: folders, and the accounts chosen for it.
+          if (method === 'catalog') return { buckets: [...fingerprints(store.catalogItems(listedSources()))], accounts: sharedAccounts() }
           if (method === 'catalogPage') {
             const bucket = (params as { bucket?: unknown } | null)?.bucket
             if (typeof bucket !== 'number' || !Number.isInteger(bucket) || bucket < 0) throw new Error('catalogPage: bucket must be a number')
-            return { items: [...store.catalogItems(sharedFolders(), bucket)] }
+            return { items: [...store.catalogItems(listedSources(), bucket)] }
           }
           if (method !== 'search') throw new Error(`unknown method: ${method.slice(0, 100)}`)
           const q = params as { query?: unknown; limit?: unknown; mode?: unknown; sourceIds?: unknown; folders?: unknown }
@@ -265,6 +265,11 @@ export function createSharing(deps: SharingOptions) {
   function sharedAccounts(): Array<{ id: number; name: string }> {
     const shared = new Set(p2p.sharedSourceIds ?? [])
     return store.listSources().filter((s) => s.kind === 'account' && shared.has(s.id)).map((s) => ({ id: s.id, name: s.name }))
+  }
+  /** What the catalog lists: the shared folders, and the shared accounts chosen to be found while this device is away. */
+  function listedSources(): number[] {
+    const shared = new Set(p2p.sharedSourceIds ?? [])
+    return [...sharedFolders(), ...(p2p.catalogAccountIds ?? []).filter((id) => shared.has(id))]
   }
   /** The shared sources that are folders. An account that is shared is searched and read, and copied nowhere. */
   function sharedFolders(): number[] {
@@ -401,7 +406,7 @@ export function createSharing(deps: SharingOptions) {
   let announced = ''
   const announceTimer = setInterval(() => {
     if (!node || !p2p.sharedSourceIds?.length) return
-    const stamp = store.catalogStamp(sharedFolders())
+    const stamp = store.catalogStamp(listedSources())
     if (stamp === announced) return
     announced = stamp
     void node.ask('catalogChanged', {}, PEER_FETCH_TIMEOUT_MS)
@@ -517,6 +522,7 @@ export function createSharing(deps: SharingOptions) {
         addressFound: !p2p.address && address() !== undefined,
         addressOff: !p2p.address && p2p.tailscale === false,
         sharedSourceIds: p2p.sharedSourceIds ?? [],
+        catalogAccountIds: p2p.catalogAccountIds ?? [],
         keepText: p2p.keepText === true,
         recovery: p2p.group?.recovery !== undefined,
         founder: running !== null && p2p.group?.id === running.id,
@@ -525,9 +531,12 @@ export function createSharing(deps: SharingOptions) {
         waiting: store.listWanted().filter((w) => !fetching.has(`${w.device} ${w.itemId}`)),
         transfers: [...fetching.values()].map((t) => ({ device: t.want.device, itemId: t.want.itemId, name: t.want.name, received: t.received, size: t.size })),
         peers: (running?.peers() ?? []).map((p) => {
-          const sources = store.remoteSources(p.id)
+          const held = store.remoteSources(p.id)
+          const sources = held.filter((s) => !s.account).map(({ account: _, ...s }) => s)
+          const listed = held.filter((s) => s.account)
+          const accounts = [...listed.map((s) => ({ id: s.id, name: s.name, files: s.files })), ...(p.connected ? (theirAccounts.get(p.id) ?? []) : []).filter((a) => !listed.some((s) => s.id === a.id)).map((a) => ({ ...a, files: 0 }))]
           const names = new Map(running!.peers().map((x) => [x.id, x.name]))
-          return { ...p, added: running!.addedBy(p.id).flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : [])), sources, accounts: p.connected ? (theirAccounts.get(p.id) ?? []) : [], files: sources.reduce((n, s) => n + s.files, 0) }
+          return { ...p, added: running!.addedBy(p.id).flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : [])), sources, accounts, files: sources.reduce((n, s) => n + s.files, 0) }
         }),
       }
     },
@@ -572,14 +581,23 @@ export function createSharing(deps: SharingOptions) {
       const known = new Set(store.listSources().map((s) => s.id))
       const unknown = input.sourceIds.filter((id) => !known.has(id))
       if (unknown.length) throw new Error(`no source with id ${unknown.join(', ')}`)
-      changeP2p((p) => (p.sharedSourceIds = [...new Set(input.sourceIds)]))
+      const accounts = new Set(store.listSources().filter((s) => s.kind === 'account').map((s) => s.id))
+      const notAccounts = (input.catalogAccountIds ?? []).filter((id) => !accounts.has(id) || !input.sourceIds.includes(id))
+      if (notAccounts.length) throw new Error(`not a shared account: ${notAccounts.join(', ')}`)
+      changeP2p((p) => {
+        p.sharedSourceIds = [...new Set(input.sourceIds)]
+        // An account that is no longer shared is no longer listed either.
+        const listed = [...new Set(input.catalogAccountIds ?? p.catalogAccountIds ?? [])].filter((id) => input.sourceIds.includes(id))
+        if (listed.length) p.catalogAccountIds = listed
+        else delete p.catalogAccountIds
+      })
       log(`p2p: shared with the group now: ${store.listSources().filter((s) => input.sourceIds.includes(s.id)).map((s) => s.name).join(', ') || 'nothing'}`)
       void node?.ask('catalogChanged', {}, PEER_FETCH_TIMEOUT_MS)
     },
     async getRemoteText(input) {
       const known = store.getRemoteItem(input.device, input.itemId)
-      // Only a folder's files are in the copy of a device's catalog: what is not there is not for an agent.
-      if ((input.sourceIds && !input.sourceIds.includes(known?.sourceId ?? -1)) || (input.folders && !known)) throw new Error('no such file')
+      // An agent is kept to what the copy of a device's catalog lists of its folders.
+      if ((input.sourceIds && !input.sourceIds.includes(known?.sourceId ?? -1)) || (input.folders && (!known || known.account))) throw new Error('no such file')
       const n = await connected()
       const ask = { itemId: input.itemId, maxChars: input.maxChars }
       let res: unknown
@@ -609,7 +627,7 @@ export function createSharing(deps: SharingOptions) {
     async getRemoteFile(input) {
       if (!(await connected()).peers().some((p) => p.id === input.device)) throw new Error('no device in the group with that id')
       const known = store.getRemoteItem(input.device, input.itemId)
-      if ((input.sourceIds && !input.sourceIds.includes(known?.sourceId ?? -1)) || (input.folders && !known)) throw new Error('no such file')
+      if ((input.sourceIds && !input.sourceIds.includes(known?.sourceId ?? -1)) || (input.folders && (!known || known.account))) throw new Error('no such file')
       const want = { device: input.device, itemId: input.itemId, name: known?.title ?? (input.name ? safeName(input.name) : `item ${input.itemId}`), dir: input.dir ?? null, at: now() }
       store.addWanted(want)
       const got = await fetchOne(want)

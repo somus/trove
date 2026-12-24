@@ -415,8 +415,8 @@ sharing off.
 A member may ask for `search`, `text` (the extracted text of one item) and `file`. All three see only the
 sources listed in `p2p.sharedSourceIds`, which starts empty. An item outside them is reported as not existing.
 A search from another device runs with the shared sources as its filter and as its whole vocabulary, so a
-query cannot name the others. An account in that list is searched and read live, by `search`, `message` and `file`: `catalog`, `vectors`
-and `text` see folders alone, so nothing of it is copied to another device. A caller that sends `folders: true`,
+query cannot name the others. An account in that list is searched and read live, by `search`, `message` and `file`. `vectors` and `text`
+see folders alone, and `catalog` lists an account only when it was chosen for that (see below). A caller that sends `folders: true`,
 as MCP does for an agent, is kept to folders in every method.
 
 ### File transfer
@@ -474,6 +474,10 @@ started, and `addFolder` is refused. The store, the device group, the catalog co
 elsewhere.
 
 ### Catalog and waiting copies
+
+A shared account is in the catalog only when `p2p.catalogAccountIds` names it. Its rows have `account` set,
+the sender and the `mid:` address, and an index time of 0, so no text or vectors are ever fetched for them.
+A file is hashed without those fields, as before accounts, and an account's item with them.
 
 Each device keeps a copy of what the others share, by name. `remote_items` holds id, source, path, name, kind,
 size, mtime and when its text was last indexed. `remote_fts` indexes names and folders.

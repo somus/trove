@@ -91,10 +91,10 @@ export function createAwayHits({ store, keepText, queryModel }: AwayHitsOptions)
         return terms.length ? terms.filter((t) => has.has(t)).length / terms.length : 0
       }
       const title = share(`${item.title} ${nameWords(item.title)}`)
-      const name = share(`${item.path} ${nameWords(item.title)}`)
+      const name = share(`${item.path} ${item.authorName} ${item.authorAddress} ${nameWords(item.title)}`)
       // The weight of the words in the text or the name, of all the query's; a file found by its name alone has the
       // share of the words its name and folders have.
-      const path = ftsTerms(`${item.path} ${nameWords(item.title)}`)
+      const path = ftsTerms(`${item.path} ${item.authorName} ${item.authorAddress} ${nameWords(item.title)}`)
       const text = inText !== null
       const coverage = !inText ? name : total ? parts.reduce((sum, p, i) => sum + (inText[i] || inTerms(path, p) ? weights[i]! : 0), 0) / total : 1
       // The words are in the kept text, not the name, and the model compared the query with it: as locally, half the
@@ -111,11 +111,13 @@ export function createAwayHits({ store, keepText, queryModel }: AwayHitsOptions)
           ext: item.ext,
           size: item.size,
           mtime: item.mtime,
+          ...(item.authorName || item.authorAddress ? { author: { ...(item.authorName ? { name: item.authorName } : {}), ...(item.authorAddress ? { address: item.authorAddress } : {}) } } : {}),
+          ...(item.link ? { link: item.link } : {}),
           score: z + SCORING.wordWeight * coverage ** SCORING.wordPower + SCORING.nameWeight * name + SCORING.nameAll * title ** SCORING.namePower,
           snippet,
           loc: null,
           matched,
-          provenance: { sourceId: item.sourceId, sourceName: item.sourceName, volumeUuid: '', volumeName: '', online: device.connected, folder: folderOf(item.path), absolutePath: null, device: { id: device.id, name: device.name } },
+          provenance: { sourceId: item.sourceId, sourceName: item.sourceName, volumeUuid: '', volumeName: '', online: device.connected, folder: folderOf(item.path), absolutePath: null, device: { id: device.id, name: device.name }, ...(item.account ? { account: true as const } : {}) },
         },
       ]
     })

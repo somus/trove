@@ -6,7 +6,7 @@ import { nameWords, quote, searchText } from '../search/query-text.ts'
 import { VECTOR_KIND } from '../types.ts'
 import type { ChunkLoc, Store, Wanted } from '../types.ts'
 
-const REMOTE_COLUMNS = 'r.item_id itemId, r.source_id sourceId, r.source_name sourceName, r.path, r.title, r.ext, r.kind, r.size, r.mtime, r.indexed_at indexedAt'
+const REMOTE_COLUMNS = 'r.item_id itemId, r.source_id sourceId, r.source_name sourceName, r.path, r.title, r.ext, r.kind, r.size, r.mtime, r.indexed_at indexedAt, r.account, r.author_name authorName, r.author_address authorAddress, r.link'
 
 type RemoteStore = Pick<Store, 'catalogItems' | 'catalogStamp' | 'remoteCatalog' | 'setRemoteBucket' | 'keepRemoteDevices' | 'searchRemote' | 'getRemoteItem' | 'remoteSources' | 'remoteTextDue' | 'setRemoteText' | 'remoteText' | 'remoteTextFrequency' | 'searchRemoteText' | 'dropRemoteText' | 'itemVectors' | 'remoteVectorsDue' | 'setRemoteVectors' | 'remoteVectors' | 'remoteVectorStamp' | 'setRemoteThumb' | 'remoteThumb' | 'remotePassages' | 'dropRemoteVectors' | 'addWanted' | 'removeWanted' | 'listWanted'>
 
@@ -18,7 +18,8 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
       return db
         .query(
           `select i.id itemId, i.source_id sourceId, s.name sourceName, i.path, i.title, i.ext, i.kind, i.size, i.mtime,
-                  case when i.state = 'indexed' then coalesce(i.indexed_at, 0) else 0 end indexedAt
+                  case when i.state = 'indexed' and s.kind <> 'account' then coalesce(i.indexed_at, 0) else 0 end indexedAt,
+                  s.kind = 'account' account, coalesce(i.author_name, '') authorName, coalesce(i.author_address, '') authorAddress, coalesce(i.link, '') link
            from items i join sources s on s.id = i.source_id
            where i.source_id in (select value from json_each(?)) and i.id >= ? and i.id < ? order by i.id`,
         )
@@ -42,20 +43,21 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
         const [from, to] = [bucket * BUCKET, (bucket + 1) * BUCKET]
         // Rows are updated in place: a row's id ties it to its name index entry and to any text kept for it.
         const old = new Map((db.query('select item_id itemId, id from remote_items where device = ? and item_id >= ? and item_id < ?').all(device, from, to) as Array<{ itemId: number; id: number }>).map((r) => [r.itemId, r.id]))
-        const insert = db.query('insert into remote_items(device, item_id, source_id, source_name, path, title, ext, kind, size, mtime, indexed_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        const update = db.query('update remote_items set source_id = ?, source_name = ?, path = ?, title = ?, ext = ?, kind = ?, size = ?, mtime = ?, indexed_at = ? where id = ?')
+        const insert = db.query('insert into remote_items(device, item_id, source_id, source_name, path, title, ext, kind, size, mtime, indexed_at, account, author_name, author_address, link) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        const update = db.query('update remote_items set source_id = ?, source_name = ?, path = ?, title = ?, ext = ?, kind = ?, size = ?, mtime = ?, indexed_at = ?, account = ?, author_name = ?, author_address = ?, link = ? where id = ?')
         const unname = db.query('delete from remote_fts where rowid = ?')
         const name = db.query('insert into remote_fts(rowid, title, words, path) values (?, ?, ?, ?)')
         for (const i of items) {
           let id = old.get(i.itemId)
-          if (id === undefined) id = Number(insert.run(device, i.itemId, i.sourceId, i.sourceName, i.path, i.title, i.ext, i.kind, i.size, i.mtime, i.indexedAt).lastInsertRowid)
+          if (id === undefined) id = Number(insert.run(device, i.itemId, i.sourceId, i.sourceName, i.path, i.title, i.ext, i.kind, i.size, i.mtime, i.indexedAt, i.account, i.authorName, i.authorAddress, i.link).lastInsertRowid)
           else {
-            update.run(i.sourceId, i.sourceName, i.path, i.title, i.ext, i.kind, i.size, i.mtime, i.indexedAt, id)
+            update.run(i.sourceId, i.sourceName, i.path, i.title, i.ext, i.kind, i.size, i.mtime, i.indexedAt, i.account, i.authorName, i.authorAddress, i.link, id)
             unname.run(id)
             old.delete(i.itemId)
           }
           // The folders count as part of the name; the file name itself is already the title.
-          name.run(id, i.title, nameWords(i.title), i.path.slice(0, Math.max(0, i.path.lastIndexOf('/'))))
+          // A message is found by its sender as a file is by its folders.
+          name.run(id, i.title, nameWords(i.title), `${i.path.slice(0, Math.max(0, i.path.lastIndexOf('/')))} ${i.authorName} ${i.authorAddress}`.trim())
         }
         for (const id of old.values()) {
           unname.run(id)
@@ -86,6 +88,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
            and (? is null or r.kind in (select value from json_each(?)))
            and (? is null or r.ext in (select value from json_each(?)))
            and r.mtime >= ? and r.mtime < ?
+           and (? is null or exists (select 1 from json_each(?) w where lower(r.author_name || ' ' || r.author_address) like '%' || w.value || '%'))
          order by f.rank, r.mtime desc limit ?`,
       )
       const run = (match: string) =>
@@ -95,6 +98,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
           ...[filters.kinds, filters.exts].flatMap((list) => (list ? [1, JSON.stringify(list)] : [null, '[]'])),
           filters.modified?.from ?? -Number.MAX_SAFE_INTEGER,
           filters.modified?.to ?? Number.MAX_SAFE_INTEGER,
+          ...(filters.from ? [1, JSON.stringify(filters.from.map((w) => w.toLowerCase()))] : [null, '[]']),
           limit,
         ) as Array<CatalogItem & { device: string }>
       // Every word first; failing that, the files with most of them.
@@ -105,7 +109,7 @@ export function remoteStore(db: Database, tx: <T>(fn: () => T) => T): RemoteStor
       return db.query(`select ${REMOTE_COLUMNS} from remote_items r where device = ? and item_id = ?`).get(device, itemId) as CatalogItem | null
     },
     remoteSources(device) {
-      return db.query('select source_id id, source_name name, count(*) files, sum(text_at > 0) kept from remote_items where device = ? group by 1, 2 order by 2').all(device) as Array<{ id: number; name: string; files: number; kept: number }>
+      return db.query('select source_id id, source_name name, count(*) files, sum(text_at > 0) kept, max(account) account from remote_items where device = ? group by 1, 2 order by 2').all(device) as Array<{ id: number; name: string; files: number; kept: number; account: number }>
     },
     remoteTextDue(device, limit) {
       return (db.query('select item_id itemId, indexed_at indexedAt from remote_items where device = ? and indexed_at > text_at limit ?').all(device, limit) as Array<{ itemId: number; indexedAt: number }>)

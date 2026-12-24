@@ -203,6 +203,8 @@ export interface P2pSettings {
   keepText?: boolean
   /** Sources the other devices in the group may search and fetch from. Absent shares nothing. */
   sharedSourceIds?: number[]
+  /** Shared accounts whose subjects and senders the other devices keep, to find them while this one is away. Absent: none. */
+  catalogAccountIds?: number[]
   /** The device group and its signed records. Absent while this device is in none. */
   group?: Group
 }
@@ -367,9 +369,11 @@ function parseP2p(raw: unknown): P2pSettings {
     throw new Error('settings: p2p.group must be a device group')
   }
   const shared = idList(p.sharedSourceIds, 'p2p.sharedSourceIds')
+  const listed = idList(p.catalogAccountIds, 'p2p.catalogAccountIds')
   return {
     enabled: p.enabled,
     ...(shared ? { sharedSourceIds: shared } : {}),
+    ...(listed?.length ? { catalogAccountIds: listed } : {}),
     ...(p.keepText ? { keepText: true } : {}),
     ...(p.name !== undefined ? { name: p.name } : {}),
     ...(p.relay !== undefined ? { relay: p.relay } : {}),

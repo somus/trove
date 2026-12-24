@@ -65,13 +65,14 @@ export async function peer(rest: string[]): Promise<void> {
       console.log(`Shared with the group: ${s.sharedSourceIds.map((i) => clean(names.get(i) ?? `source ${i}`)).join(', ') || 'nothing (trove peer share <sourceId...>)'}`)
       if (!s.peers.length) console.log('No other devices in the group')
       const nameOf = (device: string) => clean(s.peers.find((p) => p.id === device)?.name ?? device.slice(0, 10))
+      if (s.catalogAccountIds.length) console.log(`Found while this device is away, by subject and sender: ${s.catalogAccountIds.map((i) => clean(names.get(i) ?? `source ${i}`)).join(', ')}`)
       if (s.keepText) console.log('Keeps the text of what the others share')
       if (s.recovery) console.log('Removing a device needs the recovery code')
       if (s.joining) console.log(`Waiting for ${clean(s.joining.name)} to allow this device. It shows ${s.joining.code}.`)
       if (s.asking) console.log(`${clean(s.asking.name)} asks to join and should show ${s.asking.code}  (trove peer approve | decline)`)
       for (const t of s.transfers) console.log(`Copying ${clean(t.name)} from ${nameOf(t.device)}: ${t.size ? Math.floor((100 * t.received) / t.size) : 0}%`)
       for (const w of s.waiting) console.log(`Waiting to copy ${clean(w.name)} from ${nameOf(w.device)}  (trove get ${w.device.slice(0, 10)}:${w.itemId} --cancel)`)
-      for (const p of s.peers) console.log(`  ${p.id.slice(0, 10)}  ${clean(p.name)}  ${p.connected ? `connected (${p.path ?? 'path unknown'}${p.at ? ` at ${clean(p.at)}` : ''})` : 'not connected'}  shares ${[...p.sources.map((x) => `${clean(x.name)} [${x.id}] ${x.files} file${x.files === 1 ? '' : 's'}${x.kept ? `, text of ${x.kept} kept` : ''}`), ...p.accounts.map((x) => `${clean(x.name)} [${x.id}] account`)].join('; ') || 'nothing'}${p.added.length ? `  let in ${p.added.map((d) => clean(d.name)).join(', ')}` : ''}${p.older ? `  runs an older trove${p.version ? ` (${clean(p.version)})` : ''}` : p.newer ? `  runs a newer trove (${clean(p.version ?? '')}): update this device` : ''}`)
+      for (const p of s.peers) console.log(`  ${p.id.slice(0, 10)}  ${clean(p.name)}  ${p.connected ? `connected (${p.path ?? 'path unknown'}${p.at ? ` at ${clean(p.at)}` : ''})` : 'not connected'}  shares ${[...p.sources.map((x) => `${clean(x.name)} [${x.id}] ${x.files} file${x.files === 1 ? '' : 's'}${x.kept ? `, text of ${x.kept} kept` : ''}`), ...p.accounts.map((x) => `${clean(x.name)} [${x.id}] account${x.files ? `, ${x.files} listed here` : ''}`)].join('; ') || 'nothing'}${p.added.length ? `  let in ${p.added.map((d) => clean(d.name)).join(', ')}` : ''}${p.older ? `  runs an older trove${p.version ? ` (${clean(p.version)})` : ''}` : p.newer ? `  runs a newer trove (${clean(p.version ?? '')}): update this device` : ''}`)
     })
   }
   if (sub === 'remove' && arg) {
@@ -90,9 +91,14 @@ export async function peer(rest: string[]): Promise<void> {
   }
   if (sub === 'share' && arg) {
     return withEngine(async (e) => {
-      const sourceIds = arg === 'none' ? [] : rest.slice(1).map((v) => id(v, 'source id'))
-      await e.setShared({ sourceIds })
+      // --while-away names the shared accounts whose subjects and senders the other devices keep.
+      const at = rest.indexOf('--while-away')
+      const given = at < 0 ? rest.slice(1) : rest.slice(1, at)
+      const sourceIds = arg === 'none' ? [] : given.map((v) => id(v, 'source id'))
+      const catalogAccountIds = at < 0 ? [] : rest.slice(at + 1).map((v) => id(v, 'account id'))
+      await e.setShared({ sourceIds, catalogAccountIds })
       console.log(sourceIds.length ? `The group can search and fetch from ${sourceIds.length} source${sourceIds.length === 1 ? '' : 's'}` : 'Nothing is shared with the group')
+      if (catalogAccountIds.length) console.log(`The other devices keep the subjects and senders of ${catalogAccountIds.length} account${catalogAccountIds.length === 1 ? '' : 's'}, to find messages while this one is away`)
     })
   }
   if (sub === 'keep-text' && (arg === 'on' || arg === 'off')) {
@@ -122,5 +128,5 @@ export async function peer(rest: string[]): Promise<void> {
       console.log(`The group reaches this device on ${clean(s.address ?? arg)}`)
     })
   }
-  throw new UsageError('usage: trove peer invite | join <invite> | approve [digits] | decline | list | remove <id> [--with-added] | recovery on | leave | address <ip|name[:port]|auto|off> | share <sourceId...|none> | keep-text on|off')
+  throw new UsageError('usage: trove peer invite | join <invite> | approve [digits] | decline | list | remove <id> [--with-added] | recovery on | leave | address <ip|name[:port]|auto|off> | share <sourceId...|none> [--while-away <accountId...>] | keep-text on|off')
 }

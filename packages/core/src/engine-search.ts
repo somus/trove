@@ -120,7 +120,8 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     // text if this device keeps it. Another device that keeps its text may have answered for it too.
     const silent = peers.filter((p) => !answers.some((a) => a.peer.id === p.id))
     const keptFound = await awayHits(silent, parsed, Math.min(PEER_MAX_LIMIT, limit), input.mode === 'keyword')
-    remote.push(...keptFound.hits)
+    // An agent is kept to folders in the copies too.
+    remote.push(...keptFound.hits.filter((h) => !(h.provenance.account && folders(h.provenance.device!.id))))
     // One result per file: the best of what was found for it. A caller limited to some of a device's sources gets
     // no others, whatever the device sent.
     const best = new Map<string, SearchHit>()
