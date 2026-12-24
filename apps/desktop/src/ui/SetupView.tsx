@@ -355,7 +355,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
       ...(asked && hits
         ? [
             hits.length ? (
-              <Card t={t} testId="setup-hits">
+              <Card t={t}>
                 {hits.map((hit, i) => (
                   <SettingRow key={hitKey(hit)} t={t} titleTestId={`setup-hit-${i}`} title={hit.title} detail={whereLine(hit.provenance)} />
                 ))}

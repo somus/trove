@@ -833,6 +833,47 @@ describe('sources view', () => {
     expect(await m.text('pane-keys')).toBe('Panes⌘1-9↑↓')
   })
 
+  it('shows the whole of a control that Tab goes to, and moves nothing for one in view', async () => {
+    const m = await setup({ view: 'sources', pane: 'exclusions' })
+    await until(() => m.exists('indexing-hidden'), Boolean)
+    const box = (id: string) => m.app.getByTestId(id).bounds()
+    const pane = await box('pane-body')
+    const inView = (b: { y: number; height: number }) => b.y >= pane.y && b.y + b.height <= pane.y + pane.height
+    const first = await box('indexing-hidden')
+    const last = 'list-add-unread.nameHas'
+    expect(inView(await box(last))).toBe(false)
+    await m.app.getByTestId('find-setting').click()
+    await m.key('tab')
+    expect((await box('indexing-hidden')).y).toBe(first.y)
+    // Back past the field is the end of the pane, whose last control was below the fold.
+    await m.key('shift-tab')
+    await m.key('shift-tab')
+    for (let i = 0; i < PANES.length + 4 && !inView(await box(last)); i++) await m.key('shift-tab')
+    await until(() => box(last), inView)
+  })
+
+  it('does not scroll a pane that fits', async () => {
+    const m = await setup({ view: 'sources', pane: 'schedule' })
+    await until(() => m.exists('indexing-battery'), Boolean)
+    const before = await m.app.getByTestId('indexing-battery').bounds()
+    await m.app.getByTestId('pane-body').wheel(0, -400)
+    await sleep(100)
+    expect(await m.app.getByTestId('indexing-battery').bounds()).toEqual(before)
+  })
+
+  it('has the title of every pane at one height, with a sentence under it or without', async () => {
+    const m = await setup({ view: 'sources' })
+    const heights = new Set<number>()
+    const titles = new Set<string>()
+    for (const pane of PANES) {
+      await click(m, `tab-${pane}`)
+      titles.add(await until(() => m.text('pane-title'), (t) => !titles.has(t)))
+      heights.add((await m.app.getByTestId('pane-title').bounds()).y)
+    }
+    expect(titles.size).toBe(PANES.length)
+    expect(heights.size).toBe(1)
+  })
+
   it('names the groups of panes without stopping Tab at them or answering a click', async () => {
     const m = await setup({ view: 'sources', pane: 'general' })
     await until(() => m.exists('update-state'), Boolean)

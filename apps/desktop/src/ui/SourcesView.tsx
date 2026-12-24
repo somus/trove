@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { caps, keys, MAC, mod, SHORTCUT_ELSEWHERE } from '../platform'
 import { useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
 import type { FolderStatus, HistoryStatus, SourceStatus } from '@trove/core/types'
@@ -8,7 +8,7 @@ import { accountSources, folderSources, sourceLocation, sourceStateLabel } from 
 import { msg } from '../i18n'
 import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { FooterInfo, HotkeyInfo, Notice } from './App'
-import { Badge, Button, Card, Checkbox, EmptyState, Footer, Hint, Icon, Keys, Muted, PAST_ICON, SectionTitle, SettingRow, SourceRow, StatusDot, Switch, TextField, WarningIcon } from './components'
+import { Badge, Button, Card, Checkbox, EmptyState, Footer, Hint, Icon, Keys, Muted, PaneBody, PAST_ICON, SectionTitle, SettingRow, SourceRow, StatusDot, Switch, TextField, WarningIcon } from './components'
 import { ICONS, type IconName } from './icons'
 import type { Connection } from './use-engine'
 import type { Actions } from '../actions'
@@ -126,12 +126,15 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   const foundSettings = wanted.length ? FINDABLE.filter((f) => wanted.every((w) => `${f.title} ${f.words ?? ''} ${groupLabel(f.pane)} ${paneLabel(f.pane)}`.toLowerCase().includes(w))) : []
   const devices = useDevices(conn.engine)
   // Show Activity goes to the shared activity itself, which the folders above it can push out of view.
-  const sharedList = useRef<PublicInstance | null>(null)
+  const sharedPane = useRef<PublicInstance | null>(null)
+  const activityTitle = useRef<PublicInstance | null>(null)
   const [toActivity, setToActivity] = useState(false)
   const activityRead = !!devices.status && !!devices.given
   useEffect(() => {
     if (!toActivity || tab !== 'shared' || !activityRead) return
-    if (sharedList.current) renderer.scrollToItem?.(sharedList.current.id, 1)
+    // From past the end, so that the title comes to the top with what is under it: from above, it would stop at the bottom.
+    if (sharedPane.current) renderer.scrollTo?.(sharedPane.current.id, 0, -1_000_000)
+    activityTitle.current?.scrollIntoView?.()
     setToActivity(false)
   }, [toActivity, tab, activityRead, renderer])
   const [confirmDevice, setConfirmDevice] = useState<string | null>(null)
@@ -297,7 +300,6 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
 
   const sourceName = (id: number) => all.find((s) => s.source.id === id)?.source.name ?? msg('folders.removed')
 
-  const list = { flexGrow: 1, minHeight: 0, paddingTop: SPACE.hair, paddingBottom: SPACE.medium, scrollbarColor: t.scrollbar, scrollbarWidth: 5 } as const
   const sub = { color: t.secondary, fontSize: TYPE.small, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' } as const
   const why = { color: t.tertiary, fontSize: TYPE.caption, whiteSpace: 'nowrap', flexShrink: 0 } as const
   const subRow = { display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 30, paddingLeft: PAST_ICON, paddingRight: SPACE.medium } as const
@@ -355,7 +357,8 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
   /** What a pane is, above it, with what it offers to do. */
   const heading = (title: string, detail?: string, actions?: ReactNode) => (
     <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 54, paddingTop: SPACE.small, paddingLeft: EDGE, paddingRight: EDGE, flexShrink: 0 }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.hair, flexGrow: 1, minWidth: 0 }}>
+      {/* From the top, so that a title stands at one height with a sentence under it or without. */}
+      <div style={{ alignSelf: 'flex-start', display: 'flex', flexDirection: 'column', gap: SPACE.hair, flexGrow: 1, minWidth: 0 }}>
         <text testId="pane-title" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, whiteSpace: 'nowrap' }}>{title}</text>
         {detail && <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{detail}</text>}
       </div>
@@ -376,7 +379,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
         {sources.length === 0 ? (
           <EmptyState t={t} icon="folder" title={msg('folders.empty.title')} body={msg('folders.empty.body')} />
         ) : (
-          <virtual-list style={list}>
+          <PaneBody t={t}>
           {/* Each is asked once, pictures first: answering either way writes the setting, and the question is not put again. */}
           {engine && indexing.settings && offer && (
             <div style={{ width: '100%', paddingLeft: EDGE, paddingRight: EDGE, paddingBottom: SPACE.medium }}>
@@ -408,7 +411,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               const id = s.source.id
               const rows = under(s)
               return (
-                <div key={id} style={{ display: 'flex', flexDirection: 'column' }}>
+                <Fragment key={id}>
                   <SourceRow
                     t={t}
                     s={s}
@@ -430,11 +433,11 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                   />
                   {rows}
                   {rows.length > 0 && <div style={{ height: 6 }} />}
-                </div>
+                </Fragment>
               )
             })}
           </Card>
-          </virtual-list>
+          </PaneBody>
         )}
       </>
     )
@@ -446,7 +449,6 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
         accounts={accounts}
         actions={actions}
         heading={heading}
-        listStyle={list}
         run={run}
         onNotice={onNotice}
         confirming={confirmRemove}
@@ -460,9 +462,9 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     pane = (
       <>
         {heading(paneLabel('contexts'), msg('contexts.detail'))}
-        <virtual-list style={list}>
+        <PaneBody t={t}>
           {conn.contexts.length > 0 && (
-            <Card t={t} testId="contexts">
+            <Card t={t}>
               {conn.contexts.map((c) => (
                 <SettingRow key={c.id} t={t} testId={`context-${c.id}`} title={`@${c.name}`} detail={c.sourceIds.length ? c.sourceIds.map(sourceName).join(', ') : msg('contexts.noFolders')}>
                   <Button t={t} testId={`delete-context-${c.id}`} label={msg('common.remove')} onClick={() => engine && run(() => engine.removeContext({ id: c.id }), msg('contexts.notice.removed', { name: c.name }))} />
@@ -493,73 +495,73 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               </text>
             </div>
           )}
-        </virtual-list>
+        </PaneBody>
       </>
     )
   } else if (tab === 'schedule') {
     pane = (
       <>
         {heading(paneLabel('schedule'), msg('schedule.detail'))}
-        <virtual-list style={list}>
+        <PaneBody t={t}>
           <Card t={t}>{ix?.when}</Card>
-        </virtual-list>
+        </PaneBody>
       </>
     )
   } else if (tab === 'media') {
     pane = (
       <>
         {heading(paneLabel('media'), msg('media.detail'))}
-        <virtual-list style={list}>
+        <PaneBody t={t}>
           <Card t={t}>{ix?.ocr}</Card>
           <SectionTitle t={t} title={msg('indexing.media.title')} detail={msg('indexing.media.detail')} />
           <Card t={t}>{ix?.what}</Card>
-        </virtual-list>
+        </PaneBody>
       </>
     )
   } else if (tab === 'exclusions') {
     pane = (
       <>
         {heading(paneLabel('exclusions'), msg('exclusions.detail'))}
-        <virtual-list style={list}>
+        <PaneBody t={t}>
           <SectionTitle t={t} title={msg('exclusions.excluded')} />
           <Card t={t}>{ix?.exclusions}</Card>
           <SectionTitle t={t} title={msg('exclusions.nameOnly.title')} detail={msg('exclusions.nameOnly.detail')} />
           <Card t={t}>{ix?.unread}</Card>
-        </virtual-list>
+        </PaneBody>
       </>
     )
   } else if (tab === 'devices') {
     pane = (
       <>
         {heading(paneLabel('devices'), msg('devices.detail'))}
-        <virtual-list style={list}>
+        <PaneBody t={t}>
           {deviceRows({ t, engine, status: devices.status, actions, confirming: confirmDevice, onConfirm: setConfirmDevice, recoveryCode, onRecoveryCode: setRecoveryCode, onNotice, refresh: devices.refresh })}
-        </virtual-list>
+        </PaneBody>
       </>
     )
   } else if (tab === 'shared') {
     pane = (
       <>
         {heading(msg('devices.shared.title'), msg('devices.shared.detail'))}
-        <virtual-list ref={sharedList} style={list}>
-          {sharedRows({ t, engine, status: devices.status, given: devices.given, sources: all, onDevices: () => setTab('devices'), onNotice, refresh: devices.refresh })}
-        </virtual-list>
+        <PaneBody t={t} ref={sharedPane}>
+          {sharedRows({ t, engine, status: devices.status, given: devices.given, givenTitle: activityTitle, sources: all, onDevices: () => setTab('devices'), onNotice, refresh: devices.refresh })}
+        </PaneBody>
       </>
     )
   } else if (tab === 'agents') {
     pane = (
       <>
         {heading(paneLabel('agents'), msg('agents.detail'))}
-        <virtual-list style={list}>
+        <PaneBody t={t}>
           {agentRows({ t, held: agents.held, change: agents.change, sources: all, contexts: conn.contexts, group: devices.status, actions, chooseFolder, onDevices: () => setTab('devices'), onActivity: () => (setTab('shared'), setToActivity(true)), onNotice })}
-        </virtual-list>
+        </PaneBody>
       </>
     )
   } else if (tab === 'privacy') {
     pane = (
       <>
         {heading(paneLabel('privacy'))}
-        <virtual-list style={list}>
+        <PaneBody t={t}>
           <SectionTitle t={t} title={msg('general.history')} detail={msg('general.history.detail')} />
           <Card t={t}>
             {history && (
@@ -604,14 +606,14 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               </Card>
             </>
           )}
-        </virtual-list>
+        </PaneBody>
       </>
     )
   } else {
     pane = (
       <>
         {heading(paneLabel('general'))}
-        <virtual-list style={list}>
+        <PaneBody t={t}>
           {startsAtLogin !== null && (
             <>
               <SectionTitle t={t} title={msg('general.startup')} />
@@ -685,7 +687,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               </Card>
             </>
           )}
-        </virtual-list>
+        </PaneBody>
       </>
     )
   }

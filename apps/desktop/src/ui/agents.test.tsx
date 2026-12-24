@@ -14,10 +14,11 @@ afterEach(async () => {
 const TROVE = '/Applications/Trove.app/Contents/MacOS/trove'
 
 /** The Agents pane, on a device with folders 1 to 5, accounts 6 and 7, and, with `peer`, a group with one other device. */
-async function setup(opts: { mcp?: McpSettings; env?: Record<string, string>; peer?: boolean; folder?: string } = {}) {
+async function setup(opts: { mcp?: McpSettings; env?: Record<string, string>; peer?: boolean; folder?: string; givenOut?: FakeEngine['givenOut'] } = {}) {
   const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true })
   if (opts.mcp) engine.mcp = opts.mcp
   if (opts.env) engine.mcpEnv = opts.env
+  if (opts.givenOut) engine.givenOut = opts.givenOut
   if (opts.peer) {
     const peer = { id: 'dev-a', name: 'Studio', connected: true, path: 'direct' as const, version: null, added: [], older: false, newer: false, accounts: [{ id: 9, name: 'mira@example.org', files: 4 }], files: 12, sources: [{ id: 1, name: 'Pottery', files: 8, kept: 0 }, { id: 2, name: 'Invoices', files: 4, kept: 0 }] }
     Object.assign(engine.p2p, { enabled: true, id: 'self', peers: [peer] })
@@ -154,6 +155,15 @@ describe('the Agents pane', () => {
     await until(async () => m.exists('agents-activity').then(async (there) => there || (await m.app.getByTestId('sources-view').wheel(0, -150), false)), Boolean)
     await click(m, 'agents-activity')
     await until(inView, Boolean)
+  })
+
+  it('shows a shared activity longer than the window from its start', async () => {
+    const givenOut: FakeEngine['givenOut'] = Array.from({ length: 30 }, (_, i) => ({ at: FIXED_NOW - i, via: 'mcp', who: 'an-agent', act: 'search', what: `kiln ${i}`, place: null, n: 3 }))
+    const m = await setup({ peer: true, givenOut })
+    for (let i = 0; i < 12; i++) await m.engine.addFolder({ path: `/Users/sam/Extra ${i}` })
+    await click(m, 'agents-activity')
+    const pane = await m.app.getByTestId('pane-body').bounds()
+    await until(() => m.app.getByTestId('given-0').bounds().then((b) => b.y - pane.y, () => -1), (y) => y > 0 && y < 80)
   })
 
   it('does not undo a change with one made right after it, and puts back what could not be saved', async () => {

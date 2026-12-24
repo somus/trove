@@ -203,11 +203,11 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
             {files.map((file, i) => (
               <div
                 key={file.itemId}
-                ref={(el: PublicInstance | null) => void (fileRefs.current[i] = el)}
                 testId={`attachment-${i}`}
                 role="button"
                 aria-label={msg('message.openFile', { name: file.title })}
                 {...press(true, () => onAction('attachment', file))}
+                ref={(el: PublicInstance | null) => void (fileRefs.current[i] = el)}
                 onFocus={() => fileRefs.current[i] && renderer.scrollIntoView?.(fileRefs.current[i]!.id)}
                 style={{ ...ring(true, t), display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: FILE_ROW, flexShrink: 0, paddingLeft: SPACE.medium, paddingRight: SPACE.medium, borderRadius: RADIUS.control, cursor: 'pointer', hover: { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
               >

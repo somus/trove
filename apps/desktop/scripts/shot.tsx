@@ -346,6 +346,21 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
 }
+// The last control of a long pane, scrolled to by Tab.
+scenes.push({
+  name: 'keys-scrolled-dark',
+  appearance: 'dark',
+  view: 'sources',
+  run: async (m) => {
+    await until(() => m.exists('source-1'), Boolean)
+    await m.app.getByTestId('tab-exclusions').click()
+    await until(() => m.exists('indexing-hidden'), Boolean)
+    await m.app.getByTestId('find-setting').click()
+    // Hidden files, then Edit and Paste of each of the eight lists, one of which has nothing to edit.
+    for (let i = 0; i < 16; i++) await m.key('tab')
+    await sleep(200)
+  },
+})
 // Filters that left nothing, searched as words: the line above the results names them.
 scenes.push({
   name: 'dropped-dark',

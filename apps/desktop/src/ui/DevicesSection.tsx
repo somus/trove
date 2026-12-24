@@ -1,6 +1,7 @@
 // The device group in Settings, as the rows of two panes: this Mac's place in it, the other devices and the copies
 // that are running or waiting; and what this Mac shares and gave out.
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type Ref } from 'react'
+import type { PublicInstance } from '@gpuix/react'
 import type { Engine, Given, P2pStatus, SourceStatus } from '@trove/core/types'
 
 import type { Actions } from '../actions'
@@ -282,12 +283,14 @@ const GivenIcons = ({ t, g, index }: { t: Theme; g: Given; index: number }) => (
 )
 
 /** The pane of what this Mac shares with the group, and of what it gave out. */
-export function sharedRows({ t, engine, status, given, sources, onDevices, onNotice, refresh }: {
+export function sharedRows({ t, engine, status, given, givenTitle, sources, onDevices, onNotice, refresh }: {
   t: Theme
   engine: Engine | null
   status: P2pStatus | null
   /** What this Mac gave out, newest first. Null until it is read. */
   given: Given[] | null
+  /** The title of what was given out, for Show Activity to scroll to. */
+  givenTitle: Ref<PublicInstance>
   /** What this Mac can share: its folders, then its accounts. */
   sources: SourceStatus[]
   /** Goes to the pane where a group is started or joined. */
@@ -305,7 +308,7 @@ export function sharedRows({ t, engine, status, given, sources, onDevices, onNot
   // and the Agents pane leads here before there is any.
   const givenOut = given
     ? [
-        <SectionTitle key="given-title" t={t} title={msg('devices.given.title')} detail={msg('devices.given.detail')} />,
+        <SectionTitle key="given-title" ref={givenTitle} t={t} title={msg('devices.given.title')} detail={msg('devices.given.detail')} />,
         <Card key="given" t={t}>
           {given.map((g, i) => (
             <SettingRow key={`${g.at}-${i}`} t={t} leading={<GivenIcons t={t} g={g} index={i} />} title={givenLine(g)} titleTestId={`given-${i}`} detail={givenDetail(g)} />
