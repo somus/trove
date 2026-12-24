@@ -1,5 +1,5 @@
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
-import { COMPILED, trovePaths } from '@trove/core/paths'
+import { trovePaths, troveCommand } from '@trove/core/paths'
 import { type ConnectOptions, type EngineClient, connectEngine, ensureDaemon } from '@trove/core/rpc/index'
 
 export class UsageError extends Error {}
@@ -18,15 +18,9 @@ export function id(text: string | undefined, what = 'id'): number {
   return n
 }
 
-/** argv that runs `trove daemon` with the same runtime and entry point as this process. */
-function daemonCommand(): string[] {
-  // A compiled binary's entry point lives in Bun's embedded file system.
-  return COMPILED ? [process.execPath, 'daemon'] : [process.execPath, Bun.main, 'daemon']
-}
-
 /** Connects to the daemon, starting it when it is not running. */
 export function engine(client?: ConnectOptions): Promise<EngineClient> {
-  return ensureDaemon({ command: daemonCommand(), client })
+  return ensureDaemon({ command: troveCommand('daemon'), client })
 }
 
 /** Connects only if a daemon is already running; null otherwise. */

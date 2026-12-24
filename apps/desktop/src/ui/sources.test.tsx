@@ -480,7 +480,8 @@ describe('sources view', () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-shared')
     await until(() => m.exists('shared-state'), Boolean)
-    // Nothing was given: no section. An agent is given things by a device in no group too.
+    // Nothing was given: it says so. An agent is given things by a device in no group too.
+    expect(await until(() => m.exists('given-none').then((on) => (on ? m.text('given-none') : '')), Boolean)).toBe('No shared activity yet')
     expect(await m.exists('given-count')).toBe(false)
     m.engine.givenOut = [
       { at: 1_750_000_300, via: 'mcp', who: 'an-agent', act: 'search', what: 'kiln', place: null, n: 3 },
@@ -488,12 +489,14 @@ describe('sources view', () => {
       { at: 1_750_000_000, via: 'device', who: 'Server', act: 'text', what: 'a.txt', place: 'Pottery', n: 1212 },
     ]
     await until(() => m.exists('given-0'), Boolean)
+    expect(await m.exists('given-none')).toBe(false)
     expect(await m.text('given-0')).toBe('an-agent (agent) searched for "kiln" · 3 results')
     expect(await m.text('given-1')).toBe('Server copied plan.pdf')
     expect(await m.text('given-2')).toBe('Server read the text of a.txt and 1,211 more')
     expect(await m.text('given-count')).toBe('Kept on this Mac only')
     await click(m, 'given-clear')
-    await until(() => m.exists('given-0'), (shown) => !shown)
+    await until(() => m.exists('given-none'), Boolean)
+    expect(await m.exists('given-0')).toBe(false)
     expect(await m.engine.given({})).toEqual([])
     expect(await m.text('status')).toContain('Cleared the shared activity')
   })
@@ -653,12 +656,12 @@ describe('sources view', () => {
     expect(await m.exists('add-folder')).toBe(false)
     // Cmd-9 is the ninth pane, Cmd-1 the first again. The field above the panes has the keys.
     await m.app.getByTestId('find-setting').press('cmd-9')
-    await until(() => m.exists('update-state'), Boolean)
-    expect(await m.text('pane-title')).toBe('General')
+    await until(() => m.exists('agents-state'), Boolean)
+    expect(await m.text('pane-title')).toBe('Agents')
     await m.app.getByTestId('find-setting').press('cmd-1')
     await until(() => m.exists('source-1'), Boolean)
     // The pane chosen is said each time, to be the one opened on next.
-    expect(m.calls.panes).toEqual(['devices', 'general', 'sources'])
+    expect(m.calls.panes).toEqual(['devices', 'agents', 'sources'])
   })
 
   it('finds a setting by a word for it and goes to its pane, and opens on the pane it was left on', async () => {
@@ -726,32 +729,34 @@ describe('sources view', () => {
     await until(() => m.text('pause'), (s) => s === 'Pause Indexing')
     // The keys of the view work from a control as they do from the field.
     await m.key('cmd-9')
-    await until(() => m.text('pane-title'), (s) => s === 'General')
+    await until(() => m.text('pane-title'), (s) => s === 'Agents')
     // A pane opens with the keys in the field again, where the arrows go through the panes.
     await m.key('up')
     await until(() => m.text('pane-title'), (s) => s === 'Shared from here')
     await m.key('down')
-    await until(() => m.text('pane-title'), (s) => s === 'General')
-    expect(m.calls.panes).toEqual(['general', 'shared', 'general'])
+    await until(() => m.text('pane-title'), (s) => s === 'Agents')
+    expect(m.calls.panes).toEqual(['agents', 'shared', 'agents'])
   })
 
   it('reaches every pane by the keys: the first nine by number, and all of them by the arrows', async () => {
     const m = await setup({ view: 'sources' })
     await until(() => m.exists('source-1'), Boolean)
-    const titles = ['Folders', 'Accounts', 'Contexts', 'Schedule', 'Media', 'Exclusions', 'Devices', 'Shared from here', 'General', 'Privacy']
+    const titles = ['Folders', 'Accounts', 'Contexts', 'Schedule', 'Media', 'Exclusions', 'Devices', 'Shared from here', 'Agents', 'General', 'Privacy']
     for (const [i, title] of titles.slice(0, 9).entries()) {
       await m.key(`cmd-${i + 1}`)
       await until(() => m.text('pane-title'), (s) => s === title)
     }
-    await m.key('down')
-    await until(() => m.text('pane-title'), (s) => s === 'Privacy')
+    for (const title of titles.slice(9)) {
+      await m.key('down')
+      await until(() => m.text('pane-title'), (s) => s === title)
+    }
     // The last one is the end: the arrows do not go round.
     await m.key('down')
-    for (const title of titles.slice(0, 9).reverse()) {
+    for (const title of titles.slice(0, -1).reverse()) {
       await m.key('up')
       await until(() => m.text('pane-title'), (s) => s === title)
     }
-    expect(m.calls.panes).toEqual([...PANES.slice(1), ...PANES.slice(0, 9).reverse()])
+    expect(m.calls.panes).toEqual([...PANES.slice(1), ...PANES.slice(0, -1).reverse()])
     expect(await m.text('pane-keys')).toBe('Panes⌘1-9↑↓')
   })
 

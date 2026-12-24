@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type IndexingSettings, indexingInForce, parseIndexing, parseSettings, pruneMcpAllowList, readSettings, settingsFile, writeSettings } from './settings.ts'
+import { type IndexingSettings, changeMcp, indexingInForce, parseIndexing, parseSettings, pruneMcpAllowList, readSettings, settingsFile, writeSettings } from './settings.ts'
 
 let dir: string
 beforeEach(() => {
@@ -78,5 +78,23 @@ describe('indexing settings', () => {
     // A list that is the default again, in any order, is no longer a change.
     const folders = [...indexingInForce().exclude.folders].reverse()
     expect(parseIndexing({ gentle: true, exclude: { patterns: [], folders }, unread: { nameHas: ['x'] } })).toEqual({ gentle: true, unread: { nameHas: ['x'] } })
+  })
+})
+
+describe('changeMcp', () => {
+  test('replaces what is given, takes out what is null, and leaves the rest', () => {
+    changeMcp({ enabled: true, allowedSourceIds: [1, 2], saveTo: '/Users/me/Inbox' }, dir)
+    changeMcp({ allowedSourceIds: [], allowedAccountIds: [9], saveTo: undefined }, dir)
+    // An empty list allows nothing, and is not the same as none.
+    expect(readSettings(dir).mcp).toEqual({ enabled: true, allowedSourceIds: [], allowedAccountIds: [9], saveTo: '/Users/me/Inbox' })
+    changeMcp({ allowedSourceIds: null, allowedAccountIds: null, saveTo: null }, dir)
+    expect(readSettings(dir).mcp).toEqual({ enabled: true })
+  })
+
+  test('writes nothing when a value or a key is wrong', () => {
+    changeMcp({ enabled: true, allowedSourceIds: [1] }, dir)
+    expect(() => changeMcp({ saveTo: 'Inbox' }, dir)).toThrow('full path')
+    expect(() => changeMcp({ allowedSourceIDs: [2] } as never, dir)).toThrow('unknown key under mcp')
+    expect(readSettings(dir).mcp).toEqual({ enabled: true, allowedSourceIds: [1] })
   })
 })

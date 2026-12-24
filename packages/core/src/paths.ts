@@ -3,15 +3,17 @@ import { dirname, join, resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 import type { TrovePaths } from './types.ts'
 
-/** Data locations. TROVE_DATA_DIR overrides the default, which tests rely on. On Linux it is the XDG data folder, on Windows the user's local application data. */
+/** On Linux the XDG data folder, on Windows the user's local application data. */
+const defaultDataDir = (env: Record<string, string | undefined>): string =>
+  process.platform === 'darwin'
+    ? join(homedir(), 'Library', 'Application Support', 'Trove')
+    : process.platform === 'win32'
+      ? join(env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Trove')
+      : join(env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'trove')
+
+/** Data locations. TROVE_DATA_DIR overrides the default, which tests rely on. */
 export function trovePaths(dataDir = process.env.TROVE_DATA_DIR): TrovePaths {
-  const dir =
-    dataDir ??
-    (process.platform === 'darwin'
-      ? join(homedir(), 'Library', 'Application Support', 'Trove')
-      : process.platform === 'win32'
-        ? join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Trove')
-        : join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'trove'))
+  const dir = dataDir ?? defaultDataDir(process.env)
   return {
     dataDir: dir,
     dbFile: join(dir, 'index.db'),
@@ -23,6 +25,18 @@ export function trovePaths(dataDir = process.env.TROVE_DATA_DIR): TrovePaths {
 
 /** Whether this is a binary made by `bun build --compile`: its entry is in Bun's own filesystem, `B:\\~BUN` on Windows. */
 export const COMPILED = Bun.main.startsWith('/$bunfs/') || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(Bun.main)
+
+/** argv that runs one of the CLI's commands with the same runtime and entry point as this process. */
+export const troveCommand = (command: string): string[] => (COMPILED ? [process.execPath, command] : [process.execPath, Bun.main, command])
+
+/**
+ * What a trove started by another program needs in its environment to use this data folder: nothing for the default one.
+ * The default is the one without XDG_DATA_HOME, which MCP clients do not pass on to the servers they start.
+ */
+export function dataDirEnv(dataDir: string): Record<string, string> {
+  const dir = resolve(dataDir)
+  return dir === defaultDataDir({}) ? {} : { TROVE_DATA_DIR: dir }
+}
 
 /** Where the Debian package puts the programs. */
 export const PACKAGE_DIR = '/usr/lib/trove'

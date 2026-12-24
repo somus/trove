@@ -13,14 +13,14 @@ import { helperVolumes, linuxVolumes, windowsVolumes, type VolumeEvent, type Vol
 import { createIndexer, type Indexer, OCR_OFF_NOTE, SPEECH_REASON } from './index/indexer.ts'
 import type { PowerSource } from './index/power.ts'
 import { addFolderSource } from './index/sources.ts'
-import { COMPILED, trovePaths } from './paths.ts'
+import { COMPILED, dataDirEnv, troveCommand, trovePaths } from './paths.ts'
 import { latestRelease, newerThan, type Release, UPDATED_FILE, type UpdateStatus } from './update.ts'
 import { VERSION } from './version.ts'
 import { Unreadable } from './extract/extractor.ts'
 import { sandboxState } from './extract/sandbox.ts'
 import { createThumbs, type Thumbs } from './thumbs.ts'
 import { createSearcher, type Scoring } from './search/searcher.ts'
-import { type IndexingSettings, indexingInForce, parseIndexing, pruneMcpAllowList, readSettings, updateSettings } from './settings.ts'
+import { type IndexingSettings, changeMcp, checkMcpChange, indexingInForce, parseIndexing, pruneMcpAllowList, readSettings, updateSettings } from './settings.ts'
 import type { ChunkLoc, Embedder, Engine, EngineEvent, EngineStatus, Item, SearchHit, SourceStatus } from './types.ts'
 import { MEDIA_KINDS, type MediaKind, backgroundEmbedder } from './embed/background.ts'
 import { provenanceOf } from './search/provenance.ts'
@@ -649,6 +649,14 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       const kinds = mediaChanged.filter((k) => k !== 'transcripts')
       if (ignoreChanged || kinds.some((k) => mediaReady(k) || !indexingInForce(next)[k])) rescanAll(kinds.some((k) => !indexingInForce(next)[k]))
       statusChanged()
+    },
+    async getMcp() {
+      return { settings: readSettings(paths.dataDir).mcp, command: troveCommand('mcp'), env: dataDirEnv(paths.dataDir) }
+    },
+    async setMcp(input) {
+      checkMcpChange(input, store.listSources())
+      changeMcp(input, paths.dataDir)
+      log(`what agents may reach was changed: ${JSON.stringify(input)}`)
     },
     async setSourceIgnore(input) {
       const source = store.getSource(input.id)

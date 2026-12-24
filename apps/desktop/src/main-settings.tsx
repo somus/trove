@@ -95,7 +95,7 @@ function Root() {
       connect={getEngine}
       actions={systemActions}
       appearance={s.appearance}
-      chooseFolder={() => pickFolder(renderer)}
+      chooseFolder={(prompt) => pickFolder(renderer, prompt)}
       hotkey={s.hotkey}
       onChangeHotkey={fromPanel ? () => void process.stdout.write(`${CHANGE_HOTKEY}\n`) : undefined}
       onShowSetup={showSetup}

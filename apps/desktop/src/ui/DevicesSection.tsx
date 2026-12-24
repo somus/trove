@@ -15,9 +15,9 @@ const REFRESH_MS = 1500
 const GIVEN_SHOWN = 20
 
 /** The group as the engine reports it, refreshed while the view is open so that copies show their progress. */
-export function useDevices(engine: Engine | null): { status: P2pStatus | null; given: Given[]; refresh: () => void } {
+export function useDevices(engine: Engine | null): { status: P2pStatus | null; given: Given[] | null; refresh: () => void } {
   const [status, setStatus] = useState<P2pStatus | null>(null)
-  const [given, setGiven] = useState<Given[]>([])
+  const [given, setGiven] = useState<Given[] | null>(null)
   const [tick, setTick] = useState(0)
   useEffect(() => {
     if (!engine) return
@@ -263,8 +263,8 @@ export function sharedRows({ t, engine, status, given, sources, onDevices, onNot
   t: Theme
   engine: Engine | null
   status: P2pStatus | null
-  /** What this Mac gave out, newest first. */
-  given: Given[]
+  /** What this Mac gave out, newest first. Null until it is read. */
+  given: Given[] | null
   /** What this Mac can share: its folders, then its accounts. */
   sources: SourceStatus[]
   /** Goes to the pane where a group is started or joined. */
@@ -278,17 +278,21 @@ export function sharedRows({ t, engine, status, given, sources, onDevices, onNot
   const share = (id: number) => run(() => engine.setShared({ sourceIds: shared.has(id) ? [...shared].filter((x) => x !== id) : [...shared, id] }))
   const found = new Set(status.catalogAccountIds)
   const findAway = (id: number) => run(() => engine.setShared({ sourceIds: [...shared], catalogAccountIds: found.has(id) ? [...found].filter((x) => x !== id) : [...found, id] }))
-  // An agent is given things through MCP by a device in no group too, so the record shows either way.
-  const givenOut = given.length
+  // An agent is given things through MCP by a device in no group too, so the record shows either way,
+  // and the Agents pane leads here before there is any.
+  const givenOut = given
     ? [
         <SectionTitle key="given-title" t={t} title={msg('devices.given.title')} detail={msg('devices.given.detail')} />,
         <Card key="given" t={t}>
           {given.map((g, i) => (
             <SettingRow key={`${g.at}-${i}`} t={t} title={givenLine(g)} titleTestId={`given-${i}`} detail={givenDetail(g)} />
           ))}
-          <SettingRow t={t} title={given.length < GIVEN_SHOWN ? msg('devices.given.kept') : msg('devices.given.newestKept', { count: GIVEN_SHOWN })} titleTestId="given-count" detail={msg('devices.given.days')}>
-            <Button t={t} testId="given-clear" label={msg('common.clear')} onClick={() => run(() => engine.given({ clear: true }), msg('devices.notice.givenCleared'))} />
-          </SettingRow>
+          {!given.length && <SettingRow t={t} title={msg('devices.given.none')} titleTestId="given-none" detail={msg('devices.given.none.detail')} />}
+          {given.length > 0 && (
+            <SettingRow t={t} title={given.length < GIVEN_SHOWN ? msg('devices.given.kept') : msg('devices.given.newestKept', { count: GIVEN_SHOWN })} titleTestId="given-count" detail={msg('devices.given.days')}>
+              <Button t={t} testId="given-clear" label={msg('common.clear')} onClick={() => run(() => engine.given({ clear: true }), msg('devices.notice.givenCleared'))} />
+            </SettingRow>
+          )}
         </Card>,
       ]
     : []

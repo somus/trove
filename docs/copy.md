@@ -60,6 +60,8 @@ Plain, calm and short. Write what you would say to someone sitting beside you.
 | Shared from here | shared out, published | The folders and accounts of this device that the group can search, and the pane where they are chosen. |
 | shared activity | log, record | What the other devices and agents searched, read and copied here. |
 | allow, don't allow | approve, accept, let in, decline | Answering a device that asks to join the group, as the system's own dialogs do. |
+| agent | assistant, bot, AI, MCP client | A program that searches with Trove for the person, such as a coding assistant. |
+| connect an agent | install, integrate | Giving an agent the command or the configuration that starts Trove for it. They are copied, not shown. |
 | sandbox | jail, container | What keeps the programs that read your files from the network and from changing files. |
 | shortcut | hotkey, key | The keys that show the panel. |
 | show, hide | summon | What the shortcut does to the panel. |

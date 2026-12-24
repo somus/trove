@@ -1,7 +1,23 @@
 import { resolve } from 'node:path'
-import { readSettings, updateSettings } from '@trove/core/settings'
+import { ErrorCode, RpcError } from '@trove/core/rpc/protocol'
+import { changeMcp, type McpChange, readSettings } from '@trove/core/settings'
 import { DISABLED_MESSAGE, runMcp } from '../mcp.ts'
 import { args, engine, id, runningEngine, UsageError, withEngine } from './shared.ts'
+
+/** Through the daemon when one runs, which knows a folder from an account. One is not started for a setting. */
+async function change(input: McpChange): Promise<void> {
+  const running = await runningEngine().catch(() => null)
+  if (!running) return changeMcp(input)
+  try {
+    await running.setMcp(input)
+  } catch (err) {
+    // What the engine refused stays refused. A daemon that is older or does not answer must not keep access from being turned off.
+    if (err instanceof RpcError && err.code === ErrorCode.engine) throw err
+    changeMcp(input)
+  } finally {
+    running.close()
+  }
+}
 
 export async function mcp(rest: string[]): Promise<void> {
   const [sub, ...more] = rest
@@ -12,32 +28,14 @@ export async function mcp(rest: string[]): Promise<void> {
     return runMcp(await engine({ reconnect: true }), settings)
   }
   if (sub === 'enable' || sub === 'disable') {
-    updateSettings((s) => {
-      s.mcp.enabled = sub === 'enable'
-    })
+    await change({ enabled: sub === 'enable' })
     return console.log(`MCP access ${sub}d`)
   }
   if (sub === 'allow-context' || sub === 'allow-source' || sub === 'allow-account') {
     const { values, positionals } = args(more, { clear: { type: 'boolean' } })
     const field = sub === 'allow-context' ? 'allowedContextIds' : sub === 'allow-source' ? 'allowedSourceIds' : 'allowedAccountIds'
     if (!values.clear && positionals.length === 0) throw new UsageError(`usage: trove mcp ${sub} <id...> | --clear`)
-    const ids = positionals.map((p) => id(p))
-    if (sub !== 'allow-context' && ids.length) {
-      // Each list opens one kind of source, so an id of the other kind would silently open nothing.
-      // Checked against a daemon that is running. One is not started for it: the list is a setting, read later.
-      const running = await runningEngine()
-      const sources = running ? await running.status().then((st) => st.sources).finally(() => running.close()) : []
-      for (const sid of ids) {
-        const source = sources.find((s) => s.source.id === sid)?.source
-        if (!source) continue
-        if (sub === 'allow-source' && source.kind === 'account') throw new Error(`${source.name} is an account: allow it with \`trove mcp allow-account ${sid}\``)
-        if (sub === 'allow-account' && source.kind !== 'account') throw new Error(`${source.name} is a folder: allow it with \`trove mcp allow-source ${sid}\``)
-      }
-    }
-    updateSettings((s) => {
-      if (values.clear) delete s.mcp[field]
-      else s.mcp[field] = ids
-    })
+    await change({ [field]: values.clear ? null : positionals.map((p) => id(p)) })
     return mcpStatus()
   }
   if (sub === 'allow-device') {
@@ -51,19 +49,13 @@ export async function mcp(rest: string[]): Promise<void> {
       if (matches.length !== 1) throw new Error(matches.length ? `${prefix} matches more than one device` : `no device in the group with id ${prefix}`)
       return { id: matches[0]!.id, ...(sources ? { sourceIds: sources.split(',').map((v) => id(v, 'source id')) } : {}) }
     })
-    updateSettings((s) => {
-      if (values.clear) delete s.mcp.allowedDevices
-      else s.mcp.allowedDevices = allowed
-    })
+    await change({ allowedDevices: values.clear ? null : allowed })
     return mcpStatus()
   }
   if (sub === 'save-to') {
     const { values, positionals } = args(more, { clear: { type: 'boolean' } })
     if (values.clear ? positionals.length : positionals.length !== 1) throw new UsageError('usage: trove mcp save-to <folder> | --clear')
-    updateSettings((s) => {
-      if (values.clear) delete s.mcp.saveTo
-      else s.mcp.saveTo = resolve(positionals[0]!)
-    })
+    await change({ saveTo: values.clear ? null : resolve(positionals[0]!) })
     return mcpStatus()
   }
   if (sub === 'status') return mcpStatus()

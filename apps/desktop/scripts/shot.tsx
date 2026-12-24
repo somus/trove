@@ -433,6 +433,38 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('share-away-6'), Boolean)
     },
   })
+  // What agents may reach: off as at first, on with no limits, and on with some folders, a context, an account and a device.
+  scenes.push({
+    name: `agents-off-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-agents').click()
+      await until(() => m.exists('agents-state'), Boolean)
+    },
+  })
+  const agentsEngine = (mcp: FakeEngine['mcp']) => () => {
+    const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true })
+    engine.mcp = mcp
+    Object.assign(engine.p2p, { enabled: true, id: 'self', peers: [{ id: 'dev-a', name: 'Studio Mac', connected: true, path: 'direct', version: '0.4.3', added: [], older: false, newer: false, accounts: [], files: 1204, sources: [{ id: 1, name: 'Pottery', files: 804, kept: 0 }, { id: 2, name: 'Invoices', files: 400, kept: 0 }] }] })
+    return engine
+  }
+  const limited = { enabled: true, allowedSourceIds: [1], allowedContextIds: [2], allowedAccountIds: [6], allowedDevices: [{ id: 'dev-a', sourceIds: [1] }], saveTo: '/Users/sam/Inbox' }
+  for (const [name, mcp, scroll] of [['on', { enabled: true }, false], ['limited', limited, false], ['limited-more', limited, true]] as const) {
+    scenes.push({
+      name: `agents-${name}-${appearance}`,
+      appearance,
+      view: 'sources',
+      engine: agentsEngine(structuredClone(mcp) as FakeEngine['mcp']),
+      run: async (m) => {
+        await until(() => m.exists('source-1'), Boolean)
+        await m.app.getByTestId('tab-agents').click()
+        await until(() => m.exists('agents-copy-command'), Boolean)
+        if (scroll) for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+      },
+    })
+  }
   // What another device shares, its folders and then its accounts.
   scenes.push({
     name: `devices-others-${appearance}`,
@@ -524,6 +556,17 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('devices-recovery-confirm'), Boolean)
       await m.app.getByTestId('devices-recovery-confirm').click()
       await until(() => m.exists('devices-recovery-done'), Boolean)
+    },
+  })
+  // The shared activity before there is any, which Show Activity in the Agents pane leads to.
+  scenes.push({
+    name: `given-none-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-shared').click()
+      await until(() => m.exists('given-none'), Boolean)
     },
   })
   scenes.push({

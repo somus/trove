@@ -19,8 +19,8 @@ export type SettingsAppProps = {
   connect: () => Promise<Engine>
   actions: Actions
   appearance: Appearance
-  /** Ask the system for a folder; null when cancelled. */
-  chooseFolder: () => Promise<string | null>
+  /** Ask the system for a folder; null when cancelled. `prompt` is what its dialog says, when not to add one. */
+  chooseFolder: (prompt?: string) => Promise<string | null>
   hotkey?: HotkeyInfo | null
   onChangeHotkey?: () => void
   onShowSetup?: () => void
@@ -56,6 +56,7 @@ export function SettingsApp(props: SettingsAppProps) {
         paused={conn.status?.indexing.paused ?? false}
         onSetPaused={(p) => setPaused(p).catch(fail)}
         onAddFolder={addFolder}
+        chooseFolder={chooseFolder}
         actions={actions}
         onNotice={setNotice}
         hotkey={props.hotkey ?? null}

@@ -9,7 +9,7 @@ down or replaced.
 | Section | What it holds | Changed with |
 |---|---|---|
 | `indexing` | When indexing runs, and what every source leaves out | `trove config` |
-| `mcp` | Whether agents may search, and which sources and devices | `trove mcp` |
+| `mcp` | Whether agents may search, and which sources and devices | the app's Agents pane, `trove mcp` |
 | `p2p` | The device group, what this device shares, its address | `trove peer`, the app's Devices and Shared from Here panes |
 | `hotkey`, `history` | The search shortcut; the record of opened results | the app, `trove history` |
 | `checkUpdates` | Whether GitHub is asked once a day for a new release (on at first) | the app, `trove update on \| off` |
@@ -31,6 +31,7 @@ four groups:
 | | Exclusions | What is excluded from every folder, and what is found by name only |
 | Sharing | Devices | The group and joining it, this device's address, the recovery code, the other devices and copies |
 | | Shared from Here | Which folders and accounts the group can search, and the shared activity |
+| | Agents | Whether agents may search, how to connect one, and which folders, contexts, accounts and devices they reach ([MCP](mcp.md)) |
 | Trove | General | Starting with the system, the shortcut, updates and setup |
 | | Privacy | The history of what you open, and whether the disk is encrypted and files are read in a sandbox |
 
