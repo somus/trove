@@ -58,7 +58,7 @@ const PANE_ICONS: Record<Pane, IconName> = {
   exclusions: 'forbidden-circle',
   devices: 'monitor-smartphone',
   shared: 'share',
-  agents: 'plug-circle',
+  agents: 'bot',
   general: 'settings',
   privacy: 'shield-keyhole',
 }
