@@ -44,6 +44,7 @@ the index format and settings can change in any release.
 - Tab in Settings scrolls to the control it reaches.
 - The Devices pane says why this device could not connect to its group.
 - Trove installs on a Mac with Homebrew: `brew install --cask somus/trove/trove`.
+- A long folder path or name in Settings > Folders is cut with "…" where it ran under the folder's state.
 
 ## 0.4.3
 

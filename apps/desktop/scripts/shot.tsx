@@ -557,6 +557,18 @@ for (const appearance of ['dark', 'light'] as const) {
       await sleep(100)
     },
   })
+  // A folder whose path does not fit beside its state, and one whose name does not.
+  scenes.push({
+    name: `folders-long-${appearance}`,
+    appearance,
+    view: 'sources',
+    engine: newInstall(),
+    run: async (m) => {
+      await m.engine.addFolder({ path: '/Users/sam/Documents/Clients/Riverside Community Trust/Correspondence and minutes/2024 to 2026/Archive' })
+      await m.engine.addFolder({ path: '/Users/sam/Documents/Minutes of the quarterly meetings of the Riverside Community Trust and its two partner organisations' })
+      await until(() => m.exists('source-2'), Boolean)
+    },
+  })
   // The menu of an account whose sign-in was refused.
   scenes.push({
     name: `accounts-menu-${appearance}`,

@@ -538,9 +538,10 @@ export function SourceRow({ t, s, warning = false, beside, detail, state, ask, c
     <div testId={`source-${id}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 54, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
       {warning ? <WarningIcon t={t} tone="error" testId={`warning-${id}`} /> : <Icon name={sourceIcon(s)} color={t.secondary} />}
       <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, flexGrow: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minWidth: 0 }}>
-          <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>{s.source.name}</text>
-          <text style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{beside}</text>
+        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minWidth: 0, overflow: 'hidden' }}>
+          {/* A name that fills the line leaves the path no width, and its "…" is clipped with it. */}
+          <text testId={`name-${id}`} style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap', textOverflow: 'ellipsis', flexShrink: 0, maxWidth: '100%' }}>{s.source.name}</text>
+          <text testId={`beside-${id}`} style={{ color: t.tertiary, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{beside}</text>
         </div>
         <text testId={`detail-${id}`} style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
           {detail}
