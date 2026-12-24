@@ -320,6 +320,10 @@ export function createAccountSync(deps: Deps): AccountSync {
           done()
           return { text: got.text, ...(got.quoted ? { quoted: got.quoted } : {}), done() {} }
         }
+        if ('path' in got) {
+          done()
+          return { path: got.path, done() {} }
+        }
         // A plugin names the file: it is read only when it is inside the folder it was given.
         const file = realpathSync(got.file)
         if (!file.startsWith(realpathSync(into) + sep)) throw new Error('the plugin gave a file outside the folder it was given')

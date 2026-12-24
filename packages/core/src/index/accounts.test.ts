@@ -1,6 +1,6 @@
 // Reading an account through a plugin, into the real store: a fake account, a fake embedder and no folders.
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore } from '../db/store.ts'
@@ -270,6 +270,21 @@ describe('an account that cannot be read', () => {
     account.failCall = null
     await until(() => item('m2')?.state === 'indexed')
     expect(store.syncState(source.id).error).toBeNull()
+  })
+
+  test('a file where it lives is read there and left', async () => {
+    const { account, indexer, item, text, fetched } = setup()
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'trove-acct-file-')))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    const path = join(dir, 'notes.txt')
+    writeFileSync(path, 'The pump is serviced in March.')
+    account.put('f1', { name: 'notes.txt', path })
+    await indexer.start()
+    await indexer.idle()
+    expect(item('f1')!.state).toBe('indexed')
+    expect(text('f1')).toBe('The pump is serviced in March.')
+    expect(readFileSync(path, 'utf8')).toBe('The pump is serviced in March.')
+    expect(readdirSync(fetched)).toEqual([])
   })
 
   test('an item whose content cannot be fetched is an error of that item alone', async () => {

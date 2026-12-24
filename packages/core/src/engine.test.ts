@@ -2095,6 +2095,17 @@ describe('accounts', () => {
 
     await expect(engine.getAccountFile({ itemId: message.itemId })).rejects.toThrow('is a message, not a file')
     await expect(engine.getAccountFile({ itemId: file.itemId, sourceIds: [] })).rejects.toThrow('no file of an account')
+
+    // A file that is on this machine already is opened where it lives, and stays there.
+    account.failCall = null
+    const ledger = join(w.dataDir, 'ledger.txt')
+    writeFileSync(ledger, 'Ledger of the borewell.')
+    account.put('m3', { name: 'ledger.txt', path: ledger })
+    account.notify()
+    await settled(engine)
+    const local = (await engine.search({ query: 'ledger' })).hits[0]!
+    expect(await engine.getAccountFile({ itemId: local.itemId })).toEqual({ path: ledger, size: 23 })
+    expect(readFileSync(ledger, 'utf8')).toBe('Ledger of the borewell.')
     await engine.removeSource({ id: source.id })
     expect(existsSync(got.path)).toBe(false)
   })

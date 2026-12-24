@@ -510,15 +510,15 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         hash = new Uint8Array(new Bun.CryptoHasher('sha256').update(got.text).digest())
         extracted = { text: got.text.slice(0, MAX_TEXT_CHARS), ocrPages: 0, truncated: got.text.length > MAX_TEXT_CHARS }
       } else {
-        const c = classify(basename(got.file), statSync(got.file).size, { includeCode: true }, policy().unread, media())
+        const file = 'path' in got ? got.path : got.file
+        const c = classify(basename(file), statSync(file).size, { includeCode: true }, policy().unread, media())
         if (c.mode === 'meta_only') return void write(() => store.setItemState(it.id, 'meta_only'))
-        const { file } = got
         stillOn = () => classify(basename(file), statSync(file).size, { includeCode: true }, policy().unread, media()).mode === c.mode
         timed = c.mode === 'audio' || c.mode === 'video'
         currentTimed = timed
         mediaAt = null
-        hash = await hashFile(got.file)
-        extracted = sameHash(it.contentHash, hash) ? null : await extractor.extract(got.file, c, { signal: abort.signal, beforePage: waitWhilePaused })
+        hash = await hashFile(file)
+        extracted = sameHash(it.contentHash, hash) ? null : await extractor.extract(file, c, { signal: abort.signal, beforePage: waitWhilePaused })
       }
       // The same bytes as before, as after the account was listed from its start: what is indexed stays.
       if (it.indexedAt !== null && sameHash(it.contentHash, hash)) return void write(() => store.setItemState(it.id, 'indexed'))

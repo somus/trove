@@ -743,8 +743,9 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       const got = await indexer.accountContent(item)
       if (!got) throw new Error(`${source.name} cannot be reached now`)
       try {
-        if (!('file' in got)) throw new Error(`${item.title} is not a file`)
-        const path = opened.keep(item, got.file)
+        if ('text' in got) throw new Error(`${item.title} is not a file`)
+        // A file that is on this machine already is opened where it lives.
+        const path = 'path' in got ? got.path : opened.keep(item, got.file)
         return { path, size: statSync(path).size }
       } finally {
         got.done()
