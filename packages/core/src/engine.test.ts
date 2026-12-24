@@ -1,6 +1,7 @@
 // End to end through createEngine: real store, crawl, watcher, parser and searcher; fake embedder and volumes.
-import { afterAll, afterEach, describe, expect, setSystemTime, test } from 'bun:test'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { Database } from 'bun:sqlite'
+import { afterAll, afterEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
 import { openStore } from './db/store.ts'
@@ -9,6 +10,7 @@ import { FakeEmbedder as ScriptedEmbedder, FakeVolumes, fakeVolume } from './tes
 import { createExtractor, type Extractor } from './extract/extractor.ts'
 import { FakeEmbedder, hashEmbed } from './testing/fake-embedder.ts'
 import { ffmpegPath } from './embed/model.ts'
+import * as received from './p2p/received.ts'
 import { nativeDir } from './paths.ts'
 import { readSettings, writeSettings } from './settings.ts'
 import { SignInFailed, Unreachable } from './source/plugin.ts'
@@ -1062,6 +1064,159 @@ describe('engine', () => {
     expect((await eb.p2pStatus()).peers[0]!.accounts).toEqual([{ id: mail.id, name: mail.name, files: 1 }])
     expect(await away('kiln quote', { devices: [{ id: device, folders: true }] })).toEqual([])
     await expect(eb.getRemoteText({ device, itemId: hit!.itemId, folders: true })).rejects.toThrow(/no such file/)
+  }, 60_000)
+
+  /** Two devices in one group: a Mac with two folders and a mail account, and a laptop that keeps the text of what is shared. */
+  async function macAndLaptop(laptop: Partial<EngineOptions> = {}) {
+    const [a, b] = [workspace(), workspace()]
+    a.write(join(a.corpus, 'kiln-notes.md'), 'Firing schedule for the stoneware kiln.')
+    a.write(join(a.backup, 'glaze-costs.md'), 'What the celadon glaze cost.')
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop', keepText: true } }, b.dataDir)
+    const account = new FakeAccount()
+    account.put('m1', { name: 'Quote', mime: 'message/rfc822', text: 'Four thousand.', author: { name: 'Priya Nair', address: 'priya@example.org' }, link: 'mid:m1' })
+    const held = new Map<string, string>()
+    const secrets = { get: async (name: string) => held.get(name) ?? null, set: async (name: string, value: string) => void held.set(name, value), delete: async (name: string) => void held.delete(name) }
+    const mac = () => start(a.dataDir, a.volumes, undefined, undefined, { plugins: [account.plugin], secrets })
+    const [ea, eb] = [await mac(), await start(b.dataDir, b.volumes, undefined, undefined, laptop)]
+    const kiln = await ea.addFolder({ path: a.corpus })
+    const glaze = await ea.addFolder({ path: a.backup })
+    const mail = await ea.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await settled(ea)
+    await letIn(eb, ea)
+    /** What the Mac knows the laptop still to hold. */
+    const copies = async (e: Engine) => (await e.p2pStatus()).peers[0]!.copies
+    /** The rows of each table the laptop keeps about the Mac's sources. */
+    const kept = () => {
+      const db = new Database(join(b.dataDir, 'index.db'), { readonly: true })
+      const count = (table: string) => (db.query(`select count(*) n from ${table}`).get() as { n: number }).n
+      const rows = { items: count('remote_items'), names: count('remote_fts_docsize'), texts: count('remote_text_docsize'), vectors: count('remote_vec'), pictures: count('remote_thumbs') }
+      db.close()
+      return rows
+    }
+    return { a, b, ea, eb, mac, startLaptop: () => start(b.dataDir, b.volumes, undefined, undefined, laptop), kiln, glaze, mail, copies, kept }
+  }
+
+  test('a connected device drops its copy at once when a folder or an account is no longer shared or listed', async () => {
+    const { b, ea, eb, kiln, glaze, mail, copies, kept } = await macAndLaptop()
+    await ea.setShared({ sourceIds: [kiln.id, glaze.id, mail.id], catalogAccountIds: [mail.id] })
+    await soon(() => JSON.stringify(kept()) === JSON.stringify({ items: 3, names: 3, texts: 2, vectors: 2, pictures: 0 }))
+    const device = (await eb.p2pStatus()).peers[0]!.id
+    // A small picture of each file, as one shown in the panel leaves it: a row, and the file the panel draws.
+    const hits = (await eb.search({ query: 'kiln notes', limit: 5 })).hits.concat((await eb.search({ query: 'glaze costs', limit: 5 })).hits)
+    const db = new Database(join(b.dataDir, 'index.db'))
+    db.run("insert into remote_thumbs(remote_id, mtime, data) select id, mtime, x'ffd8ffd9' from remote_items where account = 0")
+    db.close()
+    for (const title of ['kiln-notes.md', 'glaze-costs.md']) expect(await eb.thumbnail({ itemId: hits.find((h) => h.title === title)!.itemId, device })).not.toBeNull()
+    const files = () => readdirSync(join(b.dataDir, 'thumbs')).length
+    expect(files()).toBe(2)
+
+    // One folder of the two: the other's row is in the same part of the list, and stays.
+    await ea.setShared({ sourceIds: [kiln.id, mail.id], catalogAccountIds: [mail.id] })
+    await soon(() => JSON.stringify(kept()) === JSON.stringify({ items: 2, names: 2, texts: 1, vectors: 1, pictures: 1 }))
+    await soon(() => files() === 1)
+    await soon(async () => (await copies(ea)) === undefined)
+
+    // The account is shared still, and no longer listed: its name is all that is known of it.
+    await ea.setShared({ sourceIds: [kiln.id, mail.id], catalogAccountIds: [] })
+    await soon(async () => kept().items === 1 && kept().names === 1 && (await copies(ea)) === undefined)
+    expect((await eb.p2pStatus()).peers[0]!.accounts).toEqual([{ id: mail.id, name: mail.name, files: 0 }])
+    await ea.setShared({ sourceIds: [kiln.id, mail.id], catalogAccountIds: [mail.id] })
+    await soon(() => kept().items === 2)
+
+    // Nothing is shared at all, which ends the rounds a change is looked for in.
+    await ea.setShared({ sourceIds: [] })
+    await soon(() => JSON.stringify(kept()) === JSON.stringify({ items: 0, names: 0, texts: 0, vectors: 0, pictures: 0 }))
+    await soon(async () => files() === 0 && (await copies(ea)) === undefined)
+    expect((await eb.p2pStatus()).peers[0]).toMatchObject({ accounts: [], sources: [], files: 0 })
+  }, 60_000)
+
+  test('a device in the middle of fetching text drops what is no longer shared before it goes on', async () => {
+    const { a, ea, kiln, glaze, kept } = await macAndLaptop()
+    for (let i = 0; i < 5; i++) a.write(join(a.corpus, `firing-${i}.md`), `Firing number ${i}.`)
+    await ea.rescanSource({ id: kiln.id })
+    await settled(ea)
+    let asked = 0
+    let dropped!: () => void
+    const drop = new Promise<void>((go) => (dropped = go))
+    let release!: () => void
+    const first = new Promise<void>((go) => (release = go))
+    const read = ea.getItemText.bind(ea)
+    ea.getItemText = async (input) => (await (++asked === 1 ? first : drop), read(input))
+    await ea.setShared({ sourceIds: [kiln.id, glaze.id] })
+    await soon(() => asked === 1)
+    expect(kept().items).toBe(7)
+    await ea.setShared({ sourceIds: [kiln.id] })
+    // The laptop has the news before the text it waits for.
+    await Bun.sleep(200)
+    release()
+    const at = Date.now()
+    await soon(() => kept().items === 6)
+    // Not once the next text it asks for has timed out.
+    expect(Date.now() - at).toBeLessThan(5000)
+    dropped()
+    await soon(() => kept().texts === 6)
+  }, 60_000)
+
+  test('a device with a full disk still drops what is no longer shared, and takes nothing new', async () => {
+    const { a, ea, eb, kiln, glaze, kept } = await macAndLaptop()
+    await ea.setShared({ sourceIds: [kiln.id, glaze.id] })
+    await soon(() => kept().items === 2)
+    const disk = spyOn(received, 'sizeLimit').mockReturnValue(0)
+    try {
+      a.write(join(a.corpus, 'second-kiln.md'), 'Another kiln.')
+      await ea.rescanSource({ id: kiln.id })
+      await settled(ea)
+      await ea.setShared({ sourceIds: [kiln.id] })
+      await soon(() => kept().items === 1)
+      expect((await eb.p2pStatus()).peers[0]!.sources.map((s) => s.id)).toEqual([kiln.id])
+    } finally {
+      disk.mockRestore()
+    }
+    await ea.setShared({ sourceIds: [kiln.id] })
+    await soon(() => kept().items === 2)
+  }, 60_000)
+
+  test('a device that is away is known to hold its copy until it has been back, over a restart too', async () => {
+    const { ea, eb, mac, startLaptop, kiln, glaze, mail, copies, kept } = await macAndLaptop()
+    await ea.setShared({ sourceIds: [kiln.id, glaze.id, mail.id], catalogAccountIds: [mail.id] })
+    await soon(() => kept().texts === 2)
+    await eb.shutdown()
+    await soon(async () => !(await ea.p2pStatus()).peers[0]!.connected)
+    expect(await copies(ea)).toBeUndefined()
+    await ea.setShared({ sourceIds: [kiln.id, mail.id], catalogAccountIds: [] })
+    const held = [{ id: glaze.id, sure: true }, { id: mail.id, sure: true }]
+    expect(await copies(ea)).toEqual(held)
+    // Shared again, there is nothing to say of it.
+    await ea.setShared({ sourceIds: [kiln.id, glaze.id, mail.id] })
+    expect(await copies(ea)).toEqual([held[1]!])
+    await ea.setShared({ sourceIds: [kiln.id, mail.id] })
+
+    expect(kept().items).toBe(3)
+
+    const back = await startLaptop()
+    await soon(async () => (await copies(ea)) === undefined)
+    expect(kept()).toMatchObject({ items: 1, names: 1, texts: 1, vectors: 1 })
+
+    // What it holds is remembered over a restart of this device.
+    await ea.setShared({ sourceIds: [kiln.id, glaze.id] })
+    await soon(() => kept().texts === 2)
+    await back.shutdown()
+    await ea.setShared({ sourceIds: [kiln.id] })
+    await ea.shutdown()
+    const again = await mac()
+    await soon(async () => (await again.p2pStatus()).id !== null)
+    expect(await copies(again)).toEqual([held[0]!])
+  }, 60_000)
+
+  test('a device that never says what it holds may hold a copy of what it was sent', async () => {
+    // It tells no version and nothing of what it can take, as an older release does.
+    const { ea, kiln, glaze, copies, kept } = await macAndLaptop({ peerVersion: null })
+    await ea.setShared({ sourceIds: [kiln.id, glaze.id] })
+    await soon(() => kept().items === 2)
+    await ea.setShared({ sourceIds: [kiln.id] })
+    await soon(() => kept().items === 1)
+    expect(await copies(ea)).toEqual([{ id: glaze.id, sure: false }])
   }, 60_000)
 
   test('a device that does not say it knows accounts is given folders alone', async () => {

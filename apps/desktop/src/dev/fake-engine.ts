@@ -906,8 +906,26 @@ export class FakeEngine implements Engine {
   async setShared(input: { sourceIds: number[]; catalogAccountIds?: number[] }) {
     const wrong = (input.catalogAccountIds ?? []).filter((id) => !this.accounts.has(id) || !input.sourceIds.includes(id))
     if (wrong.length) throw new Error(`not a shared account: ${wrong.join(', ')}`)
+    const before = this.listed()
     this.p2p.sharedSourceIds = input.sourceIds
     this.p2p.catalogAccountIds = (input.catalogAccountIds ?? this.p2p.catalogAccountIds).filter((id) => input.sourceIds.includes(id))
+    // A connected device drops its copy at once; one that is away has what was listed until then.
+    const now = this.listed()
+    for (const p of this.p2p.peers) {
+      if (p.connected) continue
+      const has = new Map([...(p.copies ?? []), ...before.map((id) => ({ id, sure: true }))].map((c) => [c.id, c]))
+      p.copies = [...has.values()].filter((c) => !now.includes(c.id))
+    }
+  }
+  /** What the other devices have a copy of: the shared folders, and the accounts chosen for it. */
+  private listed() {
+    return this.p2p.sharedSourceIds.filter((id) => !this.accounts.has(id) || this.p2p.catalogAccountIds.includes(id))
+  }
+  /** Another device of the group goes away, or comes back and drops what is no longer shared. */
+  setConnected(name: string, connected: boolean) {
+    const peer = this.p2p.peers.find((p) => p.name === name)!
+    Object.assign(peer, { connected, path: connected ? 'direct' : null })
+    if (connected) delete peer.copies
   }
   async cancelRemoteFile(input: { device: string; itemId: number }) {
     const other = (x: { device: string; itemId: number }) => x.device !== input.device || x.itemId !== input.itemId

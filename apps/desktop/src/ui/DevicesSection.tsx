@@ -258,6 +258,18 @@ export function deviceRows({ t, engine, status, actions, confirming, onConfirm, 
   ]
 }
 
+/** Which devices still have a copy of what is no longer shared of `s`, or may have. One that is connected is dropping it now. */
+function copyRows(t: Theme, peers: P2pStatus['peers'], { source }: SourceStatus) {
+  return [true, false].flatMap((sure) => {
+    const on = peers.filter((p) => !(sure && p.connected) && p.copies?.some((c) => c.id === source.id && c.sure === sure)).map((p) => p.name)
+    if (!on.length) return []
+    const names = { name: source.name, devices: formatList(on) }
+    const id = `share-copies-${sure ? '' : 'maybe-'}${source.id}`
+    const title = !sure ? msg('devices.share.copies.maybe', names) : source.kind === 'account' ? msg('devices.share.copies.account', names) : msg('devices.share.copies.folder', names)
+    return [<SettingRow key={id} t={t} indent="icon" dim title={title} titleTestId={id} detail={msg(sure ? 'devices.share.copies.detail' : 'devices.share.copies.maybe.detail', { count: on.length })} detailTestId={`${id}-detail`} />]
+  })
+}
+
 /** The pane of what this Mac shares with the group, and of what it gave out. */
 export function sharedRows({ t, engine, status, given, sources, onDevices, onNotice, refresh }: {
   t: Theme
@@ -315,6 +327,7 @@ export function sharedRows({ t, engine, status, given, sources, onDevices, onNot
               </SettingRow>,
             ]
           : []),
+        ...copyRows(t, status.peers, s),
       ])}
     </Card>
   )

@@ -18,7 +18,7 @@ import { latestRelease, newerThan, type Release, UPDATED_FILE, type UpdateStatus
 import { VERSION } from './version.ts'
 import { Unreadable } from './extract/extractor.ts'
 import { sandboxState } from './extract/sandbox.ts'
-import { createThumbs, type Thumbs } from './thumbs.ts'
+import { createThumbs, remotePictureName, type Thumbs } from './thumbs.ts'
 import { createSearcher, type Scoring } from './search/searcher.ts'
 import { type IndexingSettings, changeMcp, checkMcpChange, indexingInForce, parseIndexing, pruneMcpAllowList, readSettings, updateSettings } from './settings.ts'
 import type { ChunkLoc, Embedder, Engine, EngineEvent, EngineStatus, Item, SearchHit, SourceStatus } from './types.ts'
@@ -897,15 +897,18 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     async thumbnail(input) {
       if (input.device) {
         // Another device's: the one kept here, or the one it sends while it can be asked, which is then kept.
+        const listed = store.getRemoteItem(input.device, input.itemId)
         let kept = store.remoteThumb(input.device, input.itemId)
-        if (!kept || kept.mtime !== store.getRemoteItem(input.device, input.itemId)?.mtime) {
+        if (!kept || kept.mtime !== listed?.mtime) {
           const sent = await sharing.picture(input.device, input.itemId).catch(() => null)
+          // No longer shared by the time the picture came: nothing of it is kept.
+          if (listed && !store.getRemoteItem(input.device, input.itemId)) return null
           if (sent) {
             store.setRemoteThumb(input.device, input.itemId, sent.mtime, sent.data)
             kept = sent
           }
         }
-        return kept?.data.length ? { path: thumbsOf().kept(`${input.device.replace(/[^A-Za-z0-9]/g, '').slice(0, 24)}-${input.itemId}-${kept.mtime}`, kept.data) } : null
+        return kept?.data.length ? { path: thumbsOf().kept(remotePictureName(input.device, input.itemId, kept.mtime), kept.data) } : null
       }
       const item = store.getItem(input.itemId)
       if (!item) return null
