@@ -129,6 +129,12 @@ describe('the items of a message', () => {
     expect(m).toEqual({ id: 'm:1:7:Archive.2019', version: '1', name: 'No subject', trail: ['Archive', '2019'], collection: 'Archive.2019', modifiedAt: Date.parse('2024-03-02T08:00:00Z'), size: 5000, mime: 'message/rfc822', content: 'file' })
   })
 
+  test('a message whose date cannot be read takes the time it arrived', () => {
+    const [m] = itemsOf(box, fetched({ envelope: { date: new Date('not a date') } }))
+    expect(m!.modifiedAt).toBe(Date.parse('2024-03-02T08:00:00Z'))
+    expect(itemsOf(box, fetched({ envelope: { date: new Date('not a date') }, internalDate: new Date(Number.NaN) }))[0]!.modifiedAt).toBe(0)
+  })
+
   test('an id is read back, with a colon in the name of the mailbox', () => {
     for (const ref of [{ validity: '99', uid: 7, part: null, path: 'Lists: dev' }, { validity: '99', uid: 7, part: '2.1', path: 'a:1:2:b' }]) expect(parseItemId(itemId(ref))).toEqual(ref)
     expect(parseItemId('m:99:x:INBOX')).toBeNull()
