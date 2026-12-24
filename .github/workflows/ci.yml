@@ -47,12 +47,8 @@ jobs:
           # Reads the list of runners, which the workflow's own token may not. A fork's pull request is given no secret.
           GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
         run: |
-          online=''
-          if [ "$OWN" = true ] && [ -n "$GH_TOKEN" ]; then
-            online=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" --jq '.runners[] | select(.status == "online") | .labels[].name' || true)
-          fi
-          pick() { if [ -n "$1" ] && grep -qxF -- "$1" <<<"$online"; then echo "$1"; else echo macos-latest; fi; }
-          printf 'mac=%s\ndesktop=%s\n' "$(pick "$MAC")" "$(pick "$DESKTOP")" | tee -a "$GITHUB_OUTPUT"
+          { read -r mac; read -r desktop; } < <(.github/scripts/own-runner.sh "$MAC" "$DESKTOP")
+          printf 'mac=%s\ndesktop=%s\n' "$mac" "$desktop" | tee -a "$GITHUB_OUTPUT"
 
   types:
     needs: plan
