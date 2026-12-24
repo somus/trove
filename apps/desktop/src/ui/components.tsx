@@ -1,11 +1,11 @@
-import { Children, createContext, Fragment, useContext, useState, type ReactNode } from 'react'
+import { Children, createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react'
 import { motion, type KeyEvent } from '@gpuix/react'
 import { buttonProps } from '@gpuix/react/button'
 import { FloatingLayer } from '@gpuix/react/floating'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@gpuix/react/tooltip'
-import type { ItemKind, SourceStatus } from '@trove/core/types'
+import type { ItemKind, SearchHit, SourceStatus } from '@trove/core/types'
 import { msg } from '../i18n'
-import { caps, mod } from '../platform'
+import { caps, keys as shortcut, mod } from '../platform'
 import { MOTION, RADIUS, SPACE, TYPE, type Theme } from '../theme'
 
 /** What a control with no words on it does, said after the pointer has rested on it. */
@@ -28,14 +28,14 @@ export function Tip({ t, label, children }: { t: Theme; label: string; children:
 export const TabStops = createContext(false)
 
 /** What makes an element a control that is pressed: by the pointer, and by the keys where controls are stops for Tab. */
-function press(stops: boolean, onClick: () => void, disabled = false) {
+export function press(stops: boolean, onClick: () => void, disabled = false) {
   if (!stops) return { onClick: disabled ? undefined : onClick }
   const { onClick: click, onKeyDown, onKeyUp } = buttonProps({ disabled, onClick })
   return { tabIndex: disabled ? -1 : 0, onClick: click, onKeyDown, onKeyUp }
 }
 
 /** The ring of the control that has the keys. Nothing else dims for it. */
-const ring = (stops: boolean, t: Theme) => (stops ? ({ keyboardFocusDim: false, focusVisible: { outlineWidth: 2, outlineColor: t.accent, outlineOffset: 1 } } as const) : {})
+export const ring = (stops: boolean, t: Theme) => (stops ? ({ keyboardFocusDim: false, focusVisible: { outlineWidth: 2, outlineColor: t.accent, outlineOffset: 1 } } as const) : {})
 
 /** Text button. `tone` picks the fill; every variant keeps the same height so rows line up. */
 export function Button({ t, label, onClick, tone = 'plain', disabled = false, testId }: {
@@ -127,15 +127,16 @@ export function Tick({ t, done }: { t: Theme; done: boolean }) {
   )
 }
 
-/** Key hint for the footer: "↵ Open". A hint with `onClick` is also a button. */
+/** Key hint for the footer: "↵ Open". A hint with `onClick` is also a button, and a stop for Tab where controls are. */
 export function Hint({ t, keys, label, onClick, testId }: { t: Theme; keys: string; label: string; onClick?: () => void; testId?: string }) {
+  const stops = useContext(TabStops)
   return (
     <div
       testId={testId}
       role={onClick ? 'button' : undefined}
       aria-label={onClick ? label : undefined}
-      onClick={onClick}
-      style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0, cursor: onClick ? 'pointer' : 'default', active: onClick ? { opacity: 0.6 } : undefined }}
+      {...(onClick ? press(stops, onClick) : {})}
+      style={{ ...(onClick && stops ? { ...ring(stops, t), borderRadius: RADIUS.badge } : {}), display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0, cursor: onClick ? 'pointer' : 'default', active: onClick ? { opacity: 0.6 } : undefined }}
     >
       <text style={{ color: t.secondary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{caps(label)}</text>
       <Keys t={t} keys={keys} />
@@ -205,6 +206,30 @@ export function KindIcon({ t, kind, dim = false, size = 32 }: { t: Theme; kind: 
       <svg source={KIND_SVG[kind]} style={{ width: Math.round(size * 0.56), height: Math.round(size * 0.56), color: t.icon }} />
     </div>
   )
+}
+
+/** The system's icon for files of an extension, as a picture file, and those it gave so far. */
+export type Icons = { of: (ext: string) => Promise<string | null>; known: Map<string, string | null> }
+
+/** A file's icon where it has no picture of its own: the system's for its type, and the glyph of its kind until that comes or where there is none, as for a message. */
+export function FileIcon({ t, hit, icons: given, dim = false, size = 32, testId }: { t: Theme; hit: Pick<SearchHit, 'ext' | 'kind'>; icons: Icons | undefined; dim?: boolean; size?: number; testId?: string }) {
+  const [, loaded] = useState(0)
+  const icons = hit.kind === 'message' ? undefined : given
+  const ext = hit.ext
+  useEffect(() => {
+    if (!icons || icons.known.has(ext)) return
+    let live = true
+    void icons.of(ext).then((path) => {
+      icons.known.set(ext, path)
+      if (live) loaded((n) => n + 1)
+    })
+    return () => {
+      live = false
+    }
+  }, [icons, ext])
+  const icon = icons?.known.get(ext)
+  if (!icon) return <KindIcon t={t} kind={hit.kind} dim={dim} size={size} />
+  return <img testId={testId} src={icon} style={{ width: size, height: size, flexShrink: 0, opacity: dim ? 0.55 : 1 }} />
 }
 
 const SEARCH_SVG = icon('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>')
@@ -534,6 +559,36 @@ export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuI
         </Fragment>
       ))}
     </motion.div>
+  )
+}
+
+/** The first item of a menu that can be run. */
+export const firstEnabled = (items: MenuItem[]): number => Math.max(0, items.findIndex((i) => !i.disabled))
+
+/** The item the arrow keys go to from the one at `at`: the next that can be run, and round again. */
+export function nextEnabled(items: MenuItem[], at: number, delta: number): number {
+  let next = at
+  for (let i = 0; i < items.length; i++) {
+    next = (next + delta + items.length) % items.length
+    if (!items[next]!.disabled) break
+  }
+  return next
+}
+
+/** The actions of the panel, in its footer: the hint that opens them, and their menu over it. `active` is the one the arrow keys are on, null while it is closed. */
+export function ActionsMenu({ t, items, active, onActive }: { t: Theme; items: MenuItem[]; active: number | null; onActive: (active: number | null) => void }) {
+  return (
+    <div style={{ flexShrink: 0 }}>
+      <Hint t={t} testId="actions" keys={shortcut('K')} label={msg('search.action.menu')} onClick={() => onActive(active === null ? firstEnabled(items) : null)} />
+      {active !== null && (
+        <FloatingLayer side="top" align="end" sideOffset={10} onMouseDownOutside={() => onActive(null)} style={menuSurface(t)}>
+          {/* The arrows go through these and the keys stay where they are. */}
+          <TabStops.Provider value={false}>
+            <MenuItems t={t} items={items} active={active} onDone={() => onActive(null)} />
+          </TabStops.Provider>
+        </FloatingLayer>
+      )}
+    </div>
   )
 }
 

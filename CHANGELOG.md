@@ -7,12 +7,12 @@ the index format and settings can change in any release.
 
 - Trove reads mail over IMAP: `trove account add imap` adds an account, and its messages and attachments
   are found among your files.
-- A mail account can have a webmail link, so that opening a message opens it in your browser. Presets fill it
+- A mail account can have a webmail link, which adds Open in Browser to its messages. Presets fill it
   in for Gmail and Roundcube, and one sets up Proton Mail Bridge, in Settings and with `trove account add imap --preset`.
 - Settings have an Accounts tab, where mail accounts are added, signed in to again and removed, and their
   mailboxes selected.
-- Opening a message in the panel opens it in your mail app, and a file that came with a message is
-  downloaded and opened.
+- Opening a message shows it in the panel, with its text and the files that came with it, and from there it
+  opens in your mail app or your browser.
 - A search can name a sender, as in `invoice from Priya` or `from:acme.example`, and `email` asks for
   messages.
 - An agent reaches an account only once `trove mcp allow-account` names it, and `trove mcp status` says

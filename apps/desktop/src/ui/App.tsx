@@ -25,6 +25,8 @@ export type HotkeyInfo = { label: string; registered: boolean }
 /** The left of the footer: a message, or what the engine is doing. */
 export type FooterInfo = { text: string; tone: 'status' | 'info' | 'warn' | 'error'; busy: boolean }
 export type FileAction = 'open' | 'reveal' | 'copy' | 'quickLook'
+/** What can be done with a result: a message is also shown, handed to the mail app or the browser, and a file that came with it opened. */
+export type HitAction = FileAction | 'message' | 'mailApp' | 'browser' | 'attachment'
 
 export type AppProps = {
   connect: () => Promise<Engine>
@@ -101,6 +103,12 @@ export function App(props: AppProps) {
     void conn.refreshContexts().catch(() => {})
     session.refresh()
   }, [summon]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The result whose message is read in place of the results. */
+  const [reading, setReading] = useState<SearchHit | null>(null)
+  const stopReading = useCallback(() => setReading(null), [])
+  // The panel comes up with the keys in its field.
+  useEffect(stopReading, [summon, stopReading])
 
   // Any edit clears a message about the previous result.
   useEffect(() => setNotice(null), [snap.query])
@@ -186,10 +194,23 @@ export function App(props: AppProps) {
   }, [pauseToggle, paused, setPaused])
 
   const act = useCallback(
-    (kind: FileAction, hit: SearchHit | null) => {
+    (asked: HitAction, hit: SearchHit | null) => {
       if (!hit) return
       const p = hit.provenance
+      if (asked === 'message' || (asked === 'open' && hit.kind === 'message')) {
+        session.opened(hit)
+        setNotice(null)
+        return setReading(hit)
+      }
       const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+      if (asked === 'mailApp' || asked === 'browser') {
+        const link = asked === 'browser' ? hit.webLink : hit.link && mailAppLink(hit.link)
+        if (!link) return
+        session.opened(hit)
+        onDismiss()
+        return void actions.browse(link).catch((e) => setNotice({ text: msg('panel.failed.openMessage', { error: message(e) }), tone: 'error' }))
+      }
+      const kind: FileAction = asked === 'attachment' ? 'open' : asked
       const fail = (e: unknown) => setNotice({ text: msg(FAILED[kind], { error: message(e) }), tone: 'error' })
       if (p.device) {
         // A file on another device is copied here first, into Downloads, and then opened like any other.
@@ -219,13 +240,9 @@ export function App(props: AppProps) {
         const link = hit.webLink ?? (hit.link ? mailAppLink(hit.link) : undefined)
         // A message is in no folder, and its text is beside the list already.
         if (hit.kind === 'message' && (kind === 'reveal' || kind === 'quickLook')) return
-        if (kind === 'copy' || hit.kind === 'message') {
-          // A message is opened where it is read: the link tells the mail app which one.
+        if (kind === 'copy') {
           if (!link) return setNotice({ text: msg('panel.mail.noLink'), tone: 'warn' })
-          if (kind === 'copy') return void actions.copy(link).then(() => setNotice({ text: msg('panel.copiedLink'), tone: 'info' }), (e) => setNotice({ text: msg('panel.failed.copyLink', { error: message(e) }), tone: 'error' }))
-          session.opened(hit)
-          onDismiss()
-          return void actions.browse(link).catch((e) => setNotice({ text: msg('panel.failed.openMessage', { error: message(e) }), tone: 'error' }))
+          return void actions.copy(link).then(() => setNotice({ text: msg('panel.copiedLink'), tone: 'info' }), (e) => setNotice({ text: msg('panel.failed.copyLink', { error: message(e) }), tone: 'error' }))
         }
         if (!conn.engine) return
         setNotice({ text: msg('panel.mail.downloading', { account: p.sourceName }), tone: 'info', working: true })
@@ -322,6 +339,8 @@ export function App(props: AppProps) {
           tiles={props.tiles}
           onTiles={props.onTiles}
           onAction={act}
+          reading={reading}
+          onBack={stopReading}
           onAddFolder={addFolder}
           onEscapeEmpty={onDismiss}
           onOpenSources={() => onOpenSettings()}

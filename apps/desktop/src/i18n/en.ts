@@ -18,6 +18,7 @@ export const en = {
   'key.ctrl': 'Ctrl',
   'key.shift': 'Shift',
   'key.enter': 'Enter',
+  'key.esc': 'Esc',
 
   'common.cancel': 'Cancel',
   'common.remove': 'Remove',
@@ -43,6 +44,7 @@ export const en = {
   'size.gb': '{amount} GB',
   'size.tb': '{amount} TB',
   'common.percent': '{percent}%',
+  'common.dateTime': '{date}, {time}',
 
   // The shortcut on the systems that hold it themselves.
   'key.space': 'Space',
@@ -85,7 +87,6 @@ export const en = {
   'given.copiedMore': '{who} copied {what} and {count} more',
   'given.read': '{who} read the text of {what}',
   'given.readMore': '{who} read the text of {what} and {count} more',
-  'given.when': '{date}, {time}',
 
   // The settings window: its panes and the field that finds a setting.
   'settings.pane.sources': 'Folders',
@@ -612,6 +613,19 @@ export const en = {
   'search.action.settings': 'Settings…',
   'search.action.menu': 'Actions',
 
+  // A message, read in place of the results, and what can be done with it.
+  'message.from': 'From',
+  'message.to': 'To',
+  'message.date': 'Date',
+  'message.toMore': { one: '{count} more', other: '{count} more' },
+  'message.noText': 'This message has no text.',
+  'message.truncated': 'This message is longer than what is shown here.',
+  'message.openFile': 'Open {name}',
+  'message.action.show': 'Show Message',
+  'message.action.mailApp': 'Open in Mail App',
+  'message.action.browser': 'Open in Browser',
+  'message.action.back': 'Back',
+
   // An update, offered above the results and in the footer.
   'search.update.available': 'Trove {version} is available',
   'search.update.notes': "What's New",
@@ -676,7 +690,7 @@ export const en = {
   'panel.copiedLink': 'Copied the link',
   'panel.failed.copyLink': "Couldn't copy the link: {error}",
   'panel.failed.openMessage': "Couldn't open the message: {error}",
-  'panel.mail.noLink': "Couldn't open the message: it has no ID for a mail app to find it by",
+  'panel.mail.noLink': 'This message has no link to copy',
   'panel.mail.downloading': 'Downloading from {account}…',
   'panel.mail.notOpened': "Trove doesn't open this kind of file from a message. It is in {fileManager}.",
   'panel.remote.copyHere': 'This file is on {device}. Open it to copy it to this {machine}.',

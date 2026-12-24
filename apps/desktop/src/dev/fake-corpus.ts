@@ -1,6 +1,6 @@
 // What the fake engine is filled with: volumes, sources, the words its files are made of and a few pictures, recordings and videos.
 import { join } from 'node:path'
-import type { ItemKind, Volume } from '@trove/core/types'
+import type { ItemKind, Message, Volume } from '@trove/core/types'
 
 /**
  * Pictures, recordings and videos as the real engine returns them for "harbour": a moment in `loc.second`, and as
@@ -15,6 +15,52 @@ export const MEDIA: FakeMedia[] = [
   { kind: 'audio', ext: 'm4a', title: 'Call with the landlord', folder: 'Recordings', found: { about: [], second: 754, words: 'so the harbour office stays ours until June, and the boats move out in the spring' } },
   { kind: 'video', ext: 'mov', title: 'Drone flight', folder: 'Videos', found: { about: ['harbour', 'boats', 'drone'], second: 8 } },
   { kind: 'video', ext: 'mp4', title: 'Offsite walkthrough', folder: 'Videos', found: { about: [], second: 3730, words: 'and this is the room over the harbour where we would all sit' } },
+]
+/** A message of the first made-up account, with what came with it. `webLink` is the page its webmail would have for it. */
+export type FakeMail = { title: string; daysAgo: number; author: Message['recipients'][number]; recipients: Message['recipients']; text: string; link?: string; webLink?: string; files?: Array<{ name: string; kind: ItemKind; size: number; text: string }> }
+const person = (name: string) => ({ name, address: `${name.split(' ')[0]!.toLowerCase()}@example.org` })
+const SAM = person('Sam Okafor')
+const WELL_NOTES = [
+  'Day {n}. The crew started at seven and drilled until the rig ran hot. The borewell gained six metres, mostly through weathered granite, and the water that came up was still cloudy.',
+  'We kept a sample from every third metre in the labelled jars behind the store room. Please do not move them before the geologist has been.',
+  'The school kitchen took its water from the tanker today. Two of the older children counted the buckets and wrote the number on the board, so we know what the pump will have to give.',
+]
+/** All of them are found by "borewell". */
+export const MAIL_MESSAGES: FakeMail[] = [
+  {
+    title: 'Quote for the borewell pump',
+    daysAgo: 2,
+    author: person('Priya Nair'),
+    recipients: [SAM, person('Tom Reyes')],
+    link: 'mid:quote-118%40example.org',
+    webLink: 'https://mail.example.org/?_mbox=INBOX&_uid=118',
+    text: [
+      'Hi Sam,',
+      'The supplier sent the quote for the borewell pump this morning. It comes to 48,600, with the pipe and the control panel, and the price holds until the end of the month.',
+      'I put the quote and a comparison with the other two suppliers in the attached files. The cheapest one leaves out the panel, so it ends up costing more.',
+      'If you agree, reply by Friday and I will ask them to come on the 9th. They need the gate open from seven, and somebody on site who can sign for the delivery.',
+      'Priya',
+    ].join('\n\n'),
+    files: [
+      { name: 'Pump quote 2026-118.pdf', kind: 'pdf', size: 248_300, text: 'Quote 2026-118 for one submersible borewell pump with 60 metres of pipe and a control panel.' },
+      { name: 'Supplier comparison.xlsx', kind: 'spreadsheet', size: 18_940, text: 'Three suppliers of a borewell pump, with price, delivery and what each leaves out.' },
+    ],
+  },
+  {
+    title: 'Diary of the borewell, all forty weeks of it',
+    daysAgo: 9,
+    author: person('Tom Reyes'),
+    recipients: ['Sam Okafor', 'Priya Nair', 'Mira Holm', 'Anil Deshpande', 'Joana Prado', 'Kofi Mensah', 'Lena Fischer', 'Ravi Kumar', 'Sofia Rossi', 'Emeka Obi', 'Hana Sato', 'Luis Ortega'].map(person),
+    link: 'mid:diary-40%40example.org',
+    text: Array.from({ length: 480 }, (_, i) => WELL_NOTES[i % 3]!.replace('{n}', String(Math.floor(i / 3) + 1))).join('\n\n'),
+  },
+  {
+    title: 'Water test results',
+    daysAgo: 16,
+    author: { address: 'lab@example.com' },
+    recipients: [SAM],
+    text: 'The sample from the borewell passed on every count. The full report follows by post.',
+  },
 ]
 export const ENCODER_BYTES = 555e6
 export const SPEECH_BYTES = 1.0e9

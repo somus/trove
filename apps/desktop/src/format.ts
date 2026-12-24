@@ -62,9 +62,9 @@ export function formatDate(unixSeconds: number): string {
   return dateFormat.format(new Date(unixSeconds * 1000))
 }
 
-/** "Volume › Source › folder": where a file is, from the device down. */
+/** "Volume › Source › folder": where a file is, from the device down. An account is on no volume. */
 export function whereLine(p: Provenance): string {
-  const parts = [...(p.device ? [p.device.name] : []), p.volumeName, p.sourceName]
+  const parts = [...(p.device ? [p.device.name] : []), ...(p.volumeName ? [p.volumeName] : []), p.sourceName]
   if (p.folder) parts.push(...p.folder.split('/'))
   return parts.join(' › ')
 }
@@ -206,7 +206,10 @@ export function givenLine(g: Given): string {
   return g.n > 1 ? msg('given.readMore', more) : msg('given.read', { who, what: g.what })
 }
 
+/** "14 Mar 2026, 18:32" in the local time zone. */
+export const formatDateTime = (unixSeconds: number): string => msg('common.dateTime', { date: formatDate(unixSeconds), time: timeFormat.format(new Date(unixSeconds * 1000)) })
+
 /** When it was given and from where: "14 Mar 2026, 18:32 · Pottery". */
 export function givenDetail(g: Given): string {
-  return `${msg('given.when', { date: formatDate(g.at), time: timeFormat.format(new Date(g.at * 1000)) })}${g.place ? ` · ${g.place}` : ''}`
+  return `${formatDateTime(g.at)}${g.place ? ` · ${g.place}` : ''}`
 }

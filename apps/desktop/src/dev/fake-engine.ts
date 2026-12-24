@@ -18,6 +18,7 @@ import type {
   Given,
   Item,
   ItemKind,
+  Message,
   MediaProgress,
   MediaStatus,
   P2pStatus,
@@ -36,14 +37,14 @@ import { parseQuery } from './fake-parser'
 import { clock } from '../moments'
 import { type IndexingSettings, indexingInForce } from '@trove/core/settings'
 import type { UpdateStatus } from '@trove/core/update'
-import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MEDIA, NOUNS, PAGE, PHOTO, PICTURE, RELATED, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
+import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MAIL_MESSAGES, MEDIA, NOUNS, PAGE, PHOTO, PICTURE, RELATED, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
 
 export type FakeEngineOptions = {
   /** Corpus seed. */
   seed?: number
   /** Approximate number of items across the default sources. */
   itemCount?: number
-  /** Start with two made-up mail accounts, the second signed out. */
+  /** Start with two made-up mail accounts: a few messages in the first, the second signed out. */
   accounts?: boolean
   /** Start with no sources (first run). */
   empty?: boolean
@@ -75,7 +76,10 @@ export type FakeEngineOptions = {
 /** What an item has only when a plugin gave it. */
 const NOT_FROM_AN_ACCOUNT = { externalId: null, version: null, parentId: null, author: null, link: null }
 
-type FakeItem = Item & { body: string; pages: number | null; media?: FakeMedia['found'] }
+type FakeItem = Item & { body: string; pages: number | null; media?: FakeMedia['found']; recipients?: Message['recipients']; webLink?: string }
+
+/** An item as the engine gives it, without what only the fake keeps with it. */
+const plain = ({ body: _body, pages: _pages, media: _media, recipients: _recipients, webLink: _webLink, ...item }: FakeItem): Item => item
 
 type SourceRuntime = {
   source: FolderSource
@@ -160,7 +164,7 @@ export class FakeEngine implements Engine {
     }
     if (!opts.empty) this.seedDefaults(opts.itemCount ?? 3200)
     if (opts.accounts) {
-      this.createAccount('sam@example.org', { host: 'imap.example.org', port: 993, user: 'sam@example.org' }, 12_480)
+      this.addMail(this.createAccount('sam@example.org', { host: 'imap.example.org', port: 993, user: 'sam@example.org' }, 12_480).source)
       this.createAccount('office@example.com', { host: 'mail.example.com', port: 993, user: 'office@example.com' }, 3_206).signedOut = true
     }
     this.autoUpdate = opts.autoUpdate ?? true
@@ -271,6 +275,21 @@ export class FakeEngine implements Engine {
     })
   }
 
+  private addMail(source: AccountSource) {
+    const list: FakeItem[] = []
+    this.items.set(source.id, list)
+    for (const m of MAIL_MESSAGES) {
+      const id = this.nextItemId++
+      const mtime = this.now - m.daysAgo * DAY
+      const shared = { sourceId: source.id, mtime, birthtime: null, inode: null, contentHash: null, state: 'indexed' as const, error: null, indexedAt: mtime + 60, version: null, author: m.author, link: m.link ?? null, pages: null, ...(m.webLink ? { webLink: m.webLink } : {}) }
+      list.push({ ...shared, id, kind: 'message', path: `Inbox/${m.title}`, title: m.title, ext: '', size: m.text.length, externalId: String(id), parentId: null, body: m.text, recipients: m.recipients })
+      for (const f of m.files ?? []) {
+        const fileId = this.nextItemId++
+        list.push({ ...shared, id: fileId, kind: f.kind, path: `Inbox/${m.title}/${f.name}`, title: f.name, ext: f.name.split('.').pop()!, size: f.size, externalId: String(fileId), parentId: id, body: f.text })
+      }
+    }
+  }
+
   // ---------- search ----------
 
   private vocabulary() {
@@ -282,9 +301,11 @@ export class FakeEngine implements Engine {
   }
 
   private provenance(item: FakeItem): Provenance {
+    const slash = item.path.lastIndexOf('/')
+    const account = this.accounts.get(item.sourceId)?.source
+    if (account) return { sourceId: account.id, sourceName: account.name, volumeUuid: '', volumeName: '', online: true, folder: item.path.slice(0, slash), absolutePath: null, account: true }
     const source = this.sources.get(item.sourceId)!.source
     const volume = this.volumes.get(source.volumeUuid)!
-    const slash = item.path.lastIndexOf('/')
     const mount = volume.mountPoint === '/' ? '' : volume.mountPoint
     return {
       sourceId: source.id,
@@ -327,7 +348,7 @@ export class FakeEngine implements Engine {
     const hits: SearchHit[] = []
     for (const [sourceId, list] of this.items) {
       if (sourceIds && !sourceIds.has(sourceId)) continue
-      const rt = this.sources.get(sourceId)!
+      const indexedCount = this.sources.get(sourceId)?.indexedCount ?? list.length
       for (let index = 0; index < list.length; index++) {
         const item = list[index]!
         if (f.kinds && !f.kinds.includes(item.kind)) continue
@@ -344,7 +365,7 @@ export class FakeEngine implements Engine {
             continue
           }
         }
-        const indexed = index < rt.indexedCount
+        const indexed = index < indexedCount
         const scored = this.score(item, terms, related, indexed)
         if (!scored) continue
         hits.push({
@@ -359,6 +380,7 @@ export class FakeEngine implements Engine {
           loc: item.pages && scored.snippetTerms.length ? { page: 1 + (item.id % item.pages), charStart: 0, charEnd: 0 } : null,
           matched: scored.matched,
           ...(scored.snippetTerms.length ? { matchedIn: 'text' as const } : {}),
+          ...ofAccount(item),
           provenance: prov,
         })
       }
@@ -626,7 +648,9 @@ export class FakeEngine implements Engine {
   }
 
   getAccountFile: Engine['getAccountFile'] = async (input) => {
-    throw new Error(`no file of an account with id ${input.itemId}`)
+    const item = this.itemOf(input.itemId)
+    if (!item?.externalId || item.kind === 'message') throw new Error(`no file of an account with id ${input.itemId}`)
+    return { path: `/data/opened/${item.sourceId}/${item.id}/${item.title}`, size: item.size }
   }
 
   async listContexts(): Promise<Context[]> {
@@ -674,7 +698,7 @@ export class FakeEngine implements Engine {
     const all = [...this.items.values()].flat()
     return this.recent.slice(0, input.limit ?? 8).flatMap((id) => {
       const item = all.find((i) => i.id === id)
-      return item ? [{ itemId: id, kind: item.kind, title: item.title, ext: item.ext, size: item.size, mtime: item.mtime, score: 0, snippet: '', loc: null, matched: [], provenance: this.provenance(item) }] : []
+      return item ? [{ itemId: id, kind: item.kind, title: item.title, ext: item.ext, size: item.size, mtime: item.mtime, score: 0, snippet: '', loc: null, matched: [], ...ofAccount(item), provenance: this.provenance(item) }] : []
     })
   }
 
@@ -870,18 +894,23 @@ export class FakeEngine implements Engine {
   }
 
   async getItemText(input: { itemId: number; maxChars?: number }) {
-    for (const list of this.items.values()) {
-      const item = list.find((i) => i.id === input.itemId)
-      if (!item) continue
-      const { body, pages: _pages, media: _media, ...rest } = item
-      const max = input.maxChars ?? 20_000
-      return { item: rest, provenance: this.provenance(item), text: body.slice(0, max), truncated: body.length > max }
-    }
-    throw new Error(`no item ${input.itemId}`)
+    const item = this.itemOf(input.itemId)
+    if (!item) throw new Error(`no item ${input.itemId}`)
+    const max = input.maxChars ?? 20_000
+    return { item: plain(item), provenance: this.provenance(item), text: item.body.slice(0, max), truncated: item.body.length > max }
+  }
+
+  private itemOf(id: number): FakeItem | undefined {
+    return [...this.items.values()].flat().find((i) => i.id === id)
   }
 
   getMessage: Engine['getMessage'] = async (input) => {
-    throw new Error(`no message with id ${input.itemId}`)
+    const asked = this.itemOf(input.itemId)
+    const item = asked?.parentId ? this.itemOf(asked.parentId) : asked
+    if (item?.kind !== 'message') throw new Error(`no message with id ${input.itemId}`)
+    const read = await this.getItemText({ ...input, itemId: item.id })
+    const attachments = this.items.get(item.sourceId)!.filter((i) => i.parentId === item.id).map(plain)
+    return { ...read, recipients: item.recipients ?? [], attachments, ...(item.webLink ? { webLink: item.webLink } : {}) }
   }
 
   /** Mount or unmount a volume (dev and tests). */
@@ -902,6 +931,9 @@ export class FakeEngine implements Engine {
     this.listeners.clear()
   }
 }
+
+/** What a result of an account has beside what every result has. */
+const ofAccount = (item: FakeItem): Pick<SearchHit, 'author' | 'link' | 'webLink'> => ({ ...(item.author ? { author: item.author } : {}), ...(item.link ? { link: item.link } : {}), ...(item.webLink ? { webLink: item.webLink } : {}) })
 
 /** Window of the body around the first match, with matched words wrapped in \u0001 ... \u0002. */
 function snippet(body: string, terms: string[]): string {

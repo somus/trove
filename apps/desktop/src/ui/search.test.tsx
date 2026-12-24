@@ -415,7 +415,7 @@ describe('keyboard navigation and actions', () => {
     expect(m.calls.open).toEqual([`/Users/me/Downloads/${title.toUpperCase()}`])
   })
 
-  it('opens a message in the mail app, and downloads a file that came with one before opening it', async () => {
+  it('copies the link of a message, and downloads a file that came with one before opening it', async () => {
     const m = await setup()
     let kind: 'message' | 'document' = 'message'
     const search = m.engine.search.bind(m.engine)
@@ -430,15 +430,12 @@ describe('keyboard navigation and actions', () => {
     const all = await expected(m.engine, 'budget in Documents')
     await m.input.fill('budget in Documents')
     await until(() => m.text('meta'), settled)
-    // A message has a link and no path: the link is what is copied and what is opened.
+    // A message has a link and no path: the link is what is copied.
     await m.input.press('cmd-shift-c')
     await until(async () => m.calls.copy.length, (n) => n === 1)
     expect(m.calls.copy).toEqual([mailAppLink('mid:m1')])
     expect(await until(() => m.text('status'), (s) => s.startsWith('Copied'))).toBe('Copied the link')
     await m.input.press('cmd-enter')
-    await m.input.press('enter')
-    await until(async () => m.calls.browse.length, (n) => n === 1)
-    expect(m.calls.browse).toEqual([mailAppLink('mid:m1')])
     expect(m.calls.reveal).toEqual([])
     expect(asked).toEqual([])
 

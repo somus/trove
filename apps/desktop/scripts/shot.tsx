@@ -575,6 +575,46 @@ scenes.push({
   },
 })
 
+// A message read in the panel: one with files and both ways out of it, and one longer than what is shown.
+for (const appearance of ['dark', 'light'] as const) {
+  const engine = () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true })
+  scenes.push({
+    name: `message-${appearance}`,
+    appearance,
+    engine,
+    run: async (m) => {
+      await typeAndSettle(m, 'quote borewell')
+      await m.key('enter')
+      await until(() => m.exists('attachment-1'), Boolean)
+      await m.key('cmd-k')
+      await until(() => m.exists('action-browser'), Boolean)
+    },
+  })
+  scenes.push({
+    name: `message-long-${appearance}`,
+    appearance,
+    engine,
+    run: async (m) => {
+      await typeAndSettle(m, 'diary borewell')
+      await m.key('enter')
+      await until(() => m.exists('message-text'), Boolean)
+      await m.key('end')
+    },
+  })
+  // The results with a file that came with a message selected, and what can be done with it.
+  scenes.push({
+    name: `message-results-${appearance}`,
+    appearance,
+    engine,
+    run: async (m) => {
+      await typeAndSettle(m, 'comparison borewell')
+      await m.input.press('down')
+      await m.input.press('cmd-k')
+      await until(() => m.exists('action-copy'), Boolean)
+    },
+  })
+}
+
 scenes.push({
   name: 'unreachable-dark',
   appearance: 'dark',

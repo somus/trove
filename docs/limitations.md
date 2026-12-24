@@ -26,7 +26,8 @@
 - The password field in Settings takes typed characters and paste. It does not take text composed with an
   input method, as for Chinese or Japanese, and password managers cannot fill it in. Copy the password from
   the manager and paste it.
-- The panel shows a message or an attachment among the results and cannot open it yet.
+- A message is shown as plain text, without its layout, its pictures or the earlier messages it quotes. The
+  links in it cannot be clicked. Open it in the mail app or the browser for those.
 - Sign-in is by password or app password. Signing in through a browser (OAuth) is not supported, so an
   account that allows nothing else, such as a Microsoft 365 account with basic sign-in turned off,
   cannot be added.
