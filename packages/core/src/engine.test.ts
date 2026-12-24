@@ -1645,7 +1645,13 @@ describe('accounts', () => {
     await settled(engine)
 
     await expect(engine.setSourceIgnore({ id: source.id, patterns: ['x'] })).rejects.toThrow('is an account, not a folder')
-    writeSettings({ mcp: { enabled: true, allowedAccountIds: [source.id] } }, w.dataDir)
+    // What agents may reach goes through the engine, which refuses an id in the list for the other kind.
+    await expect(engine.setMcp({ allowedSourceIds: [source.id] })).rejects.toThrow('is an account: allow it with `trove mcp allow-account')
+    await engine.setMcp({ enabled: true, allowedAccountIds: [source.id] })
+    const { settings, command } = await engine.getMcp()
+    expect(settings).toEqual({ enabled: true, allowedAccountIds: [source.id] })
+    expect(settings).toEqual(readSettings(w.dataDir).mcp)
+    expect([command[0], command.at(-1)]).toEqual([process.execPath, 'mcp'])
     await engine.removeSource({ id: source.id })
     expect(keys.held.size).toBe(0)
     expect(readSettings(w.dataDir).mcp).toEqual({ enabled: true, allowedAccountIds: [] })

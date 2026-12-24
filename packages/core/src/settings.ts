@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { trovePaths } from './paths.ts'
 import type { Group } from './p2p/group.ts'
+import type { Source } from './types.ts'
 
 export interface McpSettings {
   /** The MCP server refuses to start unless this is true. */
@@ -24,6 +25,9 @@ export interface McpSettings {
   /** The folder MCP's get_file copies into, as an absolute path. Absent: Downloads. The agent cannot name one. */
   saveTo?: string
 }
+
+/** A change to McpSettings: what is given replaces what is held, and null takes it out, which for a list means what its absence means. */
+export type McpChange = { [K in keyof McpSettings]?: McpSettings[K] | null }
 
 /** User settings in `<dataDir>/settings.json`. Unknown keys are dropped on write. */
 export interface Settings {
@@ -414,6 +418,27 @@ export function updateSettings(change: (s: Settings) => void, dataDir?: string):
   change(s)
   writeSettings(s, dataDir)
   return s
+}
+
+/** The settings with a change made to them. */
+export function withMcpChange(mcp: McpSettings, change: McpChange): McpSettings {
+  const given = Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined))
+  return { enabled: false, ...Object.fromEntries(Object.entries({ ...mcp, ...given }).filter(([, v]) => v !== null)) }
+}
+
+/** Refuses an id in the list for the other kind of source: each list opens one kind, so it would silently open nothing. */
+export function checkMcpChange(change: McpChange, sources: Array<Pick<Source, 'id' | 'name' | 'kind'>>): void {
+  for (const s of sources) {
+    if (s.kind === 'account' && change.allowedSourceIds?.includes(s.id)) throw new Error(`${s.name} is an account: allow it with \`trove mcp allow-account ${s.id}\``)
+    if (s.kind !== 'account' && change.allowedAccountIds?.includes(s.id)) throw new Error(`${s.name} is a folder: allow it with \`trove mcp allow-source ${s.id}\``)
+  }
+}
+
+/** Changes what agents may do and reach. The engine's `setMcp`, and what the CLI falls back on when no daemon runs. */
+export function changeMcp(change: McpChange, dataDir?: string): void {
+  updateSettings((s) => {
+    s.mcp = withMcpChange(s.mcp, change)
+  }, dataDir)
 }
 
 /**

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -481,6 +482,28 @@ describe('trove mcp', () => {
       expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ mcp: { enabled: false, allowedSourceIds: [1] } })
       expect((await trove(['mcp', 'allow-context'], home)).code).toBe(2)
     } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  test('changes go through a daemon that runs, and to the file when it does not know them', async () => {
+    await trove(['mcp', 'allow-source', '1'])
+    expect(lastCall('setMcp')).toEqual({ allowedSourceIds: [1] })
+    await trove(['mcp', 'allow-source', '--clear'])
+    expect(lastCall('setMcp')).toEqual({ allowedSourceIds: null })
+
+    // An older daemon has no such method. Access is turned off all the same.
+    const home = mkdtempSync(join(tmpdir(), 'trove-cli-mcp-'))
+    const old = createServer((sock) => {
+      sock.on('data', (d) => sock.write(`${JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(String(d)).id, error: { code: -32601, message: 'unknown method: setMcp' } })}\n`))
+    })
+    await new Promise<void>((resolve) => old.listen(join(home, 'core.sock'), resolve))
+    try {
+      writeFileSync(join(home, 'settings.json'), JSON.stringify({ mcp: { enabled: true } }))
+      expect(await trove(['mcp', 'disable'], home)).toMatchObject({ code: 0, stdout: 'MCP access disabled\n' })
+      expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'))).toEqual({ mcp: { enabled: false } })
+    } finally {
+      old.close()
       rmSync(home, { recursive: true, force: true })
     }
   })

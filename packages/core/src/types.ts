@@ -1,7 +1,7 @@
 // Shared contracts for the trove core. Every module codes against these types.
 // Times are unix seconds unless a name ends in Ms. Ids are SQLite rowids.
 import type { CatalogItem } from './p2p/catalog.ts'
-import type { IgnoreSettings, IndexingSettings, UnreadSettings } from './settings.ts'
+import type { IgnoreSettings, IndexingSettings, McpChange, McpSettings, UnreadSettings } from './settings.ts'
 import type { Account, Collection, Config, Item as SourceItem, Manifest, Person } from './source/plugin.ts'
 import type { UpdateStatus } from './update.ts'
 
@@ -891,6 +891,10 @@ export interface Engine {
   getIndexing(): Promise<{ set: IndexingSettings; inForce: Required<Omit<IndexingSettings, 'hours' | 'exclude' | 'unread'>> & { hours?: { from: string; to: string }; exclude: Required<IgnoreSettings>; unread: Required<UnreadSettings> } }>
   /** Replaces the indexing settings. A change to what is ignored scans every source again. */
   setIndexing(input: IndexingSettings): Promise<void>
+  /** What agents may do and reach through the MCP server, and the command an agent runs to start that server. */
+  getMcp(): Promise<{ settings: McpSettings; command: string[] }>
+  /** Changes what agents may do and reach. It holds from an agent's next call on. */
+  setMcp(input: McpChange): Promise<void>
   /** The files and folders of a source left out by the ignore rules, with the reason. */
   /** Replaces the glob patterns one source leaves out, on top of the settings every source shares, and scans it again. */
   setSourceIgnore(input: { id: number; patterns: string[] }): Promise<void>
