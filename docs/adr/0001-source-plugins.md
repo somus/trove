@@ -116,7 +116,9 @@ is then searched and read on the device that holds it, each time it is asked for
 - **A second choice lists it.** A shared account can also have its subjects, senders, mailboxes, dates and
   the names of attached files copied to the other devices, as a folder's names are. Its messages are then found by those while the device
   is away or slow, and read once it is back. Subjects and senders are what mail is searched by. The text of
-  a message is never copied, on a device that keeps text included.
+  a message is never copied, on a device that keeps text included. Turned off, or with the account no longer
+  shared, a connected device drops the copies at once and one that is away does so when it next connects. Until
+  then the holding device names it.
 - **A message is read whole** by asking its device, with the same view as on the device itself. A file that
   came with it is fetched there first, then copied as any file is.
 - **Links are made for the asker.** The `mid:` address works where the same account is set up in a mail

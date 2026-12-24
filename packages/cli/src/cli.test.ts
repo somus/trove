@@ -358,6 +358,22 @@ describe('trove against a running daemon', () => {
     }
   })
 
+  test('peer list and peer share say in one line which devices still have a copy of what is no longer shared', async () => {
+    const real = { p2pStatus: engine.p2pStatus, setShared: engine.setShared }
+    const source = (await engine.status()).sources[0]!.source
+    const peer = (name: string, connected: boolean, sure: boolean) => ({ id: name, name, connected, path: null, version: null, added: [], older: false, newer: false, accounts: [], files: 0, sources: [], copies: [{ id: source.id, sure }] })
+    engine.setShared = async () => {}
+    engine.p2pStatus = async () => ({ ...(await real.p2pStatus()), enabled: true, id: 'me', peers: [peer('Laptop', false, true), peer('Studio Mac', true, true), peer('Old Laptop', false, false)] })
+    try {
+      // The one that is connected is dropping its copy as this is asked.
+      const line = `No longer shared or listed, with a copy left until the device next connects: ${source.name} [${source.id}] on Laptop, maybe Old Laptop\n`
+      expect((await trove(['peer', 'list'])).stdout).toContain(line)
+      expect((await trove(['peer', 'share', 'none'])).stdout).toBe(`Nothing is shared with the group\n${line}`)
+    } finally {
+      Object.assign(engine, real)
+    }
+  })
+
   test('peer approve lets the asking device in only with the digits it shows; decline turns it away', async () => {
     const real = { p2pStatus: engine.p2pStatus, peerAnswer: engine.peerAnswer }
     const answers: unknown[] = []

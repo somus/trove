@@ -69,6 +69,8 @@ export interface P2pOptions {
   handle(method: string, params: unknown, peer: Peer): Promise<unknown>
   /** A member has just connected. */
   connected(peer: Peer): void
+  /** Called when a connected member says it can take other things than was known of it, as the first time after a start. */
+  told(peer: Peer): void
   /** Something the user should hear of though they are not looking: a device asks to join, one joined, one is gone. */
   notice(text: string): void
   /** The file a member asked for, if it may have it. */
@@ -290,7 +292,10 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
   const ownVersion = () => (opts.version === null ? {} : { version: opts.version, can: opts.capabilities })
   const heard = (remote: string, said: { version?: unknown; can?: unknown } | null | undefined) => {
     opts.versions.set(remote, sentVersion(said?.version))
-    opts.can.set(remote, sentCapabilities(said?.can))
+    const [before, can] = [opts.can.get(remote), sentCapabilities(said?.can)]
+    opts.can.set(remote, can)
+    const peer = findPeer(remote)
+    if (peer && conns.has(remote) && (can.size !== (before?.size ?? 0) || [...can].some((c) => !before?.has(c)))) opts.told(peer)
   }
   const records = (part: Partial<Group>, group: Group): Group => ({ id: group.id, adds: [], removals: [], infos: [], ...part })
 
