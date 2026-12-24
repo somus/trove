@@ -90,6 +90,10 @@ jobs:
         with:
           path: native/bin
           key: ${{ steps.native.outputs.cache-primary-key }}
+      # macOS makes its models for reading text ready on the first read, which can take over a minute: longer than a
+      # test waits. Making them ready here keeps that out of the tests. It fails now and then, so it is tried twice.
+      - name: Warm the text recognition models
+        run: native/bin/ocr-helper --warm || native/bin/ocr-helper --warm
       # The ffmpeg a Mac fetches for the kinds of video it does not read, fetched the same way and put on the PATH,
       # where the tests of that path look for it.
       - name: Fetch ffmpeg
