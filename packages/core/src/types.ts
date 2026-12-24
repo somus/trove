@@ -290,6 +290,8 @@ export interface AccountStore {
    * sender. `sourceIds`: only among the items of these sources.
    */
   senderNamed(words: string, sourceIds?: number[]): string | null
+  /** The same for who items were sent to. */
+  recipientNamed(words: string, sourceIds?: number[]): string | null
   /** The items of an account that could not be read wait to be fetched again. */
   retryAccountItems(sourceId: number): void
 }
@@ -499,6 +501,8 @@ export interface SearchFilters {
    * address (see senderMatches in search/filter-sql.ts).
    */
   from?: string[]
+  /** Who an item was sent to, To or Cc: it passes when a recipient matches any of these, as an author does for `from`. */
+  to?: string[]
   /** false hides items whose volume is not mounted. Default true. */
   includeOffline?: boolean
 }
@@ -625,7 +629,7 @@ export interface Searcher {
 
 // ---------- query parsing ----------
 
-export type ChipKind = 'date' | 'kind' | 'ext' | 'source' | 'context' | 'path' | 'sort' | 'from'
+export type ChipKind = 'date' | 'kind' | 'ext' | 'source' | 'context' | 'path' | 'sort' | 'from' | 'to'
 
 /**
  * A parsed filter shown next to the query. removeChip() takes it out of the query, its words with it.
@@ -673,6 +677,8 @@ export interface ParserVocabulary {
    * sender, and the words are then left in the search. Absent: no sender is known.
    */
   sender?: (words: string) => string | null
+  /** The same for the words after "to" and who items were sent to. */
+  recipient?: (words: string) => string | null
   /** The index holds mail: "email" and "mail" then ask for messages. */
   mail?: boolean
 }

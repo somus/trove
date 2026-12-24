@@ -22,17 +22,17 @@ export function datedIn(range: { from?: number; to?: number }): { where: string;
 }
 
 /**
- * A condition on `items i`: its author is the one `words` name. A name matches by whole words of it ("priya",
+ * A condition on a person's name and address in `name` and `address`: the person is the one `words` name. A name matches by whole words of it ("priya",
  * "nair", "priya nair"), an address by its part before the @, by its domain or its domain's first part, or whole.
  * Never by the start of a word: "from work" would otherwise be whoever's name begins with it.
  * `bare`: the words were typed without "from", and a part of an address is then no sender: "orders" and "gmail" are.
  */
-export function senderMatches(words: string, bare = false): { where: string; params: string[] } {
+function personMatches(words: string, name: string, address: string, bare = false): { where: string; params: string[] } {
   const typed = words.trim().replace(/\s+/g, ' ')
   // LIKE folds the case of ASCII letters only: "élodie" is tried as Élodie and ÉLODIE too.
   const cased = [...new Set([typed, typed.toLowerCase(), typed.toUpperCase(), typed.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase())])]
   const like = (column: string) => `${column} like ? escape '\\'`
-  const one = `${like(`(' ' || replace(replace(i.author_name, ',', ' '), '"', ' ') || ' ')`)} or ${Array(bare ? 2 : 4).fill(like('i.author_address')).join(' or ')}`
+  const one = `${like(`(' ' || replace(replace(${name}, ',', ' '), '"', ' ') || ' ')`)} or ${Array(bare ? 2 : 4).fill(like(address)).join(' or ')}`
   return {
     where: `(${cased.map(() => one).join(' or ')})`,
     params: cased.flatMap((c) => {
@@ -41,6 +41,12 @@ export function senderMatches(words: string, bare = false): { where: string; par
     }),
   }
 }
+
+/** A condition on `items i`: its author is the one `words` name. */
+export const senderMatches = (words: string, bare = false) => personMatches(words, 'i.author_name', 'i.author_address', bare)
+
+/** A condition on `recipients r`: the recipient is the one `words` name. */
+export const recipientMatches = (words: string) => personMatches(words, 'r.name', 'r.address')
 
 /**
  * The filter narrowed to the items that have every one of `phrases` (FTS5 queries) in a passage or in their name and
@@ -89,6 +95,11 @@ export function buildFilter(f: SearchFilters): Filter {
     const each = f.from.map((words) => senderMatches(words))
     // No sender named allows nothing, as an empty list of sources does.
     conds.push(each.length ? `(${each.map((e) => e.where).join(' or ')})` : '0')
+    params.push(...each.flatMap((e) => e.params))
+  }
+  if (f.to) {
+    const each = f.to.map(recipientMatches)
+    conds.push(each.length ? `exists (select 1 from recipients r where r.item_id = i.id and (${each.map((e) => e.where).join(' or ')}))` : '0')
     params.push(...each.flatMap((e) => e.params))
   }
   if (f.includeOffline === false) {

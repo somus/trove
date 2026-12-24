@@ -32,6 +32,8 @@ export function createAwayHits({ store, keepText, queryModel }: AwayHitsOptions)
    * asking has their names itself. `meaning` says whether the model could be asked.
    */
   return async function awayHits(devices: Device[], parsed: ParsedQuery, limit: number, keywordOnly: boolean, named = true): Promise<{ hits: SearchHit[]; meaning: boolean }> {
+    // A copy holds a message's sender and not who it was sent to: asked for a recipient, it has nothing to show.
+    if (parsed.filters.to) return { hits: [], meaning: false }
     const ids = devices.map((d) => d.id)
     const typed = readQuery(parsed.text).slice(0, MAX_QUERY_TOKENS)
     const tokens = typed.map((t) => t.text)

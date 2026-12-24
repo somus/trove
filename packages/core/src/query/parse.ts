@@ -66,13 +66,15 @@ const CODE_COMPOUNDS = /(?:zip|postal|post|promo|promotion|discount|coupon|vouch
 
 /** "email" and "mail", singular or plural, with the same care for file name punctuation as KIND_RE. */
 const MAIL_RE = /(?<![\p{L}\p{N}_\-./:#@])(e-?mails?|mails?)(?![\p{L}\p{N}_\-/:@]|\.[\p{L}\p{N}])/giu
-/** "from" and up to three words after it, which may name a sender. */
-const FROM_RE = new RegExp(`${B}from\\s+([\\p{L}\\p{N}][\\p{L}\\p{N}.@_'+-]*(?:\\s+[\\p{L}\\p{N}][\\p{L}\\p{N}.@_'+-]*){0,2})`, 'giu')
+/** `word` and up to three words after it, which may name a person. */
+const namedAfter = (word: string) => new RegExp(`${B}${word}\\s+([\\p{L}\\p{N}][\\p{L}\\p{N}.@_'+-]*(?:\\s+[\\p{L}\\p{N}][\\p{L}\\p{N}.@_'+-]*){0,2})`, 'giu')
+const FROM_RE = namedAfter('from')
+const TO_RE = namedAfter('to')
 
 /** Words that follow "from" without naming anyone, unless a sender's whole name starts with them ("Scratch Educators"). */
 const NOT_A_NAME = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'his', 'her', 'their', 'its', 'this', 'that', 'these', 'those', 'last', 'next', 'all', 'any', 'some', 'each', 'every', 'here', 'there', 'now', 'then', 'me', 'us', 'it', 'home', 'work', 'scratch'])
 
-const OPERATORS = ['type', 'kind', 'ext', 'path', 'in', 'source', 'context', 'from', 'after', 'before', 'newer_than', 'older_than'] as const
+const OPERATORS = ['type', 'kind', 'ext', 'path', 'in', 'source', 'context', 'from', 'to', 'after', 'before', 'newer_than', 'older_than'] as const
 type Operator = (typeof OPERATORS)[number]
 const OPERATOR_RE = new RegExp(`(${OPERATORS.join('|')}):(?:["“]([^"”]*)["”]?|([^\\s"“”]+))`, 'iy')
 const QUOTE_OPEN = new Set(['"', '“'])
@@ -94,7 +96,7 @@ interface Candidate {
   apply: (f: SearchFilters, parsed: Pick<ParsedQuery, 'prefer' | 'sort' | 'frames'>) => void
 }
 
-const PRIORITY: Record<ChipKind, number> = { context: 5, source: 4, path: 3, date: 2, from: 1.5, kind: 1, ext: 1, sort: 1 }
+const PRIORITY: Record<ChipKind, number> = { context: 5, source: 4, path: 3, date: 2, from: 1.5, to: 1.5, kind: 1, ext: 1, sort: 1 }
 
 /** Splits the input into quoted phrases, operator tokens and plain text runs. */
 function segment(input: string): Segment[] {
@@ -202,6 +204,7 @@ function operatorCandidate(s: Extract<Segment, { type: 'operator' }>, vocab: Par
   }
   // Asked for outright, the filter stands even when nothing is from that sender. Not where there is no sender at all.
   if (op === 'from') return vocab.sender ? fromCandidate(start, end, value, vocab.sender(value) ?? value) : null
+  if (op === 'to') return vocab.recipient ? toCandidate(start, end, value, vocab.recipient(value) ?? value) : null
   if (op === 'in' || op === 'source' || op === 'context') {
     const wanted = normName(value)
     // A context wins over a source with the same name for in:.
@@ -214,6 +217,10 @@ function operatorCandidate(s: Extract<Segment, { type: 'operator' }>, vocab: Par
 
 function fromCandidate(start: number, end: number, words: string, label: string): Candidate {
   return { start, end, priority: PRIORITY.from, chip: { kind: 'from', label: `From: ${label}` }, apply: (f) => { f.from = union(f.from, [words.trim().toLowerCase()]) } }
+}
+
+function toCandidate(start: number, end: number, words: string, label: string): Candidate {
+  return { start, end, priority: PRIORITY.to, chip: { kind: 'to', label: `To: ${label}` }, apply: (f) => { f.to = union(f.to, [words.trim().toLowerCase()]) } }
 }
 
 function extCandidate(start: number, end: number, exts: string[]): Candidate {
@@ -272,10 +279,28 @@ function plainCandidates(input: string, start: number, end: number, vocab: Parse
   if (vocab.mail) {
     for (const m of text.matchAll(MAIL_RE)) out.push(kindCandidate(start + m.index, start + m.index + m[0].length, MAIL_WORDS.mail!))
   }
+  const recipients: Candidate[] = []
+  if (vocab.recipient) {
+    // Every "to", also one among the words after another: "how to write to priya nair".
+    for (let m = TO_RE.exec(text); m; TO_RE.lastIndex = m.index + 1, m = TO_RE.exec(text)) {
+      const words = [...m[1]!.matchAll(/\S+/g)]
+      for (let n = words.length; n > 0; n--) {
+        const last = words[n - 1]!
+        const named = m[1]!.slice(0, last.index + last[0].length)
+        // "to" is seldom about mail ("how to pay", "pune to dehradun"): only an address or a recipient's whole name of several words.
+        if (n === 1 && !named.includes('@')) continue
+        const label = vocab.recipient(named.replace(/\s+/g, ' '))
+        if (label === null || (!named.includes('@') && normName(named) !== normName(label))) continue
+        recipients.push(toCandidate(start + m.index, start + m.index + m[0].length - (m[1]!.length - named.length), named.replace(/\s+/g, ' '), label))
+        break
+      }
+    }
+  }
+  out.push(...recipients)
   if (vocab.sender) {
     for (const m of text.matchAll(FROM_RE)) {
       // The start of a journey, not a sender: "from pune to dehradun". Mail goes from someone to someone too.
-      const route = !asksForMail && /^\S+(?:\s+\S+){0,2}?\s+to\s+\S/i.test(text.slice(m.index).replace(/^from\s+/i, ''))
+      const route = !asksForMail && !recipients.length && /^\S+(?:\s+\S+){0,2}?\s+to\s+\S/i.test(text.slice(m.index).replace(/^from\s+/i, ''))
       // The most words that name a sender: "from priya nair last week" is Priya Nair, and "last" is left alone.
       const words = [...m[1]!.matchAll(/\S+/g)]
       if (/^\d+$/.test(words[0]![0])) continue

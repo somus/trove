@@ -628,5 +628,117 @@
   "from": [
    "nobody@example.net"
   ]
+ },
+ {
+  "q": "to:volunteers september bills",
+  "expect": [
+   "mail/deepak-bills"
+  ],
+  "tag": "m-to",
+  "to": [
+   "Akshar Saathi Volunteers"
+  ]
+ },
+ {
+  "q": "to:\"Prakash Gokhale\"",
+  "expect": [
+   "mail/gokhale-reply"
+  ],
+  "tag": "m-to",
+  "to": [
+   "Prakash Gokhale"
+  ]
+ },
+ {
+  "q": "to:grants@banyanroots.example.org",
+  "expect": [
+   "mail/banyan-answers"
+  ],
+  "tag": "m-to",
+  "to": [
+   "Grants Desk"
+  ]
+ },
+ {
+  "q": "to:revati utilisation certificate",
+  "expect": [
+   "mail/sahyadri-certificate",
+   "mail/sahyadri-certificate/utilisation-certificate.txt"
+  ],
+  "tag": "m-to",
+  "to": [
+   "Revati Apte"
+  ]
+ },
+ {
+  "q": "allotment letter to:sunil",
+  "expect": [
+   "mail/sports-permission/allotment-letter.txt",
+   "mail/sports-permission"
+  ],
+  "tag": "m-to",
+  "to": [
+   "Sunil Pawar"
+  ]
+ },
+ {
+  "q": "from:meera to:deepak",
+  "expect": [
+   "mail/second-centre-keys"
+  ],
+  "tag": "m-to",
+  "from": [
+   "Meera Kulkarni"
+  ],
+  "to": [
+   "Deepak Yadav"
+  ]
+ },
+ {
+  "q": "flash cards to priya nair",
+  "expect": [
+   "mail/neha-letter-group"
+  ],
+  "tag": "m-to",
+  "to": [
+   "Priya Nair"
+  ]
+ },
+ {
+  "q": "on-call swap to kunal mehta",
+  "expect": [
+   "mail/kestrel-oncall"
+  ],
+  "tag": "m-to",
+  "to": [
+   "Kunal Mehta"
+  ]
+ },
+ {
+  "q": "email from imran to farhan shaikh",
+  "expect": [
+   "mail/imran-spiti"
+  ],
+  "tag": "m-to",
+  "from": [
+   "Imran Patel"
+  ],
+  "to": [
+   "Farhan Shaikh"
+  ]
+ },
+ {
+  "q": "rent paid to prakash gokhale",
+  "expect": [
+   "home/rent/rent-receipts-2026.txt"
+  ],
+  "tag": "m-guard"
+ },
+ {
+  "q": "spare boards given to farhan",
+  "expect": [
+   "electronics/pcb-order-notes.md"
+  ],
+  "tag": "m-guard"
  }
 ]

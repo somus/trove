@@ -15,8 +15,8 @@ import { createEngine } from '../src/engine.ts'
 import type { SearchHit } from '../src/types.ts'
 import { mailAccount, mailPath } from './mail/account.ts'
 
-// `from`: the senders the query must be read as naming, none when absent. `known`: why the query fails today.
-type Query = { q: string; expect: string[]; tag: string; split?: 'dev' | 'test'; from?: string[]; known?: string }
+// `from` and `to`: the senders and the recipients the query must be read as naming, none when absent. `known`: why the query fails today.
+type Query = { q: string; expect: string[]; tag: string; split?: 'dev' | 'test'; from?: string[]; to?: string[]; known?: string }
 const here = import.meta.dir
 const args = (flag: string) => process.argv.flatMap((a, i) => (a === flag && process.argv[i + 1] ? [process.argv[i + 1]!] : []))
 const dataDir = args('--data')[0] ?? join(here, '..', '..', '..', '.vendor', 'eval-data')
@@ -75,12 +75,13 @@ try {
     perQuery.push({ q: query.q, tag: query.tag, rank, shown: strong.length, ms: res.tookMs })
     const noAnswer = query.expect.length === 0
     const total = query.tag.startsWith('m-') ? 'all mail' : 'all files'
-    const named = res.parsed.chips.filter((c) => c.kind === 'from').map((c) => c.label.replace(/^From: /, ''))
-    const misread = mail && named.join() !== (query.from ?? []).join()
+    const named = res.parsed.chips.filter((c) => c.kind === 'from' || c.kind === 'to').map((c) => c.label)
+    const wanted = [...(query.from ?? []).map((n) => `From: ${n}`), ...(query.to ?? []).map((n) => `To: ${n}`)]
+    const misread = mail && [...named].sort().join() !== [...wanted].sort().join()
     const fails = misread || (noAnswer ? strong.length > 0 : rank !== 1)
     // Marks are for the full search: keyword mode misses more, and gets some of them right.
     if (query.known && mail && mode === 'hybrid') console.log(`  [${query.tag}] "${query.q}" -> ${fails ? `known failure: ${query.known}` : 'marked as a known failure and passes: remove the mark'}`)
-    else if (misread) console.log(`  [${query.tag}] "${query.q}" -> read as from ${named.join(', ') || 'nobody'}; want: ${query.from?.join(', ') ?? 'nobody'}`)
+    else if (misread) console.log(`  [${query.tag}] "${query.q}" -> read as ${named.join(', ') || 'naming nobody'}; want: ${wanted.join(', ') || 'nobody'}`)
     for (const t of [query.tag, total]) {
       if (t === total && noAnswer) continue
       const r = row(t)

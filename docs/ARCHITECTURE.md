@@ -180,6 +180,10 @@ An account is read in two steps, and only the second goes through the queue loop
   scope has those words as whole words of its name or address. After "from" a word like "scratch", or a journey
   ("from pune to dehradun"), needs a sender's whole name or address. A plain sender that leaves nothing is searched
   as words (see [Ordering and dropped filters](#ordering-and-dropped-filters)). A scoped caller's lookup sees its own accounts alone.
+- **A recipient** is a filter too (`to`), over the `recipients` table, which holds To and Cc for a message and
+  for each of its attachments. `to:` always filters. Plain "to" is always in doubt, as a journey is for "from": it
+  needs a recipient's whole name of several words, or an address. The copy of an away device's catalog has no
+  recipients and gives no results for the filter.
 - **Opening**: an item holds its standard address (`mid:` for mail), and the panel puts it in the form its
   system's mail application takes. A web page comes from the plugin's `webLink`, asked with the account's
   settings each time a result is shown. `getMessage` gives a message whole. A file is fetched by `getAccountFile` into
@@ -353,11 +357,11 @@ Written dates only ever prefer; they never filter.
 `latest`, `newest`, `most recent`, `oldest` or `earliest` at the start of a query orders the matches above
 the weak fold by modified date.
 
-When a kind, period or sender given in plain words leaves nothing, its words are searched instead and the answer
+When a kind, period, sender or recipient given in plain words leaves nothing, its words are searched instead and the answer
 lists the filter in `parsed.dropped`, which the panel and the CLI show. A sender beside other filters is tried
 without them first, then they without the sender: "code review from farhan" is mail from Farhan, and no code file.
 "Nothing" means no match by words. For mail and senders it means none by meaning either, and for pictures and
-recordings none by what they show or sound like. Filters typed as `type:`, `kind:` or `from:` always stand.
+recordings none by what they show or sound like. A recipient counts as a sender does in all of this. Filters typed as `type:`, `kind:`, `from:` or `to:` always stand.
 
 ## History
 

@@ -46,8 +46,9 @@
   message is indexed. Turning its kind or transcripts on later does not read the attachments already listed.
 - A recording or a video attached to a message is read from start to end in one go, and other files wait
   until it is done. One in a folder gives way to them after its first five minutes.
-- A sender is matched by name or address as the message gives them. A query cannot name who a message
-  was sent to.
+- A sender or a recipient is matched by name or address as the message gives them. Bcc is not read.
+- A device's copy of another device's messages holds no recipients. A search that names one, as with `to:`,
+  finds those messages only while their device is connected.
 - Dovecot, Purelymail and Gmail have been run. The other presets (Fastmail, iCloud, mailbox.org, Yahoo
   and Proton Mail Bridge) follow each service's documentation and have not been run, and neither has a
   Roundcube webmail link.

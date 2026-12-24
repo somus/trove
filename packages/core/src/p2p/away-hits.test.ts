@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore, type TroveStore } from '../db/store.ts'
 import { FakeEmbedder } from '../testing/fake-embedder.ts'
+import type { SearchFilters } from '../types.ts'
 import { createAwayHits } from './away-hits.ts'
 
 let dir: string
@@ -32,13 +33,19 @@ function keep(texts: Record<string, string>) {
   names.forEach((title, i) => store.setRemoteText(device.id, i + 1, 5, texts[title]!))
 }
 
-async function search(text: string) {
+async function search(text: string, filters: SearchFilters = {}) {
   const awayHits = createAwayHits({ store, keepText: () => true, queryModel: () => new FakeEmbedder() })
-  const { hits } = await awayHits([device], { text, filters: {}, chips: [] }, 10, true)
+  const { hits } = await awayHits([device], { text, filters, chips: [] }, 10, true)
   return hits
 }
 
 describe('away hits in kept text', () => {
+  test('a copy does not say who a message was sent to, and finds nothing for a recipient', async () => {
+    keep({ 'kiln.txt': 'Firing schedule for the stoneware kiln.' })
+    expect((await search('stoneware kiln')).map((h) => h.title)).toEqual(['kiln.txt'])
+    expect(await search('stoneware kiln', { to: ['priya'] })).toEqual([])
+  })
+
   test('a file whose text has most but not all of the words is found', async () => {
     keep({ 'a.txt': 'Firing schedule for the stoneware kiln: cone six, slow cool.', 'b.txt': 'Minutes of the volunteer meeting.' })
     const hits = await search('stoneware kiln firing timetable')

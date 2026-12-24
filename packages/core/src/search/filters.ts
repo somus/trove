@@ -51,6 +51,8 @@ export function narrowFilters(parsed: SearchFilters, caller: SearchFilters | und
   }
   const from = intersect(parsed.from, caller.from)
   if (from) out.from = from
+  const to = intersect(parsed.to, caller.to)
+  if (to) out.to = to
   if (caller.includeOffline === false) out.includeOffline = false
   return out
 }
