@@ -10,9 +10,59 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    # The index, the helpers and the app are macOS only, so the suite runs there.
-    runs-on: macos-latest
+  plan:
+    # What this change needs run, and where. A pull request that only edits docs runs nothing else.
+    runs-on: ubuntu-latest
+    outputs:
+      linux: ${{ steps.plan.outputs.linux }}
+      mac: ${{ steps.plan.outputs.mac }}
+      desktop: ${{ steps.plan.outputs.desktop }}
+      mac-runner: ${{ steps.runner.outputs.mac }}
+      desktop-runner: ${{ steps.runner.outputs.desktop }}
+    steps:
+      # A pull request checks out its merge commit, whose first parent is the base: two commits are enough to diff it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # A push to master runs everything: it is what the next pull request is compared with.
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD | .github/scripts/plan.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            printf 'linux=true\nmac=true\ndesktop=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+      # The owner's own machines take the owner's work: a pull request from a branch of this repository that the
+      # owner opened, and a push to master. Anyone else's code runs on GitHub's machines, never on those. Each
+      # variable names a self-hosted runner by its label; left empty, GitHub's machines take everything.
+      - id: runner
+        env:
+          OWN: ${{ github.event_name == 'push' || (github.event.pull_request.user.login == github.repository_owner && github.event.pull_request.head.repo.full_name == github.repository) }}
+          MAC: ${{ vars.OWN_MAC_RUNNER }}
+          DESKTOP: ${{ vars.OWN_DESKTOP_RUNNER }}
+        run: |
+          [ "$OWN" = true ] || MAC='' DESKTOP=''
+          printf 'mac=%s\ndesktop=%s\n' "${MAC:-macos-latest}" "${DESKTOP:-macos-latest}" | tee -a "$GITHUB_OUTPUT"
+
+  types:
+    needs: plan
+    if: needs.plan.outputs.linux == 'true' || needs.plan.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+
+  mac:
+    # The engine and the CLI on macOS, with the helpers built: the index of a Mac's own kinds of file.
+    needs: plan
+    if: needs.plan.outputs.mac == 'true'
+    runs-on: ${{ needs.plan.outputs.mac-runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -20,18 +70,33 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run build:native
-      - run: bun run typecheck
       # The ffmpeg a Mac fetches for the kinds of video it does not read, fetched the same way and put on the PATH,
       # where the tests of that path look for it.
       - name: Fetch ffmpeg
         run: |
           TROVE_DATA_DIR="$RUNNER_TEMP/trove-data" bun packages/cli/scripts/fetch-media-models.ts "$RUNNER_TEMP/ffmpeg-bin" ffmpeg
           echo "$RUNNER_TEMP/ffmpeg-bin" >> "$GITHUB_PATH"
-      - run: bun run test
+      - run: bun test packages
+
+  desktop:
+    # The app, through the toolkit's test renderer, which is built for Apple silicon alone.
+    needs: plan
+    if: needs.plan.outputs.desktop == 'true'
+    runs-on: ${{ needs.plan.outputs.desktop-runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run build:native
+      - run: bun test apps
 
   linux:
     # The parts that also run on Linux: the engine and the CLI. The app's tests need the toolkit's test renderer,
     # which is not built for Linux.
+    needs: plan
+    if: needs.plan.outputs.linux == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,3 +149,18 @@ jobs:
         run: bun test packages/source-imap/src/plugin.real.test.ts
         env:
           TROVE_REAL_IMAP: 1
+
+  check:
+    # The one result branch protection asks for: every job the plan called for passed. A job the plan left out is
+    # skipped, and so is one whose plan failed, which is why the plan is looked at first.
+    if: ${{ !cancelled() }}
+    needs: [plan, types, linux, mac, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          [ "$(jq -r .plan.result <<<"$RESULTS")" = success ] || { echo "the plan did not finish"; exit 1; }
+          bad=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key' <<<"$RESULTS")
+          [ -z "$bad" ] || { echo "did not pass: $bad"; exit 1; }

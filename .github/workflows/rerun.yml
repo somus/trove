@@ -31,6 +31,8 @@ jobs:
           missed=0
           while read -r id conclusion name; do
             [ -n "$id" ] || continue
+            # CI's `check` only reports on the other jobs: it failed because one of them did, and runs again with them.
+            [ "$name" != check ] || continue
             # The job's conclusion is the same as that of one cancelled by hand or by a newer push. Only its note differs.
             notes=$(gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message')
             case "$notes" in

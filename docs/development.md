@@ -123,11 +123,33 @@ and videos. `packages/core/bench/search-bench.ts` and the Bench workflow measure
 
 | Workflow | Runs | What |
 |---|---|---|
-| `ci.yml` | every push to `master` and every pull request | typecheck and all tests on macOS; engine and CLI tests on Linux with the real models |
+| `ci.yml` | every push to `master` and every pull request | the jobs the change needs: typecheck, engine and CLI tests on Linux with the real models and on macOS, and the app's tests on macOS |
 | `windows.yml` | by hand | the engine and CLI tests on Windows, then the archive built, installed and searched |
 | `release.yml` | a new version on `master`, a `v*` tag, or by hand | builds and tests every archive and the Mac app, and publishes the GitHub release |
 | `bench.yml` | by hand | indexing speed for pictures, recordings and videos on runners without a graphics chip |
 | `rerun.yml` | when `ci.yml`, `update.yml` or `release.yml` ends without success | starts the jobs again that GitHub found no runner for, up to three times; a run with a job that ran and failed is left alone |
+
+### What a pull request runs
+
+`ci.yml` starts with a `plan` job that reads the files a pull request changes
+(`.github/scripts/plan.sh`). Branch protection asks for `check`, which passes when every job the plan called
+for passed.
+
+| The pull request changes | Jobs |
+|---|---|
+| only Markdown, `docs/` or the app's pictures | none |
+| only `apps/desktop` | `types` and `desktop` |
+| anything else | `types`, `linux`, `mac` and `desktop` |
+
+A push to `master` runs every job.
+
+### Where the macOS jobs run
+
+The maintainer's own Macs take the maintainer's work, so it does not wait for one of GitHub's. Two repository
+variables name a self-hosted runner by its label: `OWN_MAC_RUNNER` for `mac`, and `OWN_DESKTOP_RUNNER` for
+`desktop`, which needs Apple silicon because the toolkit's test renderer is built for nothing else. They are
+used for a push to `master` and for a pull request the owner opened from a branch of this repository. Every
+other pull request, a fork's included, runs on `macos-latest`, as does everything while a variable is empty.
 
 The maintainer's pull requests also carry evidence from Boat sandboxes (`.boat/`), a private tool; outside
 contributions do not need it.
