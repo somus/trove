@@ -1,16 +1,17 @@
 # Roadmap
 
-trove is at 0.3: folders as sources, on one device or a group of them. This page says what is being
-worked on, what is planned after it, and which known gaps each covers. It is a statement of direction,
-not a schedule. What does not work today is in [limitations.md](limitations.md).
+trove is at 0.4: folders and mail accounts as sources, on one device or a group of them. This page says
+what is being worked on, what is planned after it, and which known gaps each covers. It is a statement of
+direction, not a schedule. What does not work today is in [limitations.md](limitations.md).
 
 ## In progress
 
 ### Connectors
 
 Mail and cloud accounts as sources beside folders, starting with IMAP mail and Google Drive, indexed on
-your own device like a folder is. Mail over IMAP is read today, from the command line
-([usage.md](usage.md#mail)); what is still missing for it is in [limitations.md](limitations.md#mail). Every source, folders included, is a plugin behind one interface, so an
+your own device like a folder is. Mail over IMAP is read today, with accounts added in Settings or from the
+command line ([usage.md](usage.md#mail)); what is still missing for it is in
+[limitations.md](limitations.md#mail). Every source, folders included, is a plugin behind one interface, so an
 account trove does not support can be added by a plugin of your own once the interface opens. What was
 decided and why is in [adr/0001-source-plugins.md](adr/0001-source-plugins.md). The research on incremental
 sync and on authentication for an open source desktop app is in
@@ -68,8 +69,9 @@ button are there (see [usage.md](usage.md#updates)); what is left:
   cannot invite, is not there yet.
 - The relay and discovery servers are n0's public ones, which n0 offers for development and hobby use.
   There is no setting for a relay of your own.
-- What a removed device or folder left in the index is deleted, not overwritten: its text may be
-  recovered from the database file until that space is used again.
+- What another device stopped sharing is written over in the index file. The words of this device's own
+  removed folders and deleted files stay in the file's word indexes until SQLite merges them, and may be
+  read out of the file until then.
 - A file is copied from one member even when a nearer one has it, and the iroh binding caps a copy near
   29 MB/s.
 - An invite made with relays off is about 590 characters.
