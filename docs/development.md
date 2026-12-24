@@ -123,11 +123,42 @@ and videos. `packages/core/bench/search-bench.ts` and the Bench workflow measure
 
 | Workflow | Runs | What |
 |---|---|---|
-| `ci.yml` | every push to `master` and every pull request | typecheck and all tests on macOS; engine and CLI tests on Linux with the real models |
+| `ci.yml` | every push to `master` and every pull request | the jobs the change needs: typecheck, engine and CLI tests on Linux with the real models and on macOS, and the app's tests on macOS |
 | `windows.yml` | by hand | the engine and CLI tests on Windows, then the archive built, installed and searched |
 | `release.yml` | a new version on `master`, a `v*` tag, or by hand | builds and tests every archive and the Mac app, and publishes the GitHub release |
 | `bench.yml` | by hand | indexing speed for pictures, recordings and videos on runners without a graphics chip |
 | `rerun.yml` | when `ci.yml`, `update.yml` or `release.yml` ends without success | starts the jobs again that GitHub found no runner for, up to three times; a run with a job that ran and failed is left alone |
+
+### What a pull request runs
+
+`ci.yml` starts with a `plan` job that reads the files a pull request changes
+(`.github/scripts/plan.sh`). Branch protection asks for `check`, which passes when every job the plan called
+for passed.
+
+| The pull request changes | Jobs |
+|---|---|
+| only Markdown, `docs/` or the app's pictures | none |
+| only `apps/desktop` | `types` and `desktop` |
+| anything else | `types`, `linux`, `mac` and `desktop` |
+
+A push to `master` runs every job.
+
+### Where the macOS jobs run
+
+The maintainer's own Mac takes the maintainer's work while it is online, so that work does not wait for one of
+GitHub's. Everything else runs on `macos-latest`.
+
+- **Which runner:** two repository variables name a self-hosted runner by its label, `OWN_MAC_RUNNER` for `mac`
+  and `OWN_DESKTOP_RUNNER` for `desktop`. `desktop` needs Apple silicon, because the toolkit's test renderer is
+  built for nothing else.
+- **Whose work:** a push to `master`, and a pull request the owner opened from a branch of this repository.
+- **What that does not stop:** a fork's pull request runs the workflow file it brings, which can name the
+  runner's label itself. The repository therefore asks for approval before any outside contributor's run
+  starts (Settings, Actions, General). Read a fork's changes under `.github/` before approving its run.
+- **Whether it is online:** `plan` asks GitHub with the secret `RUNNER_STATUS_TOKEN`, a fine-grained token that
+  may read this repository's administration and nothing else. Without the secret, or while the runner is
+  offline, the job goes to `macos-latest`.
+- **A runner that goes offline after the plan** leaves its job waiting. Cancel the run and start it again.
 
 The maintainer's pull requests also carry evidence from Boat sandboxes (`.boat/`), a private tool; outside
 contributions do not need it.
