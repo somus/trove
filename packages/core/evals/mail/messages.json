@@ -1,0 +1,810 @@
+[
+  {
+    "id": "sahyadri-approved",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-03-24T11:20:00+05:30",
+    "from": "Revati Apte <revati.apte@sahyadri.example.org>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>",
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Good news about your reading corners application",
+    "body": [
+      "Dear Meera,",
+      "",
+      "I am happy to tell you that our trustees have approved the full amount you asked for. The first instalment of Rs 1,60,000 will reach your account by 10 April. The second follows in October, after we receive a utilisation certificate.",
+      "",
+      "Please sign the attached grant letter and send back a scanned copy by 31 March.",
+      "",
+      "Warm regards,",
+      "Revati Apte"
+    ],
+    "attachments": [
+      {
+        "name": "grant-letter.txt",
+        "text": [
+          "Letter of grant",
+          "Sahyadri Community Trust",
+          "",
+          "The trust releases the money in two instalments.",
+          "Conditions",
+          "1. A utilisation certificate signed by a chartered accountant, before the second instalment.",
+          "2. The trust's name on a plaque at every corner.",
+          "3. Unspent money is returned within 30 days of the end of the grant."
+        ]
+      }
+    ]
+  },
+  {
+    "id": "sahyadri-visit",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-09-02T16:05:00+05:30",
+    "from": "Revati Apte <revati.apte@sahyadri.example.org>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>"
+    ],
+    "subject": "Site visit on 17 September",
+    "body": [
+      "Dear Meera,",
+      "",
+      "Two of our trustees would like to see the corners at work. Would Thursday 17 September at 5 pm suit you? They will stay for about an hour and would like to sit in on a read-aloud session.",
+      "",
+      "Please do not arrange any snacks or flowers.",
+      "",
+      "Revati"
+    ]
+  },
+  {
+    "id": "sahyadri-certificate",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-10-06T10:10:00+05:30",
+    "from": "Deepak Yadav <deepak@aksharsaathi.example.org>",
+    "to": [
+      "Revati Apte <revati.apte@sahyadri.example.org>",
+      "Meera Kulkarni <meera@aksharsaathi.example.org>"
+    ],
+    "subject": "Utilisation certificate for the first instalment",
+    "body": [
+      "Dear Ms. Apte,",
+      "",
+      "The certificate from our chartered accountant is attached. Of Rs 1,60,000 we have spent Rs 1,51,300. The balance is for the third corner, whose shelves are with the carpenter.",
+      "",
+      "Deepak"
+    ],
+    "attachments": [
+      {
+        "name": "utilisation-certificate.txt",
+        "text": [
+          "Utilisation certificate",
+          "Certified that out of Rs 1,60,000 received on 9 April 2026 a sum of Rs 1,51,300 has been used for the purpose it was given for.",
+          "Unspent balance: Rs 8,700",
+          "Kelkar and Associates, Chartered Accountants",
+          "5 October 2026"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "report-sections",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-04-02T21:15:00+05:30",
+    "from": "Meera Kulkarni <meera@aksharsaathi.example.org>",
+    "to": [
+      "Akshar Saathi Volunteers <volunteers@aksharsaathi.example.org>"
+    ],
+    "subject": "Annual report 2025-26: send me your sections by Friday",
+    "body": [
+      "Hi all,",
+      "",
+      "I am putting the annual report together this weekend. Please send me your part by Friday 10 April: Priya on reading, Anjali on events, Deepak on accounts, Rohan on technology. One page each, with one photo.",
+      "",
+      "Write it as you would tell a friend. No jargon.",
+      "",
+      "Meera"
+    ]
+  },
+  {
+    "id": "report-printer",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-04-29T12:40:00+05:30",
+    "from": "Kiran Shah <kiran@shreeprints.example.com>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>",
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Quotation for printing 150 booklets",
+    "body": [
+      "Dear madam,",
+      "",
+      "For 150 copies, 24 pages, A4, colour cover with black and white inside pages and centre stapling, our rate is Rs 62 per copy. Delivery takes four working days after you approve the proof.",
+      "",
+      "Half the payment is due with the order.",
+      "",
+      "Kiran, Shree Prints"
+    ]
+  },
+  {
+    "id": "bus-confirmed",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-03-16T18:30:00+05:30",
+    "from": "Shivneri Travels <bookings@shivneri.example.com>",
+    "to": [
+      "Farhan Shaikh <farhan.shaikh@example.com>",
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Booking confirmed for Saturday 28 March",
+    "body": [
+      "Dear Farhan ji,",
+      "",
+      "Your vehicle is confirmed. Reporting time is 7:45 am at the hall gate. Driver: Santosh Jadhav, his number will be sent the evening before.",
+      "",
+      "We have received the advance of Rs 2,000. Please pay the rest in cash to the driver on return."
+    ]
+  },
+  {
+    "id": "bus-seatbelt",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-03-19T09:05:00+05:30",
+    "from": "Farhan Shaikh <farhan.shaikh@example.com>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>",
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Re: Booking confirmed for Saturday 28 March",
+    "body": [
+      "Spoke to them. The vehicle has seat belts only in the first four rows, so I suggest the smallest children sit in front. One adult will stay next to the rear door.",
+      "",
+      "Farhan"
+    ]
+  },
+  {
+    "id": "nimbus-pickup",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-08-20T15:10:00+05:30",
+    "from": "Tanvi Kapoor <tanvi.kapoor@nimbus.example.com>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>",
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Collecting the five machines",
+    "body": [
+      "Hello Rohan and Meera,",
+      "",
+      "The machines are wiped and ready at our reception. Please bring a letter on your letterhead and a photo ID. The security desk closes at 6 pm.",
+      "",
+      "Two of them have weak batteries, so keep them plugged in.",
+      "",
+      "Tanvi, Nimbus Softworks"
+    ],
+    "attachments": [
+      {
+        "name": "asset-list.csv",
+        "text": [
+          "asset tag,model,memory,battery health",
+          "NSW-2041,Lattice 14,8 GB,71%",
+          "NSW-2044,Lattice 14,8 GB,38%",
+          "NSW-2052,Lattice 14,8 GB,80%",
+          "NSW-2077,Lattice 15,16 GB,35%",
+          "NSW-2093,Lattice 15,16 GB,66%"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "nimbus-csr",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-10-12T11:00:00+05:30",
+    "from": "Tanvi Kapoor <tanvi.kapoor@nimbus.example.com>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>"
+    ],
+    "subject": "Decision on the Saturday club",
+    "body": [
+      "Hello Meera,",
+      "",
+      "The committee liked the idea and has agreed to pay for one batch of 12 this year, not two. That comes to Rs 1,15,000. Eleven of our engineers have offered to be mentors.",
+      "",
+      "Can we meet on 20 October to plan the first month?",
+      "",
+      "Tanvi"
+    ]
+  },
+  {
+    "id": "banyan-questions",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-06-08T14:25:00+05:30",
+    "from": "Grants Desk <grants@banyanroots.example.org>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>",
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Clarifications needed on your application",
+    "body": [
+      "Dear applicant,",
+      "",
+      "Before we take your application to the panel, please answer these three points by 19 June:",
+      "",
+      "1. Who owns the equipment when the project ends?",
+      "2. How will the room be kept secure at night?",
+      "3. Please share your audited accounts for the last two years.",
+      "",
+      "Grants Desk"
+    ]
+  },
+  {
+    "id": "banyan-answers",
+    "mailbox": "Sent",
+    "date": "2026-06-15T22:50:00+05:30",
+    "from": "Rohan Deshpande <rohan@example.org>",
+    "to": [
+      "Grants Desk <grants@banyanroots.example.org>",
+      "Meera Kulkarni <meera@aksharsaathi.example.org>"
+    ],
+    "subject": "Re: Clarifications needed on your application",
+    "body": [
+      "Hello,",
+      "",
+      "1. The trust owns it, and it stays at the centre.",
+      "2. A steel cupboard with a lock, a grille on the window, and the caretaker who lives in the building.",
+      "3. Both years are with Deepak, who will send them separately.",
+      "",
+      "Rohan"
+    ]
+  },
+  {
+    "id": "banyan-no",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-11-18T10:30:00+05:30",
+    "from": "Grants Desk <grants@banyanroots.example.org>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>"
+    ],
+    "subject": "Outcome of the panel",
+    "body": [
+      "Dear applicant,",
+      "",
+      "Thank you for your interest. We received 214 applications this year and could support only nine. We are sorry to say that yours was not among them. You are welcome to apply again when the next round opens in April.",
+      "",
+      "Grants Desk"
+    ]
+  },
+  {
+    "id": "second-centre-keys",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-11-05T19:45:00+05:30",
+    "from": "Meera Kulkarni <meera@aksharsaathi.example.org>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>",
+      "Deepak Yadav <deepak@aksharsaathi.example.org>"
+    ],
+    "subject": "Keys and deposit for the Mundhwa room",
+    "body": [
+      "The owner has agreed to Rs 7,500 a month if we pay three months in advance. I will collect the keys on Monday. Deepak, please keep a cheque of Rs 22,500 ready.",
+      "",
+      "The toilet door does not lock. He will get it repaired before we move in.",
+      "",
+      "Meera"
+    ]
+  },
+  {
+    "id": "library-donation",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-07-06T20:20:00+05:30",
+    "from": "Priya Nair <priya.nair@example.org>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>",
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Four cartons of storybooks from my cousin",
+    "body": [
+      "My cousin is moving to Singapore and wants to give away her children's books. About 90 of them, mostly English, a few in Malayalam which we can pass on.",
+      "",
+      "Can someone with a car pick them up from Baner this Sunday?",
+      "",
+      "Priya"
+    ]
+  },
+  {
+    "id": "tablet-offline",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-09-09T21:35:00+05:30",
+    "from": "Priya Nair <priya.nair@example.org>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Tablet showed three children twice",
+    "body": [
+      "Rohan, the net was gone in the hall today, so I marked everyone and it said it would send later. When I got home, Aarti, Sameer and Pooja were on the list two times.",
+      "",
+      "I have not deleted anything. Screenshot on WhatsApp.",
+      "",
+      "Priya"
+    ]
+  },
+  {
+    "id": "priya-kochi",
+    "mailbox": "Inbox",
+    "date": "2026-04-25T08:15:00+05:30",
+    "from": "Priya Nair <priya.nair@example.org>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Dinner with my parents on the 11th",
+    "body": [
+      "Amma is very excited that your parents are coming to Kochi. She wants to know if they eat fish, and if uncle can climb one flight of stairs.",
+      "",
+      "I have told her not to cook for twenty people.",
+      "",
+      "Priya"
+    ]
+  },
+  {
+    "id": "sports-permission",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-09-17T13:00:00+05:30",
+    "from": "Pune Municipal Corporation <noreply@pmc.example.org>",
+    "to": [
+      "Sunil Pawar <sunil.pawar@example.com>",
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Ground allotment approved: 4 October",
+    "body": [
+      "Your request for the use of the municipal playground, Chandan Nagar, on 4 October from 7 am to 12 noon is approved. Deposit: Rs 1,000, refundable.",
+      "",
+      "Loudspeakers are not allowed before 8 am. The ground must be left clean."
+    ],
+    "attachments": [
+      {
+        "name": "allotment-letter.txt",
+        "text": [
+          "Allotment of municipal playground",
+          "Applicant: Akshar Saathi, through Sunil Pawar",
+          "Slot: 7 am to 12 noon",
+          "Deposit receipt: GR-55018",
+          "The applicant is responsible for damage to the fence and the water connection."
+        ]
+      }
+    ]
+  },
+  {
+    "id": "property-tax-notice",
+    "mailbox": "Inbox",
+    "date": "2026-05-20T10:00:00+05:30",
+    "from": "Pune Municipal Corporation <noreply@pmc.example.org>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Mosquito control drive in your ward",
+    "body": [
+      "Our staff will visit homes in Kharadi between 25 and 30 May to check for standing water. Please empty coolers, flower pots and old tyres every week."
+    ]
+  },
+  {
+    "id": "eye-camp",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-10-09T17:20:00+05:30",
+    "from": "Dr. Leena Sathe <leena@drishti.example.org>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>",
+      "Neha Joshi <neha.joshi@example.org>"
+    ],
+    "subject": "What we need for the camp on the 25th",
+    "body": [
+      "Dear Meera,",
+      "",
+      "We will bring the charts, the torch and the trial lenses. From you we need a room that can be made dark, a corridor of at least six metres, two tables, and a list of the children with their ages.",
+      "",
+      "Glasses for those who need them are ready about ten days later.",
+      "",
+      "Leena"
+    ]
+  },
+  {
+    "id": "neha-letter-group",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-10-14T18:55:00+05:30",
+    "from": "Neha Joshi <neha.joshi@example.org>",
+    "to": [
+      "Priya Nair <priya.nair@example.org>",
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "My Tuesday group needs flash cards",
+    "body": [
+      "The eight children I have now mix up similar looking letters. Can we make big cards with a picture on one side? I can cut and laminate if someone prints them.",
+      "",
+      "Neha"
+    ]
+  },
+  {
+    "id": "anjali-diwali",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-10-28T21:10:00+05:30",
+    "from": "Anjali Rao <anjali.rao@example.org>",
+    "to": [
+      "Akshar Saathi Volunteers <volunteers@aksharsaathi.example.org>"
+    ],
+    "subject": "Diya painting on 5 November",
+    "body": [
+      "We have 60 clay diyas from the potter in Kumbharwada. Please bring old newspapers, brushes and any leftover acrylic colours. Children should come in clothes that can get dirty.",
+      "",
+      "Anjali"
+    ]
+  },
+  {
+    "id": "deepak-bills",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-10-01T08:40:00+05:30",
+    "from": "Deepak Yadav <deepak@aksharsaathi.example.org>",
+    "to": [
+      "Akshar Saathi Volunteers <volunteers@aksharsaathi.example.org>"
+    ],
+    "subject": "Last call for September bills",
+    "body": [
+      "I am closing the month tonight. If you spent anything for the centre and have not sent me a photo of the bill, do it before 9 pm. After that it goes into October.",
+      "",
+      "Deepak"
+    ]
+  },
+  {
+    "id": "deepak-bank",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-08-13T12:15:00+05:30",
+    "from": "Deepak Yadav <deepak@aksharsaathi.example.org>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>",
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "New signatory at the bank",
+    "body": [
+      "The branch needs a fresh resolution to add Anjali as a signatory in place of Sunil. Format attached. Three trustees have to sign on every page.",
+      "",
+      "Deepak"
+    ],
+    "attachments": [
+      {
+        "name": "board-resolution-format.txt",
+        "text": [
+          "Extract of the minutes",
+          "Resolved that the savings account be operated jointly by any two of the following:",
+          "1. Meera Kulkarni",
+          "2. Deepak Yadav",
+          "3. Anjali Rao",
+          "and that the authority given to Sunil Pawar be withdrawn from the same date."
+        ]
+      }
+    ]
+  },
+  {
+    "id": "kalpana-thanks",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-08-16T09:30:00+05:30",
+    "from": "Kalpana Bhatt <kalpana.bhatt@example.com>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>"
+    ],
+    "subject": "The tax receipt has arrived",
+    "body": [
+      "Dear Meera,",
+      "",
+      "The receipt came by post today, thank you. My late husband was a schoolteacher, and he would have liked what you do. I would like to give the same amount every year on his birthday, 10 August.",
+      "",
+      "Kalpana Bhatt"
+    ]
+  },
+  {
+    "id": "scratch-newsletter",
+    "mailbox": "Inbox/Newsletters",
+    "date": "2026-07-14T06:00:00+05:30",
+    "from": "Scratch Educators <hello@scratch.example.org>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "July ideas: a maze your class can build in an hour",
+    "body": [
+      "This month: a maze with three levels, a card set for sprites and sound, and a teacher in Nagpur who runs her club with no internet at all.",
+      "",
+      "Our online meetup for club leaders is on 25 July."
+    ]
+  },
+  {
+    "id": "scratch-week",
+    "mailbox": "Inbox/Newsletters",
+    "date": "2026-10-05T06:00:00+05:30",
+    "from": "Scratch Educators <hello@scratch.example.org>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Host an animation week",
+    "body": [
+      "Register your club for animation week and we will post you stickers and a poster. Registration closes on 31 October."
+    ]
+  },
+  {
+    "id": "fabnest-shipped",
+    "mailbox": "Inbox/Orders",
+    "date": "2026-06-08T03:10:00+05:30",
+    "from": "FabNest PCB <orders@fabnest.example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Your boards are on their way",
+    "body": [
+      "Your parcel left our warehouse today. Tracking number: FBX90021745IN. Customs may ask you for a KYC document.",
+      "",
+      "Expected delivery: 15 to 18 June."
+    ]
+  },
+  {
+    "id": "circuitwala-refund",
+    "mailbox": "Inbox/Orders",
+    "date": "2026-04-23T11:45:00+05:30",
+    "from": "Circuitwala Store <support@circuitwala.example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Refund for the faulty relay module",
+    "body": [
+      "Hello Rohan,",
+      "",
+      "We tested the module you sent back and you are right, the coil is open. Rs 70 will be returned to your UPI account in three working days. No need to send the other one.",
+      "",
+      "Support team"
+    ]
+  },
+  {
+    "id": "mahavidyut-outage",
+    "mailbox": "Inbox",
+    "date": "2026-09-21T09:00:00+05:30",
+    "from": "MahaVidyut <alerts@mahavidyut.example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Planned shutdown on 24 September",
+    "body": [
+      "Supply to Kharadi feeder 3 will be off from 10 am to 4 pm on 24 September for work on the transformer. Lifts and pumps in your building may not work."
+    ]
+  },
+  {
+    "id": "gokhale-renewal",
+    "mailbox": "Inbox",
+    "date": "2026-03-30T19:25:00+05:30",
+    "from": "Prakash Gokhale <prakash.gokhale@example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Staying on after April?",
+    "body": [
+      "Rohan,",
+      "",
+      "The eleven months end on 30 April. I am happy for you to stay. I would like to raise it by five percent, to Rs 19,425, as we discussed on the phone. If that is fine I will book the registration for the last week of April.",
+      "",
+      "Please also check the kitchen tap, the neighbour below says it drips.",
+      "",
+      "Prakash Gokhale"
+    ]
+  },
+  {
+    "id": "gokhale-reply",
+    "mailbox": "Sent",
+    "date": "2026-03-31T08:10:00+05:30",
+    "from": "Rohan Deshpande <rohan@example.org>",
+    "to": [
+      "Prakash Gokhale <prakash.gokhale@example.com>"
+    ],
+    "subject": "Re: Staying on after April?",
+    "body": [
+      "Sir, five percent is fine. I can come for the registration on any evening after 6.",
+      "",
+      "The tap washer was worn out. I replaced it today.",
+      "",
+      "Rohan"
+    ]
+  },
+  {
+    "id": "kestrel-oncall",
+    "mailbox": "Inbox/Work",
+    "date": "2026-08-07T17:45:00+05:30",
+    "from": "Aditi Rane <aditi.rane@kestrel.example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>",
+      "Kunal Mehta <kunal.mehta@kestrel.example.com>"
+    ],
+    "subject": "On-call swap for the long weekend",
+    "body": [
+      "Kunal will take 14 to 16 August so that Rohan can be at the flag hoisting. Rohan takes Kunal's week from 7 September.",
+      "",
+      "Please update the pager schedule yourselves.",
+      "",
+      "Aditi"
+    ]
+  },
+  {
+    "id": "kestrel-letter",
+    "mailbox": "Inbox/Work",
+    "date": "2026-06-30T18:00:00+05:30",
+    "from": "Aditi Rane <aditi.rane@kestrel.example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Your revised salary letter",
+    "body": [
+      "Hi Rohan,",
+      "",
+      "Congratulations, well deserved. The letter is attached. The change is effective from 1 July and shows in the July pay slip.",
+      "",
+      "Aditi"
+    ],
+    "attachments": [
+      {
+        "name": "revision-letter.txt",
+        "text": [
+          "Private and confidential",
+          "Kestrel Analytics, Pune",
+          "",
+          "Dear Rohan,",
+          "Your annual fixed pay is revised from Rs 18,40,000 to Rs 20,60,000 with effect from 1 July 2026.",
+          "Your variable pay target is 8 percent.",
+          "Notice period: 60 days."
+        ]
+      }
+    ]
+  },
+  {
+    "id": "kestrel-postmortem",
+    "mailbox": "Inbox/Work",
+    "date": "2026-10-22T12:30:00+05:30",
+    "from": "Kunal Mehta <kunal.mehta@kestrel.example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>",
+      "Aditi Rane <aditi.rane@kestrel.example.com>"
+    ],
+    "subject": "Why the nightly job stopped on Tuesday",
+    "body": [
+      "Short version: the disk on the staging host filled up with old core dumps, so the job could not write its checkpoint and gave up after three attempts.",
+      "",
+      "I have added a cleanup and an alert at 80 percent. Nothing was lost.",
+      "",
+      "Kunal"
+    ]
+  },
+  {
+    "id": "raksha-reminder",
+    "mailbox": "Inbox",
+    "date": "2026-07-28T10:15:00+05:30",
+    "from": "Raksha Motor <renewals@rakshamotor.example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Your cover ends in 15 days",
+    "body": [
+      "Dear customer,",
+      "",
+      "Renew before 11 August to keep your no claim discount. If the cover lapses, the vehicle has to be inspected again."
+    ]
+  },
+  {
+    "id": "nayan-followup",
+    "mailbox": "Inbox",
+    "date": "2026-07-18T09:40:00+05:30",
+    "from": "Nayan Eye Hospital <care@nayaneye.example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "After your father's operation: do's and don'ts",
+    "body": [
+      "Put in the drops four times a day for two weeks. No head bath for seven days, no bending or lifting. Wear the dark glasses outdoors.",
+      "",
+      "Come for a check on 24 July at 11 am. Call us at once if there is pain or the sight becomes cloudy."
+    ],
+    "attachments": [
+      {
+        "name": "eye-drops-chart.txt",
+        "text": [
+          "Drop chart, right eye",
+          "Week 1: moxifloxacin 4 times, prednisolone 6 times",
+          "Week 2: moxifloxacin stop, prednisolone 4 times",
+          "Week 3: prednisolone 2 times",
+          "Keep five minutes between two bottles."
+        ]
+      }
+    ]
+  },
+  {
+    "id": "neha-rishikesh",
+    "mailbox": "Inbox",
+    "date": "2026-11-22T20:05:00+05:30",
+    "from": "Neha Joshi <neha.joshi@example.org>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "My cousin wants to add one more person",
+    "body": [
+      "Sagar's flatmate wants to join us in March. The hostel has a sixth bed, but he will have to book his own flight. Is that ok with you?",
+      "",
+      "Also, who is bringing the big torch?",
+      "",
+      "Neha"
+    ]
+  },
+  {
+    "id": "imran-spiti",
+    "mailbox": "Inbox",
+    "date": "2025-10-04T22:30:00+05:30",
+    "from": "Imran Patel <imran@example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>",
+      "Farhan Shaikh <farhan.shaikh@example.com>"
+    ],
+    "subject": "Photos and the money I owe",
+    "body": [
+      "Uploaded 340 photos to the shared album. The ones at Chandratal are the best.",
+      "",
+      "I still have to pay for the last fuel stop. Tell me the amount and I will send it tonight.",
+      "",
+      "Imran"
+    ]
+  },
+  {
+    "id": "farhan-code",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-11-12T23:15:00+05:30",
+    "from": "Farhan Shaikh <farhan.shaikh@example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Review of your roster branch",
+    "body": [
+      "Looks good. Two things before you merge: the query runs once per child, which will hurt with two centres, and the date picker lets me choose a day in the future.",
+      "",
+      "Farhan"
+    ]
+  },
+  {
+    "id": "sunil-hindi",
+    "mailbox": "Inbox/Akshar Saathi",
+    "date": "2026-06-18T19:00:00+05:30",
+    "from": "Sunil Pawar <sunil.pawar@example.com>",
+    "to": [
+      "Meera Kulkarni <meera@aksharsaathi.example.org>",
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "छठी कक्षा के दाख़िले के काग़ज़",
+    "body": [
+      "नमस्ते,",
+      "",
+      "सात बच्चों के काग़ज़ पूरे हैं। तीन बच्चों का जन्म प्रमाण पत्र नहीं मिला है। मैं सोमवार को उनके माता पिता के साथ वार्ड कार्यालय जाऊँगा।",
+      "",
+      "सुनील"
+    ]
+  },
+  {
+    "id": "aai-recipe",
+    "mailbox": "Inbox",
+    "date": "2026-02-11T07:20:00+05:30",
+    "from": "Sunita Deshpande <aai@example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "Gulachi poli chi recipe",
+    "body": [
+      "Rohan bala,",
+      "",
+      "Gul kisun ghe, til bhajun tyat ghal, ani thodi khaskhas. Peeth mau mal. Tava jast garam nako, nahi tar gul baher yeto.",
+      "",
+      "Aai"
+    ]
+  },
+  {
+    "id": "junk-prize",
+    "mailbox": "Junk",
+    "date": "2026-08-08T04:44:00+05:30",
+    "from": "Lucky Draw <winner@prizes.example.com>",
+    "to": [
+      "Rohan Deshpande <rohan@example.org>"
+    ],
+    "subject": "You have won a holiday in Dubai",
+    "body": [
+      "Claim your free five night cruise and hotel stay. Reply with your bank details within 24 hours."
+    ]
+  }
+]

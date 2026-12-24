@@ -16,6 +16,42 @@ Tags: `keyword`, `paraphrase` (no distinctive target words), `name` (file name),
 
 `queries-dated.json` holds 36 `dated` queries, written the same way: a kind of document and a period ("electricity bill july 2026", "volunteer meeting q1 2026"), where the period picks one file among similar ones, mostly by a date written in its text. With no date preference 81% of them put the right file first; with it, 92%.
 
+## Mail
+
+`mail/messages.json` is the mailbox of the same person: 42 messages, 7 of them with an attached file, about the things in the files (a grant approved, a bus booked, a section wanted for the annual report). `mail/account.ts` hands them to the engine as an account through `FakeAccount`, the in-memory plugin of the engine's tests, so they are read, stored and searched as mail over IMAP is, without a server. One message is in Junk, which is not read. The account is added to the index of `corpus/` by itself. `--no-mail` removes it and scores the files alone.
+
+`queries-mail.json` holds 80 queries for it. `expect` names a message `mail/<id>` and an attachment `mail/<id>/<file name>`. `from` lists the senders the query must be read as naming. A query with no `from`, in any of the sets, must be read as naming none, and a run prints each one read otherwise.
+
+| Tag | What it asks |
+|---|---|
+| `m-subject`, `m-body` | a message by the words or the meaning of its subject or text |
+| `m-sender` | a sender by name, address or domain, with `from:` and without |
+| `m-from` | "from <name>" beside other words |
+| `m-kind`, `m-date` | mail as a kind, and a period |
+| `m-order` | a file and a message both fit, and `expect` is the one that belongs first |
+| `m-attach` | an attachment by its content, and by its message's subject or sender |
+| `m-guard` | "from" that names no sender ("from scratch", "from pune to dehradun") |
+| `m-none` | nothing to find |
+
+A query with `known` fails today for the reason it gives. It counts in the scores like any other, and a run lists it, or says to remove the mark once it passes.
+
+Measured on 24 December 2026 with `--split all`, over the queries with an answer:
+
+| Queries | Mode | Index | First | In the first 5 | MRR |
+|---|---|---|---|---|---|
+| 330 for files | full | files | 94% | 98% | 0.96 |
+| 330 for files | full | files and mail | 92% | 97% | 0.95 |
+| 76 for mail | full | files and mail | 80% | 88% | 0.84 |
+| 330 for files | `--keyword` | files | 67% | 70% | 0.68 |
+| 330 for files | `--keyword` | files and mail | 66% | 70% | 0.68 |
+| 76 for mail | `--keyword` | files and mail | 76% | 79% | 0.78 |
+
+With the mail in the index nine file queries put the right file lower, and none puts it higher. For "eye operation" the message above the file is a fair answer.
+
+`tune.ts` does not read the mail queries. Run the eval with `--no-mail` before it to fit on an index of files alone.
+
+## Judging a change
+
 To judge a change, write per-query results before and after with `--out`, then run `compare.ts before.json after.json`: it reports the change per tag with a 95% interval and a permutation p-value. On sets this size a move of one or two queries is noise. `tune.ts` fits the scoring numbers on `dev`.
 
 All people, organisations, numbers and identifiers are fictional.

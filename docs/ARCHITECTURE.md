@@ -314,7 +314,8 @@ similarity floor to 0.68, for instance, gained on `dev` and lost a tenth of the 
 `test`.
 
 `bun run eval` scores the fictional set in `packages/core/evals`: 120 files, 160 hand-written queries and 160
-generated ones, half of those held out.
+generated ones, half of those held out. A mailbox of 42 messages is indexed beside the files, with 80 queries of
+its own.
 
 ## Dates
 

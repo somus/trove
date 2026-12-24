@@ -1,5 +1,6 @@
-// Search-quality eval: indexes evals/corpus with the real model and scores evals/queries.json.
-//   bun packages/core/evals/run.ts [--fresh] [--verbose] [--keyword] [--split dev|test|all] [--out results.json]
+// Search-quality eval: indexes evals/corpus and the mail of evals/mail with the real model and scores evals/queries*.json.
+//   bun packages/core/evals/run.ts [--fresh] [--verbose] [--keyword] [--no-mail] [--split dev|test|all] [--out results.json]
+// --no-mail takes the mail account out of the index and scores the files alone.
 // Compare two --out files with evals/compare.ts.
 // The index is kept in .vendor/eval-data between runs, so only the first run (or --fresh) embeds the corpus.
 //
@@ -12,13 +13,16 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createEngine } from '../src/engine.ts'
 import type { SearchHit } from '../src/types.ts'
+import { mailAccount, mailPath } from './mail/account.ts'
 
-type Query = { q: string; expect: string[]; tag: string; split?: 'dev' | 'test' }
+// `from`: the senders the query must be read as naming, none when absent. `known`: why the query fails today.
+type Query = { q: string; expect: string[]; tag: string; split?: 'dev' | 'test'; from?: string[]; known?: string }
 const here = import.meta.dir
 const args = (flag: string) => process.argv.flatMap((a, i) => (a === flag && process.argv[i + 1] ? [process.argv[i + 1]!] : []))
 const dataDir = args('--data')[0] ?? join(here, '..', '..', '..', '.vendor', 'eval-data')
-const folders = args('--folder').length ? args('--folder') : [join(here, 'corpus')]
-const files = args('--queries').length ? args('--queries') : [join(here, 'queries.json'), join(here, 'queries-gen.json'), join(here, 'queries-dated.json'), join(here, 'queries-short.json')]
+const corpus = join(here, 'corpus')
+const folders = args('--folder').length ? args('--folder') : [corpus]
+const files = args('--queries').length ? args('--queries') : [join(here, 'queries.json'), join(here, 'queries-gen.json'), join(here, 'queries-dated.json'), join(here, 'queries-short.json'), ...(process.argv.includes('--no-mail') ? [] : [join(here, 'queries-mail.json')])]
 // Queries without a split are the hand-written ones the ranking was tuned on. The generated ones are halved by a
 // hash of their text: 'dev' to tune on, 'test' to look at rarely, so a gain there is not one that was fitted.
 const split = args('--split')[0] ?? 'dev'
@@ -31,20 +35,32 @@ if (process.argv.includes('--fresh')) rmSync(dataDir, { recursive: true, force: 
 // Paused before the engine starts, so that not one file is read.
 if (frozen && !existsSync(join(dataDir, 'settings.json'))) writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ paused: true }))
 
-const engine = await createEngine({ dataDir, power: null, log: () => {} })
+const account = await mailAccount()
+// An index of someone's own files is given no plugin, so accounts in a copy of it are left as they are.
+const engine = await createEngine({ dataDir, power: null, log: () => {}, plugins: frozen || args('--folder').length ? [] : [account.plugin] })
 try {
   if (!frozen && !(await engine.status()).sources.length) for (const path of folders) await engine.addFolder({ path })
+  // The mail goes with the fictional corpus, never into an index of someone's own files.
+  const { sources } = await engine.status()
+  const mail = !frozen && !process.argv.includes('--no-mail') && sources.some((s) => s.source.kind === 'folder' && s.source.root && corpus.replaceAll('\\', '/').endsWith(`/${s.source.root}`))
+  const held = sources.find((s) => s.source.kind === 'account' && s.source.plugin === account.plugin.manifest.id)
+  if (mail && !held) await engine.addAccount({ plugin: account.plugin.manifest.id, fields: { host: 'example.org', password: 'rohan' } })
+  if (!mail && held && !frozen) await engine.removeSource({ id: held.source.id })
   for (;;) {
     const s = await engine.status()
+    if (mail && !account.requests.length) {
+      await Bun.sleep(50)
+      continue
+    }
     if ((frozen || (!s.indexing.active && s.stats.queued === 0 && s.stats.pending === 0)) && s.embedder.ready) break
     await Bun.sleep(500)
   }
   // The query model starts by itself and is not part of that status: wait until it answers.
   while (mode === 'hybrid' && (await engine.search({ query: 'warm up', limit: 1, local: true })).keywordOnly) await Bun.sleep(200)
   const { stats } = await engine.status()
-  console.log(`corpus: ${stats.items} files, ${stats.chunks} passages, ${stats.errors} errors`)
+  console.log(`corpus: ${stats.items} ${mail ? 'files and messages' : 'files'}, ${stats.chunks} passages, ${stats.errors} errors`)
 
-  const pathOf = (h: SearchHit) => (h.provenance.folder ? `${h.provenance.folder}/${h.title}` : h.title)
+  const pathOf = (h: SearchHit) => mailPath(h) ?? (h.provenance.folder ? `${h.provenance.folder}/${h.title}` : h.title)
   type Row = { n: number; r1: number; r5: number; r10: number; mrr: number; shown: number; folded: number; ms: number }
   const tags = new Map<string, Row>()
   const perQuery: Array<{ q: string; tag: string; rank: number; shown: number; ms: number }> = []
@@ -58,8 +74,15 @@ try {
     const strong = res.hits.filter((h) => !h.weak)
     perQuery.push({ q: query.q, tag: query.tag, rank, shown: strong.length, ms: res.tookMs })
     const noAnswer = query.expect.length === 0
-    for (const t of [query.tag, 'all']) {
-      if (t === 'all' && noAnswer) continue
+    const total = query.tag.startsWith('m-') ? 'all mail' : 'all files'
+    const named = res.parsed.chips.filter((c) => c.kind === 'from').map((c) => c.label.replace(/^From: /, ''))
+    const misread = mail && named.join() !== (query.from ?? []).join()
+    const fails = misread || (noAnswer ? strong.length > 0 : rank !== 1)
+    // Marks are for the full search: keyword mode misses more, and gets some of them right.
+    if (query.known && mail && mode === 'hybrid') console.log(`  [${query.tag}] "${query.q}" -> ${fails ? `known failure: ${query.known}` : 'marked as a known failure and passes: remove the mark'}`)
+    else if (misread) console.log(`  [${query.tag}] "${query.q}" -> read as from ${named.join(', ') || 'nobody'}; want: ${query.from?.join(', ') ?? 'nobody'}`)
+    for (const t of [query.tag, total]) {
+      if (t === total && noAnswer) continue
       const r = row(t)
       r.n++
       r.ms += res.tookMs
@@ -76,12 +99,12 @@ try {
   }
   const pct = (a: number, n: number) => `${((100 * a) / n).toFixed(0)}%`.padStart(5)
   console.log('tag          n   R@1   R@5  R@10   MRR  shown  folded    ms')
-  for (const [tag, r] of [...tags].sort((a, b) => (a[0] === 'all' ? 1 : b[0] === 'all' ? -1 : a[0].localeCompare(b[0])))) {
+  for (const [tag, r] of [...tags].sort((a, b) => (Number(a[0].startsWith('all ')) - Number(b[0].startsWith('all ')) || a[0].localeCompare(b[0])))) {
     console.log(
       `${tag.padEnd(10)} ${String(r.n).padStart(3)} ${pct(r.r1, r.n)} ${pct(r.r5, r.n)} ${pct(r.r10, r.n)} ${(r.mrr / r.n).toFixed(2).padStart(5)} ${(r.shown / r.n).toFixed(1).padStart(6)} ${String(r.folded).padStart(7)} ${(r.ms / r.n).toFixed(0).padStart(5)}`,
     )
   }
-  console.log('shown = results per query above the "weaker matches" fold; folded = right answers below it; for "none" and "nearmiss", shown should be 0')
+  console.log('shown = results per query above the "weaker matches" fold; folded = right answers below it; for "none", "nearmiss" and "m-none", shown should be 0')
   if (out) await Bun.write(out, JSON.stringify(perQuery))
 } finally {
   await engine.shutdown()
