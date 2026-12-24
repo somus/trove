@@ -69,7 +69,7 @@ Environment:
 | In a message | Up, Down, Page Up, Page Down, Home and End scroll its text, and Down at the end goes on to its files. Tab goes through the files, Back and Actions; Enter opens a file; Escape goes back to the results |
 | Backspace in an empty field | Remove the last chip |
 | Escape | Clear the query, then hide |
-| Cmd+, | Settings, in a window of their own (also from the menu bar); there Cmd+1 to Cmd+7 or the arrows switch the panes, typing finds a setting by its name, and Tab goes through the controls of a pane |
+| Cmd+, | Settings, in a window of their own (also from the menu bar); there Cmd+1 to Cmd+9 open the first nine panes, the arrows go through all of them, typing finds a setting by its name, and Tab goes through the controls of a pane |
 
 ## Layout
 

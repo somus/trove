@@ -7,7 +7,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@gpuix/react/tooltip'
 import type { ItemKind, SearchHit, SourceStatus } from '@trove/core/types'
 import { msg } from '../i18n'
 import { caps, keys as shortcut, mod } from '../platform'
-import { MOTION, RADIUS, SPACE, TYPE, type Theme } from '../theme'
+import { ICON, MOTION, RADIUS, SPACE, TYPE, type Theme } from '../theme'
+import { ICONS, type IconName } from './icons'
 
 /** What a control with no words on it does, said after the pointer has rested on it. */
 export function Tip({ t, label, children }: { t: Theme; label: string; children: ReactNode }) {
@@ -435,9 +436,21 @@ export function Card({ t, children, testId }: { t: Theme; children: ReactNode; t
   )
 }
 
+/** What a pane or a row is, as a picture beside its name. It takes a colour of the text, and says no state. */
+export function Icon({ name, color, size = 'row' }: { name: IconName; color: string; size?: keyof typeof ICON }) {
+  return <svg source={ICONS[name]} style={{ width: ICON[size], height: ICON[size], color, flexShrink: 0 }} />
+}
+
+/** Where the words of a row with an icon start: what is listed under the row starts there too. */
+export const PAST_ICON = SPACE.medium + ICON.row + SPACE.medium
+
+/** The icon of a folder, a folder on a drive that can be taken away, or an account. */
+export const sourceIcon = (s: SourceStatus): IconName => (!s.volume ? 'letter' : s.volume.isExternal || s.volume.isRemovable ? 'ssd-round' : 'folder')
+
 /** One setting in a card: what it is, what it does in a sentence, and the control that changes it. */
-export function SettingRow({ t, title, detail, detailTestId, titleTestId, testId, dim = false, indent = false, children }: {
+export function SettingRow({ t, icon, title, detail, detailTestId, titleTestId, testId, dim = false, indent = false, children }: {
   t: Theme
+  icon?: IconName
   title: string
   detail?: string
   detailTestId?: string
@@ -445,12 +458,13 @@ export function SettingRow({ t, title, detail, detailTestId, titleTestId, testId
   testId?: string
   /** A setting that does nothing as things are. */
   dim?: boolean
-  /** A setting that belongs to the one above it. */
-  indent?: boolean
+  /** A setting that belongs to the one above it, which may have an icon. */
+  indent?: boolean | 'icon'
   children?: ReactNode
 }) {
   return (
-    <div testId={testId} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 44, paddingTop: SPACE.small, paddingBottom: SPACE.small, paddingLeft: indent ? SPACE.wide + SPACE.medium : SPACE.medium, paddingRight: SPACE.medium }}>
+    <div testId={testId} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 44, paddingTop: SPACE.small, paddingBottom: SPACE.small, paddingLeft: indent === 'icon' ? PAST_ICON : indent ? SPACE.wide + SPACE.medium : SPACE.medium, paddingRight: SPACE.medium }}>
+      {icon && <Icon name={icon} color={t.secondary} />}
       <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.hair, flexGrow: 1, minWidth: 0 }}>
         <text testId={titleTestId} style={{ color: dim ? t.secondary : t.text, fontSize: TYPE.body, fontWeight: 500 }}>{title}</text>
         {detail && <text testId={detailTestId} style={{ color: dim ? t.tertiary : t.secondary, fontSize: TYPE.small, lineHeight: 17 }}>{detail}</text>}
@@ -486,6 +500,7 @@ export function SourceRow({ t, s, beside, detail, state, ask, confirming, onCanc
   const id = s.source.id
   return (
     <div testId={`source-${id}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 54, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
+      <Icon name={sourceIcon(s)} color={t.secondary} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, flexGrow: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minWidth: 0 }}>
           <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>{s.source.name}</text>
@@ -516,7 +531,7 @@ export function SourceRow({ t, s, beside, detail, state, ask, confirming, onCanc
 /** A line under the row of a folder or an account, about what is listed there. */
 export function Muted({ t, text }: { t: Theme; text: string }) {
   return (
-    <div style={{ minHeight: 26, paddingLeft: SPACE.wide + SPACE.large, paddingRight: SPACE.medium, display: 'flex', alignItems: 'center' }}>
+    <div style={{ minHeight: 26, paddingLeft: PAST_ICON, paddingRight: SPACE.medium, display: 'flex', alignItems: 'center' }}>
       <text style={{ color: t.tertiary, fontSize: TYPE.small }}>{text}</text>
     </div>
   )

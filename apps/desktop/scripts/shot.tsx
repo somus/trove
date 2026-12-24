@@ -285,25 +285,25 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('updated'), Boolean)
     },
   })
-  // The General pane on a disk that is not encrypted.
+  // The Privacy pane on a disk that is not encrypted.
   scenes.push({
     name: `unencrypted-${appearance}`,
     appearance,
     view: 'sources',
     run: async (m) => {
       m.engine.setDiskEncrypted(false)
-      await m.app.getByTestId('tab-general').click()
+      await m.app.getByTestId('tab-privacy').click()
       await until(() => m.exists('disk-state'), Boolean)
     },
   })
-  // The General pane on a Linux machine with no bubblewrap to use.
+  // The Privacy pane on a Linux machine with no bubblewrap to use.
   scenes.push({
     name: `unsandboxed-${appearance}`,
     appearance,
     view: 'sources',
     run: async (m) => {
       m.engine.setSandbox('install')
-      await m.app.getByTestId('tab-general').click()
+      await m.app.getByTestId('tab-privacy').click()
       await until(() => m.exists('sandbox-state'), Boolean)
     },
   })
@@ -336,7 +336,7 @@ for (const appearance of ['dark', 'light'] as const) {
     run: async (m) => {
       await until(() => m.exists('source-1'), Boolean)
       await m.key('cmd-4')
-      await until(() => m.text('pane-title'), (s) => s === 'Indexing')
+      await until(() => m.text('pane-title'), (s) => s === 'Schedule')
       // Tab from the field: the control that has the keys wears the ring.
       for (let i = 0; i < 3; i++) await m.key('tab')
     },
@@ -352,15 +352,37 @@ scenes.push({
 })
 for (const appearance of ['dark', 'light'] as const) {
   scenes.push({
-    name: `settings-${appearance}`,
+    name: `schedule-${appearance}`,
     appearance,
     view: 'sources',
     run: async (m) => {
       await until(() => m.exists('source-1'), Boolean)
-      await m.app.getByTestId('tab-indexing').click()
+      await m.app.getByTestId('tab-schedule').click()
       await until(() => m.exists('indexing-battery'), Boolean)
     },
   })
+  scenes.push({
+    name: `media-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-media').click()
+      await until(() => m.exists('indexing-ocr'), Boolean)
+    },
+  })
+  for (const pane of ['general', 'privacy'] as const) {
+    scenes.push({
+      name: `${pane}-${appearance}`,
+      appearance,
+      view: 'sources',
+      run: async (m) => {
+        await until(() => m.exists('source-1'), Boolean)
+        await m.app.getByTestId(`tab-${pane}`).click()
+        await until(() => m.exists(pane === 'general' ? 'update-state' : 'history-state'), Boolean)
+      },
+    })
+  }
   scenes.push({
     name: `exclusions-${appearance}`,
     appearance,
@@ -397,21 +419,31 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('devices-address'), Boolean)
     },
   })
-  // What is shared from here, folders and then accounts, and what another device shares.
+  // What is shared from here: folders, one of them on a drive, and then accounts.
   scenes.push({
-    name: `devices-shared-${appearance}`,
+    name: `shared-${appearance}`,
     appearance,
     view: 'sources',
-    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true, remoteAccount: true }),
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true }),
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.engine.peerInvite()
+      await m.engine.setShared({ sourceIds: [1, 6], catalogAccountIds: [6] })
+      await m.app.getByTestId('tab-shared').click()
+      await until(() => m.exists('share-away-6'), Boolean)
+    },
+  })
+  // What another device shares, its folders and then its accounts.
+  scenes.push({
+    name: `devices-others-${appearance}`,
+    appearance,
+    view: 'sources',
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, remoteAccount: true }),
     run: async (m) => {
       await until(() => m.exists('source-1'), Boolean)
       Object.assign(m.engine.p2p.peers[0]!, { files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] })
-      await m.engine.peerInvite()
-      await m.engine.setShared({ sourceIds: [1, 6], catalogAccountIds: [6] })
       await m.app.getByTestId('tab-devices').click()
       await until(() => m.text('device-Studio Mac').catch(() => ''), (s) => s.includes('Pottery'))
-      for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
-      await sleep(400)
     },
   })
   // Sharing could not start: the card says why.
@@ -500,8 +532,8 @@ for (const appearance of ['dark', 'light'] as const) {
     view: 'sources',
     run: async (m) => {
       await until(() => m.exists('source-1'), Boolean)
-      await m.app.getByTestId('tab-devices').click()
-      await until(() => m.exists('devices-state'), Boolean)
+      await m.app.getByTestId('tab-shared').click()
+      await until(() => m.exists('shared-state'), Boolean)
       m.engine.givenOut = [
         { at: FIXED_NOW - 240, via: 'mcp', who: 'claude-code', act: 'search', what: 'grant budget 2026', place: null, n: 8 },
         { at: FIXED_NOW - 3_900, via: 'device', who: 'Studio Mac', act: 'file', what: 'Kiln firing schedule.pdf', place: 'Pottery', n: 1 },

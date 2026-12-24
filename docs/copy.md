@@ -44,6 +44,8 @@ Plain, calm and short. Write what you would say to someone sitting beside you.
 | --- | --- | --- |
 | folder | source | A place Trove searches. A drive counts as a folder. |
 | index, indexing, indexed | read, scan, rescan | What Trove does to the files in a folder. "Index Again" for doing it over. |
+| schedule | timing, performance | When Trove indexes and how fast. The pane for it. |
+| media | multimedia, content types | The pane for scanned pages, pictures, recordings, videos and transcripts. A sentence names the ones it means. |
 | not indexed | not read, could not be read | A file Trove could not take in. |
 | found by name only | name-only, listed by name | A file Trove knows the name of and not the contents. |
 | exclude, exclusion, excluded | skip, leave out, left out | Keeping files or folders out of the index. |
@@ -55,6 +57,8 @@ Plain, calm and short. Write what you would say to someone sitting beside you.
 | provider | preset | Who a mail account is with, such as Gmail. Choosing one fills in what it fixes. |
 | device | peer, machine | Another computer with Trove on it. |
 | group | | The devices that search each other. |
+| Shared from here | shared out, published | The folders and accounts of this device that the group can search, and the pane where they are chosen. |
+| shared activity | log, record | What the other devices and agents searched, read and copied here. |
 | allow, don't allow | approve, accept, let in, decline | Answering a device that asks to join the group, as the system's own dialogs do. |
 | sandbox | jail, container | What keeps the programs that read your files from the network and from changing files. |
 | shortcut | hotkey, key | The keys that show the panel. |
@@ -78,6 +82,8 @@ decode, batch. Say what the thing does instead ("the text in pictures", "through
   Linux show them so. Windows shows them in sentence case (`Add folder…`), which `caps()` in
   `apps/desktop/src/platform.ts` does; `Button`, `MenuItems`, `Hint` and `Segmented` call it. A proper noun in a
   label has to be in the list `caps()` keeps.
+- **A pane of Settings** is a tab in the sidebar, so its name there is in title case (`Shared from Here`). The heading
+  of the pane and the names of the groups are headings.
 - **Everything else** is sentence case on every system: headings, the title of a row, its detail, states, badges,
   notices and tooltips.
 - In title case, short words in the middle stay small: a, an, the, and, or, of, to, in, on, for, with, at, by.
