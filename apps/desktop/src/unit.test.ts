@@ -76,6 +76,7 @@ describe('format', () => {
   it('says where a file is from the device down, its size, and the passage that found it with more of the file', () => {
     const p = { sourceId: 1, sourceName: 'Projects', volumeUuid: 'v', volumeName: 'Work SSD', online: true, folder: 'Acme/Contracts', absolutePath: '/x' }
     expect(whereLine(p)).toBe('Work SSD › Projects › Acme › Contracts')
+    expect(whereLine({ ...p, sourceName: 'sam@example.org', volumeUuid: '', volumeName: '', folder: 'Inbox' })).toBe('sam@example.org › Inbox')
     expect(whereLine({ ...p, folder: '', device: { id: 'd', name: 'Studio Mac' } })).toBe('Studio Mac › Work SSD › Projects')
     expect([formatSize(512), formatSize(2_400_000), formatSize(187_000_000)]).toEqual(['512 bytes', '2.4 MB', '187 MB'])
 

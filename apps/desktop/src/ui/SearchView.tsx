@@ -1,5 +1,4 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FloatingLayer } from '@gpuix/react/floating'
 import { keys, MAC, mod } from '../platform'
 import { motion, useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
 import type { Chip, Engine, ItemKind, SearchHit } from '@trove/core/types'
@@ -9,8 +8,9 @@ import { formatList, msg } from '../i18n'
 import { clock } from '../moments'
 import { RADIUS, SPACE, TILES, TYPE, type Theme } from '../theme'
 import type { Started } from '../settings'
-import type { FileAction, FooterInfo } from './App'
-import { Badge, Button, ChipView, EmptyState, Footer, Hint, Keys, KindIcon, MenuItems, menuSurface, SearchGlyph, Tick, Tip, type MenuItem } from './components'
+import type { FooterInfo, HitAction } from './App'
+import { ActionsMenu, Badge, Button, ChipView, EmptyState, FileIcon, firstEnabled, Footer, Hint, type Icons, Keys, nextEnabled, SearchGlyph, Tick, Tip, type MenuItem } from './components'
+import { MessageView } from './MessageView'
 import type { SearchSession, SearchSnapshot } from './search-session'
 import type { Connection } from './use-engine'
 
@@ -65,7 +65,10 @@ type Props = {
   iconOf?: (ext: string) => Promise<string | null>
   tiles?: number
   onTiles?: (tiles: number) => void
-  onAction: (kind: FileAction, hit: SearchHit | null) => void
+  onAction: (kind: HitAction, hit: SearchHit | null) => void
+  /** The result whose message is read in place of the results, and what goes back to them. */
+  reading: SearchHit | null
+  onBack: () => void
   onAddFolder: () => void
   onEscapeEmpty: () => void
   onOpenSources: () => void
@@ -115,7 +118,7 @@ export function useExamples(engine: Engine | null, source: string | undefined, c
   return engine ? found : null
 }
 
-export function SearchView({ t, session, snap, conn, summon, footer, started, onStarted, openAt, iconOf, tiles, onTiles, onAction, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
+export function SearchView({ t, session, snap, conn, summon, footer, started, onStarted, openAt, iconOf, tiles, onTiles, onAction: actOn, reading, onBack, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
   const renderer = useGpuixRequired()
   const inputRef = useRef<PublicInstance>(null)
   const listRef = useRef<PublicInstance>(null)
@@ -147,6 +150,12 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
     }
     return { of, known: new Map() }
   }, [iconOf])
+  /** Where the results were scrolled to as one was acted on. A message is read in their place, and they come back there. */
+  const left = useRef<{ version: number; at: number[] | null }>({ version: 0, at: null })
+  const onAction = (kind: HitAction, hit: SearchHit | null) => {
+    left.current = { version: snap.resultsVersion, at: (listRef.current && renderer.getListScrollTop?.(listRef.current.id)) ?? null }
+    actOn(kind, hit)
+  }
   const engine = conn.engine
   const thumbOf = useCallback(
     (hit: SearchHit, large = false): Promise<string | null> => {
@@ -257,12 +266,25 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
     setInTiles(true)
     renderer.focusElement?.(tilesRef.current.id)
   }
+  // Back from a message: the keys are the field's again, and the results are scrolled as they were.
+  const wasReading = useRef(false)
+  useEffect(() => {
+    if (wasReading.current && !reading) {
+      toField()
+      const { version, at } = left.current
+      if (listRef.current && at && version === snap.resultsVersion) renderer.scrollToItem?.(listRef.current.id, at[0]!, at[1])
+    }
+    wasReading.current = reading !== null
+  }, [reading]) // eslint-disable-line react-hooks/exhaustive-deps
   // The tiles went, for a list or for nothing: the keys are the field's again.
   useEffect(() => {
     if (!grid && inTiles) toField()
   }, [grid]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pickKind = (tab: (typeof KIND_TABS)[number] | null) => session.setKind(tab && tab.id !== kindTab?.id ? tab.raw : null, tab?.label)
+  const pickKind = (tab: (typeof KIND_TABS)[number] | null) => {
+    onBack()
+    session.setKind(tab && tab.id !== kindTab?.id ? tab.raw : null, tab?.label)
+  }
   const folders = folderSources(conn.status).length
   const accounts = accountSources(conn.status).length
   const firstRun = conn.status !== null && conn.status.sources.length === 0
@@ -295,10 +317,14 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
   const chosen = session.selectedHit()
   // A message is in no folder and has nothing to preview but its text, which is beside the list.
   const message = chosen?.kind === 'message'
+  const attached = !message && chosen?.provenance.account
   const actions: MenuItem[] = [
     { id: 'action-open', label: openAt === null ? msg('search.action.open') : msg('search.action.openAt', { time: clock(openAt) }), keys: '↵', disabled: !chosen, run: () => onAction('open', session.selectedHit()) },
     { id: 'action-reveal', label: msg('search.action.showInFileManager'), keys: keys('↵'), disabled: !chosen || message, run: () => onAction('reveal', session.selectedHit()) },
-    { id: 'action-copy', label: chosen?.provenance.account ? msg('search.action.copyLink') : msg('search.action.copyPath'), keys: keys('⇧', 'C'), disabled: !chosen, run: () => onAction('copy', session.selectedHit()) },
+    ...(attached ? [{ id: 'action-message', label: msg('message.action.show'), keys: keys('⇧', 'M'), run: () => onAction('message', session.selectedHit()) }] : []),
+    ...(message && chosen.link ? [{ id: 'action-mail-app', label: msg('message.action.mailApp'), keys: keys('O'), run: () => onAction('mailApp', session.selectedHit()) }] : []),
+    ...(message && chosen.webLink ? [{ id: 'action-browser', label: msg('message.action.browser'), keys: keys('⇧', 'O'), run: () => onAction('browser', session.selectedHit()) }] : []),
+    { id: 'action-copy', label: chosen?.provenance.account ? msg('search.action.copyLink') : msg('search.action.copyPath'), keys: keys('⇧', 'C'), disabled: !chosen || (chosen.provenance.account && !chosen.link && !chosen.webLink), run: () => onAction('copy', session.selectedHit()) },
     ...(MAC ? [{ id: 'action-quicklook', label: msg('search.action.quickLook'), keys: keys('Y'), disabled: !chosen || message, run: () => onAction('quickLook', session.selectedHit()) }] : []),
     ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', label: snap.showWeak ? msg('search.action.hideWeaker') : msg('search.action.showWeaker', { count: snap.weaker }), keys: keys('.'), separated: true, run: () => session.toggleWeak() }] : []),
     ...(grid
@@ -309,25 +335,20 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       : []),
     { id: 'action-sources', label: msg('search.action.settings'), keys: keys(','), separated: true, run: onOpenSources },
   ]
-  const moveMenu = (delta: number) => {
-    let next = menu ?? 0
-    for (let i = 0; i < actions.length; i++) {
-      next = (next + delta + actions.length) % actions.length
-      if (!actions[next]!.disabled) break
-    }
-    setMenu(next)
-  }
-  const firstEnabled = Math.max(0, actions.findIndex((a) => !a.disabled))
-
   const onKeyDown = (event: KeyEvent, fromTiles = false): void => {
     const cmd = mod(event)
     const shift = event.modifiers?.shift ?? false
     const key = event.key ?? ''
+    // A message was just opened and has yet to take the keys from the field.
+    if (reading) {
+      if (key === 'escape') onBack()
+      return event.preventDefault()
+    }
     if (tilesHaveKeys.current && !fromTiles) return onTilesKey(event)
     if (menu !== null && (key === 'down' || key === 'up' || key === 'escape')) {
       if (key === 'escape') setMenu(null)
-      else moveMenu(key === 'down' ? 1 : -1)
-    } else if (key === 'k' && cmd) setMenu(menu === null ? firstEnabled : null)
+      else setMenu(nextEnabled(actions, menu, key === 'down' ? 1 : -1))
+    } else if (key === 'k' && cmd) setMenu(menu === null ? firstEnabled(actions) : null)
     else if (cmd && /^[1-9]$/.test(key)) {
       // With nothing found the numbers widen the search; otherwise they pick a kind, All being the first.
       const relax = relaxations[Number(key) - 1]
@@ -354,6 +375,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
     else if (key === 'enter' && cmd) onAction('reveal', session.selectedHit())
     // Cmd+C is consumed by the field's Copy action, so copying the path is Cmd+Shift+C.
     else if (key === 'c' && cmd && shift) onAction('copy', session.selectedHit())
+    else if (key === 'o' && cmd) message && onAction(shift ? 'browser' : 'mailApp', chosen)
+    else if (key === 'm' && cmd && shift) attached && onAction('message', chosen)
     else if (key === 'y' && cmd) onAction('quickLook', session.selectedHit())
     else if (grid && cmd && (key === '=' || key === '+')) resize(-1)
     else if (grid && cmd && key === '-') resize(1)
@@ -384,6 +407,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
     event.preventDefault()
   }
   const onSubmit = () => {
+    if (reading) return
     if (menu === null) return onAction('open', session.selectedHit())
     const item = actions[menu]
     setMenu(null)
@@ -518,7 +542,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
             { id: 'indexed', done: indexed, title: msg('search.started.indexed'), note: msg('search.started.indexedNote') },
             { id: 'searched', done: !!started.searched, title: msg('search.started.searched'), note: msg('search.started.searchedNote') },
             { id: 'filtered', done: !!started.filtered, title: msg('search.started.filtered'), note: filter ? msg('search.started.filteredTry', { query: filter }) : msg('search.started.filteredNote'), run: filter ? () => session.setQuery(filter) : undefined },
-            { id: 'actions', done: !!started.actions, title: msg('search.started.actions'), keys: keys('K'), run: () => setMenu(firstEnabled) },
+            { id: 'actions', done: !!started.actions, title: msg('search.started.actions'), keys: keys('K'), run: () => setMenu(firstEnabled(actions)) },
           ]
         : []
     const guiding = steps.some((s) => !s.done)
@@ -613,7 +637,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
         <SearchGlyph color={t.tertiary} />
         <div testId="chips" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0, marginRight: chips.some((c) => !tabOf(c)) ? 0 : -SPACE.medium }}>
           {/* A kind its tab already shows is not said twice. */}
-          {chips.map((chip, i) => (tabOf(chip) ? null : <ChipView key={`${chip.kind}:${chip.raw}:${i}`} t={t} label={chip.label} testId={`chip-${i}`} onRemove={() => session.removeChipAt(i)} />))}
+          {chips.map((chip, i) => (tabOf(chip) ? null : <ChipView key={`${chip.kind}:${chip.raw}:${i}`} t={t} label={chip.label} testId={`chip-${i}`} onRemove={() => (onBack(), session.removeChipAt(i))} />))}
         </div>
         <input
           ref={inputRef}
@@ -621,7 +645,9 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
           autoFocus
           value={snap.inputValue}
           placeholder={chips.length ? '' : msg('search.field.placeholder')}
+          onFocus={onBack}
           onChange={(e) => {
+            onBack()
             // Typed into after a click on it: the keys are the field's again.
             if (tilesHaveKeys.current) setInTiles(false)
             session.input(e.value ?? '')
@@ -666,9 +692,10 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
           <Button t={t} testId="update-banner-install" tone="primary" label={update.packaged ? msg('search.update.copyCommand') : update.installing ? msg('search.update.installing') : msg('search.update.install')} disabled={update.installing} onClick={onInstallUpdate} />
         </div>
       )}
-      <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{body}</div>
+      {!reading && <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{body}</div>}
+      {reading && <MessageView key={hitKey(reading)} t={t} hit={reading} engine={engine} footer={footer} icons={icons} onAction={actOn} onBack={onBack} onOpenSettings={onOpenSources} />}
 
-      <Footer t={t} {...footer}>
+      {!reading && <Footer t={t} {...footer}>
         {update?.later && (
           <div testId="update-available" role="button" aria-label={msg('search.update.updateToLabel', { version: update.version })} onClick={onOpenUpdate} style={{ flexShrink: 0, cursor: 'pointer' }}>
             <text style={{ color: t.accent, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>{msg('search.update.updateTo', { version: update.version })}</text>
@@ -681,17 +708,10 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
         )}
         <div testId="hints" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, flexShrink: 0 }}>
           {chosen && <Hint t={t} keys={'↵'} label={openAt === null ? msg('search.action.open') : msg('search.action.openAt', { time: clock(openAt) })} />}
-          {chosen && <Hint t={t} keys={keys('↵')} label={msg('search.action.showInFileManager')} />}
-          <div style={{ flexShrink: 0 }}>
-            <Hint t={t} testId="actions" keys={keys('K')} label={msg('search.action.menu')} onClick={() => setMenu(menu === null ? firstEnabled : null)} />
-            {menu !== null && (
-              <FloatingLayer side="top" align="end" sideOffset={10} onMouseDownOutside={() => setMenu(null)} style={menuSurface(t)}>
-                <MenuItems t={t} items={actions} active={menu} onDone={() => setMenu(null)} />
-              </FloatingLayer>
-            )}
-          </div>
+          {chosen && !message && <Hint t={t} keys={keys('↵')} label={msg('search.action.showInFileManager')} />}
+          <ActionsMenu t={t} items={actions} active={menu} onActive={setMenu} />
         </div>
-      </Footer>
+      </Footer>}
     </div>
   )
 }
@@ -761,28 +781,6 @@ function useThumb(hit: SearchHit, thumbOf: ThumbOf, large = false, pages = false
 }
 
 type ThumbOf = (hit: SearchHit, large?: boolean) => Promise<string | null>
-type Icons = { of: (ext: string) => Promise<string | null>; known: Map<string, string | null> }
-
-/** A file's icon where it has no picture of its own: the system's for its type, and the glyph of its kind until that comes or where there is none. */
-function FileIcon({ t, hit, icons, dim, size = 32, testId }: { t: Theme; hit: SearchHit; icons: Icons | undefined; dim: boolean; size?: number; testId?: string }) {
-  const [, loaded] = useState(0)
-  const ext = hit.ext
-  useEffect(() => {
-    if (!icons || icons.known.has(ext)) return
-    let live = true
-    void icons.of(ext).then((path) => {
-      icons.known.set(ext, path)
-      if (live) loaded((n) => n + 1)
-    })
-    return () => {
-      live = false
-    }
-  }, [icons, ext])
-  const icon = icons?.known.get(ext)
-  if (!icon) return <KindIcon t={t} kind={hit.kind} dim={dim} size={size} />
-  return <img testId={testId} src={icon} style={{ width: size, height: size, flexShrink: 0, opacity: dim ? 0.55 : 1 }} />
-}
-
 /**
  * A result as a tile: the picture, or a video's frame at the moment that was found with that moment on it. A file
  * that is away says where it is, on the picture kept of it. One with no picture, and one of another kind among

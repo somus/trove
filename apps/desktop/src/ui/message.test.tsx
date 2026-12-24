@@ -1,0 +1,315 @@
+/** Reading a message in the panel, through the harness: what is shown, the keys, and the ways out. */
+import { afterEach, describe, expect, it } from 'bun:test'
+import { MAIL_MESSAGES } from '../dev/fake-corpus'
+import { MAC, mailAppLink } from '../platform'
+import { FIXED_NOW, mount, until } from '../testing/harness'
+import { FakeEngine } from '../dev/fake-engine'
+
+type Mounted = Awaited<ReturnType<typeof mount>>
+let close: (() => Promise<void>) | null = null
+afterEach(async () => {
+  await close?.()
+  close = null
+})
+
+const CMD = MAC ? 'cmd' : 'ctrl'
+const [quote, diary, test] = MAIL_MESSAGES as [(typeof MAIL_MESSAGES)[0], (typeof MAIL_MESSAGES)[0], (typeof MAIL_MESSAGES)[0]]
+const settled = (s: string) => /keyword \+ semantic/.test(s) && !/pending/.test(s)
+
+/** The panel with the results of `query`, and the row of `title` selected. */
+async function found(query: string, title: string, change?: (engine: FakeEngine) => void) {
+  const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true })
+  change?.(engine)
+  const { hits } = await engine.search({ query, limit: 200 })
+  const at = hits.findIndex((h) => h.title === title)
+  expect(at).toBeGreaterThanOrEqual(0)
+  const m = await mount({ engine })
+  close = m.close
+  await m.input.fill(query)
+  await until(() => m.text('meta'), settled)
+  for (let i = 0; i < at; i++) await m.key('down')
+  await until(() => m.text('preview-title'), (s) => s === title)
+  return Object.assign(m, { at, hits })
+}
+const opened = (m: Mounted, id = 'message-text') => until(() => m.exists(id), Boolean)
+const back = async (m: Mounted) => {
+  await until(() => m.exists('message'), (is) => !is)
+  await until(() => m.exists('preview-title'), Boolean)
+}
+
+describe('reading a message', () => {
+  it('opens with Enter in place of the results, shows who, when and the text, and Esc goes back to the same row', async () => {
+    const m = await found('borewell', quote.title)
+    await m.key('enter')
+    await opened(m)
+    expect(await m.exists('results')).toBe(false)
+    expect(await m.exists('preview')).toBe(false)
+    expect(await m.text('message-subject')).toBe(quote.title)
+    expect(await m.text('message-from')).toBe('Priya Nair')
+    expect(await m.text('message-from-address')).toBe('priya@example.org')
+    expect(await m.text('message-to')).toBe('Sam Okafor and Tom Reyes')
+    expect(await m.text('message-date')).toMatch(/^2[123] Nov 2026, \d\d:\d\d$/)
+    expect(await m.text('message-text')).toBe(quote.text)
+    expect(await m.exists('message-truncated')).toBe(false)
+    expect([await m.text('attachment-name-0'), await m.text('attachment-size-0'), await m.text('attachment-name-1')]).toEqual(['Pump quote 2026-118.pdf', '248 KB', 'Supplier comparison.xlsx'])
+    // It counts as an open, as a file does, and nothing has left the panel.
+    expect(await m.engine.recentSearches({})).toEqual(['borewell'])
+    expect((await m.engine.recentOpens({})).map((h) => h.title)).toEqual([quote.title])
+    expect([m.calls.browse, m.calls.dismiss]).toEqual([[], 0])
+
+    await m.key('escape')
+    await back(m)
+    expect(await m.text('preview-title')).toBe(quote.title)
+    expect(m.engine.calls.at(-1)?.query).toBe('borewell')
+    // The field has the keys again: the next Esc clears it.
+    await m.key('escape')
+    await until(() => m.exists('recent'), Boolean)
+    expect(m.calls.dismiss).toBe(0)
+  })
+
+  it('goes back by a click on Back, on a tab or into the field', async () => {
+    const m = await found('borewell', test.title)
+    expect(m.at).toBeGreaterThan(0)
+    const open = async () => {
+      await m.key('enter')
+      await opened(m)
+    }
+    await open()
+    await m.app.getByTestId('message-back').click()
+    await back(m)
+    expect(await m.text('preview-title')).toBe(test.title)
+    await open()
+    await m.input.click()
+    await back(m)
+    await open()
+    await m.app.getByTestId('kind-all').click()
+    await until(() => m.exists('message'), (is) => !is)
+  })
+
+  it('is left when the panel is shown again, which has the keys in its field', async () => {
+    const m = await found('borewell', quote.title)
+    await m.key('enter')
+    await opened(m)
+    m.summon()
+    await back(m)
+    await m.key('x')
+    await until(async () => m.engine.calls.at(-1)?.query, (q) => q === 'x')
+  })
+
+  it('comes back to results that were scrolled where they were', async () => {
+    const m = await found('borewell', quote.title, (engine) => {
+      const search = engine.search.bind(engine)
+      // The message far down a long list.
+      engine.search = async (input) => {
+        const mail = (await search(input)).hits.find((h) => h.title === quote.title)!
+        const res = await search({ ...input, query: 'budget' })
+        return { ...res, hits: [...res.hits.slice(0, 60), mail, ...res.hits.slice(60, 100)] }
+      }
+    })
+    const top = async () => (await m.app.getByTestId(`row-${m.at}`).bounds()).y
+    const before = await top()
+    await m.key('enter')
+    await opened(m)
+    await m.key('escape')
+    await back(m)
+    await until(() => m.exists(`row-${m.at}`), Boolean)
+    expect(await until(top, (y) => Math.abs(y - before) < 1)).toBeCloseTo(before, 0)
+    expect(await m.text('preview-title')).toBe(quote.title)
+  })
+
+  it('shows what the result knows at once, and the rest when it is read', async () => {
+    let answer = () => {}
+    const m = await found('borewell', quote.title, (engine) => {
+      const read = engine.getMessage.bind(engine)
+      engine.getMessage = async (input) => (await new Promise<void>((done) => (answer = done)), read(input))
+    })
+    await m.key('enter')
+    await opened(m, 'message')
+    expect([await m.text('message-subject'), await m.text('message-from')]).toEqual([quote.title, 'Priya Nair'])
+    expect(await m.exists('message-text')).toBe(false)
+    answer()
+    await opened(m)
+  })
+
+  it('says why a message could not be read, and Esc still goes back', async () => {
+    const m = await found('borewell', quote.title, (engine) => void (engine.getMessage = async () => Promise.reject(new Error('no message with id 9'))))
+    await m.key('enter')
+    await opened(m, 'message-error')
+    expect(await m.text('message-error')).toBe("Couldn't open the message: no message with id 9")
+    await m.key('escape')
+    await back(m)
+  })
+
+  it('scrolls a long one with the keys, names a few of many people, and says that there is more of it', async () => {
+    const m = await found('borewell', diary.title)
+    await m.key('enter')
+    await opened(m)
+    expect(await m.text('message-to')).toBe('Sam Okafor, Priya Nair, Mira Holm and 9 more')
+    expect(await m.text('message-truncated')).toBe('This message is longer than what is shown here.')
+    const top = async () => (await m.app.getByTestId('message-text').bounds()).y
+    const start = await top()
+    await m.key('down')
+    const line = await until(top, (y) => y < start)
+    await m.key('pagedown')
+    const page = await until(top, (y) => y < line - 100)
+    await m.key('pageup')
+    await until(top, (y) => y > page)
+    await m.key('end')
+    const end = await until(top, (y) => y < page - 1000)
+    // There is nothing past the end.
+    await m.key('down')
+    expect(await top()).toBe(end)
+    await m.key('home')
+    await until(top, (y) => y === start)
+  })
+})
+
+describe('what came with a message', () => {
+  it('is reached with the arrows and with Tab, and opened with Enter or a click', async () => {
+    const m = await found('borewell', quote.title)
+    await m.key('enter')
+    await opened(m, 'attachment-1')
+    // Past the end of the text, down goes on to the files.
+    await m.key('end')
+    await m.key('down')
+    await m.key('down')
+    await m.key('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    expect(m.calls.open[0]).toEndWith('/Supplier comparison.xlsx')
+    await m.key('up')
+    await m.key('enter')
+    await until(async () => m.calls.open.length, (n) => n === 2)
+    expect(m.calls.open[1]).toEndWith('/Pump quote 2026-118.pdf')
+    // From the first one up to the text, and by Tab to the first again.
+    await m.key('up')
+    await m.key('tab')
+    await m.key('enter')
+    await until(async () => m.calls.open.length, (n) => n === 3)
+    expect(m.calls.open[2]).toEndWith('/Pump quote 2026-118.pdf')
+    await m.app.getByTestId('attachment-1').click()
+    await until(async () => m.calls.open.length, (n) => n === 4)
+    expect(m.calls.open[3]).toEndWith('/Supplier comparison.xlsx')
+  })
+
+  it('is shown in its folder and not opened when opening it would run it', async () => {
+    const m = await found('borewell', quote.title, (engine) => void (engine.getAccountFile = async () => ({ path: '/data/opened/quote.command', size: 1 })))
+    await m.key('enter')
+    await opened(m, 'attachment-0')
+    await m.app.getByTestId('attachment-0').click()
+    await until(async () => m.calls.reveal.length, (n) => n === 1)
+    expect(m.calls.open).toEqual([])
+    expect(await m.exists('message')).toBe(true)
+  })
+
+  it('opens as before from the results, and shows the message it came with', async () => {
+    const file = quote.files![1]!
+    const m = await found('comparison', file.name)
+    await m.key('enter')
+    await until(async () => m.calls.open.length, (n) => n === 1)
+    expect(await m.exists('message')).toBe(false)
+    await m.key(`${CMD}-k`)
+    await until(() => m.exists('action-message'), Boolean)
+    await m.app.getByTestId('action-message').click()
+    await opened(m)
+    expect(await m.text('message-subject')).toBe(quote.title)
+    await m.key('escape')
+    await back(m)
+    expect(await m.text('preview-title')).toBe(file.name)
+    await m.key(`${CMD}-shift-m`)
+    await opened(m)
+  })
+})
+
+describe('the ways out of a message', () => {
+  const mail = mailAppLink(quote.link!)
+  for (const [id, shortcut, does] of [
+    ['action-mail-app', 'o', { browse: [mail], copy: [], dismiss: 1 }],
+    ['action-browser', 'shift-o', { browse: [quote.webLink!], copy: [], dismiss: 1 }],
+    ['action-copy', 'shift-c', { browse: [], copy: [quote.webLink!], dismiss: 0 }],
+  ] as const) {
+    for (const reading of [true, false]) {
+      it(`${id} runs from the menu and by its key, ${reading ? 'in the message' : 'in the results'}`, async () => {
+        const m = await found('borewell', quote.title)
+        if (reading) {
+          await m.key('enter')
+          await opened(m)
+        }
+        const did = () => ({ browse: [...m.calls.browse], copy: [...m.calls.copy], dismiss: m.calls.dismiss })
+        await m.key(`${CMD}-${shortcut}`)
+        await until(async () => did(), (d) => d.browse.length + d.copy.length === 1)
+        expect(did()).toEqual({ browse: [...does.browse], copy: [...does.copy], dismiss: does.dismiss })
+        await m.key(`${CMD}-k`)
+        await until(() => m.exists(id), Boolean)
+        await m.app.getByTestId(id).click()
+        await until(async () => did(), (d) => d.browse.length + d.copy.length === 2)
+        expect(did()).toEqual({ browse: [...does.browse, ...does.browse], copy: [...does.copy, ...does.copy], dismiss: does.dismiss * 2 })
+      })
+    }
+  }
+
+  it('are left out where they cannot work, and copying takes the address of the mail app when there is no page', async () => {
+    const m = await found('borewell', test.title)
+    const ways = async () => Promise.all(['action-mail-app', 'action-browser', 'action-copy'].map((id) => m.exists(id)))
+    await m.key('enter')
+    await opened(m)
+    await m.key(`${CMD}-k`)
+    await until(() => m.exists('action-back'), Boolean)
+    expect(await ways()).toEqual([false, false, false])
+    // Nor do their keys do anything.
+    await m.key('escape')
+    await m.key(`${CMD}-o`)
+    await m.key(`${CMD}-shift-o`)
+    await m.key('escape')
+    await back(m)
+    expect([m.calls.browse, m.calls.dismiss]).toEqual([[], 0])
+    await close!()
+
+    const long = await found('borewell', diary.title)
+    await long.key('enter')
+    await opened(long)
+    await long.key(`${CMD}-k`)
+    await until(() => long.exists('action-back'), Boolean)
+    expect([await long.exists('action-mail-app'), await long.exists('action-browser')]).toEqual([true, false])
+    await long.app.getByTestId('action-copy').click()
+    await until(async () => long.calls.copy, (c) => c.length === 1)
+    expect(long.calls.copy).toEqual([mailAppLink(diary.link!)])
+    close = long.close
+  })
+
+  it('are none of them what Enter does: the menu has to be opened first, and the arrows go through it', async () => {
+    const m = await found('borewell', quote.title)
+    await m.key('enter')
+    await opened(m)
+    await m.key('enter')
+    expect(m.calls.browse).toEqual([])
+    await m.key(`${CMD}-k`)
+    await until(() => m.exists('action-browser'), Boolean)
+    await m.key('down')
+    await m.key('enter')
+    await until(async () => m.calls.browse.length, (n) => n === 1)
+    expect(m.calls.browse).toEqual([quote.webLink!])
+    // The menu is closed by Esc before the message is.
+    await m.key(`${CMD}-k`)
+    await until(() => m.exists('action-back'), Boolean)
+    await m.key('escape')
+    await until(() => m.exists('action-back'), (is) => !is)
+    expect(await m.exists('message')).toBe(true)
+  })
+
+  it('Tab goes through every control and round again', async () => {
+    const m = await found('borewell', quote.title)
+    await m.key('enter')
+    await opened(m, 'attachment-1')
+    // From the text through the two files and Back to Actions.
+    for (let i = 0; i < 4; i++) await m.key('tab')
+    await m.key('enter')
+    await until(() => m.exists('action-back'), Boolean)
+    expect(m.calls.browse).toEqual([])
+    await m.key('escape')
+    await until(() => m.exists('action-back'), (is) => !is)
+    // The text has the keys again: back past Actions, round the end, to Back.
+    for (let i = 0; i < 2; i++) await m.key('shift-tab')
+    await m.key('enter')
+    await back(m)
+  })
+})

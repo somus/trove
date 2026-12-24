@@ -1,0 +1,195 @@
+import { useEffect, useRef, useState } from 'react'
+import { useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
+import type { Engine, Item, Message, Provenance, SearchHit } from '@trove/core/types'
+
+import { formatDateTime, formatSize } from '../format'
+import { formatList, msg } from '../i18n'
+import { keys, mod } from '../platform'
+import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
+import type { FooterInfo, HitAction } from './App'
+import { ActionsMenu, FileIcon, firstEnabled, Footer, Hint, type Icons, type MenuItem, nextEnabled, press, ring, TabStops } from './components'
+
+/** The most of a message that is read into the panel. */
+const MAX_CHARS = 60_000
+const LINE = 20
+/** How far an arrow key scrolls the text. */
+const STEP = 2 * LINE
+const FILE_ROW = 32
+/** More files than this scroll. The half that shows of the next one says so. */
+const FILES_SHOWN = 3
+/** With more people than this, the first few are named and the rest are counted. */
+const NAMED = 4
+
+const whom = (p: Message['recipients'][number]) => p.name ?? p.address ?? ''
+const recipients = (to: Message['recipients']) => {
+  const names = to.map(whom).filter(Boolean)
+  return formatList(names.length > NAMED ? [...names.slice(0, NAMED - 1), msg('message.toMore', { count: names.length - NAMED + 1 })] : names)
+}
+/** A file that came with a message, as the result it would be. */
+const resultOf = (file: Item, provenance: Provenance): SearchHit => ({ itemId: file.id, kind: file.kind, title: file.title, ext: file.ext, size: file.size, mtime: file.mtime, score: 0, snippet: '', loc: null, matched: [], provenance })
+
+/**
+ * A message, read in place of the results: who it is from and to, its text and what came with it. `hit` is the message,
+ * or a file that came with it. Its text has the keys as it opens, and Tab goes through the files and the footer.
+ */
+export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, onOpenSettings }: {
+  t: Theme
+  hit: SearchHit
+  engine: Engine | null
+  footer: FooterInfo
+  icons: Icons | undefined
+  onAction: (kind: HitAction, hit: SearchHit) => void
+  onBack: () => void
+  onOpenSettings: () => void
+}) {
+  const renderer = useGpuixRequired()
+  const viewRef = useRef<PublicInstance>(null)
+  const textRef = useRef<PublicInstance>(null)
+  const fileRefs = useRef<Array<PublicInstance | null>>([])
+  /** How tall the text is, and the room it is shown in. */
+  const height = useRef({ text: 0, room: 0 })
+  const [message, setMessage] = useState<Message | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [menu, setMenu] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!engine) return
+    let live = true
+    setError(null)
+    engine.getMessage({ itemId: hit.itemId, maxChars: MAX_CHARS }).then((m) => live && setMessage(m), (e) => live && setError(e instanceof Error ? e.message : String(e)))
+    return () => {
+      live = false
+    }
+  }, [engine, hit.itemId])
+
+  const focus = (el: PublicInstance | null | undefined) => el && renderer.focusElement?.(el.id)
+  useEffect(() => void focus(textRef.current), []) // eslint-disable-line react-hooks/exhaustive-deps
+  // The menu takes its keys from the text, wherever they were as it was opened.
+  const menuOpen = menu !== null
+  useEffect(() => void (menuOpen && focus(textRef.current)), [menuOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The message as a result, for the actions: until it is read, what is known of it from the result that was opened. */
+  const { author, link, webLink, ...rest } = hit
+  const shown: SearchHit = message
+    ? { ...rest, itemId: message.item.id, kind: 'message', title: message.item.title, mtime: message.item.mtime, ...(message.item.author ? { author: message.item.author } : {}), ...(message.item.link ? { link: message.item.link } : {}), ...(message.webLink ? { webLink: message.webLink } : {}) }
+    : { ...hit }
+  const files = message?.attachments ?? []
+  const openFile = (file: Item) => onAction('attachment', resultOf(file, message!.provenance))
+
+  const actions: MenuItem[] = [
+    ...(shown.link ? [{ id: 'action-mail-app', label: msg('message.action.mailApp'), keys: keys('O'), run: () => onAction('mailApp', shown) }] : []),
+    ...(shown.webLink ? [{ id: 'action-browser', label: msg('message.action.browser'), keys: keys('⇧', 'O'), run: () => onAction('browser', shown) }] : []),
+    ...(shown.link || shown.webLink ? [{ id: 'action-copy', label: msg('search.action.copyLink'), keys: keys('⇧', 'C'), run: () => onAction('copy', shown) }] : []),
+    { id: 'action-back', label: msg('message.action.back'), keys: msg('key.esc'), separated: true, run: onBack },
+    { id: 'action-sources', label: msg('search.action.settings'), keys: keys(','), run: onOpenSettings },
+  ]
+
+  /** Scrolls the text; false where there is no more of it that way. */
+  const scroll = (by: number): boolean => {
+    const el = textRef.current
+    if (!el) return false
+    const at = -(renderer.getScrollOffset?.(el.id)?.[1] ?? 0)
+    const to = Math.max(0, Math.min(height.current.text - height.current.room, at + by))
+    if (Math.abs(to - at) < 1) return false
+    renderer.scrollTo?.(el.id, 0, -to)
+    return true
+  }
+  /** The arrows: through the text to its end, then from file to file. */
+  const step = (down: boolean) => {
+    const at = fileRefs.current.findIndex((el) => el && el.id === renderer.getFocusedElementId?.())
+    if (at < 0 && (scroll(down ? STEP : -STEP) || !down)) return
+    const next = at + (down ? 1 : -1)
+    if (next < files.length) focus(next < 0 ? textRef.current : fileRefs.current[next])
+  }
+
+  const onKeyDown = (event: KeyEvent): void => {
+    const cmd = mod(event)
+    const shift = event.modifiers?.shift ?? false
+    const key = event.key ?? ''
+    const page = height.current.room - LINE
+    if (menu !== null && (key === 'down' || key === 'up' || key === 'tab')) setMenu(nextEnabled(actions, menu, key === 'up' || (key === 'tab' && shift) ? -1 : 1))
+    else if (menu !== null && key === 'escape') setMenu(null)
+    else if (menu !== null && key === 'enter') {
+      // The Enter that opened the menu may still be held.
+      if (event.isHeld) return
+      setMenu(null)
+      actions[menu]?.run()
+    } else if (key === 'k' && cmd) setMenu(menu === null ? firstEnabled(actions) : null)
+    else if (key === 'escape') onBack()
+    else if (key === 'o' && cmd) onAction(shift ? 'browser' : 'mailApp', shown)
+    else if (key === 'c' && cmd && shift) onAction('copy', shown)
+    else if (key === ',' && cmd) onOpenSettings()
+    else if (key === 'tab' && viewRef.current) shift ? renderer.focusPreviousWithin?.(viewRef.current.id) : renderer.focusNextWithin?.(viewRef.current.id)
+    else if (key === 'down' || key === 'up') step(key === 'down')
+    else if (key === 'pagedown') scroll(page)
+    else if (key === 'pageup') scroll(-page)
+    else if (key === 'home') scroll(-height.current.text)
+    else if (key === 'end') scroll(height.current.text)
+    else return
+    event.preventDefault()
+  }
+
+  const from = shown.author
+  const to = message ? recipients(message.recipients) : ''
+  const note = (testId: string, text: string, color = t.tertiary) => <text testId={testId} style={{ color, fontSize: TYPE.small, lineHeight: 18 }}>{text}</text>
+  const field = (id: string, label: string, value: string, beside?: string) => (
+    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: SPACE.medium }}>
+      <text style={{ color: t.tertiary, fontSize: TYPE.small, lineHeight: 17, width: 36, flexShrink: 0 }}>{label}</text>
+      <text testId={`message-${id}`} style={{ color: t.text, fontSize: TYPE.small, lineHeight: 17, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{value}</text>
+      {beside && <text testId={`message-${id}-address`} style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 17, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{beside}</text>}
+    </div>
+  )
+  return (
+    <div ref={viewRef} testId="message" onKeyDown={onKeyDown} style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <TabStops.Provider value>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.hair, paddingTop: SPACE.medium, paddingBottom: SPACE.medium, paddingLeft: SPACE.large, paddingRight: SPACE.large, borderBottomWidth: 1, borderColor: t.separator, flexShrink: 0 }}>
+          {/* The result of a file is not called what its message is: that is known once the message is read. */}
+          <text testId="message-subject" style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600, lineHeight: 20, lineClamp: 2, minHeight: 20, marginBottom: SPACE.tight }}>{shown.kind === 'message' ? shown.title : ''}</text>
+          {from && field('from', msg('message.from'), whom(from), from.name ? from.address : undefined)}
+          {(!message || to) && field('to', msg('message.to'), to)}
+          {field('date', msg('message.date'), formatDateTime(shown.mtime))}
+        </div>
+        <div
+          ref={textRef}
+          testId="message-body"
+          tabIndex={0}
+          onLayout={(e) => void (height.current.room = e.height ?? 0)}
+          style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, overflow: 'scroll', scrollbarColor: t.scrollbar, scrollbarWidth: 5, keyboardFocusDim: false, selectionColor: t.selection }}
+        >
+          <div onLayout={(e) => void (height.current.text = e.height ?? 0)} style={{ display: 'flex', flexDirection: 'column', gap: SPACE.medium, flexShrink: 0, paddingTop: SPACE.medium, paddingBottom: SPACE.medium, paddingLeft: SPACE.large, paddingRight: SPACE.large }}>
+            {error && !message && note('message-error', msg('panel.failed.openMessage', { error }), t.danger)}
+            {message && (message.text.trim() ? <text testId="message-text" style={{ color: t.text, fontSize: TYPE.body, lineHeight: LINE }}>{message.text}</text> : note('message-empty', msg('message.noText')))}
+            {message?.truncated && note('message-truncated', msg('message.truncated'))}
+          </div>
+        </div>
+        {files.length > 0 && (
+          <div testId="message-files" style={{ display: 'flex', flexDirection: 'column', ...(files.length > FILES_SHOWN ? { height: (FILES_SHOWN + 0.5) * FILE_ROW, overflowX: 'hidden', overflowY: 'scroll', scrollbarColor: t.scrollbar, scrollbarWidth: 5 } : {}), flexShrink: 0, padding: SPACE.tight, borderTopWidth: 1, borderColor: t.separator }}>
+            {files.map((file, i) => (
+              <div
+                key={file.id}
+                ref={(el: PublicInstance | null) => void (fileRefs.current[i] = el)}
+                testId={`attachment-${i}`}
+                role="button"
+                aria-label={msg('message.openFile', { name: file.title })}
+                {...press(true, () => openFile(file))}
+                onFocus={() => fileRefs.current[i] && renderer.scrollIntoView?.(fileRefs.current[i]!.id)}
+                style={{ ...ring(true, t), display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: FILE_ROW, flexShrink: 0, paddingLeft: SPACE.medium, paddingRight: SPACE.medium, borderRadius: RADIUS.control, cursor: 'pointer', hover: { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+              >
+                <FileIcon t={t} hit={file} icons={icons} size={20} />
+                <text testId={`attachment-name-${i}`} style={{ color: t.text, fontSize: TYPE.small, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{file.title}</text>
+                {file.size > 0 && <text testId={`attachment-size-${i}`} style={{ color: t.tertiary, fontSize: TYPE.small, whiteSpace: 'nowrap', flexShrink: 0 }}>{formatSize(file.size)}</text>}
+              </div>
+            ))}
+          </div>
+        )}
+        <Footer t={t} {...footer}>
+          {/* The Enter that presses Actions must not also run the first item of the menu it opens. */}
+          <div testId="hints" onKeyDown={(e) => void (e.key === 'enter' && e.stopPropagation())} style={{ keyboardFocusDim: false, display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, flexShrink: 0 }}>
+            <Hint t={t} testId="message-back" keys={msg('key.esc')} label={msg('message.action.back')} onClick={onBack} />
+            <ActionsMenu t={t} items={actions} active={menu} onActive={setMenu} />
+          </div>
+        </Footer>
+      </TabStops.Provider>
+    </div>
+  )
+}
