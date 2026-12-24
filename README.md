@@ -1,3 +1,5 @@
+<img src="apps/desktop/assets/trove-256.png" width="96" alt="Trove's icon: a cluster of dots with one lit">
+
 # trove
 
 trove is a private search over your own files. It indexes the folders you choose on each of your

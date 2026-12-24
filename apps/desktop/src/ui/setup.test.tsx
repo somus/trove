@@ -110,8 +110,10 @@ describe('first-run setup', () => {
 
   it('skipped, it adds nothing and leaves the welcome that offers a folder', async () => {
     const m = await setup()
+    expect(await m.exists('setup-icon')).toBe(true)
     await m.app.getByTestId('setup-skip').click()
     await until(() => m.exists('welcome'), Boolean)
+    expect(await m.exists('app-icon')).toBe(true)
     expect(await sources(m)).toEqual([])
     expect(m.calls.setupDone).toBe(1)
   })

@@ -5,7 +5,7 @@ the index format and settings can change in any release.
 
 ## Unreleased
 
-- Trove has an icon, a cluster of dots with the found one lit, on the app and in the Mac's menu bar.
+- Trove has an icon, a cluster of dots with the found one lit, on the app, in setup and in the Mac's menu bar.
 - Trove reads mail over IMAP: `trove account add imap` adds an account, and its messages and attachments
   are found among your files.
 - A mail account can have a webmail link, which adds Open in Browser to its messages. Presets fill it

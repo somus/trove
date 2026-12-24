@@ -8,6 +8,7 @@ import type { ItemKind, SearchHit, SourceStatus } from '@trove/core/types'
 import { msg } from '../i18n'
 import { caps, keys as shortcut, mod } from '../platform'
 import { ICON, MOTION, RADIUS, SPACE, TYPE, type Theme } from '../theme'
+import { APP_ICON } from './app-icon'
 import { ICONS, type IconName } from './icons'
 
 /** What a control with no words on it does, said after the pointer has rested on it. */
@@ -454,6 +455,11 @@ export function PaneBody({ t, children, ref }: { t: Theme; children: ReactNode; 
   )
 }
 
+/** Trove's own icon, in its colours. */
+export function AppIcon({ size, testId }: { size: 'appTitle' | 'appEmpty'; testId?: string }) {
+  return <img testId={testId} src={APP_ICON} style={{ width: ICON[size], height: ICON[size], flexShrink: 0 }} />
+}
+
 /** What a pane, a row or an action is, as a picture beside its words. It takes a colour of the text, or of a state its row already has in colour. */
 export function Icon({ name, color, size = 'row', testId }: { name: IconName; color: string; size?: keyof typeof ICON; testId?: string }) {
   return <svg testId={testId} source={ICONS[name]} style={{ width: ICON[size], height: ICON[size], color, flexShrink: 0 }} />
@@ -740,8 +746,8 @@ export function Footer({ t, text, tone, busy, children }: { t: Theme; text: stri
 /** Centered message used by empty states. */
 export function EmptyState({ t, icon, title, body, action, testId, children }: {
   t: Theme
-  /** What is empty, or what happened. Absent where what follows needs the room. */
-  icon?: IconName
+  /** What is empty, or what happened: 'trove' is Trove's own icon. Absent where what follows needs the room. */
+  icon?: IconName | 'trove'
   title: string
   body?: string
   action?: { label: string; onClick: () => void }
@@ -750,7 +756,7 @@ export function EmptyState({ t, icon, title, body, action, testId, children }: {
 }) {
   return (
     <div testId={testId} style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: SPACE.small, paddingLeft: SPACE.wide + SPACE.large, paddingRight: SPACE.wide + SPACE.large }}>
-      {icon && <Icon name={icon} color={t.tertiary} size="empty" />}
+      {icon === 'trove' ? <AppIcon size="appEmpty" testId="app-icon" /> : icon && <Icon name={icon} color={t.tertiary} size="empty" />}
       <text style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600 }}>{title}</text>
       {body && <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 18, textAlign: 'center' }}>{body}</text>}
       {action && (
