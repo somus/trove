@@ -77,7 +77,19 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: bun run build:native
+      # The helpers are kept per runner, since one of GitHub's machines and a self-hosted one build with different tools.
+      - id: native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/bin
+          key: native-${{ runner.os }}-${{ runner.arch }}-${{ needs.plan.outputs.mac-runner }}-${{ hashFiles('native/**', '!native/bin/**') }}
+      - if: steps.native.outputs.cache-hit != 'true'
+        run: bun run build:native
+      - if: steps.native.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/bin
+          key: ${{ steps.native.outputs.cache-primary-key }}
       # The ffmpeg a Mac fetches for the kinds of video it does not read, fetched the same way and put on the PATH,
       # where the tests of that path look for it.
       - name: Fetch ffmpeg
@@ -97,7 +109,19 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: bun run build:native
+      # The helpers are kept per runner, since one of GitHub's machines and a self-hosted one build with different tools.
+      - id: native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/bin
+          key: native-${{ runner.os }}-${{ runner.arch }}-${{ needs.plan.outputs.desktop-runner }}-${{ hashFiles('native/**', '!native/bin/**') }}
+      - if: steps.native.outputs.cache-hit != 'true'
+        run: bun run build:native
+      - if: steps.native.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/bin
+          key: ${{ steps.native.outputs.cache-primary-key }}
       - run: bun test apps
 
   linux:
