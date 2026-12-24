@@ -119,6 +119,9 @@ bun packages/core/evals/compare.ts before.json after.json
 how to score a private set from your own files. `bun run eval:media` does the same for pictures, recordings
 and videos. `packages/core/bench/search-bench.ts` and the Bench workflow measure speed.
 
+A change to how folders are scanned, watched or read is measured with `bun packages/core/bench/index-bench.ts`
+on the base and on the change. It prints processor time beside wall-clock time, which holds on a busy machine.
+
 ## Continuous integration
 
 | Workflow | Runs | What |
