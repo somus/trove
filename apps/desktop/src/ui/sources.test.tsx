@@ -235,7 +235,7 @@ describe('sources view', () => {
     expect(await m.engine.history({})).toEqual({ enabled: false, opens: 0 })
   })
 
-  it('starts a group, shares a source, and shows the other devices and their copies', async () => {
+  it('starts a group and shares a source', async () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-devices')
     await until(() => m.exists('devices-state'), Boolean)
@@ -251,14 +251,27 @@ describe('sources view', () => {
     await until(async () => (await m.engine.p2pStatus()).sharedSourceIds, (ids) => ids.length === 1)
     await click(m, 'tab-devices')
     expect((await m.engine.p2pStatus()).sharedSourceIds).toEqual([1])
+  })
 
-    m.engine.p2p.peers = [
+  /** A group with three other devices, there before the view opens: it reads the group again only every second and a half. */
+  async function grouped() {
+    const engine = new FakeEngine({ now: FIXED_NOW })
+    await engine.peerInvite()
+    engine.p2p.peers = [
       { id: 'dev-a', name: 'Studio Mac', connected: false, path: null, version: '9.0.0', added: [{ id: 'dev-c', name: 'Old Laptop' }], older: false, newer: true, accounts: [], files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] },
       { id: 'dev-b', name: 'Server', connected: true, path: 'direct', at: '100.64.0.2:47610', version: '0.3.9', added: [], older: true, newer: false, accounts: [], files: 0, sources: [] },
       { id: 'dev-c', name: 'Old Laptop', connected: true, path: 'direct', version: null, added: [], older: true, newer: false, accounts: [], files: 0, sources: [] },
     ]
-    m.engine.p2p.waiting = [{ device: 'dev-a', itemId: 7, name: 'kiln notes.pdf', dir: null, at: 0 }]
-    await until(() => m.exists('copy-7'), Boolean)
+    return engine
+  }
+
+  it('shows the other devices and their copies', async () => {
+    const engine = await grouped()
+    engine.p2p.transfers = [{ device: 'dev-b', itemId: 9, name: 'glaze.pdf', received: 1, size: 2 }]
+    const m = await setup({ view: 'sources', engine })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('copy-running-9'), Boolean)
+    expect(await m.exists('copy-waiting-9')).toBe(false)
     expect(await m.text('device-Studio Mac')).toContain('Shares Pottery · 1,204 files')
     expect(await m.text('device-Studio Mac')).toContain('Not connected')
     // A device on an older release is named, with its version when it sent one.
@@ -268,17 +281,22 @@ describe('sources view', () => {
     // A device reached directly says at which address.
     expect(await m.text('device-Server')).toContain('Shares no folders · Has an older Trove (0.3.9). Update it to search everything · At 100.64.0.2:47610')
     expect(await m.text('device-Old Laptop')).toContain('Shares no folders · Has an older Trove. Update it to search everything')
+
+    // One copy ends and another is asked for while the view is open.
+    m.engine.p2p.transfers = []
+    m.engine.p2p.waiting = [{ device: 'dev-a', itemId: 7, name: 'kiln notes.pdf', dir: null, at: 0 }]
+    await until(() => m.exists('copy-7'), Boolean)
+    expect(await m.exists('copy-running-9')).toBe(false)
     expect(await m.text('copy-7')).toBe('Waiting for Studio Mac to copy kiln notes.pdf')
     expect([await m.exists('copy-waiting-7'), await m.exists('copy-running-7')]).toEqual([true, false])
-    m.engine.p2p.transfers = [{ device: 'dev-b', itemId: 9, name: 'glaze.pdf', received: 1, size: 2 }]
-    await until(() => m.exists('copy-running-9'), Boolean)
-    expect(await m.exists('copy-waiting-9')).toBe(false)
-    m.engine.p2p.transfers = []
-    await until(() => m.exists('copy-running-9'), (there) => !there)
     await click(m, 'copy-cancel-7')
     await until(async () => (await m.engine.p2pStatus()).waiting.length, (n) => n === 0)
+  })
 
-    // Removing a device takes a second press.
+  it('removes a device on a second press, with those it let in when asked to', async () => {
+    const m = await setup({ view: 'sources', engine: await grouped() })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('device-remove-Server'), Boolean)
     await click(m, 'device-remove-Server')
     expect((await m.engine.p2pStatus()).peers).toHaveLength(3)
     // A device that let no other in has nothing more to ask.
