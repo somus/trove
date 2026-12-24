@@ -120,6 +120,11 @@ describe('the items of a message', () => {
       if (p.values.link !== undefined) expect(linkFault(String(p.values.link).replace('webmail.example.org', 'mail.example.net'))).toBeNull()
       for (const key of Object.keys(p.values)) expect(imap.manifest.fields.map((f) => f.key)).toContain(key)
     }
+    // Listed by name, as a menu of them reads.
+    const names = imap.manifest.presets!.map((p) => p.name)
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })))
+    const purelymail = String(imap.manifest.presets!.find((p) => p.id === 'purelymail')!.values.link)
+    expect(webLink(purelymail, 'me@example.org', itemsOf(box, fetched())[0]!)).toStartWith('https://inbox.purelymail.com/?_task=mail&_mbox=')
     const gmail = String(imap.manifest.presets!.find((p) => p.id === 'gmail')!.values.link)
     expect(webLink(gmail, 'me@gmail.com', itemsOf(box, fetched())[0]!)).toBe('https://mail.google.com/mail/u/?authuser=me%40gmail.com#search/rfc822msgid%3Aabc%2B1%40example.org')
   })
