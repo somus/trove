@@ -145,11 +145,18 @@ A push to `master` runs every job.
 
 ### Where the macOS jobs run
 
-The maintainer's own Macs take the maintainer's work, so it does not wait for one of GitHub's. Two repository
-variables name a self-hosted runner by its label: `OWN_MAC_RUNNER` for `mac`, and `OWN_DESKTOP_RUNNER` for
-`desktop`, which needs Apple silicon because the toolkit's test renderer is built for nothing else. They are
-used for a push to `master` and for a pull request the owner opened from a branch of this repository. Every
-other pull request, a fork's included, runs on `macos-latest`, as does everything while a variable is empty.
+The maintainer's own Mac takes the maintainer's work while it is online, so that work does not wait for one of
+GitHub's. Everything else runs on `macos-latest`.
+
+- **Which runner:** two repository variables name a self-hosted runner by its label, `OWN_MAC_RUNNER` for `mac`
+  and `OWN_DESKTOP_RUNNER` for `desktop`. `desktop` needs Apple silicon, because the toolkit's test renderer is
+  built for nothing else.
+- **Whose work:** a push to `master`, and a pull request the owner opened from a branch of this repository. A
+  fork's pull request never reaches the runner.
+- **Whether it is online:** `plan` asks GitHub with the secret `RUNNER_STATUS_TOKEN`, a fine-grained token that
+  may read this repository's administration and nothing else. Without the secret, or while the runner is
+  offline, the job goes to `macos-latest`.
+- **A runner that goes offline after the plan** leaves its job waiting. Cancel the run and start it again.
 
 The maintainer's pull requests also carry evidence from Boat sandboxes (`.boat/`), a private tool; outside
 contributions do not need it.

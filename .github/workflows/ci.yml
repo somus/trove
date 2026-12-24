@@ -36,15 +36,22 @@ jobs:
           fi
       # The owner's own machines take the owner's work: a pull request from a branch of this repository that the
       # owner opened, and a push to master. Anyone else's code runs on GitHub's machines, never on those. Each
-      # variable names a self-hosted runner by its label; left empty, GitHub's machines take everything.
+      # variable names a self-hosted runner by its label. One of GitHub's machines takes the job instead while the
+      # variable is empty, while that runner is not online, and when it cannot be told whether it is.
       - id: runner
         env:
           OWN: ${{ github.event_name == 'push' || (github.event.pull_request.user.login == github.repository_owner && github.event.pull_request.head.repo.full_name == github.repository) }}
           MAC: ${{ vars.OWN_MAC_RUNNER }}
           DESKTOP: ${{ vars.OWN_DESKTOP_RUNNER }}
+          # Reads the list of runners, which the workflow's own token may not. A fork's pull request is given no secret.
+          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
         run: |
-          [ "$OWN" = true ] || MAC='' DESKTOP=''
-          printf 'mac=%s\ndesktop=%s\n' "${MAC:-macos-latest}" "${DESKTOP:-macos-latest}" | tee -a "$GITHUB_OUTPUT"
+          online=''
+          if [ "$OWN" = true ] && [ -n "$GH_TOKEN" ]; then
+            online=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" --jq '.runners[] | select(.status == "online") | .labels[].name' || true)
+          fi
+          pick() { if [ -n "$1" ] && grep -qxF -- "$1" <<<"$online"; then echo "$1"; else echo macos-latest; fi; }
+          printf 'mac=%s\ndesktop=%s\n' "$(pick "$MAC")" "$(pick "$DESKTOP")" | tee -a "$GITHUB_OUTPUT"
 
   types:
     needs: plan
