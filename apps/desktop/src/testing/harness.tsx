@@ -9,6 +9,7 @@ import type { Engine } from '@trove/core/types'
 
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
+import { MAC } from '../platform'
 import type { Started } from '../settings'
 import { FakeEngine, type FakeEngineOptions } from '../dev/fake-engine'
 import type { Appearance } from '../theme'
@@ -154,6 +155,8 @@ export async function mount(opts: {
     /** A key for whatever has the keys: a locator's `press` gives them to its own element first. */
     key: async (keys: string) => {
       renderer.simulateKeystrokes(keys)
+      // AppKit takes Cmd+. as its cancel command as well: a window gets the key, and then Escape.
+      if (MAC && keys === 'cmd-.') renderer.simulateKeystrokes('escape')
       await renderer.flush?.()
     },
     /** A key pressed and let go on one element: what Space needs, which presses a control as it is let go. */

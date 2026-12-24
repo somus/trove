@@ -47,10 +47,12 @@ export function press(stops: boolean, onClick: () => void, disabled = false) {
 export const ring = (stops: boolean, t: Theme) => (stops ? ({ keyboardFocusDim: false, focusVisible: { outlineWidth: 2, outlineColor: t.accent, outlineOffset: 1 } } as const) : {})
 
 /** Text button. `tone` picks the fill; every variant keeps the same height so rows line up. */
-export function Button({ t, label, onClick, tone = 'plain', disabled = false, testId }: {
+export function Button({ t, label, onClick, onFocus, tone = 'plain', disabled = false, testId }: {
   t: Theme
   label: string
   onClick: () => void
+  /** As it gets the keys, where its place scrolls by its own means. */
+  onFocus?: () => void
   tone?: 'plain' | 'primary' | 'danger'
   disabled?: boolean
   testId?: string
@@ -66,6 +68,7 @@ export function Button({ t, label, onClick, tone = 'plain', disabled = false, te
       role="button"
       aria-label={label}
       {...press(stops, onClick, disabled)}
+      {...(onFocus ? { onFocus } : {})}
       style={{
         ...ring(stops, t),
         display: 'flex',

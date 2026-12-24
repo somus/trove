@@ -247,8 +247,9 @@ describe('what a message quotes', () => {
     expect(m.calls.browse).toEqual([old])
 
     // Hidden under the link that has the keys, it leaves them with the text: the menu still opens.
-    await m.key(`${CMD}-.`)
+    await m.key(`${CMD}-'`)
     await until(() => m.exists('message-quoted'), (is) => !is)
+    expect(await m.exists('message')).toBe(true)
     await m.key(`${CMD}-k`)
     await until(() => m.exists('action-quoted'), Boolean)
     expect(await m.exists('action-quoted-icon')).toBe(true)
@@ -256,6 +257,24 @@ describe('what a message quotes', () => {
     await until(() => m.exists('message-quoted'), Boolean)
     await m.app.getByTestId('message-quoted-toggle').click()
     await until(() => m.exists('message-quoted'), (is) => !is)
+  })
+
+  it('comes into view, as a link does, when Tab reaches its button below the end of what shows', async () => {
+    const m = await found('handpump', REPLY.title, undefined, { mail: [{ ...REPLY, text: `${Array.from({ length: 60 }, (_, i) => `Part ${i + 1} is in stock.`).join('\n')}\n\n${REPLY.text}` }] })
+    await m.key('enter')
+    await opened(m)
+    await until(() => m.exists('message-quoted-toggle'), Boolean)
+    const shows = (id: string) => async () => {
+      const [room, part] = await Promise.all(['message-body', id].map((of) => m.app.getByTestId(of).bounds()))
+      return part!.y >= room!.y && part!.y + part!.height <= room!.y + room!.height
+    }
+    expect([await shows('message-link-0')(), await shows('message-quoted-toggle')()]).toEqual([false, false])
+    await m.key('tab')
+    await until(shows('message-link-0'), Boolean)
+    expect(await shows('message-quoted-toggle')()).toBe(false)
+    await m.key('tab')
+    await m.key('tab')
+    await until(shows('message-quoted-toggle'), Boolean)
   })
 
   it('has no button in a message that quotes nothing, or while its account does not answer', async () => {
@@ -494,7 +513,7 @@ describe('a message of another device', () => {
     await m.key('enter')
     await opened(m)
     await until(() => m.exists('message-quoted-toggle'), Boolean)
-    await m.key(`${CMD}-.`)
+    await m.key(`${CMD}-'`)
     await until(() => m.exists('message-quoted'), Boolean)
     expect(await m.text('message-quoted')).toBe('> Which celadon did we use last year?')
     expect(asks).toEqual([undefined, true])
@@ -506,7 +525,7 @@ describe('a message of another device', () => {
     await older.key('enter')
     await opened(older)
     await until(async () => asks.length, (n) => n === 2)
-    await older.key(`${CMD}-.`)
+    await older.key(`${CMD}-'`)
     await older.key(`${CMD}-k`)
     await until(() => older.exists('action-back'), Boolean)
     expect([await older.exists('message-quoted-toggle'), await older.exists('message-quoted'), await older.exists('action-quoted')]).toEqual([false, false, false])

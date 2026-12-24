@@ -72,7 +72,7 @@ const linksIn = (blocks: Block[]) => blocks.reduce((n, b) => n + ('pieces' in b 
  * link has among those of the view. A line that holds an address is drawn word by word, as the toolkit draws no
  * link inside a text; the rest is text as it came.
  */
-function Body({ t, testId, text, blocks, color, first, links, onOpenLink }: { t: Theme; testId: string; text: string; blocks: Block[]; color: string; first: number; links: { current: Array<PublicInstance | null> }; onOpenLink: (address: string) => void }) {
+function Body({ t, testId, text, blocks, color, first, links, onOpenLink, onShow }: { t: Theme; testId: string; text: string; blocks: Block[]; color: string; first: number; links: { current: Array<PublicInstance | null> }; onOpenLink: (address: string) => void; onShow: (el: PublicInstance | null | undefined) => void }) {
   const style = { color, fontSize: TYPE.body, lineHeight: LINE }
   if (blocks.every((b) => 'text' in b)) return <text testId={testId} style={style}>{text}</text>
   let link = first
@@ -97,7 +97,7 @@ function Body({ t, testId, text, blocks, color, first, links, onOpenLink }: { t:
                     aria-label={msg('message.openLink', { address: p.text })}
                     {...press(true, () => onOpenLink(address))}
                     ref={(el: PublicInstance | null) => void (links.current[n] = el)}
-                    onFocus={() => links.current[n]?.scrollIntoView?.()}
+                    onFocus={() => onShow(links.current[n])}
                     style={{ ...ring(true, t), display: 'flex', flexDirection: 'row', minWidth: 0, borderRadius: RADIUS.badge, cursor: 'pointer', hover: { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
                   >
                     {/* One line at most: a long address ends in an ellipsis and keeps its start, which names the site. */}
@@ -191,7 +191,7 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onOpenLin
   // Shown or hidden by its key, the control that says which is brought into view.
   const quotedSeen = useRef(quotedShown)
   useEffect(() => {
-    if (quotedSeen.current !== quotedShown) quotedRef.current?.scrollIntoView?.()
+    if (quotedSeen.current !== quotedShown) show(quotedRef.current)
     quotedSeen.current = quotedShown
   }, [quotedShown])
 
@@ -199,7 +199,7 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onOpenLin
     ...(shown.link ? [{ id: 'action-mail-app', icon: 'letter-opened' as const, label: msg('message.action.mailApp'), keys: keys('O'), run: () => onAction('mailApp', shown) }] : []),
     ...(shown.webLink ? [{ id: 'action-browser', icon: 'global' as const, label: msg('message.action.browser'), keys: keys('⇧', 'O'), run: () => onAction('browser', shown) }] : []),
     ...(shown.link || shown.webLink ? [{ id: 'action-copy', icon: 'link-minimalistic-2' as const, label: msg('search.action.copyLink'), keys: keys('⇧', 'C'), run: () => onAction('copy', shown) }] : []),
-    ...(quoted ? [{ id: 'action-quoted', icon: 'chat-square-quote' as const, label: msg(quotedShown ? 'message.action.hideQuoted' : 'message.action.showQuoted'), keys: keys('.'), run: toggleQuoted }] : []),
+    ...(quoted ? [{ id: 'action-quoted', icon: 'chat-square-quote' as const, label: msg(quotedShown ? 'message.action.hideQuoted' : 'message.action.showQuoted'), keys: keys("'"), run: toggleQuoted }] : []),
     { id: 'action-back', icon: 'arrow-left', label: msg('message.action.back'), keys: msg('key.esc'), separated: true, run: onBack },
     { id: 'action-sources', icon: 'tuning-2', label: msg('search.action.settings'), keys: keys(','), run: onOpenSettings },
   ]
@@ -213,6 +213,16 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onOpenLin
     if (Math.abs(to - at) < 1) return false
     renderer.scrollTo?.(el.id, 0, -to)
     return true
+  }
+  /** Scrolls the text until a part of it shows whole: Tab moves the keys to a link or a button and scrolls nothing. */
+  const show = (el: PublicInstance | null | undefined) => {
+    const room = textRef.current && renderer.getElementBounds?.(textRef.current.id)
+    const at = el && renderer.getElementBounds?.(el.id)
+    if (!room || !at) return
+    const above = at.y - room.y - SPACE.medium
+    const below = at.y + at.height - room.y - room.height + SPACE.medium
+    if (above < 0) scroll(above)
+    else if (below > 0) scroll(below)
   }
   /** The arrows: through the text to its end, then from file to file. */
   const step = (down: boolean) => {
@@ -239,7 +249,7 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onOpenLin
     else if (key === 'o' && cmd) onAction(shift ? 'browser' : 'mailApp', shown)
     else if (key === 'c' && cmd && shift) onAction('copy', shown)
     else if (key === ',' && cmd) onOpenSettings()
-    else if (key === '.' && cmd) quoted && toggleQuoted()
+    else if (key === "'" && cmd) quoted && toggleQuoted()
     else if (key === 'tab' && viewRef.current) shift ? renderer.focusPreviousWithin?.(viewRef.current.id) : renderer.focusNextWithin?.(viewRef.current.id)
     else if (key === 'down' || key === 'up') step(key === 'down')
     else if (key === 'pagedown') scroll(page)
@@ -289,14 +299,14 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onOpenLin
                 </div>
               </>
             )}
-            {message && (message.text.trim() ? <Body t={t} testId="message-text" text={message.text} blocks={blocks} color={t.text} first={0} links={linkRefs} onOpenLink={onOpenLink} /> : note('message-empty', msg('message.noText')))}
+            {message && (message.text.trim() ? <Body t={t} testId="message-text" text={message.text} blocks={blocks} color={t.text} first={0} links={linkRefs} onOpenLink={onOpenLink} onShow={show} /> : note('message-empty', msg('message.noText')))}
             {message?.truncated && note('message-truncated', msg('message.truncated'))}
             {message && quoted && (
               <div ref={quotedRef} style={{ display: 'flex', flexDirection: 'row' }}>
-                <Button t={t} testId="message-quoted-toggle" label={msg(quotedShown ? 'message.action.hideQuoted' : 'message.action.showQuoted')} onClick={toggleQuoted} />
+                <Button t={t} testId="message-quoted-toggle" label={msg(quotedShown ? 'message.action.hideQuoted' : 'message.action.showQuoted')} onClick={toggleQuoted} onFocus={() => show(quotedRef.current)} />
               </div>
             )}
-            {message && quoted && quotedShown && <Body t={t} testId="message-quoted" text={quoted.text} blocks={quotedBlocks} color={t.secondary} first={linksIn(blocks)} links={linkRefs} onOpenLink={onOpenLink} />}
+            {message && quoted && quotedShown && <Body t={t} testId="message-quoted" text={quoted.text} blocks={quotedBlocks} color={t.secondary} first={linksIn(blocks)} links={linkRefs} onOpenLink={onOpenLink} onShow={show} />}
             {quoted?.truncated && quotedShown && note('message-quoted-truncated', msg('message.truncated'))}
           </div>
         </div>

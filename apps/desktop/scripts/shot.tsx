@@ -842,11 +842,23 @@ for (const appearance of ['dark', 'light'] as const) {
       await typeAndSettle(m, 'handpump')
       await m.key('enter')
       await until(() => m.exists('message-quoted-toggle'), Boolean)
-      await m.key('cmd-.')
+      await m.key("cmd-'")
       await until(() => m.exists('message-quoted'), Boolean)
       // The text has grown: its new height is known a frame later.
       await sleep(100)
       await m.key('end')
+    },
+  })
+  scenes.push({
+    name: `message-quoted-actions-${appearance}`,
+    appearance,
+    engine: reply,
+    run: async (m) => {
+      await typeAndSettle(m, 'handpump')
+      await m.key('enter')
+      await until(() => m.exists('message-quoted-toggle'), Boolean)
+      await m.key('cmd-k')
+      await until(() => m.exists('action-quoted'), Boolean)
     },
   })
   // A message of an account another device shares, as a result and read from that device.
