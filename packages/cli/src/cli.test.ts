@@ -358,15 +358,16 @@ describe('trove against a running daemon', () => {
     }
   })
 
-  test('peer list and peer share say in one line which devices still have a copy of what is no longer shared', async () => {
+  test('peer list and peer share say which devices still have a copy of what is no longer shared, and which may', async () => {
     const real = { p2pStatus: engine.p2pStatus, setShared: engine.setShared }
     const source = (await engine.status()).sources[0]!.source
     const peer = (name: string, connected: boolean, sure: boolean) => ({ id: name, name, connected, path: null, version: null, added: [], older: false, newer: false, accounts: [], files: 0, sources: [], copies: [{ id: source.id, sure }] })
     engine.setShared = async () => {}
-    engine.p2pStatus = async () => ({ ...(await real.p2pStatus()), enabled: true, id: 'me', peers: [peer('Laptop', false, true), peer('Studio Mac', true, true), peer('Old Laptop', false, false)] })
+    engine.p2pStatus = async () => ({ ...(await real.p2pStatus()), enabled: true, id: 'me', peers: [peer('Laptop', false, true), peer('Studio Mac', true, true), peer('Old Laptop', false, false), peer('Old Desktop', true, false)] })
     try {
       // The one that is connected is dropping its copy as this is asked.
-      const line = `No longer shared or listed, with a copy left until the device next connects: ${source.name} [${source.id}] on Laptop, maybe Old Laptop\n`
+      // One on an older Trove is named apart, connected or not: it drops its copy, and cannot say that it has.
+      const line = `No longer shared or listed, with a copy left until the device next connects: ${source.name} [${source.id}] on Laptop\nNo longer shared or listed, with a copy that may be left on a device whose Trove is too old to say: ${source.name} [${source.id}] on Old Laptop, Old Desktop\n`
       expect((await trove(['peer', 'list'])).stdout).toContain(line)
       expect((await trove(['peer', 'share', 'none'])).stdout).toBe(`Nothing is shared with the group\n${line}`)
     } finally {

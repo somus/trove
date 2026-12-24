@@ -2,12 +2,21 @@ import { clean } from '../format.ts'
 import type { Engine, P2pStatus } from '@trove/core/types'
 import { id, UsageError, withEngine } from './shared.ts'
 
-/** What is no longer shared, or no longer listed, and still has copies on other devices, in one line. A connected device is dropping its copy now. */
-function copiesLine(s: P2pStatus, names: Map<number, string>): string | null {
-  const on = new Map<number, string[]>()
-  for (const p of s.peers) for (const c of p.copies ?? []) if (!(c.sure && p.connected)) on.set(c.id, [...(on.get(c.id) ?? []), `${c.sure ? '' : 'maybe '}${clean(p.name)}`])
-  if (!on.size) return null
-  return `No longer shared or listed, with a copy left until the device next connects: ${[...on].map(([i, devices]) => `${clean(names.get(i) ?? `source ${i}`)} [${i}] on ${devices.join(', ')}`).join('; ')}`
+/**
+ * What is no longer shared, or no longer listed, and still has copies on other devices: a line for the devices that
+ * are away, and one for those on an older Trove, which drop their copy and cannot say so. A connected device that
+ * can say is dropping its copy now.
+ */
+function copiesLines(s: P2pStatus, names: Map<number, string>): string[] {
+  const line = (sure: boolean, lead: string) => {
+    const on = new Map<number, string[]>()
+    for (const p of s.peers) for (const c of p.copies ?? []) if (c.sure === sure && !(sure && p.connected)) on.set(c.id, [...(on.get(c.id) ?? []), clean(p.name)])
+    return on.size ? [`${lead}: ${[...on].map(([i, devices]) => `${clean(names.get(i) ?? `source ${i}`)} [${i}] on ${devices.join(', ')}`).join('; ')}`] : []
+  }
+  return [
+    ...line(true, 'No longer shared or listed, with a copy left until the device next connects'),
+    ...line(false, 'No longer shared or listed, with a copy that may be left on a device whose Trove is too old to say'),
+  ]
 }
 const sourceNames = async (e: Engine) => new Map((await e.status()).sources.map((x) => [x.source.id, x.source.name]))
 
@@ -75,8 +84,7 @@ export async function peer(rest: string[]): Promise<void> {
       if (!s.peers.length) console.log('No other devices in the group')
       const nameOf = (device: string) => clean(s.peers.find((p) => p.id === device)?.name ?? device.slice(0, 10))
       if (s.catalogAccountIds.length) console.log(`Found while this device is away, by subject and sender: ${s.catalogAccountIds.map((i) => clean(names.get(i) ?? `source ${i}`)).join(', ')}`)
-      const copies = copiesLine(s, names)
-      if (copies) console.log(copies)
+      for (const copies of copiesLines(s, names)) console.log(copies)
       if (s.keepText) console.log('Keeps the text of what the others share')
       if (s.recovery) console.log('Removing a device needs the recovery code')
       if (s.joining) console.log(`Waiting for ${clean(s.joining.name)} to allow this device. It shows ${s.joining.code}.`)
@@ -110,8 +118,7 @@ export async function peer(rest: string[]): Promise<void> {
       await e.setShared({ sourceIds, catalogAccountIds })
       console.log(sourceIds.length ? `The group can search and fetch from ${sourceIds.length} source${sourceIds.length === 1 ? '' : 's'}` : 'Nothing is shared with the group')
       if (catalogAccountIds.length) console.log(`The other devices keep the subjects and senders of ${catalogAccountIds.length} account${catalogAccountIds.length === 1 ? '' : 's'}, to find messages while this one is away`)
-      const copies = copiesLine(await e.p2pStatus(), await sourceNames(e))
-      if (copies) console.log(copies)
+      for (const copies of copiesLines(await e.p2pStatus(), await sourceNames(e))) console.log(copies)
     })
   }
   if (sub === 'keep-text' && (arg === 'on' || arg === 'off')) {
