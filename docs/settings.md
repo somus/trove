@@ -74,7 +74,7 @@ the Settings tab.
 The Accounts tab of the app's Settings lists the mail accounts Trove searches, apart from the folders.
 [Mail](usage.md#mail) says what is read of one, and has the commands that do the same.
 
-- **Add Account** asks for the server, port, user name and password, and signs in before anything is stored. When
+- **Add Account** asks for the server, port, user name and password, and takes a webmail link if you want messages opened in your browser, and signs in before anything is stored. When
   the server refuses, the card stays open with what it said.
 - **Mailboxes**, in an account's menu, lists its mailboxes. Selecting or clearing one takes effect at once, and a
   cleared one leaves the index.

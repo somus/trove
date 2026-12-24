@@ -61,8 +61,8 @@ describe.skipIf(!enabled)('mail over IMAP, against Dovecot', () => {
     return c
   }
   const newUser = () => `user${++users}@example.org`
-  async function session(user: string, password = PASSWORD): Promise<Session> {
-    const s = await imap.open({ host: '127.0.0.1', port, user }, { password })
+  async function session(user: string, password = PASSWORD, link?: string): Promise<Session> {
+    const s = await imap.open({ host: '127.0.0.1', port, user, ...(link ? { link } : {}) }, { password })
     open.push(s)
     return s
   }
@@ -111,6 +111,27 @@ describe.skipIf(!enabled)('mail over IMAP, against Dovecot', () => {
 
     const third = await s.sync({ cursor: second.cursor, collections, limit: 3 })
     expect(third).toEqual({ changes: [], cursor: second.cursor, more: false, complete: true })
+  })
+
+  test("an account's own link is on each message, and another link lists them again", async () => {
+    const user = newUser()
+    const d = await direct(user)
+    await d.append('INBOX', mail(1))
+    const link = 'https://mail.example.org/?_mbox={mailbox}&_uid={uid}'
+    await expect(session(user, PASSWORD, 'http://mail.example.org/{uid}')).rejects.toThrow('https://')
+
+    const plain = await session(user)
+    const first = await plain.sync({ cursor: null, collections: ['INBOX'], limit: 10 })
+    expect(items(first.changes)[0]!.link).toMatch(/^(mid:|message:)/)
+
+    const web = await session(user, PASSWORD, link)
+    await expect(web.sync({ cursor: first.cursor, collections: ['INBOX'], limit: 10 })).rejects.toBeInstanceOf(StaleCursor)
+    const again = await web.sync({ cursor: null, collections: ['INBOX'], limit: 10 })
+    const uid = items(again.changes)[0]!.id.split(':')[2]
+    expect(items(again.changes)[0]!.link).toBe(`https://mail.example.org/?_mbox=INBOX&_uid=${uid}`)
+    // The same link: nothing is listed again. Taken away: everything is.
+    expect((await web.sync({ cursor: again.cursor, collections: ['INBOX'], limit: 10 })).changes).toEqual([])
+    await expect(plain.sync({ cursor: again.cursor, collections: ['INBOX'], limit: 10 })).rejects.toBeInstanceOf(StaleCursor)
   })
 
   test('later syncs give what came and name what went', async () => {
