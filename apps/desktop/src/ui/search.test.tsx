@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import { join } from 'node:path'
 import type { SearchHit } from '@trove/core/types'
 
-import { FakeEngine } from '../dev/fake-engine'
+import { droppingEngine, FakeEngine } from '../dev/fake-engine'
 import { mailAppLink } from '../platform'
 import { GRID_COLUMNS, KIND_TABS } from './SearchView'
 import { HYBRID_DELAY_MS } from './search-session'
@@ -933,6 +933,14 @@ describe('with nothing typed', () => {
     await until(() => m.exists('example-0'), Boolean)
     expect(await m.text('example-0')).toBe('invoice pdf')
     expect(await m.exists('hints')).toBe(true)
+  })
+})
+
+describe('a filter that matched nothing', () => {
+  it('is named after the count, where the end of a long line is what is cut', async () => {
+    const m = await setup({ engine: droppingEngine(['PDF', '1999']) })
+    await m.input.fill('budget pdf from 1999')
+    expect(await until(() => m.text('count'), Boolean)).toMatch(/^[\d,]+\+? results? · No match for PDF, 1999, searched as words/)
   })
 })
 

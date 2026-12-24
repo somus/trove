@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
-import { FakeEngine, REFUSED_PASSWORD } from '../src/dev/fake-engine'
+import { droppingEngine, FakeEngine, REFUSED_PASSWORD } from '../src/dev/fake-engine'
 import type { Appearance } from '../src/theme'
 import { FIXED_NOW, mount, sleep, until } from '../src/testing/harness'
 
@@ -346,6 +346,17 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
 }
+// Filters that left nothing, searched as words: the line above the results names them.
+scenes.push({
+  name: 'dropped-dark',
+  appearance: 'dark',
+  engine: () => droppingEngine(['PDF', '1999']),
+  run: async (m) => {
+    await m.input.fill('budget pdf from 1999')
+    await until(() => m.exists('count'), Boolean)
+    await sleep(300)
+  },
+})
 scenes.push({
   name: 'no-results-dark',
   appearance: 'dark',

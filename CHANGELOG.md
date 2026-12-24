@@ -35,6 +35,8 @@ the index format and settings can change in any release.
   once, before those devices answer.
 - Words in quotes are in every result, in its text or its name, also in files found by meaning and files on your
   other devices. Taking a filter off a search takes its words out of the search too.
+- When a filter matches nothing and its words are searched instead, the line above the results names the filter in
+  full. Its first word was cut off.
 - The Devices pane says why this device could not connect to its group.
 - Trove installs on a Mac with Homebrew: `brew install --cask somus/trove/trove`.
 

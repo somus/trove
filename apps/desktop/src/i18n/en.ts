@@ -617,7 +617,7 @@ export const en = {
   'search.count.results': { one: '{count} result', other: '{count} results' },
   'search.count.resultsCapped': '{count}+ results',
   'search.count.weaker': '{count} weaker ({keys})',
-  'search.count.dropped': 'No filter matched {filters}, so it was searched as words',
+  'search.count.dropped': 'No match for {filters}, searched as words',
   'search.count.byWordsUntilReady': 'by name and words until the search model is ready',
   'search.count.byWordsOnly': 'by name and words only',
 

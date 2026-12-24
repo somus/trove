@@ -676,7 +676,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
             <KindTab key={k.id} t={t} id={k.id} label={k.label} keys={keys(String(i + 2))} active={kindTab?.id === k.id} onPick={() => pickKind(k)} />
           ))}
         </div>
-        <text testId="count" style={{ color: t.tertiary, fontSize: TYPE.caption, flexGrow: 1, minWidth: 0, textAlign: 'right', whiteSpace: 'nowrap', textOverflow: 'ellipsis-start' }}>
+        <text testId="count" style={{ color: t.tertiary, fontSize: TYPE.caption, flexGrow: 1, minWidth: 0, textAlign: 'right', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
           {resultCount(snap, conn.status?.embedder.ready ?? true)}
         </text>
         {/* How the search was answered and how long it took, for the checks that watch a search settle. Not on screen. */}
@@ -745,14 +745,15 @@ function KindTab({ t, id, label, keys: shortcut, active, onPick }: { t: Theme; i
 /**
  * What the panel says about a search: how many were found, and what a person would want to know about them. That
  * results by meaning are not in yet, or could not be had, is said in plain words; how long it took is not said.
+ * The line is cut at its end where it does not fit, so what changes how the results read comes first.
  */
 export function resultCount(snap: SearchSnapshot, embedderReady: boolean): string {
   if (!snap.query.trim() || snap.phase === 'none') return ''
   const count = snap.hits.length >= 200 ? msg('search.count.resultsCapped', { count: snap.hits.length }) : msg('search.count.results', { count: snap.hits.length })
   const weaker = snap.weaker ? ` · ${msg('search.count.weaker', { count: snap.weaker, keys: keys('.') })}` : ''
-  const dropped = snap.dropped.length ? `${msg('search.count.dropped', { filters: snap.dropped.join(', ') })} · ` : ''
+  const dropped = snap.dropped.length ? ` · ${msg('search.count.dropped', { filters: snap.dropped.join(', ') })}` : ''
   const byWords = !embedderReady ? ` · ${msg('search.count.byWordsUntilReady')}` : snap.phase === 'hybrid' && !snap.hybridPending && snap.keywordOnly ? ` · ${msg('search.count.byWordsOnly')}` : ''
-  return `${dropped}${count}${weaker}${byWords}`
+  return `${count}${dropped}${weaker}${byWords}`
 }
 
 /** "48 results · 12 ms · keyword + semantic": how a search was answered, for the checks that watch one settle. */
