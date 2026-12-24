@@ -836,6 +836,21 @@ describe('sources view', () => {
     expect(await m.text('pane-keys')).toBe('Panes⌘1-9↑↓')
   })
 
+  it('cuts a long path or name short of the state of its folder', async () => {
+    const m = await setup({ view: 'sources' })
+    const deep = await m.engine.addFolder({ path: `/Users/sam/${'Long folder/'.repeat(12)}Archive` })
+    const named = await m.engine.addFolder({ path: `/Users/sam/${'Long name '.repeat(12)}` })
+    const box = (id: string) => m.app.getByTestId(id).bounds()
+    for (const [text, id] of [['beside', deep.id], ['name', named.id]] as const) {
+      await until(() => m.exists(`${text}-${id}`), Boolean)
+      const cut = await box(`${text}-${id}`)
+      expect(cut.width).toBeGreaterThan(100)
+      expect(cut.x + cut.width).toBeLessThanOrEqual((await box(`state-${id}`)).x)
+    }
+    // The name keeps its width: only the path gives way.
+    expect((await box(`name-${deep.id}`)).width).toBeGreaterThan(40)
+  })
+
   it('shows the whole of a control that Tab goes to, and moves nothing for one in view', async () => {
     const m = await setup({ view: 'sources', pane: 'exclusions' })
     await until(() => m.exists('indexing-hidden'), Boolean)
