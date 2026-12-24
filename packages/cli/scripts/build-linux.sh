@@ -43,6 +43,7 @@ cp "$tmp"/xberg/*.so.* "$out/native/" 2>/dev/null || true
 mkdir -p "$out/licenses"
 cp "$tmp/xberg/LICENSE" "$out/licenses/xberg-LICENSE"
 cp "$tmp/xberg/THIRD_PARTY_LICENSES.md" "$out/licenses/xberg-THIRD_PARTY_LICENSES.md"
+echo "Icons in the settings window: Solar icon set (https://solar-icons.dev) by 480 Design, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)." > "$out/licenses/solar-icons-NOTICE"
 # The models scanned pages are read with (PaddleOCR through Xberg), so nothing is fetched on the user's machine.
 bash "$repo/packages/cli/scripts/fetch-ocr-models.sh" "$out/native/ocr-models"
 echo "native/ocr-models: PaddleOCR PP-OCRv6 and PP-OCRv5 models from https://huggingface.co/xberg-io/paddleocr-onnx-models, Apache-2.0." > "$out/licenses/paddleocr-models-NOTICE"

@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { keys, MAC, mod, SHORTCUT_ELSEWHERE } from '../platform'
-import type { KeyEvent } from '@gpuix/react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { caps, keys, MAC, mod, SHORTCUT_ELSEWHERE } from '../platform'
+import { useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
 import type { FolderStatus, HistoryStatus, SourceStatus } from '@trove/core/types'
 import { PACKAGE_UPDATE_COMMAND, type UpdateStatus } from '@trove/core/update'
 
@@ -8,11 +8,12 @@ import { accountSources, folderSources, sourceLocation, sourceStateLabel } from 
 import { msg } from '../i18n'
 import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { FooterInfo, HotkeyInfo, Notice } from './App'
-import { Badge, Button, Card, Checkbox, EmptyState, Footer, Hint, Muted, SectionTitle, SettingRow, SourceRow, StatusDot, Switch, TextField } from './components'
+import { Badge, Button, Card, Checkbox, EmptyState, Footer, Hint, Icon, Keys, Muted, PAST_ICON, SectionTitle, SettingRow, SourceRow, StatusDot, Switch, TextField } from './components'
+import type { IconName } from './icons'
 import type { Connection } from './use-engine'
 import type { Actions } from '../actions'
 import { AccountsPane, kindName } from './AccountsSection'
-import { deviceRows, useDevices } from './DevicesSection'
+import { deviceRows, sharedRows, useDevices } from './DevicesSection'
 import { audioCost, indexingRows, PICTURES_COST, TRANSCRIPTS_COST, useIndexing, videoCost } from './IndexingSection'
 
 type Props = {
@@ -36,9 +37,29 @@ type Props = {
 
 /** How far a pane's words stand from its sides: where a row of a card puts them, so the heading lines up with the rows. */
 const EDGE = SPACE.small + SPACE.medium
-export const PANES = ['sources', 'accounts', 'contexts', 'indexing', 'exclusions', 'devices', 'general'] as const
-export type Pane = (typeof PANES)[number]
-const paneLabel = (pane: Pane) => msg(`settings.pane.${pane}`)
+/** The panes as the sidebar lists them, in groups. */
+const PANE_GROUPS = [
+  { group: 'search', panes: ['sources', 'accounts', 'contexts'] },
+  { group: 'indexing', panes: ['schedule', 'media', 'exclusions'] },
+  { group: 'sharing', panes: ['devices', 'shared'] },
+  { group: 'trove', panes: ['general', 'privacy'] },
+] as const
+export type Pane = (typeof PANE_GROUPS)[number]['panes'][number]
+export const PANES: Pane[] = PANE_GROUPS.flatMap((g) => [...g.panes])
+const PANE_ICONS: Record<Pane, IconName> = {
+  sources: 'folder',
+  accounts: 'letter',
+  contexts: 'layers-minimalistic',
+  schedule: 'clock-circle',
+  media: 'gallery',
+  exclusions: 'forbidden-circle',
+  devices: 'monitor-smartphone',
+  shared: 'share',
+  general: 'settings',
+  privacy: 'shield-keyhole',
+}
+const paneLabel = (pane: Pane) => caps(msg(`settings.pane.${pane}`))
+const groupLabel = (pane: Pane) => msg(`settings.group.${PANE_GROUPS.find((g) => (g.panes as readonly Pane[]).includes(pane))!.group}`)
 const SIDEBAR_WIDTH = 172
 
 /** What the field above the panes finds: a setting by its name or by a word for it, and the pane it is in. */
@@ -54,28 +75,28 @@ const FINDABLE: Array<{ pane: Pane; title: string; words?: string }> = [
   { pane: 'accounts', title: msg('find.mailboxes'), words: msg('find.mailboxes.words') },
   { pane: 'accounts', title: msg('find.removeAccount'), words: msg('find.removeAccount.words') },
   { pane: 'contexts', title: msg('find.context'), words: msg('find.context.words') },
-  { pane: 'indexing', title: msg('indexing.battery.title'), words: msg('find.battery.words') },
-  { pane: 'indexing', title: msg('indexing.hours.title'), words: msg('find.hours.words') },
-  { pane: 'indexing', title: msg('indexing.hot.title'), words: msg('find.hot.words') },
-  { pane: 'indexing', title: msg('indexing.gentle.title'), words: msg('find.gentle.words') },
-  { pane: 'indexing', title: msg('indexing.warm.title'), words: msg('find.warm.words') },
-  { pane: 'indexing', title: msg('indexing.ocr.title'), words: msg('find.ocr.words') },
-  { pane: 'indexing', title: msg('indexing.pictures.title'), words: msg('find.pictures.words') },
-  { pane: 'indexing', title: msg('indexing.audio.title'), words: msg('find.audio.words') },
-  { pane: 'indexing', title: msg('indexing.video.title'), words: msg('find.video.words') },
-  { pane: 'indexing', title: msg('find.transcripts'), words: msg('find.transcripts.words') },
+  { pane: 'schedule', title: msg('indexing.battery.title'), words: msg('find.battery.words') },
+  { pane: 'schedule', title: msg('indexing.hours.title'), words: msg('find.hours.words') },
+  { pane: 'schedule', title: msg('indexing.hot.title'), words: msg('find.hot.words') },
+  { pane: 'schedule', title: msg('indexing.gentle.title'), words: msg('find.gentle.words') },
+  { pane: 'schedule', title: msg('indexing.warm.title'), words: msg('find.warm.words') },
+  { pane: 'media', title: msg('indexing.ocr.title'), words: msg('find.ocr.words') },
+  { pane: 'media', title: msg('indexing.pictures.title'), words: msg('find.pictures.words') },
+  { pane: 'media', title: msg('indexing.audio.title'), words: msg('find.audio.words') },
+  { pane: 'media', title: msg('indexing.video.title'), words: msg('find.video.words') },
+  { pane: 'media', title: msg('find.transcripts'), words: msg('find.transcripts.words') },
   { pane: 'exclusions', title: msg('exclusions.hidden.title'), words: msg('find.hidden.words') },
   { pane: 'exclusions', title: msg('find.exclusions'), words: msg('find.exclusions.words') },
   { pane: 'exclusions', title: msg('exclusions.nameOnly.title'), words: msg('find.nameOnly.words') },
   { pane: 'devices', title: msg('find.devices'), words: msg('find.devices.words') },
-  { pane: 'devices', title: msg('devices.shared.title'), words: msg('find.shared.words') },
   { pane: 'devices', title: msg('find.recovery'), words: msg('find.recovery.words') },
-  { pane: 'devices', title: msg('devices.given.title'), words: msg('find.given.words') },
+  { pane: 'shared', title: msg('devices.shared.title'), words: msg('find.shared.words') },
+  { pane: 'shared', title: msg('devices.given.title'), words: msg('find.given.words') },
   { pane: 'general', title: msg('general.login.title'), words: msg('find.login.words') },
   { pane: 'general', title: msg('general.shortcut'), words: msg('find.shortcut.words') },
   { pane: 'general', title: msg('general.setup'), words: msg('find.setup.words') },
-  { pane: 'general', title: msg('general.history'), words: msg('find.history.words') },
   { pane: 'general', title: msg('general.updates'), words: msg('find.updates.words') },
+  { pane: 'privacy', title: msg('general.history'), words: msg('find.history.words') },
 ]
 
 export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder, onNotice, hotkey, onChangeHotkey, onShowSetup, actions, pane: firstPane = 'sources', onPane }: Props) {
@@ -87,8 +108,14 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     setFind('')
     if (pane !== tab) onPane?.(pane)
   }
+  // The panes are more than a short window shows: the one gone to by the keys is brought into view.
+  const renderer = useGpuixRequired()
+  const chosen = useRef<PublicInstance | null>(null)
+  useEffect(() => {
+    if (chosen.current) renderer.scrollIntoView?.(chosen.current.id)
+  }, [tab, renderer])
   const wanted = find.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const foundSettings = wanted.length ? FINDABLE.filter((f) => wanted.every((w) => `${f.title} ${f.words ?? ''} ${paneLabel(f.pane)}`.toLowerCase().includes(w))) : []
+  const foundSettings = wanted.length ? FINDABLE.filter((f) => wanted.every((w) => `${f.title} ${f.words ?? ''} ${groupLabel(f.pane)} ${paneLabel(f.pane)}`.toLowerCase().includes(w))) : []
   const devices = useDevices(conn.engine)
   const [confirmDevice, setConfirmDevice] = useState<string | null>(null)
   /** The recovery code just made, shown until Done or until the tab is left. It is kept nowhere else. */
@@ -247,14 +274,14 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     : set.video === undefined ? { key: 'video', title: msg('folders.offer.video.title'), body: `${msg('folders.offer.video.body')} ${videoCost(set.pictures, set.audio)}`, done: msg('indexing.video.on') }
     : set.transcripts === undefined && (set.audio || set.video) ? { key: 'transcripts', title: msg('folders.offer.transcripts.title'), body: `${msg('folders.offer.transcripts.body')} ${TRANSCRIPTS_COST}`, done: msg('folders.offer.transcripts.done') }
     : null
-  const ix = tab !== 'indexing' && tab !== 'exclusions' ? null : indexingRows({ t, engine, settings: indexing.settings, pictures: conn.status?.pictures, audio: conn.status?.audio, video: conn.status?.video, transcripts: conn.status?.transcripts, actions, open: openList, onOpen: setOpenList, onNotice, refresh: () => (indexing.refresh(), void conn.refreshStatus()) })
+  const ix = tab !== 'schedule' && tab !== 'media' && tab !== 'exclusions' ? null : indexingRows({ t, engine, settings: indexing.settings, pictures: conn.status?.pictures, audio: conn.status?.audio, video: conn.status?.video, transcripts: conn.status?.transcripts, actions, open: openList, onOpen: setOpenList, onNotice, refresh: () => (indexing.refresh(), void conn.refreshStatus()) })
 
   const sourceName = (id: number) => all.find((s) => s.source.id === id)?.source.name ?? msg('folders.removed')
 
   const list = { flexGrow: 1, minHeight: 0, paddingTop: SPACE.hair, paddingBottom: SPACE.medium, scrollbarColor: t.scrollbar, scrollbarWidth: 5 } as const
   const sub = { color: t.secondary, fontSize: TYPE.small, flexGrow: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' } as const
   const why = { color: t.tertiary, fontSize: TYPE.caption, whiteSpace: 'nowrap', flexShrink: 0 } as const
-  const subRow = { display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 30, paddingLeft: SPACE.wide + SPACE.large, paddingRight: SPACE.medium } as const
+  const subRow = { display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 30, paddingLeft: PAST_ICON, paddingRight: SPACE.medium } as const
 
   /** What is listed under a source: the files it could not read, then what it leaves out and its own exclusions. */
   const under = (s: FolderStatus) => {
@@ -282,7 +309,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
         <Button t={t} testId={`own-add-${id}`} label={msg('folders.own.paste')} onClick={() => void addOwnPatterns(s)} />
       </div>,
       ...own.map((p) => (
-        <div key={`own-${p}`} style={{ ...subRow, minHeight: 32, paddingLeft: SPACE.wide + SPACE.large + SPACE.medium }}>
+        <div key={`own-${p}`} style={{ ...subRow, minHeight: 32, paddingLeft: PAST_ICON + SPACE.medium }}>
           <text style={sub}>{p}</text>
           <Button t={t} testId={`own-remove-${id}-${p}`} label={msg('common.remove')} onClick={() => setOwnPatterns(s, own.filter((x) => x !== p), msg('folders.own.removed', { name: p, folder: s.source.name }))} />
         </div>
@@ -450,13 +477,21 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
         </virtual-list>
       </>
     )
-  } else if (tab === 'indexing') {
+  } else if (tab === 'schedule') {
     pane = (
       <>
-        {heading(paneLabel('indexing'), msg('indexing.detail'))}
+        {heading(paneLabel('schedule'), msg('schedule.detail'))}
         <virtual-list style={list}>
-          <SectionTitle t={t} title={msg('indexing.when')} />
           <Card t={t}>{ix?.when}</Card>
+        </virtual-list>
+      </>
+    )
+  } else if (tab === 'media') {
+    pane = (
+      <>
+        {heading(paneLabel('media'), msg('media.detail'))}
+        <virtual-list style={list}>
+          <Card t={t}>{ix?.ocr}</Card>
           <SectionTitle t={t} title={msg('indexing.media.title')} detail={msg('indexing.media.detail')} />
           <Card t={t}>{ix?.what}</Card>
         </virtual-list>
@@ -479,7 +514,67 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       <>
         {heading(paneLabel('devices'), msg('devices.detail'))}
         <virtual-list style={list}>
-          {deviceRows({ t, engine, status: devices.status, given: devices.given, sources: all, actions, confirming: confirmDevice, onConfirm: setConfirmDevice, recoveryCode, onRecoveryCode: setRecoveryCode, onNotice, refresh: devices.refresh })}
+          {deviceRows({ t, engine, status: devices.status, actions, confirming: confirmDevice, onConfirm: setConfirmDevice, recoveryCode, onRecoveryCode: setRecoveryCode, onNotice, refresh: devices.refresh })}
+        </virtual-list>
+      </>
+    )
+  } else if (tab === 'shared') {
+    pane = (
+      <>
+        {heading(msg('devices.shared.title'), msg('devices.shared.detail'))}
+        <virtual-list style={list}>
+          {sharedRows({ t, engine, status: devices.status, given: devices.given, sources: all, onDevices: () => setTab('devices'), onNotice, refresh: devices.refresh })}
+        </virtual-list>
+      </>
+    )
+  } else if (tab === 'privacy') {
+    pane = (
+      <>
+        {heading(paneLabel('privacy'))}
+        <virtual-list style={list}>
+          <SectionTitle t={t} title={msg('general.history')} detail={msg('general.history.detail')} />
+          <Card t={t}>
+            {history && (
+              <SettingRow
+                t={t}
+                title={msg('general.history.learn')}
+                detail={msg('general.history.learn.detail')}
+              >
+                <text testId="history-state" style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                  {`${history.enabled ? msg('common.on') : msg('common.off')} · ${msg('general.history.opens', { count: history.opens })}`}
+                </text>
+                {history.opens > 0 && <Button t={t} testId="history-clear" label={msg('common.clear')} onClick={() => changeHistory({ clear: true }, msg('general.history.cleared'))} />}
+                <Switch t={t} testId="history-toggle" label={msg('general.history.learn')} checked={history.enabled} onToggle={() => changeHistory({ enabled: !history.enabled }, history.enabled ? msg('general.history.off') : msg('general.history.on'))} />
+              </SettingRow>
+            )}
+          </Card>
+
+          {(conn.status?.diskEncrypted === false || unsandboxed) && (
+            <>
+              <SectionTitle t={t} title={msg('privacy.security')} />
+              <Card t={t}>
+                {conn.status?.diskEncrypted === false && (
+                  <SettingRow t={t} title={msg('general.disk.title')} titleTestId="disk-state" detail={msg('general.disk.detail')}>
+                    <StatusDot t={t} tone="warn" label={msg('general.disk.state')} />
+                  </SettingRow>
+                )}
+                {unsandboxed && (
+                  <SettingRow
+                    t={t}
+                    title={msg('general.sandbox.title')}
+                    titleTestId="sandbox-state"
+                    detail={
+                      conn.status?.sandbox === 'install'
+                        ? msg('general.sandbox.install')
+                        : msg('general.sandbox.none')
+                    }
+                  >
+                    <StatusDot t={t} tone={conn.status?.sandbox === 'install' ? 'warn' : 'idle'} label={msg('general.sandbox.state')} />
+                  </SettingRow>
+                )}
+              </Card>
+            </>
+          )}
         </virtual-list>
       </>
     )
@@ -507,50 +602,6 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               {onChangeHotkey && <Button t={t} testId="change-hotkey" label={msg('general.shortcut.change')} onClick={onChangeHotkey} />}
             </SettingRow>
           </Card>
-
-          <SectionTitle t={t} title={msg('general.history')} detail={msg('general.history.detail')} />
-          <Card t={t}>
-            {history && (
-              <SettingRow
-                t={t}
-                title={msg('general.history.learn')}
-                detail={msg('general.history.learn.detail')}
-              >
-                <text testId="history-state" style={{ color: t.secondary, fontSize: TYPE.small, whiteSpace: 'nowrap', flexShrink: 0 }}>
-                  {`${history.enabled ? msg('common.on') : msg('common.off')} · ${msg('general.history.opens', { count: history.opens })}`}
-                </text>
-                {history.opens > 0 && <Button t={t} testId="history-clear" label={msg('common.clear')} onClick={() => changeHistory({ clear: true }, msg('general.history.cleared'))} />}
-                <Switch t={t} testId="history-toggle" label={msg('general.history.learn')} checked={history.enabled} onToggle={() => changeHistory({ enabled: !history.enabled }, history.enabled ? msg('general.history.off') : msg('general.history.on'))} />
-              </SettingRow>
-            )}
-          </Card>
-
-          {(conn.status?.diskEncrypted === false || unsandboxed) && (
-            <>
-              <SectionTitle t={t} title={msg('general.privacy')} />
-              <Card t={t}>
-                {conn.status?.diskEncrypted === false && (
-                  <SettingRow t={t} title={msg('general.disk.title')} titleTestId="disk-state" detail={msg('general.disk.detail')}>
-                    <StatusDot t={t} tone="warn" label={msg('general.disk.state')} />
-                  </SettingRow>
-                )}
-                {unsandboxed && (
-                  <SettingRow
-                    t={t}
-                    title={msg('general.sandbox.title')}
-                    titleTestId="sandbox-state"
-                    detail={
-                      conn.status?.sandbox === 'install'
-                        ? msg('general.sandbox.install')
-                        : msg('general.sandbox.none')
-                    }
-                  >
-                    <StatusDot t={t} tone={conn.status?.sandbox === 'install' ? 'warn' : 'idle'} label={msg('general.sandbox.state')} />
-                  </SettingRow>
-                )}
-              </Card>
-            </>
-          )}
 
           <SectionTitle t={t} title={msg('general.updates')} detail={msg('general.updates.detail')} />
           <Card t={t}>
@@ -630,42 +681,57 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               style={{ flexGrow: 1, minWidth: 0, fontSize: TYPE.small, height: 18, lineHeight: 18, color: t.text }}
             />
           </div>
-          {wanted.length === 0 &&
-            PANES.map((id) => (
+          <div testId="sidebar-list" style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: SPACE.hair, paddingBottom: SPACE.small, overflow: 'scroll', scrollbarWidth: 0, keyboardFocusDim: false }}>
+            {wanted.length === 0 &&
+              PANE_GROUPS.map(({ group, panes }, i) => (
+                <div key={group} style={{ display: 'flex', flexDirection: 'column', gap: SPACE.hair, flexShrink: 0, paddingTop: i ? SPACE.medium : 0 }}>
+                  <text testId={`group-${group}`} style={{ color: t.tertiary, fontSize: TYPE.caption, fontWeight: 600, paddingLeft: SPACE.small, paddingBottom: SPACE.hair, whiteSpace: 'nowrap' }}>{msg(`settings.group.${group}`)}</text>
+                  {panes.map((id) => (
+                    <div
+                      key={id}
+                      ref={(el: PublicInstance | null) => {
+                        if (el && tab === id) chosen.current = el
+                      }}
+                      testId={`tab-${id}`}
+                      role="button"
+                      aria-label={paneLabel(id)}
+                      aria-selected={tab === id}
+                      onClick={() => setTab(id)}
+                      style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, height: 28, paddingLeft: SPACE.small, paddingRight: SPACE.small, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', keyboardFocusDim: false, backgroundColor: tab === id ? t.button : undefined, hover: tab === id ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+                    >
+                      <Icon name={PANE_ICONS[id]} size="small" color={tab === id ? t.text : t.secondary} />
+                      <text style={{ color: tab === id ? t.text : t.secondary, fontSize: TYPE.body, fontWeight: 500, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{paneLabel(id)}</text>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            {foundSettings.map((f, i) => (
               <div
-                key={id}
-                testId={`tab-${id}`}
+                key={`${f.pane}-${f.title}`}
+                testId={`found-${i}`}
                 role="button"
-                aria-label={paneLabel(id)}
-                aria-selected={tab === id}
-                onClick={() => setTab(id)}
-                style={{ display: 'flex', alignItems: 'center', height: 30, paddingLeft: SPACE.medium, paddingRight: SPACE.small, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', keyboardFocusDim: false, backgroundColor: tab === id ? t.button : undefined, hover: tab === id ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+                aria-label={msg('settings.find.in', { title: f.title, pane: paneLabel(f.pane) })}
+                onClick={() => setTab(f.pane)}
+                style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 1, paddingTop: SPACE.tight, paddingBottom: SPACE.tight, paddingLeft: SPACE.medium, paddingRight: SPACE.small, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', keyboardFocusDim: false, backgroundColor: i === 0 ? t.button : undefined, hover: i === 0 ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
               >
-                <text style={{ color: tab === id ? t.text : t.secondary, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap' }}>{paneLabel(id)}</text>
+                <text style={{ color: t.text, fontSize: TYPE.small, fontWeight: 500, lineHeight: 16, lineClamp: 2 }}>{f.title}</text>
+                <text style={{ color: t.tertiary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{paneLabel(f.pane)}</text>
               </div>
             ))}
-          {foundSettings.map((f, i) => (
-            <div
-              key={`${f.pane}-${f.title}`}
-              testId={`found-${i}`}
-              role="button"
-              aria-label={msg('settings.find.in', { title: f.title, pane: paneLabel(f.pane) })}
-              onClick={() => setTab(f.pane)}
-              style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 1, paddingTop: SPACE.tight, paddingBottom: SPACE.tight, paddingLeft: SPACE.medium, paddingRight: SPACE.small, borderRadius: RADIUS.control, flexShrink: 0, cursor: 'pointer', keyboardFocusDim: false, backgroundColor: i === 0 ? t.button : undefined, hover: i === 0 ? undefined : { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
-            >
-              <text style={{ color: t.text, fontSize: TYPE.small, fontWeight: 500, lineHeight: 16, lineClamp: 2 }}>{f.title}</text>
-              <text style={{ color: t.tertiary, fontSize: TYPE.caption, whiteSpace: 'nowrap' }}>{paneLabel(f.pane)}</text>
-            </div>
-          ))}
-          {wanted.length > 0 && foundSettings.length === 0 && (
-            <text testId="found-none" style={{ color: t.tertiary, fontSize: TYPE.small, paddingLeft: SPACE.medium, paddingTop: SPACE.tight }}>{msg('settings.find.none')}</text>
-          )}
+            {wanted.length > 0 && foundSettings.length === 0 && (
+              <text testId="found-none" style={{ color: t.tertiary, fontSize: TYPE.small, paddingLeft: SPACE.medium, paddingTop: SPACE.tight }}>{msg('settings.find.none')}</text>
+            )}
+          </div>
         </div>
         <div style={{ flexGrow: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{pane}</div>
       </div>
 
       <Footer t={t} {...footer}>
-        <Hint t={t} keys={keys(`1-${PANES.length}`)} label={msg('settings.panes')} />
+        {/* The first nine have a number. The arrows go through all of them. */}
+        <div testId="pane-keys" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.tight, flexShrink: 0 }}>
+          <Hint t={t} keys={keys('1-9')} label={msg('settings.panes')} />
+          <Keys t={t} keys="↑↓" />
+        </div>
       </Footer>
     </div>
   )

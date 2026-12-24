@@ -10,7 +10,9 @@ the index format and settings can change in any release.
 - A mail account can have a webmail link, which adds Open in Browser to its messages. Presets fill it
   in for Gmail, Purelymail and Roundcube, and others set the server for Fastmail, iCloud, mailbox.org, Yahoo and
   Proton Mail Bridge, in Settings and with `trove account add imap --preset`.
-- Settings have an Accounts tab, where mail accounts are added, signed in to again and removed, and their
+- The panes of Settings are in groups with icons, and the ones that had grown long are split: indexing into
+  Schedule and Media, sharing into Devices and Shared from Here, and Privacy out of General.
+- Settings have an Accounts pane, where mail accounts are added, signed in to again and removed, and their
   mailboxes selected.
 - Opening a message shows it in the panel, with its text and the files that came with it, and from there it
   opens in your mail app or your browser.
@@ -19,13 +21,13 @@ the index format and settings can change in any release.
 - A mail account can be shared with your other devices, where its messages are found and read while the
   device that holds it is on. It is not shared until you choose it, and nothing of it is copied to them.
 - A shared mail account can also be found while its device is away, by subject and sender, once you turn that on
-  in the Devices tab or with `trove peer share --while-away`. The text of a message is never copied.
+  in Settings > Shared from Here or with `trove peer share --while-away`. The text of a message is never copied.
 - A device on an older Trove is given the folders you share and none of the accounts, until it is updated.
 - An agent reaches an account only once `trove mcp allow-account` names it, and `trove mcp status` says
   "all folders" where it said "all sources".
 - In the search panel, results by meaning from this device, and files on your other devices found by name, show at
   once, before those devices answer.
-- The Devices tab says why this device could not connect to its group.
+- The Devices pane says why this device could not connect to its group.
 - Trove installs on a Mac with Homebrew: `brew install --cask somus/trove/trove`.
 
 ## 0.4.3

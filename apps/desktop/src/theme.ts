@@ -17,6 +17,9 @@ export const MOTION = { quick: 0.12, settle: 0.18 } as const
 /** How long a message stays in the footer, in milliseconds: one that reports, and one that warns or failed. */
 export const NOTICE_MS = { info: 4000, problem: 8000 } as const
 
+/** The side of an icon: beside the name of a pane, and at the start of a row of two lines. */
+export const ICON = { small: 16, row: 20 } as const
+
 /** Corner radii, from the smallest part to the largest. */
 export const RADIUS = { badge: 4, control: 6, row: 8, card: 10 } as const
 

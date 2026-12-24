@@ -10,11 +10,33 @@ down or replaced.
 |---|---|---|
 | `indexing` | When indexing runs, and what every source leaves out | `trove config` |
 | `mcp` | Whether agents may search, and which sources and devices | `trove mcp` |
-| `p2p` | The device group, what this device shares, its address | `trove peer`, the app's Devices section |
+| `p2p` | The device group, what this device shares, its address | `trove peer`, the app's Devices and Shared from Here panes |
 | `hotkey`, `history` | The search shortcut; the record of opened results | the app, `trove history` |
 | `checkUpdates` | Whether GitHub is asked once a day for a new release (on at first) | the app, `trove update on \| off` |
 | none: the system holds it | Whether Trove starts when you sign in | the app, `trove config set startAtLogin on \| off` |
 | `autoUpdate` | Whether a release that is found is installed by itself while the panel is off the screen (on at first) | the app, `trove update auto on \| off` |
+
+## In the app
+
+Settings are a window of their own, opened with Cmd+comma on macOS and Ctrl+comma elsewhere. Its panes are in
+four groups:
+
+| Group | Pane | What is there |
+|---|---|---|
+| Search in | Folders | The folders Trove searches, each with its state and its own exclusions; pausing indexing |
+| | Accounts | The mail accounts Trove searches |
+| | Contexts | Names for a few folders and accounts, to search only those |
+| Indexing | Schedule | When Trove indexes, and how fast |
+| | Media | Scanned pages and the text in pictures; pictures, recordings, videos and transcripts |
+| | Exclusions | What is excluded from every folder, and what is found by name only |
+| Sharing | Devices | The group and joining it, this device's address, the recovery code, the other devices and copies |
+| | Shared from Here | Which folders and accounts the group can search, and the shared activity |
+| Trove | General | Starting with the system, the shortcut, updates and setup |
+| | Privacy | The history of what you open, and whether the disk is encrypted and files are read in a sandbox |
+
+The field above the panes finds a setting by its name or by a word for it, and leads to its pane. Cmd+1 to
+Cmd+9 (Ctrl elsewhere) go to the first nine panes. The up and down arrows go through all of them while the
+field is empty, and Tab goes on to the controls of the pane.
 
 ## Indexing settings
 
@@ -66,12 +88,12 @@ trove exclude 3 add 'Scratch/**'      # leave out its Scratch folder, and scan i
 trove exclude 3 remove 'Scratch/**'
 ```
 
-In the app they are under a source's Exclusions button, on the Sources tab; the settings for every source are on
-the Settings tab.
+In the app they are under Show Exclusions in a folder's menu, in the Folders pane. The exclusions for every
+source are in the Exclusions pane.
 
 ## Accounts
 
-The Accounts tab of the app's Settings lists the mail accounts Trove searches, apart from the folders.
+The Accounts pane of the app's Settings lists the mail accounts Trove searches, apart from the folders.
 [Mail](usage.md#mail) says what is read of one, and has the commands that do the same.
 
 - **Add Account** asks for the server, port, user name and password, and signs in before anything is stored.
@@ -83,7 +105,7 @@ The Accounts tab of the app's Settings lists the mail accounts Trove searches, a
 - **Sign In Again** is in the menu, for a new password. It is in the row itself while the account is signed out.
 - **Remove** takes the account out of the index. Nothing in the account is changed.
 
-An account can be part of a context. The Devices tab lists it below the folders, to share it with your
+An account can be part of a context. The Shared from Here pane lists it below the folders, to share it with your
 [other devices](devices.md#mail-and-other-accounts). Once it is shared, a second switch under it lets them find
 its messages by subject and sender while this device is off or asleep.
 
@@ -117,7 +139,7 @@ In the app the folder shows under the source's Exclusions button, with Read Anyw
 ## Starting when you sign in
 
 Trove can start by itself when you sign in, so indexing carries on and a search answers at once. Setup offers
-it, and it is in the app's Settings and in `trove config set startAtLogin on | off`. `trove config` shows what
+it, and it is in Settings > General and in `trove config set startAtLogin on | off`. `trove config` shows what
 is so. It is not kept in `settings.json`: the system holds it.
 
 | System | What starts | Where it is kept | At first |

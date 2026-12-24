@@ -11,7 +11,7 @@ searched and read on the device that signed in to it, each time you ask. Nothing
 other devices, so it gives no results while its device is away.
 
 A shared account can also be found while its device is away. This is off at first: turn it on under the
-account in the Devices tab, or with `trove peer share 1 7 --while-away 7`. The other devices then keep
+account in Settings > Shared from Here, or with `trove peer share 1 7 --while-away 7`. The other devices then keep
 the subject, sender, mailbox and date of each message and the names of its files, and find it by those.
 The text of a message is never copied, on a device that keeps text included, so a message found this way
 is read once its device is back. It opens at once in your mail app where the same account is set up
@@ -85,16 +85,18 @@ The copy is saved under the name the result showed and marked as having come fro
 so macOS and Windows check it before they run it. A file that would run when opened, such as a script
 or a shortcut, is shown in its folder and left for you to open.
 
-The panel opened with Cmd+comma has a Devices tab with the same controls as `trove peer`. There you copy
-an invite, join with one, choose which folders and accounts to share and which accounts to find while
-this device is away, remove a device, and see or cancel copies.
+Settings, opened with Cmd+comma, have the same controls as `trove peer` in two panes under Sharing:
+
+- **Devices** is where you copy an invite, join with one, remove a device, and see or cancel copies.
+- **Shared from Here** is where you choose which folders and accounts to share, and which accounts to find
+  while this device is away. It also lists what this device gave out.
 
 MCP searches stay on the local machine unless you allow devices (see [MCP](mcp.md)).
 
 ## Versions
 
 Devices in a group tell each other the version of Trove they run each time they connect. `trove peer
-list` and the Devices tab say which of the others runs an older one, with its version, so you know to
+list` and the Devices pane say which of the others runs an older one, with its version, so you know to
 update it. An older device may not answer everything a newer one asks. When it is this device that is
 behind, they say that instead, with the version the other runs.
 
@@ -136,10 +138,10 @@ A device that was stolen may have let others in before you removed it. The remov
 
 A recovery code keeps a stolen device from removing the others: once the group has one, removing a
 device needs it, typed on any device. Only the device that created the group can make it, once, with
-`trove peer recovery on` or Make Recovery Code in the Devices tab. It cannot be changed or turned off.
+`trove peer recovery on` or Make Recovery Code in the Devices pane. It cannot be changed or turned off.
 
 The code is shown once and kept on no device. The app also copies it to the clipboard and forgets it
-when you press Done or leave the tab. The Devices tab then says the recovery code is on, and removes
+when you press Done or leave the pane. The Devices pane then says the recovery code is on, and removes
 a device with the code on the clipboard.
 
 ## Record of what was shared
@@ -147,7 +149,7 @@ a device with the code on the clipboard.
 Each device keeps a record of what it gave the others. It holds the files they copied from it and the
 files whose text they read, with the device's name and the time.
 
-`trove log` prints it, newest first, and `trove log clear` forgets it. The app's Devices tab lists the
+`trove log` prints it, newest first, and `trove log clear` forgets it. The app's Shared from Here pane lists the
 newest 20 under "Shared activity", with a Clear button. The newest 10,000 entries of the last 90 days
 are kept, in the index, and never sent anywhere.
 
@@ -194,7 +196,7 @@ port is free. It asks the Tailscale client on the machine (`tailscale status --j
 Tailscale's. It looks again every minute, and tells the group within that minute when the address has
 changed.
 
-`trove peer list` shows the address it found, and so does the Devices tab, with a switch that stops
+`trove peer list` shows the address it found, and so does the Devices pane, with a switch that stops
 and starts the finding. Being on the tailnet lets nobody in: a device still joins by an invite.
 
 ```bash
