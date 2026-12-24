@@ -174,7 +174,7 @@ export class FakeEngine implements Engine {
     if (opts.remoteAccount) {
       this.remoteAccount = { id: this.nextSourceId++, name: 'mira@example.org', device: { id: 'dev-a', name: 'Studio Mac' } }
       this.addMail(this.remoteAccount, REMOTE_MESSAGES)
-      Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ ...this.remoteAccount.device, connected: true, path: 'direct', version: VERSION, added: [], older: false, newer: false, accounts: [], files: 0, sources: [] }] })
+      Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ ...this.remoteAccount.device, connected: true, path: 'direct', version: VERSION, added: [], older: false, newer: false, accounts: [{ id: this.remoteAccount.id, name: this.remoteAccount.name }], files: 0, sources: [] }] })
     }
     this.autoUpdate = opts.autoUpdate ?? true
     this.updated = opts.updated
@@ -900,7 +900,10 @@ export class FakeEngine implements Engine {
     return item
   }
   getRemoteFile: Engine['getRemoteFile'] = async (input) => {
-    if (!this.remoteConnected()) return { queued: true }
+    if (!this.remoteConnected()) {
+      this.p2p.waiting.push({ device: input.device, itemId: input.itemId, name: input.name ?? `item ${input.itemId}`, dir: null, at: this.now })
+      return { queued: true }
+    }
     const item = this.remoteItem(input)
     if (item.kind === 'message') throw new Error('no such file')
     return { queued: false, path: `/Users/sam/Downloads/${item.title}`, size: item.size }

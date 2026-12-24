@@ -367,7 +367,7 @@ describe('keyboard navigation and actions', () => {
       for (const h of res.hits) h.provenance = { ...h.provenance, absolutePath: null, device: { id: 'dev-a', name: 'Studio Mac' } }
       return res
     }
-    const asked: Array<{ device: string; itemId: number }> = []
+    const asked: Array<{ device: string; itemId: number; name?: string }> = []
     let connected = true
     m.engine.getRemoteFile = async (input) => {
       asked.push(input)
@@ -379,7 +379,7 @@ describe('keyboard navigation and actions', () => {
     await m.input.press('enter')
     await until(async () => m.calls.open.length, (n) => n === 1)
     expect(m.calls.open).toEqual([`/Users/me/Downloads/${all[0]!.title}`])
-    expect(asked).toEqual([{ device: 'dev-a', itemId: all[0]!.itemId }])
+    expect(asked).toEqual([{ device: 'dev-a', itemId: all[0]!.itemId, name: all[0]!.title }])
     // The path of a file that is not here cannot be copied, and a device that is away opens nothing.
     await m.input.press('cmd-shift-c')
     connected = false

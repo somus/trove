@@ -230,7 +230,7 @@ export function App(props: AppProps) {
           return
         }
         setNotice({ text: msg('panel.remote.copying', { device: from.name }), tone: 'info', working: true })
-        conn.engine.getRemoteFile({ device: from.id, itemId: hit.itemId }).then((got) => {
+        conn.engine.getRemoteFile({ device: from.id, itemId: hit.itemId, name: hit.title }).then((got) => {
           if (got.queued) return setNotice({ text: msg('panel.remote.queued', { device: from.name }), tone: 'warn' })
           // The other device's word is not enough to run something: a file of a kind that runs, or one that is
           // not the kind the result said, is shown in its folder and left for the user to open.

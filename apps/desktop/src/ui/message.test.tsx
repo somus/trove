@@ -399,6 +399,15 @@ describe('a message of another device', () => {
     await reading.app.getByTestId('attachment-0').click()
     expect(await until(() => reading.text('status'), (s) => s.startsWith('Studio Mac'))).toBe("Studio Mac isn't connected. Trove copies the file to Downloads when it is.")
     expect(reading.calls.open).toEqual([])
+    // It waits under its own name, from the message and from the results alike.
+    expect(reading.engine.p2p.waiting.map((w) => w.name)).toEqual([file.name])
+    await close!()
+
+    const results = await found('glaze', file.name)
+    away(results)
+    await results.key('enter')
+    await until(async () => results.engine.p2p.waiting.map((w) => w.name), (names) => names.length === 1)
+    expect(results.engine.p2p.waiting[0]!.name).toBe(file.name)
   })
 
   it('says that its device no longer shares it', async () => {

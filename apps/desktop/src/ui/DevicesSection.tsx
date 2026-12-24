@@ -223,8 +223,10 @@ export function deviceRows({ t, engine, status, given, sources, actions, confirm
         const removing = confirming === p.id || withAdded
         const added = p.added.map((d) => d.name)
         const gone = msg('devices.notice.removed', { names: withAdded ? formatList([p.name, ...added]) : p.name })
+        const shares = [...p.sources, ...p.accounts].map((s) => s.name)
         const facts = [
-          ...(p.sources.length ? [msg('devices.peer.shares', { names: p.sources.map((s) => s.name).join(', ') }), msg('devices.peer.files', { count: p.files })] : [msg('devices.peer.sharesNone')]),
+          shares.length ? msg('devices.peer.shares', { names: shares.join(', ') }) : msg('devices.peer.sharesNone'),
+          ...(p.sources.length ? [msg('devices.peer.files', { count: p.files })] : []),
           ...(p.older ? [p.version ? msg('devices.peer.olderVersion', { version: p.version }) : msg('devices.peer.older')] : []),
           ...(p.newer && p.version ? [msg('devices.peer.newer', { version: p.version })] : []),
           ...(p.connected && p.path === 'direct' && p.at ? [msg('devices.peer.at', { address: p.at })] : []),

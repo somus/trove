@@ -303,6 +303,18 @@ describe('sources view', () => {
     expect(await until(async () => (await click(m, 'share-6'), shared()), (ids) => !ids.length)).toEqual([])
   })
 
+  it('names the accounts another device shares beside its folders', async () => {
+    const m = await setup({ view: 'sources', engineOptions: { remoteAccount: true } })
+    await click(m, 'tab-devices')
+    await until(() => m.exists('device-Studio Mac'), Boolean)
+    // An account has no count of files, and is not "no folders".
+    const row = await m.text('device-Studio Mac')
+    expect(row).toContain('Shares mira@example.org')
+    expect(row).not.toMatch(/\d files?|no folders/)
+    Object.assign(m.engine.p2p.peers[0]!, { files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] })
+    expect(await until(() => m.text('device-Studio Mac'), (s) => s.includes('Pottery'))).toContain('Shares Pottery, mira@example.org · 1,204 files')
+  })
+
   it('says why this device could not connect to its group', async () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-devices')
