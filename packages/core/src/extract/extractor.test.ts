@@ -176,6 +176,11 @@ describe('extractor', () => {
     expect((await run('rule.html', tmp))!.text).toBe('---\n\nkey: value\n\n---\n\nAfter the rules.\n')
   })
 
+  test('a link of an HTML page keeps its address, so the link of a message that is only HTML can be opened', async () => {
+    writeFileSync(join(tmp, 'link.html'), '<html><body><p>Fill in <a href="https://example.org/form?id=7&amp;lang=en">the form</a> by Friday.</p></body></html>')
+    expect((await run('link.html', tmp))!.text).toBe('Fill in [the form](https://example.org/form?id=7&lang=en) by Friday.\n')
+  })
+
   test.skipIf(!ocr)('scanned PDF pages are OCRed', async () => {
     const r = (await run('sample-scan.pdf'))!
     expect(r.ocrPages).toBe(1)

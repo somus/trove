@@ -124,8 +124,8 @@ export interface SyncResult {
 }
 
 export type Content =
-  /** The words of the item, as plain text. */
-  | { text: string }
+  /** The words of the item, as plain text. `quoted`: what it repeats of earlier items, which is shown on request and never indexed. */
+  | { text: string; quoted?: string }
   /** A file the plugin wrote into the folder it was given, under a name of its choosing. Trove reads and removes it. */
   | { file: string }
 

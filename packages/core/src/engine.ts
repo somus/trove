@@ -883,7 +883,11 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       if (!item || item.kind !== 'message' || source?.kind !== 'account' || (input.sourceIds && !input.sourceIds.includes(source.id))) throw new Error(`no message with id ${input.itemId}`)
       const read = await engine.getItemText({ itemId: item.id, ...(input.maxChars === undefined ? {} : { maxChars: input.maxChars }) })
       const webLink = webLinkOf(item)
-      return { ...read, recipients: store.recipients(item.id), attachments: store.attachments(item.id), ...(webLink ? { webLink } : {}) }
+      // Only the sender's own words are indexed: what the message quotes is asked of its account, when that answers.
+      const got = input.quoted ? await indexer.accountContent(item).catch(() => null) : null
+      got?.done()
+      const quoted = got && 'text' in got ? got.quoted : undefined
+      return { ...read, ...(quoted ? { quoted } : {}), recipients: store.recipients(item.id), attachments: store.attachments(item.id), ...(webLink ? { webLink } : {}) }
     },
 
     async getItemText(input) {

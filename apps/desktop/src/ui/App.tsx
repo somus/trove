@@ -7,6 +7,7 @@ import { PACKAGE_UPDATE_COMMAND } from '@trove/core/update'
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
 import { msg, type Key } from '../i18n'
+import { webAddress } from '../links'
 import { mailAppLink } from '../platform'
 import type { Started } from '../settings'
 import { FONT, themeOf, type Appearance } from '../theme'
@@ -197,6 +198,17 @@ export function App(props: AppProps) {
     setPaused(!paused).catch((e) => setNotice({ text: msg(paused ? 'panel.failed.resume' : 'panel.failed.pause', { error: String(e.message ?? e) }), tone: 'error' }))
   }, [pauseToggle, paused, setPaused])
 
+  /** A web address written in a message, opened in the browser. Nothing else of what a message says is handed to the system. */
+  const openLink = useCallback(
+    (written: string) => {
+      const address = webAddress(written)
+      if (!address) return
+      onDismiss()
+      void actions.browse(address).catch((e) => setNotice({ text: msg('panel.failed.openLink', { error: e instanceof Error ? e.message : String(e) }), tone: 'error' }))
+    },
+    [actions, onDismiss],
+  )
+
   const act = useCallback(
     (asked: HitAction, hit: SearchHit | null) => {
       if (!hit) return
@@ -345,6 +357,7 @@ export function App(props: AppProps) {
           tiles={props.tiles}
           onTiles={props.onTiles}
           onAction={act}
+          onOpenLink={openLink}
           reading={reading}
           onBack={stopReading}
           onAddFolder={addFolder}

@@ -36,7 +36,7 @@ import { parseQuery } from './fake-parser'
 import { clock } from '../moments'
 import { type IndexingSettings, indexingInForce, type McpChange, type McpSettings, checkMcpChange, withMcpChange } from '@trove/core/settings'
 import type { UpdateStatus } from '@trove/core/update'
-import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMedia, KIND_WEIGHTS, MAIL_MESSAGES, MEDIA, NOUNS, PAGE, PHOTO, PICTURE, RELATED, REMOTE_MESSAGES, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
+import { DEFAULT_SOURCES, ENCODER_BYTES, FAKE_DATASET, type FakeMail, type FakeMedia, KIND_WEIGHTS, MAIL_MESSAGES, MEDIA, NOUNS, PAGE, PHOTO, PICTURE, RELATED, REMOTE_MESSAGES, SENTENCES, SPEECH_BYTES, SUBJECTS, VOLUMES, mulberry32 } from './fake-corpus.ts'
 
 export type FakeEngineOptions = {
   /** Corpus seed. */
@@ -45,6 +45,8 @@ export type FakeEngineOptions = {
   itemCount?: number
   /** Start with two made-up mail accounts: a few messages in the first, the second signed out. */
   accounts?: boolean
+  /** More messages for the first of them. */
+  mail?: FakeMail[]
   /** Start in a group with a Studio Mac that shares a mail account. */
   remoteAccount?: boolean
   /** Start with no sources (first run). */
@@ -79,10 +81,10 @@ export type FakeEngineOptions = {
 /** What an item has only when a plugin gave it. */
 const NOT_FROM_AN_ACCOUNT = { externalId: null, version: null, parentId: null, author: null, link: null }
 
-type FakeItem = Item & { body: string; pages: number | null; media?: FakeMedia['found']; recipients?: Message['recipients']; webLink?: string }
+type FakeItem = Item & { body: string; pages: number | null; media?: FakeMedia['found']; recipients?: Message['recipients']; webLink?: string; quoted?: string }
 
 /** An item as the engine gives it, without what only the fake keeps with it. */
-const plain = ({ body: _body, pages: _pages, media: _media, recipients: _recipients, webLink: _webLink, ...item }: FakeItem): Item => item
+const plain = ({ body: _body, pages: _pages, media: _media, recipients: _recipients, webLink: _webLink, quoted: _quoted, ...item }: FakeItem): Item => item
 
 type SourceRuntime = {
   source: FolderSource
@@ -175,7 +177,7 @@ export class FakeEngine implements Engine {
     }
     if (!opts.empty) this.seedDefaults(opts.itemCount ?? 3200)
     if (opts.accounts) {
-      this.addMail(this.createAccount('sam@example.org', { host: 'imap.example.org', port: 993, user: 'sam@example.org' }, 12_480).source)
+      this.addMail(this.createAccount('sam@example.org', { host: 'imap.example.org', port: 993, user: 'sam@example.org' }, 12_480).source, [...MAIL_MESSAGES, ...(opts.mail ?? [])])
       this.createAccount('office@example.com', { host: 'mail.example.com', port: 993, user: 'office@example.com' }, 3_206).signedOut = true
     }
     if (opts.remoteAccount) {
@@ -298,7 +300,7 @@ export class FakeEngine implements Engine {
       const id = this.nextItemId++
       const mtime = this.now - m.daysAgo * DAY
       const shared = { sourceId: source.id, mtime, birthtime: null, inode: null, contentHash: null, state: 'indexed' as const, error: null, indexedAt: mtime + 60, version: null, author: m.author, link: m.link ?? null, pages: null, ...(m.webLink ? { webLink: m.webLink } : {}) }
-      list.push({ ...shared, id, kind: 'message', path: `Inbox/${m.title}`, title: m.title, ext: '', size: m.text.length, externalId: String(id), parentId: null, body: m.text, recipients: m.recipients })
+      list.push({ ...shared, id, kind: 'message', path: `Inbox/${m.title}`, title: m.title, ext: '', size: m.text.length, externalId: String(id), parentId: null, body: m.text, recipients: m.recipients, ...(m.quoted ? { quoted: m.quoted } : {}) })
       for (const f of m.files ?? []) {
         const fileId = this.nextItemId++
         list.push({ ...shared, id: fileId, kind: f.kind, path: `Inbox/${m.title}/${f.name}`, title: f.name, ext: f.name.split('.').pop()!, size: f.size, externalId: String(fileId), parentId: id, body: f.text })
@@ -998,7 +1000,8 @@ export class FakeEngine implements Engine {
     if (item?.kind !== 'message') throw new Error(`no message with id ${input.itemId}`)
     const read = await this.getItemText({ ...input, itemId: item.id })
     const attachments = this.items.get(item.sourceId)!.filter((i) => i.parentId === item.id).map(plain)
-    return { ...read, recipients: item.recipients ?? [], attachments, ...(item.webLink ? { webLink: item.webLink } : {}) }
+    // What a message quotes is not part of what is searched: it is given only when asked for.
+    return { ...read, ...(input.quoted && item.quoted ? { quoted: item.quoted } : {}), recipients: item.recipients ?? [], attachments, ...(item.webLink ? { webLink: item.webLink } : {}) }
   }
 
   getRemoteMessage: Engine['getRemoteMessage'] = async (input) => {
@@ -1007,7 +1010,7 @@ export class FakeEngine implements Engine {
     const item = asked.parentId ? this.remoteItem({ ...input, itemId: asked.parentId }) : asked
     const attachments = this.items.get(item.sourceId)!.filter((i) => i.parentId === item.id)
     return {
-      itemId: item.id, title: item.title, mtime: item.mtime, ...ofAccount(item), text: item.body, truncated: false, recipients: item.recipients ?? [],
+      itemId: item.id, title: item.title, mtime: item.mtime, ...ofAccount(item), text: item.body, truncated: false, ...(input.quoted && item.quoted ? { quoted: item.quoted } : {}), recipients: item.recipients ?? [],
       attachments: attachments.map(({ id, title, ext, kind, size }) => ({ itemId: id, title, ext, kind, size })),
       device: this.remoteAccount!.device,
     }

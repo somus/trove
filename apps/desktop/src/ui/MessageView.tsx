@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
 import type { Engine, ItemKind, Message, SearchHit } from '@trove/core/types'
 
 import { formatDateTime, formatSize } from '../format'
 import { formatList, msg } from '../i18n'
+import { blocksOf, type Block } from '../links'
 import { keys, mod } from '../platform'
 import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { FooterInfo, HitAction } from './App'
@@ -51,6 +52,61 @@ async function read(engine: Engine, hit: SearchHit): Promise<Read> {
 }
 const pick = ({ id, kind, title, ext, size, mtime }: Message['item']) => ({ itemId: id, kind, title, ext, size, mtime })
 
+/**
+ * The earlier messages a message quotes, or null when it quotes none. They are not in the index: its account is
+ * asked for them, which takes longer than reading the message and fails while the account does not answer. A
+ * device on a Trove from before they were asked for sends none.
+ */
+async function readQuoted(engine: Engine, hit: SearchHit): Promise<Pick<Message, 'text' | 'truncated'> | null> {
+  const { device } = hit.provenance
+  const { quoted } = device ? await engine.getRemoteMessage({ device: device.id, itemId: hit.itemId, quoted: true }) : await engine.getMessage({ itemId: hit.itemId, maxChars: 0, quoted: true })
+  return quoted?.trim() ? { text: quoted.slice(0, MAX_CHARS), truncated: quoted.length > MAX_CHARS } : null
+}
+
+const linksIn = (blocks: Block[]) => blocks.reduce((n, b) => n + ('pieces' in b ? b.pieces.filter((p) => p.link).length : 0), 0)
+
+/**
+ * The text of a message, with each web address in it as a link that Tab stops at. `first`: the number its first
+ * link has among those of the view. A line that holds an address is drawn word by word, as the toolkit draws no
+ * link inside a text; the rest is text as it came.
+ */
+function Body({ t, testId, text, blocks, color, first, onOpenLink }: { t: Theme; testId: string; text: string; blocks: Block[]; color: string; first: number; onOpenLink: (address: string) => void }) {
+  const style = { color, fontSize: TYPE.body, lineHeight: LINE }
+  if (blocks.every((b) => 'text' in b)) return <text testId={testId} style={style}>{text}</text>
+  let link = first
+  return (
+    <div testId={testId} style={{ display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
+      {blocks.map((b, i) =>
+        'text' in b ? (
+          <text key={i} style={{ ...style, marginTop: b.gap * LINE }}>{b.text}</text>
+        ) : (
+          <div key={i} style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', marginTop: b.gap * LINE }}>
+            {b.pieces.map((p, j) => {
+              const after = p.space ? SPACE.tight : 0
+              if (!p.link) return <text key={j} style={{ ...style, marginRight: after }}>{p.text}</text>
+              const address = p.link
+              return (
+                // Underlined in the colour of the text: the accent is kept for the one action of a screen.
+                <div
+                  key={j}
+                  testId={`message-link-${link++}`}
+                  role="link"
+                  aria-label={msg('message.openLink', { address: p.text })}
+                  {...press(true, () => onOpenLink(address))}
+                  style={{ ...ring(true, t), display: 'flex', flexDirection: 'row', minWidth: 0, marginRight: after, borderRadius: RADIUS.badge, cursor: 'pointer', hover: { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+                >
+                  {/* One line at most: a long address ends in an ellipsis and keeps its start, which names the site. */}
+                  <text style={{ ...style, minWidth: 0, textDecoration: 'underline', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{p.text}</text>
+                </div>
+              )
+            })}
+          </div>
+        ),
+      )}
+    </div>
+  )
+}
+
 /** Why a message could not be read, in words for what another device answers. `away` is one that can be read later. */
 function whyNot(e: unknown, device: string | undefined): { text: string; away?: true } {
   const error = e instanceof Error ? e.message : String(e)
@@ -61,15 +117,18 @@ function whyNot(e: unknown, device: string | undefined): { text: string; away?: 
 
 /**
  * A message, read in place of the results: who it is from and to, its text and what came with it. `hit` is the message,
- * or a file that came with it, of an account here or on another device. Its text has the keys as it opens, and Tab goes through the files and the footer.
+ * or a file that came with it, of an account here or on another device. Its text has the keys as it opens and the
+ * arrows scroll it wherever the keys are; Tab goes through the links in it, what shows the text it quotes, the files
+ * and the footer.
  */
-export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, onOpenSettings }: {
+export function MessageView({ t, hit, engine, footer, icons, onAction, onOpenLink, onBack, onOpenSettings }: {
   t: Theme
   hit: SearchHit
   engine: Engine | null
   footer: FooterInfo
   icons: Icons | undefined
   onAction: (kind: HitAction, hit: SearchHit) => void
+  onOpenLink: (address: string) => void
   onBack: () => void
   onOpenSettings: () => void
 }) {
@@ -77,17 +136,25 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
   const viewRef = useRef<PublicInstance>(null)
   const textRef = useRef<PublicInstance>(null)
   const fileRefs = useRef<Array<PublicInstance | null>>([])
+  const quotedRef = useRef<PublicInstance>(null)
   /** How tall the text is, and the room it is shown in. */
   const height = useRef({ text: 0, room: 0 })
   const [message, setMessage] = useState<Read | null>(null)
   const [error, setError] = useState<ReturnType<typeof whyNot> | null>(null)
+  const [quoted, setQuoted] = useState<Awaited<ReturnType<typeof readQuoted>>>(null)
+  const [quotedShown, setQuotedShown] = useState(false)
   const [menu, setMenu] = useState<number | null>(null)
 
   useEffect(() => {
     if (!engine) return
     let live = true
     setError(null)
-    read(engine, hit).then((m) => live && setMessage(m), (e) => live && setError(whyNot(e, hit.provenance.device?.name)))
+    read(engine, hit).then((m) => {
+      if (!live) return
+      setMessage(m)
+      // The message does not wait for what it quotes, and is whole without it.
+      readQuoted(engine, hit).then((q) => live && setQuoted(q), () => {})
+    }, (e) => live && setError(whyNot(e, hit.provenance.device?.name)))
     return () => {
       live = false
     }
@@ -102,11 +169,21 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
   /** The message as a result, for the actions: until it is read, what is known of it from the result that was opened. */
   const shown = message?.shown ?? hit
   const files = message?.files ?? []
+  const blocks = useMemo(() => blocksOf(message?.text ?? ''), [message])
+  const quotedBlocks = useMemo(() => blocksOf(quoted?.text ?? ''), [quoted])
+  const toggleQuoted = () => setQuotedShown((shown) => !shown)
+  // Shown or hidden by its key, the control that says which is brought into view.
+  const quotedSeen = useRef(quotedShown)
+  useEffect(() => {
+    if (quotedSeen.current !== quotedShown) quotedRef.current?.scrollIntoView?.()
+    quotedSeen.current = quotedShown
+  }, [quotedShown])
 
   const actions: MenuItem[] = [
     ...(shown.link ? [{ id: 'action-mail-app', icon: 'letter-opened' as const, label: msg('message.action.mailApp'), keys: keys('O'), run: () => onAction('mailApp', shown) }] : []),
     ...(shown.webLink ? [{ id: 'action-browser', icon: 'global' as const, label: msg('message.action.browser'), keys: keys('⇧', 'O'), run: () => onAction('browser', shown) }] : []),
     ...(shown.link || shown.webLink ? [{ id: 'action-copy', icon: 'link-minimalistic-2' as const, label: msg('search.action.copyLink'), keys: keys('⇧', 'C'), run: () => onAction('copy', shown) }] : []),
+    ...(quoted ? [{ id: 'action-quoted', icon: 'chat-square-quote' as const, label: msg(quotedShown ? 'message.action.hideQuoted' : 'message.action.showQuoted'), keys: keys('.'), run: toggleQuoted }] : []),
     { id: 'action-back', icon: 'arrow-left', label: msg('message.action.back'), keys: msg('key.esc'), separated: true, run: onBack },
     { id: 'action-sources', icon: 'tuning-2', label: msg('search.action.settings'), keys: keys(','), run: onOpenSettings },
   ]
@@ -146,6 +223,7 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
     else if (key === 'o' && cmd) onAction(shift ? 'browser' : 'mailApp', shown)
     else if (key === 'c' && cmd && shift) onAction('copy', shown)
     else if (key === ',' && cmd) onOpenSettings()
+    else if (key === '.' && cmd) quoted && toggleQuoted()
     else if (key === 'tab' && viewRef.current) shift ? renderer.focusPreviousWithin?.(viewRef.current.id) : renderer.focusNextWithin?.(viewRef.current.id)
     else if (key === 'down' || key === 'up') step(key === 'down')
     else if (key === 'pagedown') scroll(page)
@@ -194,8 +272,15 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
                 </div>
               </>
             )}
-            {message && (message.text.trim() ? <text testId="message-text" style={{ color: t.text, fontSize: TYPE.body, lineHeight: LINE }}>{message.text}</text> : note('message-empty', msg('message.noText')))}
+            {message && (message.text.trim() ? <Body t={t} testId="message-text" text={message.text} blocks={blocks} color={t.text} first={0} onOpenLink={onOpenLink} /> : note('message-empty', msg('message.noText')))}
             {message?.truncated && note('message-truncated', msg('message.truncated'))}
+            {message && quoted && (
+              <div ref={quotedRef} style={{ display: 'flex', flexDirection: 'row' }}>
+                <Button t={t} testId="message-quoted-toggle" label={msg(quotedShown ? 'message.action.hideQuoted' : 'message.action.showQuoted')} onClick={toggleQuoted} />
+              </div>
+            )}
+            {message && quoted && quotedShown && <Body t={t} testId="message-quoted" text={quoted.text} blocks={quotedBlocks} color={t.secondary} first={linksIn(blocks)} onOpenLink={onOpenLink} />}
+            {quoted?.truncated && quotedShown && note('message-quoted-truncated', msg('message.truncated'))}
           </div>
         </div>
         {files.length > 0 && (

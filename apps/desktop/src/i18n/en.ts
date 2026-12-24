@@ -691,6 +691,7 @@ export const en = {
   'message.noText': 'This message has no text.',
   'message.truncated': 'This message is longer than what is shown here.',
   'message.openFile': 'Open {name}',
+  'message.openLink': 'Open {address} in the browser',
   'message.failed.away': "Couldn't open the message: {device} is away. You can read it here when that device is back.",
   'message.failed.awayMailApp': 'If your mail app has the same account, you can open the message there now.',
   'message.failed.gone': "Couldn't open the message: {device} no longer has it or no longer shares it.",
@@ -698,6 +699,8 @@ export const en = {
   'message.action.mailApp': 'Open in Mail App',
   'message.action.browser': 'Open in Browser',
   'message.action.back': 'Back',
+  'message.action.showQuoted': 'Show Quoted Text',
+  'message.action.hideQuoted': 'Hide Quoted Text',
 
   // An update, offered above the results and in the footer.
   'search.update.available': 'Trove {version} is available',
@@ -765,6 +768,7 @@ export const en = {
   'panel.copiedPath': 'Copied the path',
   'panel.copiedLink': 'Copied the link',
   'panel.failed.copyLink': "Couldn't copy the link: {error}",
+  'panel.failed.openLink': "Couldn't open the link: {error}",
   'panel.failed.openMessage': "Couldn't open the message: {error}",
   'panel.mail.noLink': 'This message has no link to copy',
   'panel.mail.downloading': 'Downloading from {account}…',

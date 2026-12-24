@@ -180,7 +180,7 @@ describe.skipIf(!enabled)('mail over IMAP, against Dovecot', () => {
     expect(names((await s.sync({ cursor: null, collections: ['Lists'], limit: 100 })).changes)).toEqual(['Message 2'])
   })
 
-  test('the text of a reply comes without what it quotes, in whatever it was written', async () => {
+  test('the text of a reply comes apart from what it quotes, in whatever it was written', async () => {
     const user = newUser()
     const d = await direct(user)
     const body = Buffer.from('Vendredi me va très bien.\r\n\r\nOn Mon, 1 Jan 2024 at 10:00, Tom <tom@example.org> wrote:\r\n> Vendredi ?\r\n', 'latin1').toString('base64')
@@ -188,7 +188,7 @@ describe.skipIf(!enabled)('mail over IMAP, against Dovecot', () => {
     const s = await session(user)
     const [item] = items((await s.sync({ cursor: null, collections: ['INBOX'], limit: 10 })).changes)
     expect(item).toMatchObject({ name: 'Déjeuner', content: 'text' })
-    expect(await s.content(item!.id, into())).toEqual({ text: 'Vendredi me va très bien.' })
+    expect(await s.content(item!.id, into())).toEqual({ text: 'Vendredi me va très bien.', quoted: 'On Mon, 1 Jan 2024 at 10:00, Tom <tom@example.org> wrote:\n> Vendredi ?' })
   })
 
   test('a message of HTML alone is handed over as a page, and an attachment as its file', async () => {

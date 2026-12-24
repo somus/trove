@@ -26,8 +26,12 @@
 - The password field in Settings takes typed characters and paste. It does not take text composed with an
   input method, as for Chinese or Japanese, and password managers cannot fill it in. Copy the password from
   the manager and paste it.
-- A message is shown as plain text, without its layout, its pictures or the earlier messages it quotes. The
-  links in it cannot be clicked. Open it in the mail app or the browser for those.
+- A message is shown as plain text, without its layout or its pictures. Open it in the mail app or the browser
+  for those. A link is one only where the text spells out its address, which must start with `https://` or
+  `http://`.
+- Quoted text is read from the mail account when the message is opened, so it is not offered while the account
+  cannot be reached, or by a device on Trove 0.4.3 or older. A message that has no plain text part shows what it
+  quotes as part of its text, and that part is searched too.
 - Sign-in is by password or app password. Signing in through a browser (OAuth) is not supported, so an
   account that allows nothing else, such as a Microsoft 365 account with basic sign-in turned off,
   cannot be added.

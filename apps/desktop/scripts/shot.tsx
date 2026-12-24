@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
+import { REPLY } from '../src/dev/fake-corpus'
 import { droppingEngine, FakeEngine, REFUSED_PASSWORD } from '../src/dev/fake-engine'
 import type { Appearance } from '../src/theme'
 import { FIXED_NOW, mount, sleep, until } from '../src/testing/harness'
@@ -817,6 +818,34 @@ for (const appearance of ['dark', 'light'] as const) {
       await typeAndSettle(m, 'diary borewell')
       await m.key('enter')
       await until(() => m.exists('message-text'), Boolean)
+      await m.key('end')
+    },
+  })
+  // A reply with web addresses in it, the first with the keys, and the message it quotes hidden and then shown.
+  const reply = () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true, mail: [REPLY] })
+  scenes.push({
+    name: `message-links-${appearance}`,
+    appearance,
+    engine: reply,
+    run: async (m) => {
+      await typeAndSettle(m, 'handpump')
+      await m.key('enter')
+      await until(() => m.exists('message-quoted-toggle'), Boolean)
+      await m.key('tab')
+    },
+  })
+  scenes.push({
+    name: `message-quoted-${appearance}`,
+    appearance,
+    engine: reply,
+    run: async (m) => {
+      await typeAndSettle(m, 'handpump')
+      await m.key('enter')
+      await until(() => m.exists('message-quoted-toggle'), Boolean)
+      await m.key('cmd-.')
+      await until(() => m.exists('message-quoted'), Boolean)
+      // The text has grown: its new height is known a frame later.
+      await sleep(100)
       await m.key('end')
     },
   })

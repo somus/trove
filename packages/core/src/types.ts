@@ -581,6 +581,11 @@ export interface Message {
   provenance: Provenance
   text: string
   truncated: boolean
+  /**
+   * The earlier messages it quotes, which are not in the index: read from its account when asked for with `quoted`.
+   * Absent when it quotes nothing, or its account cannot be asked now.
+   */
+  quoted?: string
   recipients: Person[]
   attachments: Item[]
   webLink?: string
@@ -596,6 +601,8 @@ export interface RemoteMessage {
   webLink?: string
   text: string
   truncated: boolean
+  /** As `Message.quoted`. A device on a Trove from before it was asked for sends none. */
+  quoted?: string
   recipients: Person[]
   attachments: Array<{ itemId: number; title: string; ext: string; kind: ItemKind; size: number }>
   device: { id: string; name: string }
@@ -913,7 +920,7 @@ export interface Engine {
    * A message as it is read: its text, who it went to and what came with it. Given a file that came with a message,
    * the message it came with. `sourceIds` is the caller's scope, as for a search.
    */
-  getMessage(input: { itemId: number; maxChars?: number; sourceIds?: number[] }): Promise<Message>
+  getMessage(input: { itemId: number; maxChars?: number; sourceIds?: number[]; quoted?: true }): Promise<Message>
   /**
    * A small picture of a picture, of a video at `second` or of a PDF's page `page` (its first when none is given), as
    * a file on this machine to show beside its result. Null when there is none to show: another kind of file, a
@@ -945,7 +952,7 @@ export interface Engine {
   setShared(input: { sourceIds: number[]; /** Shared accounts to list on the other devices too; left as they were when absent. */ catalogAccountIds?: number[] }): Promise<void>
   /** The extracted text of a file on another device, by the `itemId` and `provenance.device.id` of a search hit. */
   /** A message of an account another device shares, read from that device now. Nothing of it is kept here. */
-  getRemoteMessage(input: { device: string; itemId: number }): Promise<RemoteMessage>
+  getRemoteMessage(input: { device: string; itemId: number; quoted?: true }): Promise<RemoteMessage>
   getRemoteText(input: { device: string; itemId: number; maxChars?: number; sourceIds?: number[]; folders?: true }): Promise<{ title: string; text: string; truncated: boolean }>
   /**
    * Copies a file from another device into `dir` (default: the Downloads folder) and returns where it is. If the

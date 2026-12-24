@@ -41,8 +41,9 @@ Mail over IMAP is the first account.
   Mailboxes that repeat mail held elsewhere, such as all mail and flagged, are left unticked too. Gmail is
   read otherwise: see [Gmail's labels](#gmails-labels).
 - **Items:** a message is an item, and each attachment is an item whose parent is the message.
-- **Body:** quoted earlier messages and signatures are left out where they can be told apart. A message with
-  no plain text is handed over as an HTML file, which trove reads already.
+- **Body:** quoted earlier messages and signatures are left out where they can be told apart. The quoted
+  messages are handed over apart from the text (`quoted`), to be shown and never indexed. A message with no
+  plain text is handed over as an HTML file, which trove reads already.
 - **Search:** mail ranks among files in one list, and the query understands a sender (`invoice from Priya`).
   Mail queries go into the eval before any scoring is tuned for them.
 - **Opening:** a message is read in trove, and from there handed to a mail application or to webmail. An
@@ -124,8 +125,10 @@ Two ways out are offered where they can work on the device at hand, and neither 
 - **Webmail.** A plugin can make a web page for an item from the account's settings (`webLink`). It is asked
   when a result is shown, so a change of settings is not a reason to list the account again.
 
-The text shown is the text indexed: plain, with quoted messages and signatures left out. Trove fetches no
-remote content for it, so reading a message here tells its sender nothing. A message that needs its layout is
+The text shown is the text indexed: plain, with quoted messages and signatures left out. The quoted messages
+are kept nowhere: the panel asks the account for them when a message is opened and shows them on request, so
+they need no place in the index and are not there while the account cannot be reached. Trove fetches no
+remote content for a message, so reading it here tells its sender nothing. A message that needs its layout is
 read in the mail application.
 
 Reply, forward and anything that changes the account stay out: trove only reads.

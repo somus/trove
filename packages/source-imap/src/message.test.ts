@@ -150,10 +150,12 @@ describe('the items of a message', () => {
 describe('the words of a message', () => {
   test('what a reply quotes and its signature are left out', () => {
     const text = 'Friday works for me.\n\nShall I book?\n\nOn Mon, 1 Jan 2024 at 10:00, Tom <tom@example.org> wrote:\n> How about Friday?\n> Or Thursday.\n\n-- \nPriya Nair\nTreasurer'
-    expect(visibleText(text)).toBe('Friday works for me.\n\nShall I book?')
+    expect(visibleText(text)).toEqual({ text: 'Friday works for me.\n\nShall I book?', quoted: 'On Mon, 1 Jan 2024 at 10:00, Tom <tom@example.org> wrote:\n> How about Friday?\n> Or Thursday.' })
+    // Each part that is quoted, where the answers are written between them.
+    expect(visibleText('Top.\n\n> first\n\nBetween.\n\n> second\n\nBye')).toEqual({ text: 'Top.\nBetween.\nBye', quoted: '> first\n\n> second' })
   })
 
   test('a message that is all quotation keeps its words', () => {
-    expect(visibleText('> a line someone sent on\n> and another')).toBe('> a line someone sent on\n> and another')
+    expect(visibleText('> a line someone sent on\n> and another')).toEqual({ text: '> a line someone sent on\n> and another' })
   })
 })

@@ -1007,7 +1007,7 @@ describe('engine', () => {
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
     const account = new FakeAccount()
-    account.put('m1', { name: 'Kiln repair quote', mime: 'message/rfc822', text: 'The stoneware kiln needs a new element.', author: { name: 'Priya Nair', address: 'priya@example.org' }, recipients: [{ address: 'me@example.org' }], link: 'mid:m1' })
+    account.put('m1', { name: 'Kiln repair quote', mime: 'message/rfc822', text: 'The stoneware kiln needs a new element.', quoted: '> Is the thermocouple still good?', author: { name: 'Priya Nair', address: 'priya@example.org' }, recipients: [{ address: 'me@example.org' }], link: 'mid:m1' })
     account.put('m1/a', { name: 'quote.txt', parent: 'm1', trail: ['Inbox', 'Kiln repair quote'], file: { name: 'quote.txt', body: 'Kiln element: four thousand.' }, author: { name: 'Priya Nair', address: 'priya@example.org' }, link: 'mid:m1' })
     const plugin = { ...account.plugin, webLink: (item: { id: string }) => `https://mail.example.org/${item.id}` }
     const held = new Map<string, string>()
@@ -1034,6 +1034,11 @@ describe('engine', () => {
     const read = await eb.getRemoteMessage({ device, itemId: hit.itemId })
     expect(read).toMatchObject({ title: 'Kiln repair quote', text: 'The stoneware kiln needs a new element.', truncated: false, author: { name: 'Priya Nair' }, recipients: [{ address: 'me@example.org' }], link: 'mid:m1', webLink: 'https://mail.example.org/m1', device: { id: device, name: 'Studio Mac' } })
     expect(read.attachments.map((f) => f.title)).toEqual(['quote.txt'])
+    // What it quotes is sent when asked for, and found by no search on either device.
+    expect(read.quoted).toBeUndefined()
+    expect((await eb.getRemoteMessage({ device, itemId: hit.itemId, quoted: true })).quoted).toBe('> Is the thermocouple still good?')
+    expect(await titles('thermocouple')).toEqual([])
+    expect((await ea.search({ query: 'thermocouple', limit: 10 })).hits).toEqual([])
     const into = join(b.corpus, 'fetched')
     const got = await eb.getRemoteFile({ device, itemId: read.attachments[0]!.itemId, dir: into })
     expect(got).toMatchObject({ queued: false, path: join(into, 'quote.txt') })
@@ -1975,7 +1980,7 @@ describe('accounts', () => {
   test('a message is read whole, with who it went to and what came with it, and has the page its account names now', async () => {
     const w = workspace()
     const account = new FakeAccount()
-    account.put('m1', { name: 'Invoice for the borewell', mime: 'message/rfc822', text: 'Please pay the invoice by Friday.', author: { name: 'Priya Nair', address: 'priya@example.org' }, recipients: [{ name: 'Me', address: 'me@example.org' }, { address: 'tom@example.org' }], link: 'mid:m1' })
+    account.put('m1', { name: 'Invoice for the borewell', mime: 'message/rfc822', text: 'Please pay the invoice by Friday.', quoted: 'On Monday Tom wrote:\n> Is the pump from Halvorsen?', author: { name: 'Priya Nair', address: 'priya@example.org' }, recipients: [{ name: 'Me', address: 'me@example.org' }, { address: 'tom@example.org' }], link: 'mid:m1' })
     account.put('m1/a', { name: 'invoice.txt', parent: 'm1', trail: ['Inbox', 'Invoice for the borewell'], file: { name: 'invoice.txt', body: 'Invoice total: forty thousand.' }, link: 'mid:m1' })
     // The page is made from the settings as they are when it is asked for, and only a web page is passed on.
     const plugin = { ...account.plugin, webLink: (item: { id: string }, config: Record<string, unknown>) => (config.host === 'example.org' ? `https://mail.example.org/${item.id}` : 'file:///etc/passwd') }
@@ -1996,6 +2001,15 @@ describe('accounts', () => {
     expect(read).toMatchObject({ text: 'Please pay the invoice by Friday.', truncated: false, recipients: [{ name: 'Me', address: 'me@example.org' }, { address: 'tom@example.org' }], webLink: 'https://mail.example.org/m1' })
     expect(read.item).toMatchObject({ title: 'Invoice for the borewell', author: { name: 'Priya Nair', address: 'priya@example.org' } })
     expect(read.attachments.map((a) => [a.id, a.title])).toEqual([[file.itemId, 'invoice.txt']])
+    // What it quotes is read from the account when asked for, and is not in the index: no search finds its words.
+    expect(read.quoted).toBeUndefined()
+    expect((await engine.getMessage({ itemId: message.itemId, quoted: true })).quoted).toBe('On Monday Tom wrote:\n> Is the pump from Halvorsen?')
+    expect((await engine.search({ query: 'Halvorsen' })).hits).toEqual([])
+    // The message is read all the same while the account does not answer.
+    account.failCall = new Error('the server closed the connection')
+    const unasked = await engine.getMessage({ itemId: message.itemId, quoted: true })
+    expect([unasked.text, unasked.quoted]).toEqual(['Please pay the invoice by Friday.', undefined])
+    account.failCall = null
     // Asked by the file that came with it, the message is what is read.
     expect((await engine.getMessage({ itemId: file.itemId })).item.id).toBe(message.itemId)
     await expect(engine.getMessage({ itemId: message.itemId, sourceIds: [folder.id] })).rejects.toThrow('no message')
