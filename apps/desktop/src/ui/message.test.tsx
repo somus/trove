@@ -387,7 +387,7 @@ describe('a message of another device', () => {
     away(m)
     await m.key('enter')
     await opened(m, 'message-error')
-    expect(await m.text('message-error')).toBe("Couldn't open the message: Studio Mac isn't answering. Open it again when that device is on.")
+    expect(await m.text('message-error')).toBe("Couldn't open the message: Studio Mac is away. You can read it here when that device is back.")
     await m.key('escape')
     await back(m)
     await close!()
@@ -410,11 +410,51 @@ describe('a message of another device', () => {
     expect(results.engine.p2p.waiting[0]!.name).toBe(file.name)
   })
 
+  it('is found by subject and sender while its device is away, and handed to the mail app from there', async () => {
+    const m = await found('joana glaze', glaze.title, (engine) => engine.remoteLeaves())
+    expect(await m.text('preview')).toContain('On Studio Mac, which is away. You can read it here when that device is back.')
+    await m.key('enter')
+    await opened(m, 'message-error')
+    expect([await m.text('message-subject'), await m.text('message-from')]).toEqual([glaze.title, 'Joana Prado'])
+    expect(await m.exists('message-to')).toBe(false)
+    expect(await m.text('message-error')).toBe("Couldn't open the message: Studio Mac is away. You can read it here when that device is back.")
+    // The keys reach the button: from the text, the first Tab.
+    await m.key('tab')
+    await m.key('enter')
+    await until(async () => m.calls.browse, (b) => b.length === 1)
+    expect(m.calls.browse).toEqual([mailAppLink(glaze.link!)])
+    // Its web page is made by the device that is away, so the link is the message's own.
+    await m.app.getByTestId('message-copy-link').click()
+    expect(await until(() => m.text('status'), (s) => s.startsWith('Copied'))).toBe('Copied the link')
+    expect(m.calls.copy).toEqual([mailAppLink(glaze.link!)])
+  })
+
+  it('is read again once its device is back', async () => {
+    const m = await found('glaze', glaze.title, (engine) => engine.remoteLeaves())
+    await m.key('enter')
+    await opened(m, 'message-error')
+    await m.key('escape')
+    await back(m)
+    m.engine.p2p.peers[0]!.connected = true
+    await m.key('enter')
+    await opened(m)
+    expect(await m.text('message-text')).toBe(glaze.text)
+  })
+
+  it('has a file that is copied once its device is back', async () => {
+    const m = await found('glaze', file.name, (engine) => engine.remoteLeaves())
+    expect(await m.text('preview')).toContain('On Studio Mac, which is away. Opening it copies it to Downloads when that device is back.')
+    await m.key('enter')
+    await until(async () => m.engine.p2p.waiting.map((w) => w.name), (names) => names.length === 1)
+  })
+
   it('says that its device no longer shares it', async () => {
     const m = await found('glaze', glaze.title)
     m.engine.remoteShared = false
     await m.key('enter')
     await opened(m, 'message-error')
     expect(await m.text('message-error')).toBe("Couldn't open the message: Studio Mac no longer has it or no longer shares it.")
+    // Trying later does not help, and nothing says that it would.
+    expect(await m.exists('message-mail-app')).toBe(false)
   })
 })

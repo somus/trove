@@ -174,7 +174,7 @@ export class FakeEngine implements Engine {
     if (opts.remoteAccount) {
       this.remoteAccount = { id: this.nextSourceId++, name: 'mira@example.org', device: { id: 'dev-a', name: 'Studio Mac' } }
       this.addMail(this.remoteAccount, REMOTE_MESSAGES)
-      Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ ...this.remoteAccount.device, connected: true, path: 'direct', version: VERSION, added: [], older: false, newer: false, accounts: [{ id: this.remoteAccount.id, name: this.remoteAccount.name }], files: 0, sources: [] }] })
+      Object.assign(this.p2p, { enabled: true, id: 'self', peers: [{ ...this.remoteAccount.device, connected: true, path: 'direct', version: VERSION, added: [], older: false, newer: false, accounts: [{ id: this.remoteAccount.id, name: this.remoteAccount.name, files: 0 }], files: 0, sources: [] }] })
     }
     this.autoUpdate = opts.autoUpdate ?? true
     this.updated = opts.updated
@@ -313,7 +313,7 @@ export class FakeEngine implements Engine {
     const slash = item.path.lastIndexOf('/')
     const remote = this.remoteAccount?.id === item.sourceId ? this.remoteAccount : null
     const account = remote ?? this.accounts.get(item.sourceId)?.source
-    if (account) return { sourceId: account.id, sourceName: account.name, volumeUuid: '', volumeName: '', online: true, folder: item.path.slice(0, slash), absolutePath: null, account: true, ...(remote ? { device: remote.device } : {}) }
+    if (account) return { sourceId: account.id, sourceName: account.name, volumeUuid: '', volumeName: '', online: !remote || this.remoteConnected(), folder: item.path.slice(0, slash), absolutePath: null, account: true, ...(remote ? { device: remote.device } : {}) }
     const source = this.sources.get(item.sourceId)!.source
     const volume = this.volumes.get(source.volumeUuid)!
     const mount = volume.mountPoint === '/' ? '' : volume.mountPoint
@@ -358,7 +358,9 @@ export class FakeEngine implements Engine {
     const hits: SearchHit[] = []
     for (const [sourceId, list] of this.items) {
       if (sourceIds && !sourceIds.has(sourceId)) continue
-      if (sourceId === this.remoteAccount?.id && !(this.remoteShared && this.remoteConnected())) continue
+      const remote = sourceId === this.remoteAccount?.id
+      const away = remote && !this.remoteConnected()
+      if (remote && !(this.remoteShared && (!away || this.remoteListed()))) continue
       const indexedCount = this.sources.get(sourceId)?.indexedCount ?? list.length
       for (let index = 0; index < list.length; index++) {
         const item = list[index]!
@@ -377,7 +379,8 @@ export class FakeEngine implements Engine {
           }
         }
         const indexed = index < indexedCount
-        const scored = this.score(item, terms, related, indexed)
+        // Only the subject and the sender of a message are listed here, so nothing else finds it while its device is away.
+        const scored = away ? this.score({ ...item, title: [item.title, item.author?.name, item.author?.address].join(' '), body: '' }, terms, [], false) : this.score(item, terms, related, indexed)
         if (!scored) continue
         hits.push({
           itemId: item.id,
@@ -391,7 +394,7 @@ export class FakeEngine implements Engine {
           loc: item.pages && scored.snippetTerms.length ? { page: 1 + (item.id % item.pages), charStart: 0, charEnd: 0 } : null,
           matched: scored.matched,
           ...(scored.snippetTerms.length ? { matchedIn: 'text' as const } : {}),
-          ...ofAccount(item),
+          ...ofAccount(away ? { ...item, webLink: undefined } : item),
           provenance: prov,
         })
       }
@@ -876,8 +879,11 @@ export class FakeEngine implements Engine {
     const address = typed ? input.address : input.address === 'auto' ? this.tailnet : null
     Object.assign(this.p2p, { address, addressFound: !typed && address !== null, addressOff: input.address === null })
   }
-  async setShared(input: { sourceIds: number[] }) {
+  async setShared(input: { sourceIds: number[]; catalogAccountIds?: number[] }) {
+    const wrong = (input.catalogAccountIds ?? []).filter((id) => !this.accounts.has(id) || !input.sourceIds.includes(id))
+    if (wrong.length) throw new Error(`not a shared account: ${wrong.join(', ')}`)
     this.p2p.sharedSourceIds = input.sourceIds
+    this.p2p.catalogAccountIds = (input.catalogAccountIds ?? this.p2p.catalogAccountIds).filter((id) => input.sourceIds.includes(id))
   }
   async cancelRemoteFile(input: { device: string; itemId: number }) {
     const other = (x: { device: string; itemId: number }) => x.device !== input.device || x.itemId !== input.itemId
@@ -892,6 +898,16 @@ export class FakeEngine implements Engine {
   remoteShared = true
   private remoteConnected() {
     return this.p2p.peers.some((p) => p.id === this.remoteAccount?.device.id && p.connected)
+  }
+  /** Whether the other device lists its account here, to be found while it is away. */
+  private remoteListed() {
+    return this.p2p.peers.some((p) => p.accounts.some((a) => a.id === this.remoteAccount?.id && a.files > 0))
+  }
+  /** The other device goes away after it listed its account here. */
+  remoteLeaves() {
+    const peer = this.p2p.peers.find((p) => p.id === this.remoteAccount!.device.id)!
+    const files = this.items.get(this.remoteAccount!.id)!.length
+    Object.assign(peer, { connected: false, path: null, accounts: [{ id: this.remoteAccount!.id, name: this.remoteAccount!.name, files }] })
   }
   /** An item of the other device's account, as that device looks it up. */
   private remoteItem(input: { device: string; itemId: number }): FakeItem {

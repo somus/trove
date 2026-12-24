@@ -401,7 +401,7 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('source-1'), Boolean)
       Object.assign(m.engine.p2p.peers[0]!, { files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] })
       await m.engine.peerInvite()
-      await m.engine.setShared({ sourceIds: [1, 6] })
+      await m.engine.setShared({ sourceIds: [1, 6], catalogAccountIds: [6] })
       await m.app.getByTestId('tab-devices').click()
       await until(() => m.text('device-Studio Mac').catch(() => ''), (s) => s.includes('Pottery'))
       for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
@@ -645,18 +645,25 @@ for (const appearance of ['dark', 'light'] as const) {
   })
 }
 
-// The device of a message went away after the search that found it.
-scenes.push({
-  name: 'message-away-dark',
-  appearance: 'dark',
-  engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, remoteAccount: true }),
-  run: async (m) => {
-    await typeAndSettle(m, 'glaze')
-    m.engine.p2p.peers[0]!.connected = false
-    await m.key('enter')
-    await until(() => m.exists('message-error'), Boolean)
-  },
-})
+// A message whose device is away, listed here by its subject and sender: as a result, and opened.
+for (const appearance of ['dark', 'light'] as const) {
+  const engine = () => {
+    const away = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, remoteAccount: true })
+    away.remoteLeaves()
+    return away
+  }
+  scenes.push({ name: `message-away-results-${appearance}`, appearance, engine, run: (m) => typeAndSettle(m, 'glaze') })
+  scenes.push({
+    name: `message-away-${appearance}`,
+    appearance,
+    engine,
+    run: async (m) => {
+      await typeAndSettle(m, 'glaze')
+      await m.key('enter')
+      await until(() => m.exists('message-error'), Boolean)
+    },
+  })
+}
 
 scenes.push({
   name: 'unreachable-dark',

@@ -37,7 +37,6 @@
 - A recording or a video attached to a message is found by its name, not by what is in it.
 - A sender is matched by name or address as the message gives them. A query cannot name who a message
   was sent to.
-- An account is not shared with the other devices of a group.
 - Only Dovecot has been tested. Other servers follow the same protocol, and none was run.
 
 ## OCR
