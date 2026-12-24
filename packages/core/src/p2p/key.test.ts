@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type SecretStore, deviceKey, forgetKey, keyFile, signedByDeveloper } from './key.ts'
+import { type SecretStore, deviceKey, forgetKey, keyFile, keyringOpen, signedByDeveloper } from './key.ts'
 
 const dir = () => mkdtempSync(join(tmpdir(), 'trove-key-'))
 const made = () => new Uint8Array(32).fill(7)
@@ -90,4 +90,19 @@ test.if(process.platform === 'darwin')('a program signed for nobody is not one t
   // The system's own programs are signed by Apple with no team; a build of this one is signed for nobody.
   expect(signedByDeveloper('/bin/ls')).toBe(false)
   expect(signedByDeveloper('/no/such/program')).toBe(false)
+})
+
+test('a keyring is used only when the default one is there and unlocked, by whichever tool is installed', () => {
+  const missing = { stdout: null, error: Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }) }
+  const asked: string[] = []
+  const tools = (answers: Record<string, { stdout: string | null; error?: Error }>) => (program: string) => (asked.push(program), answers[program] ?? missing)
+  expect(keyringOpen(tools({ busctl: { stdout: 'b false\n' } }))).toBe(true)
+  expect(keyringOpen(tools({ busctl: { stdout: 'b true\n' } }))).toBe(false)
+  // No keyring yet, or no service of secrets at all: the tool fails and says nothing.
+  expect(keyringOpen(tools({ busctl: { stdout: '' }, gdbus: { stdout: '(<false>,)\n' } }))).toBe(false)
+  asked.length = 0
+  expect(keyringOpen(tools({ gdbus: { stdout: '(<false>,)\n' } }))).toBe(true)
+  expect(asked).toEqual(['busctl', 'gdbus'])
+  expect(keyringOpen(tools({ gdbus: { stdout: '(<true>,)\n' } }))).toBe(false)
+  expect(keyringOpen(tools({}))).toBe(false)
 })

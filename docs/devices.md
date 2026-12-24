@@ -240,10 +240,10 @@ The device key is kept in the system's store of secrets where there is one Trove
 asking you anything:
 
 - Credential Manager on Windows
-- the Secret Service on a Linux desktop
+- the Secret Service on a Linux desktop, while its default keyring exists and is unlocked
 - the Keychain on a Mac in a build signed with a Developer ID
 
-Elsewhere, such as a server, it is in `p2p.key` in the data directory (mode 0600). A backup or
+Elsewhere, such as a server or a Linux desktop whose keyring is locked or not yet made, it is in `p2p.key` in the data directory (mode 0600). A backup or
 snapshot made while the key was still in that file keeps its copy of it. The group is kept in
 `settings.json`.
 
