@@ -147,14 +147,18 @@ export function Hint({ t, keys, label, onClick, testId }: { t: Theme; keys: stri
 }
 
 /** `over` is for a badge that lies on a picture, which no colour of the theme is sure to show against. */
-export function Badge({ t, label, tone = 'neutral', testId }: { t: Theme; label: string; tone?: 'neutral' | 'warn' | 'over'; testId?: string }) {
+export function Badge({ t, label, icon, tone = 'neutral', maxWidth, testId, iconTestId }: { t: Theme; label: string; icon?: IconName; tone?: 'neutral' | 'warn' | 'over'; maxWidth?: number; testId?: string; iconTestId?: string }) {
+  const color = tone === 'warn' ? t.warn : tone === 'over' ? '#ffffff' : t.secondary
   return (
     <div
       testId={testId}
       style={{
         display: 'flex',
+        flexDirection: 'row',
         alignItems: 'center',
+        gap: SPACE.tight,
         height: 17,
+        maxWidth,
         paddingLeft: SPACE.tight,
         paddingRight: SPACE.tight,
         borderRadius: RADIUS.badge,
@@ -162,7 +166,8 @@ export function Badge({ t, label, tone = 'neutral', testId }: { t: Theme; label:
         backgroundColor: tone === 'warn' ? t.warnWash : tone === 'over' ? 'rgba(0, 0, 0, 0.6)' : t.chip,
       }}
     >
-      <text style={{ color: tone === 'warn' ? t.warn : tone === 'over' ? '#ffffff' : t.secondary, fontSize: TYPE.caption, fontWeight: 500, whiteSpace: 'nowrap' }}>
+      {icon && <Icon name={icon} color={color} size="badge" testId={iconTestId} />}
+      <text style={{ color, fontSize: TYPE.caption, fontWeight: 500, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
         {label}
       </text>
     </div>
@@ -426,9 +431,9 @@ export function Card({ t, children, testId }: { t: Theme; children: ReactNode; t
   )
 }
 
-/** What a pane or a row is, as a picture beside its name. It takes a colour of the text, and says no state. */
-export function Icon({ name, color, size = 'row' }: { name: IconName; color: string; size?: keyof typeof ICON }) {
-  return <svg source={ICONS[name]} style={{ width: ICON[size], height: ICON[size], color, flexShrink: 0 }} />
+/** What a pane, a row or an action is, as a picture beside its words. It takes a colour of the text, or of a state its row already has in colour. */
+export function Icon({ name, color, size = 'row', testId }: { name: IconName; color: string; size?: keyof typeof ICON; testId?: string }) {
+  return <svg testId={testId} source={ICONS[name]} style={{ width: ICON[size], height: ICON[size], color, flexShrink: 0 }} />
 }
 
 /** Where the words of a row with an icon start: what is listed under the row starts there too. */
@@ -437,10 +442,20 @@ export const PAST_ICON = SPACE.medium + ICON.row + SPACE.medium
 /** The icon of a folder, a folder on a drive that can be taken away, or an account. */
 export const sourceIcon = (s: SourceStatus): IconName => (!s.volume ? 'letter' : s.volume.isExternal || s.volume.isRemovable ? 'ssd-round' : 'folder')
 
+/** What needs the user's attention, at the start of its row: in the colour of the state its row shows, or of the text where it shows none. */
+export function WarningIcon({ t, tone, testId }: { t: Theme; tone?: 'warn' | 'error'; testId?: string }) {
+  return <Icon name="danger-triangle" color={tone === 'warn' ? t.warn : tone === 'error' ? t.danger : t.secondary} testId={testId} />
+}
+
+/** The mark of another device, or of one that is away. */
+export const deviceIcon = (away: boolean): IconName => (away ? 'monitor-off' : 'laptop')
+
 /** One setting in a card: what it is, what it does in a sentence, and the control that changes it. */
-export function SettingRow({ t, icon, title, detail, detailTestId, titleTestId, testId, dim = false, indent = false, children }: {
+export function SettingRow({ t, icon, leading, title, detail, detailTestId, titleTestId, testId, dim = false, indent = false, children }: {
   t: Theme
   icon?: IconName
+  /** In place of `icon`, where the row starts with more than a picture of what it is. */
+  leading?: ReactNode
   title: string
   detail?: string
   detailTestId?: string
@@ -454,7 +469,7 @@ export function SettingRow({ t, icon, title, detail, detailTestId, titleTestId, 
 }) {
   return (
     <div testId={testId} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, minHeight: 44, paddingTop: SPACE.small, paddingBottom: SPACE.small, paddingLeft: indent === 'icon' ? PAST_ICON : indent ? SPACE.wide + SPACE.medium : SPACE.medium, paddingRight: SPACE.medium }}>
-      {icon && <Icon name={icon} color={t.secondary} />}
+      {leading ?? (icon && <Icon name={icon} color={t.secondary} />)}
       <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.hair, flexGrow: 1, minWidth: 0 }}>
         <text testId={titleTestId} style={{ color: dim ? t.secondary : t.text, fontSize: TYPE.body, fontWeight: 500 }}>{title}</text>
         {detail && <text testId={detailTestId} style={{ color: dim ? t.tertiary : t.secondary, fontSize: TYPE.small, lineHeight: 17 }}>{detail}</text>}
@@ -467,9 +482,11 @@ export function SettingRow({ t, icon, title, detail, detailTestId, titleTestId, 
 const STATE_TONE = { idle: 'ok', scanning: 'busy', indexing: 'busy', offline: 'warn', paused: 'idle', error: 'error' } as const
 
 /** A folder or an account in its list: what it is called, what is indexed of it, its state, and a menu. Removing it is confirmed in the row. */
-export function SourceRow({ t, s, beside, detail, state, ask, confirming, onCancelRemove, onRemove, menu, menuOpen, onMenu, children }: {
+export function SourceRow({ t, s, warning = false, beside, detail, state, ask, confirming, onCancelRemove, onRemove, menu, menuOpen, onMenu, children }: {
   t: Theme
   s: SourceStatus
+  /** It waits for the user, as an account whose sign-in was refused does. */
+  warning?: boolean
   /** Beside the name: where it is, or what kind it is. */
   beside: string
   detail: string
@@ -490,7 +507,7 @@ export function SourceRow({ t, s, beside, detail, state, ask, confirming, onCanc
   const id = s.source.id
   return (
     <div testId={`source-${id}`} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.medium, height: 54, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
-      <Icon name={sourceIcon(s)} color={t.secondary} />
+      {warning ? <WarningIcon t={t} tone="error" testId={`warning-${id}`} /> : <Icon name={sourceIcon(s)} color={t.secondary} />}
       <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.tight, flexGrow: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minWidth: 0 }}>
           <text style={{ color: t.text, fontSize: TYPE.body, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>{s.source.name}</text>
@@ -538,7 +555,7 @@ export function SectionTitle({ t, title, detail }: { t: Theme; title: string; de
 }
 
 /** `separated`: the first of a group, with a line above it. */
-export type MenuItem = { id: string; label: string; keys?: string; tone?: 'danger'; disabled?: boolean; separated?: boolean; run: () => void }
+export type MenuItem = { id: string; icon: IconName; label: string; keys?: string; tone?: 'danger'; disabled?: boolean; separated?: boolean; run: () => void }
 
 /** The surface a menu floats on: the style of its floating layer. */
 export const menuSurface = (t: Theme) =>
@@ -565,7 +582,10 @@ export function MenuItems({ t, items, active, onDone }: { t: Theme; items: MenuI
           {...press(stops, () => (onDone(), item.run()), item.disabled)}
           style={{ ...ring(stops, t), ...menuRow(t, i === active), gap: SPACE.large, opacity: item.disabled ? 0.45 : 1, cursor: item.disabled ? 'default' : 'pointer', hover: item.disabled ? undefined : { backgroundColor: t.selectedRow }, active: item.disabled ? undefined : { backgroundColor: t.buttonActive } }}
         >
-          <text style={{ color: item.tone === 'danger' ? t.danger : t.text, fontSize: TYPE.small, flexGrow: 1, whiteSpace: 'nowrap' }}>{caps(item.label)}</text>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexGrow: 1 }}>
+            <Icon name={item.icon} color={item.tone === 'danger' ? t.danger : t.secondary} size="small" testId={`${item.id}-icon`} />
+            <text style={{ color: item.tone === 'danger' ? t.danger : t.text, fontSize: TYPE.small, whiteSpace: 'nowrap' }}>{caps(item.label)}</text>
+          </div>
           {item.keys && <Keys t={t} keys={item.keys} />}
         </div>
         </Fragment>
@@ -670,14 +690,6 @@ export function Picker({ t, value, options, onChange, testId, label, width }: {
   )
 }
 
-/** The strip at the foot of the panel: what the engine is doing or a message on the left, the keys of the view on the right. */
-const DONE_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="5.6"/><path d="M4.6 7.2l1.7 1.7 3.2-3.6"/></svg>'
-const ALERT_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.8 12.6 11.6H1.4z"/><path d="M7 5.6v2.6M7 10v.1"/></svg>'
-const FAILED_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="5.6"/><path d="M5 5l4 4M9 5l-4 4"/></svg>'
-
 /**
  * The strip at the foot of the panel: what the engine is doing or a message on the left, the keys of the view on the
  * right. A message carries a mark for what it is (done, a warning, a failure), so it is not told from the status by
@@ -685,12 +697,13 @@ const FAILED_SVG =
  */
 export function Footer({ t, text, tone, busy, children }: { t: Theme; text: string; tone: 'status' | 'info' | 'warn' | 'error'; busy: boolean; children: ReactNode }) {
   const color = { status: t.tertiary, info: t.secondary, warn: t.warn, error: t.danger }[tone]
-  const mark = busy ? null : tone === 'info' ? { svg: DONE_SVG, color: t.ok } : tone === 'warn' ? { svg: ALERT_SVG, color: t.warn } : tone === 'error' ? { svg: FAILED_SVG, color: t.danger } : null
+  const marks: Partial<Record<typeof tone, { icon: IconName; color: string }>> = { info: { icon: 'check-circle', color: t.ok }, warn: { icon: 'danger-triangle', color: t.warn }, error: { icon: 'close-circle', color: t.danger } }
+  const mark = busy ? undefined : marks[tone]
   return (
     <div style={{ borderTopWidth: 1, borderColor: t.separator, display: 'flex', flexDirection: 'row', alignItems: 'center', height: 36, paddingLeft: SPACE.large, paddingRight: SPACE.medium, gap: SPACE.large, flexShrink: 0 }}>
       <motion.div key={tone === 'status' ? 'status' : text} initial={tone === 'status' ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: MOTION.settle, ease: 'easeOut' }} style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexGrow: 1, minWidth: 0 }}>
         {busy && <div style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.accent, flexShrink: 0 }} />}
-        {mark && <svg testId={`notice-${tone}`} source={mark.svg} style={{ width: 13, height: 13, color: mark.color, flexShrink: 0 }} />}
+        {mark && <Icon name={mark.icon} color={mark.color} size="small" testId={`notice-${tone}`} />}
         <text testId="status" style={{ color, fontSize: TYPE.caption, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
           {text}
         </text>
@@ -701,8 +714,10 @@ export function Footer({ t, text, tone, busy, children }: { t: Theme; text: stri
 }
 
 /** Centered message used by empty states. */
-export function EmptyState({ t, title, body, action, testId, children }: {
+export function EmptyState({ t, icon, title, body, action, testId, children }: {
   t: Theme
+  /** What is empty, or what happened. Absent where what follows needs the room. */
+  icon?: IconName
   title: string
   body?: string
   action?: { label: string; onClick: () => void }
@@ -711,6 +726,7 @@ export function EmptyState({ t, title, body, action, testId, children }: {
 }) {
   return (
     <div testId={testId} style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: SPACE.small, paddingLeft: SPACE.wide + SPACE.large, paddingRight: SPACE.wide + SPACE.large }}>
+      {icon && <Icon name={icon} color={t.tertiary} size="empty" />}
       <text style={{ color: t.text, fontSize: TYPE.title, fontWeight: 600 }}>{title}</text>
       {body && <text style={{ color: t.secondary, fontSize: TYPE.small, lineHeight: 18, textAlign: 'center' }}>{body}</text>}
       {action && (

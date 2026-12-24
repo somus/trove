@@ -50,16 +50,20 @@ for (const appearance of ['dark', 'light'] as const) {
     },
   })
 }
-scenes.push({
-  name: 'offline-dark',
-  appearance: 'dark',
-  run: async (m) => {
-    await typeAndSettle(m, 'tax in Old Laptop ')
-    await m.input.press('down')
-    await m.input.press('enter')
-    await sleep(100)
-  },
-})
+// Opening a file whose drive is away: the footer warns.
+for (const appearance of ['dark', 'light'] as const) {
+  scenes.push({
+    name: `offline-${appearance}`,
+    appearance,
+    run: async (m) => {
+      await typeAndSettle(m, 'tax in Old Laptop ')
+      await m.input.press('down')
+      await m.input.press('enter')
+      await until(() => m.exists('notice-warn'), Boolean)
+      await sleep(300)
+    },
+  })
+}
 scenes.push({
   name: 'empty-dark',
   appearance: 'dark',
@@ -495,6 +499,49 @@ for (const appearance of ['dark', 'light'] as const) {
       Object.assign(m.engine.p2p.peers[0]!, { files: 1204, sources: [{ id: 2, name: 'Pottery', files: 1204, kept: 0 }] })
       await m.app.getByTestId('tab-devices').click()
       await until(() => m.text('device-Studio Mac').catch(() => ''), (s) => s.includes('Pottery'))
+    },
+  })
+  // Two files on their way here: one is being copied, and one waits for its device.
+  scenes.push({
+    name: `copies-${appearance}`,
+    appearance,
+    view: 'sources',
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, remoteAccount: true }),
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      Object.assign(m.engine.p2p, {
+        transfers: [{ device: 'dev-a', itemId: 7, name: 'Kiln firing.mov', received: 310, size: 500 }],
+        waiting: [{ device: 'dev-b', itemId: 8, name: 'Glaze recipes.pdf', dir: null, at: FIXED_NOW }],
+      })
+      m.engine.p2p.peers.push({ ...m.engine.p2p.peers[0]!, id: 'dev-b', name: 'Old Laptop', connected: false, path: null, accounts: [] })
+      await m.app.getByTestId('tab-devices').click()
+      await until(() => m.exists('copy-8'), Boolean)
+      for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+      await sleep(100)
+    },
+  })
+  // Settings with no folder yet.
+  scenes.push({
+    name: `folders-empty-${appearance}`,
+    appearance,
+    view: 'sources',
+    engine: newInstall(),
+    run: async (m) => {
+      await until(() => m.exists('add-folder'), Boolean)
+      await sleep(100)
+    },
+  })
+  // The menu of an account whose sign-in was refused.
+  scenes.push({
+    name: `accounts-menu-${appearance}`,
+    appearance,
+    view: 'sources',
+    engine: () => new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true }),
+    run: async (m) => {
+      await m.app.getByTestId('tab-accounts').click()
+      await until(() => m.exists('more-7'), Boolean)
+      await m.app.getByTestId('more-7').click()
+      await until(() => m.exists('menu-mailboxes-7'), Boolean)
     },
   })
   // Sharing could not start: the card says why.

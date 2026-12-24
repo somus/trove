@@ -269,6 +269,12 @@ describe('sources view', () => {
     expect(await m.text('device-Server')).toContain('Shares no folders · Has an older Trove (0.3.9). Update it to search everything · At 100.64.0.2:47610')
     expect(await m.text('device-Old Laptop')).toContain('Shares no folders · Has an older Trove. Update it to search everything')
     expect(await m.text('copy-7')).toBe('Waiting for Studio Mac to copy kiln notes.pdf')
+    expect([await m.exists('copy-waiting-7'), await m.exists('copy-running-7')]).toEqual([true, false])
+    m.engine.p2p.transfers = [{ device: 'dev-b', itemId: 9, name: 'glaze.pdf', received: 1, size: 2 }]
+    await until(() => m.exists('copy-running-9'), Boolean)
+    expect(await m.exists('copy-waiting-9')).toBe(false)
+    m.engine.p2p.transfers = []
+    await until(() => m.exists('copy-running-9'), (there) => !there)
     await click(m, 'copy-cancel-7')
     await until(async () => (await m.engine.p2pStatus()).waiting.length, (n) => n === 0)
 
@@ -536,6 +542,11 @@ describe('sources view', () => {
     expect(await m.text('given-0')).toBe('an-agent (agent) searched for "kiln" · 3 results')
     expect(await m.text('given-1')).toBe('Server copied plan.pdf')
     expect(await m.text('given-2')).toBe('Server read the text of a.txt and 1,211 more')
+    // Each has the mark of what was done, and of whether an agent or a device did it.
+    const marks = (i: number) => Promise.all(['search', 'text', 'file', 'agent', 'device'].map((mark) => m.exists(`given-${mark}-${i}`)))
+    expect(await marks(0)).toEqual([true, false, false, true, false])
+    expect(await marks(1)).toEqual([false, false, true, false, true])
+    expect(await marks(2)).toEqual([false, true, false, false, true])
     expect(await m.text('given-count')).toBe('Kept on this Mac only')
     await click(m, 'given-clear')
     await until(() => m.exists('given-none'), Boolean)
@@ -734,6 +745,7 @@ describe('sources view', () => {
     m.engine.setDiskEncrypted(false)
     expect(await until(() => m.exists('disk-state'), Boolean)).toBe(true)
     expect(await m.text('disk-state')).toBe("This disk isn't encrypted")
+    expect(await m.exists('disk-warning')).toBe(true)
     m.engine.setDiskEncrypted(undefined)
     await until(() => m.exists('disk-state'), (there) => !there)
   })

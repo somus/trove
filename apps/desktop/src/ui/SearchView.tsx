@@ -9,7 +9,7 @@ import { clock } from '../moments'
 import { RADIUS, SPACE, TILES, TYPE, type Theme } from '../theme'
 import type { Started } from '../settings'
 import type { FooterInfo, HitAction } from './App'
-import { ActionsMenu, Badge, Button, ChipView, EmptyState, FileIcon, firstEnabled, Footer, Hint, type Icons, Keys, nextEnabled, SearchGlyph, Tick, Tip, type MenuItem } from './components'
+import { ActionsMenu, Badge, Button, ChipView, deviceIcon, EmptyState, FileIcon, firstEnabled, Footer, Hint, Icon, type Icons, Keys, nextEnabled, SearchGlyph, Tick, Tip, type MenuItem } from './components'
 import { MessageView } from './MessageView'
 import type { SearchSession, SearchSnapshot } from './search-session'
 import type { Connection } from './use-engine'
@@ -18,6 +18,8 @@ export const ROW_HEIGHT = 54
 const WINDOW = 40
 const LIST_PADDING = SPACE.small
 const LIST_WIDTH = 330
+/** The most of a row its device takes, so that a long name leaves room for the title. The preview has the whole name. */
+const DEVICE_WIDTH = 110
 /** Pictures and videos are judged by eye: where results are those, they are tiles, this many to a line. */
 export const GRID_COLUMNS = TILES.usual
 const TILE_GAP = SPACE.small
@@ -38,6 +40,8 @@ const paged = (hit: SearchHit) => hit.kind === 'pdf' && hit.provenance.online &&
 /** How tall a PDF's page stands beside its name. */
 const PAGE_HEIGHT = 84
 const PREVIEW_MAX_CHARS = 60_000
+/** With more wider searches than this to offer, the panel has no room for an icon above them. */
+const WIDER_BELOW_ICON = 5
 
 /** The kinds a tab under the field narrows to. `raw` is the word the parser reads as that kind; `words` are the ones a typed filter may use. */
 export const KIND_TABS = [
@@ -319,21 +323,21 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
   const message = chosen?.kind === 'message'
   const attached = !message && chosen?.provenance.account
   const actions: MenuItem[] = [
-    { id: 'action-open', label: openAt === null ? msg('search.action.open') : msg('search.action.openAt', { time: clock(openAt) }), keys: '↵', disabled: !chosen, run: () => onAction('open', session.selectedHit()) },
-    { id: 'action-reveal', label: msg('search.action.showInFileManager'), keys: keys('↵'), disabled: !chosen || message, run: () => onAction('reveal', session.selectedHit()) },
-    ...(attached ? [{ id: 'action-message', label: msg('message.action.show'), keys: keys('⇧', 'M'), run: () => onAction('message', session.selectedHit()) }] : []),
-    ...(message && chosen.link ? [{ id: 'action-mail-app', label: msg('message.action.mailApp'), keys: keys('O'), run: () => onAction('mailApp', session.selectedHit()) }] : []),
-    ...(message && chosen.webLink ? [{ id: 'action-browser', label: msg('message.action.browser'), keys: keys('⇧', 'O'), run: () => onAction('browser', session.selectedHit()) }] : []),
-    { id: 'action-copy', label: chosen?.provenance.account ? msg('search.action.copyLink') : msg('search.action.copyPath'), keys: keys('⇧', 'C'), disabled: !chosen || (chosen.provenance.account && !chosen.link && !chosen.webLink), run: () => onAction('copy', session.selectedHit()) },
-    ...(MAC ? [{ id: 'action-quicklook', label: msg('search.action.quickLook'), keys: keys('Y'), disabled: !chosen || message, run: () => onAction('quickLook', session.selectedHit()) }] : []),
-    ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', label: snap.showWeak ? msg('search.action.hideWeaker') : msg('search.action.showWeaker', { count: snap.weaker }), keys: keys('.'), separated: true, run: () => session.toggleWeak() }] : []),
+    { id: 'action-open', icon: 'square-top-down', label: openAt === null ? msg('search.action.open') : msg('search.action.openAt', { time: clock(openAt) }), keys: '↵', disabled: !chosen, run: () => onAction('open', session.selectedHit()) },
+    { id: 'action-reveal', icon: 'folder-open', label: msg('search.action.showInFileManager'), keys: keys('↵'), disabled: !chosen || message, run: () => onAction('reveal', session.selectedHit()) },
+    ...(attached ? [{ id: 'action-message', icon: 'letter' as const, label: msg('message.action.show'), keys: keys('⇧', 'M'), run: () => onAction('message', session.selectedHit()) }] : []),
+    ...(message && chosen.link ? [{ id: 'action-mail-app', icon: 'letter-opened' as const, label: msg('message.action.mailApp'), keys: keys('O'), run: () => onAction('mailApp', session.selectedHit()) }] : []),
+    ...(message && chosen.webLink ? [{ id: 'action-browser', icon: 'global' as const, label: msg('message.action.browser'), keys: keys('⇧', 'O'), run: () => onAction('browser', session.selectedHit()) }] : []),
+    { id: 'action-copy', icon: chosen?.provenance.account ? 'link-minimalistic-2' : 'copy', label: chosen?.provenance.account ? msg('search.action.copyLink') : msg('search.action.copyPath'), keys: keys('⇧', 'C'), disabled: !chosen || (chosen.provenance.account && !chosen.link && !chosen.webLink), run: () => onAction('copy', session.selectedHit()) },
+    ...(MAC ? [{ id: 'action-quicklook', icon: 'eye' as const, label: msg('search.action.quickLook'), keys: keys('Y'), disabled: !chosen || message, run: () => onAction('quickLook', session.selectedHit()) }] : []),
+    ...(snap.weaker || snap.showWeak ? [{ id: 'action-weak', icon: snap.showWeak ? ('list-arrow-up' as const) : ('list-arrow-down' as const), label: snap.showWeak ? msg('search.action.hideWeaker') : msg('search.action.showWeaker', { count: snap.weaker }), keys: keys('.'), separated: true, run: () => session.toggleWeak() }] : []),
     ...(grid
       ? [
-          { id: 'action-larger', label: msg('search.action.largerTiles'), keys: keys('+'), disabled: columns <= TILES.fewest, separated: true, run: () => resize(-1) },
-          { id: 'action-smaller', label: msg('search.action.smallerTiles'), keys: keys('−'), disabled: columns >= TILES.most, run: () => resize(1) },
+          { id: 'action-larger', icon: 'magnifier-zoom-in' as const, label: msg('search.action.largerTiles'), keys: keys('+'), disabled: columns <= TILES.fewest, separated: true, run: () => resize(-1) },
+          { id: 'action-smaller', icon: 'magnifier-zoom-out' as const, label: msg('search.action.smallerTiles'), keys: keys('−'), disabled: columns >= TILES.most, run: () => resize(1) },
         ]
       : []),
-    { id: 'action-sources', label: msg('search.action.settings'), keys: keys(','), separated: true, run: onOpenSources },
+    { id: 'action-sources', icon: 'tuning-2', label: msg('search.action.settings'), keys: keys(','), separated: true, run: onOpenSources },
   ]
   const onKeyDown = (event: KeyEvent, fromTiles = false): void => {
     const cmd = mod(event)
@@ -516,6 +520,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="unreachable"
+        icon="danger-triangle"
         title={msg('search.unreachable.title')}
         body={msg('search.unreachable.body')}
       />
@@ -525,6 +530,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="welcome"
+        icon="folder"
         title={msg('search.welcome.title')}
         body={msg('search.welcome.body')}
         action={{ label: msg('search.welcome.addFolder'), onClick: onAddFolder }}
@@ -550,6 +556,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="idle"
+        icon="checklist-minimalistic"
         title={msg('search.started.title')}
         body={status?.indexing.active ? msg('search.idle.indexing') : msg('search.started.body')}
       >
@@ -578,6 +585,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="idle"
+        icon="magnifier"
         title={status?.stats.items ? msg('search.idle.title', { files: msg('search.idle.files', { count: status.stats.items }), folders: formatList([...(folders ? [msg('search.idle.folders', { count: folders })] : []), ...(accounts ? [msg('search.idle.accounts', { count: accounts })] : [])]) }) : msg('search.idle.titleEmpty')}
         body={status?.indexing.active ? msg('search.idle.indexing') : msg('search.idle.body')}
       >
@@ -604,6 +612,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="no-results"
+        icon={relaxations.length > WIDER_BELOW_ICON ? undefined : 'magnifier-x'}
         title={msg('search.noResults.title')}
         body={relaxations.length ? msg('search.noResults.wider') : msg('search.noResults.body')}
       >
@@ -803,7 +812,8 @@ const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen,
   const p = hit.provenance
   const thumb = useThumb(hit, thumbOf, false, true)
   const { moment } = splitMoment(hit, parseSnippet(hit.snippet).text)
-  const away = !p.online ? p.volumeName : p.device?.name
+  const drive = p.online ? '' : p.volumeName
+  const away = drive || p.device?.name
   return (
     <div style={{ width: size, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
       <div
@@ -837,7 +847,7 @@ const Tile = memo(function Tile({ hit, t, index, selected, keys, onPick, onOpen,
         {(moment || away) && (
           <div style={{ position: 'absolute', left: SPACE.tight, bottom: SPACE.tight, right: SPACE.tight, display: 'flex', flexDirection: 'row', gap: SPACE.tight, overflow: 'hidden' }}>
             {moment && <Badge t={t} tone="over" testId={`tile-moment-${index}`} label={moment} />}
-            {away && <Badge t={t} tone={p.online || thumb ? 'over' : 'warn'} testId={`tile-away-${index}`} label={away} />}
+            {away && <Badge t={t} tone={p.online || thumb ? 'over' : 'warn'} testId={`tile-away-${index}`} icon={drive ? undefined : deviceIcon(deviceAway(p))} label={away} />}
           </div>
         )}
       </div>
@@ -900,7 +910,7 @@ const Row = memo(function Row({ hit, t, index, selected, onPick, onOpen, thumbOf
             {hit.loc?.page !== undefined && <Badge t={t} label={msg('search.row.page', { page: String(hit.loc.page) })} />}
             {moment && <Badge t={t} testId={`moment-${index}`} label={moment} />}
             {offline && <Badge t={t} tone="warn" label={msg('search.row.offline')} />}
-            {hit.provenance.device && <Badge t={t} label={hit.provenance.device.name} />}
+            {hit.provenance.device && <Badge t={t} maxWidth={DEVICE_WIDTH} icon={deviceIcon(deviceAway(hit.provenance))} iconTestId={deviceAway(hit.provenance) ? `row-device-away-${index}` : `row-device-${index}`} label={hit.provenance.device.name} />}
           </div>
           {snippet ? (
             <Runs text={snippet} terms={terms} color={t.secondary} wash={t.matchWash} size={TYPE.small} weight={400} />
@@ -929,6 +939,9 @@ const KIND_NAME: Record<ItemKind, string> = {
   message: msg('search.kindName.message'),
   other: msg('search.kindName.other'),
 }
+
+/** A result of a device that is away. One on a drive that is unplugged from a connected device names the drive. */
+const deviceAway = (p: SearchHit['provenance']): boolean => !!p.device && !p.online && !p.volumeName
 
 /** The selected result at length: what it is, where it is, and the passage that found it with more of the file around it. */
 function Preview({ t, hit, whole, thumbOf, icons, textOf }: {
@@ -969,7 +982,7 @@ function Preview({ t, hit, whole, thumbOf, icons, textOf }: {
   // A device that is away names no drive.
   const where = !p.online && p.volumeName
     ? { text: msg('search.preview.notConnected', { volume: p.volumeName }), color: t.warn }
-    : p.device && !p.online
+    : p.device && deviceAway(p)
       ? { text: msg(hit.kind === 'message' ? 'search.preview.messageAway' : 'search.preview.deviceAway', { device: p.device.name }), color: t.warn }
     : p.device
       ? { text: msg(hit.kind === 'message' ? 'search.preview.messageOnDevice' : 'search.preview.onDevice', { device: p.device.name }), color: t.secondary }
@@ -1016,6 +1029,11 @@ function Preview({ t, hit, whole, thumbOf, icons, textOf }: {
         {facts.map((f) => (
           <div key={f.id} style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: SPACE.medium }}>
             <text style={{ color: t.tertiary, fontSize: TYPE.caption, lineHeight: 16, width: 58, flexShrink: 0 }}>{f.label}</text>
+            {f.id === 'where' && p.device && (
+              <div style={{ display: 'flex', alignItems: 'center', height: 16, marginRight: SPACE.tight - SPACE.medium, flexShrink: 0 }}>
+                <Icon name={deviceIcon(deviceAway(p))} color={t.secondary} size="badge" testId={deviceAway(p) ? 'preview-device-away' : 'preview-device'} />
+              </div>
+            )}
             <text testId={`preview-${f.id}`} style={{ color: t.secondary, fontSize: TYPE.caption, lineHeight: 16, flexGrow: 1, minWidth: 0, ...(f.lines ? { lineClamp: f.lines } : { whiteSpace: 'nowrap' as const, textOverflow: 'ellipsis' as const }) }}>{f.value}</text>
           </div>
         ))}

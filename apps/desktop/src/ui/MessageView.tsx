@@ -104,11 +104,11 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onBack, o
   const files = message?.files ?? []
 
   const actions: MenuItem[] = [
-    ...(shown.link ? [{ id: 'action-mail-app', label: msg('message.action.mailApp'), keys: keys('O'), run: () => onAction('mailApp', shown) }] : []),
-    ...(shown.webLink ? [{ id: 'action-browser', label: msg('message.action.browser'), keys: keys('⇧', 'O'), run: () => onAction('browser', shown) }] : []),
-    ...(shown.link || shown.webLink ? [{ id: 'action-copy', label: msg('search.action.copyLink'), keys: keys('⇧', 'C'), run: () => onAction('copy', shown) }] : []),
-    { id: 'action-back', label: msg('message.action.back'), keys: msg('key.esc'), separated: true, run: onBack },
-    { id: 'action-sources', label: msg('search.action.settings'), keys: keys(','), run: onOpenSettings },
+    ...(shown.link ? [{ id: 'action-mail-app', icon: 'letter-opened' as const, label: msg('message.action.mailApp'), keys: keys('O'), run: () => onAction('mailApp', shown) }] : []),
+    ...(shown.webLink ? [{ id: 'action-browser', icon: 'global' as const, label: msg('message.action.browser'), keys: keys('⇧', 'O'), run: () => onAction('browser', shown) }] : []),
+    ...(shown.link || shown.webLink ? [{ id: 'action-copy', icon: 'link-minimalistic-2' as const, label: msg('search.action.copyLink'), keys: keys('⇧', 'C'), run: () => onAction('copy', shown) }] : []),
+    { id: 'action-back', icon: 'arrow-left', label: msg('message.action.back'), keys: msg('key.esc'), separated: true, run: onBack },
+    { id: 'action-sources', icon: 'tuning-2', label: msg('search.action.settings'), keys: keys(','), run: onOpenSettings },
   ]
 
   /** Scrolls the text; false where there is no more of it that way. */
