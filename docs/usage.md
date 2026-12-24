@@ -55,6 +55,12 @@ trove sources | remove 3 | rescan 3
   and its signature are left out. Each attachment is a result of its own, read as a file is.
 - **Opening a message** in the panel opens it in your mail app, when that app answers `message:` links
   (Mail on a Mac) or `mid:` links (Thunderbird).
+- **Opening in webmail:** give the account a link and a message opens in your browser instead. The link
+  is the address your webmail shows for a message, with `{mailbox}`, `{uid}` or `{messageId}` where it has
+  them. It must start with `https://`. For webmail built on Roundcube:
+  `trove account signin <id> --link "https://mail.example.org/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show"`.
+  Changing the link reads the account's messages again; they are not embedded again. The page opens in
+  whichever account your browser is signed in to.
 - **Opening an attachment** in the panel downloads it first. It is kept in Trove's data folder under
   `opened`, up to 500 MB. A program or script is shown in its folder and not opened.
 - **New mail** is found within seconds in the inbox, and within a quarter of an hour elsewhere.

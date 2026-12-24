@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { FetchMessageObject, MessageStructureObject } from 'imapflow'
-import { itemId, itemsOf, parseItemId, partsOf, visibleText } from './message.ts'
+import { itemId, itemsOf, linkFault, parseItemId, partsOf, visibleText } from './message.ts'
 
 const leaf = (part: string, type: string, over: Partial<MessageStructureObject> = {}): MessageStructureObject => ({ part, type, size: 100, ...over }) as MessageStructureObject
 const multi = (type: string, childNodes: MessageStructureObject[], part?: string): MessageStructureObject => ({ type, childNodes, ...(part ? { part } : {}) }) as MessageStructureObject
@@ -65,7 +65,7 @@ describe('the items of a message', () => {
   const box = { path: 'INBOX/Clubs', delimiter: '/', validity: '99' }
 
   test('a message is an item, and an attachment an item that came with it', () => {
-    const [message, file, ...rest] = itemsOf(box, fetched(), 'linux')
+    const [message, file, ...rest] = itemsOf(box, fetched(), { platform: 'linux' })
     expect(rest).toEqual([])
     expect(message).toEqual({
       id: 'm:99:7:INBOX/Clubs',
@@ -85,11 +85,31 @@ describe('the items of a message', () => {
   })
 
   test('Mail on a Mac opens its own kind of link', () => {
-    expect(itemsOf(box, fetched(), 'darwin')[0]!.link).toBe('message://%3Cabc%2B1%40example.org%3E')
+    expect(itemsOf(box, fetched(), { platform: 'darwin' })[0]!.link).toBe('message://%3Cabc%2B1%40example.org%3E')
+  })
+
+  test("an account's own link opens the message on its webmail, and the file that came with it too", () => {
+    const link = 'https://mail.example.org/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show'
+    const [message, file] = itemsOf(box, fetched(), { link, platform: 'darwin' })
+    expect(message!.link).toBe('https://mail.example.org/?_task=mail&_mbox=INBOX%2FClubs&_uid=7&_action=show')
+    expect(file!.link).toBe(message!.link)
+    // A message with no ID still has a place in its mailbox, and none where the link asks for the ID.
+    expect(itemsOf(box, fetched({ envelope: {} }), { link })[0]!.link).toBe(message!.link)
+    expect(itemsOf(box, fetched({ envelope: {} }), { link: 'https://mail.example.org/m/{messageId}' })[0]!.link).toBeUndefined()
+    expect(itemsOf(box, fetched(), { link: 'https://mail.example.org/m/{messageId}' })[0]!.link).toBe('https://mail.example.org/m/abc%2B1%40example.org')
+  })
+
+  test('a link that is not a web page of a named site, or opens one page for every message, is refused', () => {
+    expect(linkFault('https://mail.example.org/?_mbox={mailbox}&_uid={uid}')).toBeNull()
+    expect(linkFault('http://mail.example.org/{uid}')).toContain('https://')
+    expect(linkFault('file:///tmp/{uid}')).toContain('https://')
+    expect(linkFault('https://{mailbox}/{uid}')).toContain('https://')
+    expect(linkFault('https://mail.example.org/inbox')).toContain('{uid}')
+    expect(linkFault('https://mail.example.org/{uid}/{folder}')).toContain('no other braces')
   })
 
   test('a message with little in its envelope is still an item', () => {
-    const [m] = itemsOf({ path: 'Archive.2019', delimiter: '.', validity: '1' }, fetched({ envelope: {}, bodyStructure: leaf('1', 'text/html') }), 'linux')
+    const [m] = itemsOf({ path: 'Archive.2019', delimiter: '.', validity: '1' }, fetched({ envelope: {}, bodyStructure: leaf('1', 'text/html') }), { platform: 'linux' })
     expect(m).toEqual({ id: 'm:1:7:Archive.2019', version: '1', name: 'No subject', trail: ['Archive', '2019'], collection: 'Archive.2019', modifiedAt: Date.parse('2024-03-02T08:00:00Z'), size: 5000, mime: 'message/rfc822', content: 'file' })
   })
 

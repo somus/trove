@@ -57,15 +57,39 @@ export function partsOf(structure: MessageStructureObject | undefined): Parts {
 
 const person = (a: MessageAddressObject): Person => ({ ...(a.name ? { name: a.name } : {}), ...(a.address ? { address: a.address } : {}) })
 
-/** Opens the message in the mail application: Mail on a Mac takes `message:`, others the standard `mid:`. */
-function linkTo(messageId: string | undefined, platform: NodeJS.Platform): string | undefined {
+/** What an account's own link to a message may hold, each filled in as part of an address. */
+const PLACES = /\{(mailbox|uid|messageId)\}/g
+
+/** Why a link given for an account cannot be used, or null. It is opened by the system, so only a web page is taken. */
+export function linkFault(template: string): string | null {
+  if (!/^https:\/\/[^/{}]+\//.test(template)) return 'the link must start with https:// and the name of the site'
+  if (!template.includes('{uid}') && !template.includes('{messageId}')) return 'the link must hold {uid} or {messageId}, or every message would open the same page'
+  return /[{}]/.test(template.replace(PLACES, '')) ? 'the link may hold {mailbox}, {uid} and {messageId}, and no other braces' : null
+}
+
+/**
+ * Opens the message where it is read. With a link of the account's own, that page on its webmail. Otherwise the
+ * mail application: Mail on a Mac takes `message:`, others the standard `mid:`.
+ */
+function linkTo(at: { path: string; uid: number }, messageId: string | undefined, where: Where): string | undefined {
   const id = messageId?.trim().replace(/^<|>$/g, '')
+  if (where.link) {
+    if (!id && where.link.includes('{messageId}')) return undefined
+    const values: Record<string, string> = { mailbox: at.path, uid: String(at.uid), messageId: id ?? '' }
+    return where.link.replace(PLACES, (_, place: string) => encodeURIComponent(values[place]!))
+  }
   if (!id) return undefined
-  return platform === 'darwin' ? `message://${encodeURIComponent(`<${id}>`)}` : `mid:${encodeURIComponent(id)}`
+  return (where.platform ?? process.platform) === 'darwin' ? `message://${encodeURIComponent(`<${id}>`)}` : `mid:${encodeURIComponent(id)}`
+}
+
+/** How a message is opened: by the account's own link when it has one, else as the system's mail application does. */
+export interface Where {
+  link?: string
+  platform?: NodeJS.Platform
 }
 
 /** The message as an item, then each of its attachments as an item that came with it. */
-export function itemsOf(box: { path: string; delimiter: string; validity: string }, m: FetchMessageObject, platform: NodeJS.Platform = process.platform): Item[] {
+export function itemsOf(box: { path: string; delimiter: string; validity: string }, m: FetchMessageObject, where: Where = {}): Item[] {
   const ref = { validity: box.validity, uid: m.uid, path: box.path }
   const trail = box.path.split(box.delimiter || '/').map((part, i) => (i === 0 && part.toUpperCase() === 'INBOX' ? 'Inbox' : part))
   const parts = partsOf(m.bodyStructure)
@@ -73,7 +97,7 @@ export function itemsOf(box: { path: string; delimiter: string; validity: string
   const date = m.envelope?.date ?? m.internalDate
   const from = m.envelope?.from?.[0]
   const recipients = [...(m.envelope?.to ?? []), ...(m.envelope?.cc ?? [])].map(person)
-  const link = linkTo(m.envelope?.messageId, platform)
+  const link = linkTo({ path: box.path, uid: m.uid }, m.envelope?.messageId, where)
   const shared = {
     version: VERSION,
     collection: box.path,

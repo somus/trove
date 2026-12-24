@@ -100,6 +100,7 @@ const MAIL: Manifest = {
     { key: 'port', type: 'number', label: 'Port', default: 993 },
     { key: 'user', type: 'text', label: 'User name', placeholder: 'you@example.org' },
     { key: 'password', type: 'secret', label: 'Password or app password' },
+    { key: 'link', type: 'text', label: 'Webmail link to a message', placeholder: 'https://mail.example.org/?_mbox={mailbox}&_uid={uid}', optional: true },
   ],
   watches: true,
 }

@@ -80,6 +80,41 @@ describe('accounts', () => {
     expect((await accounts(m))[0]!.source.config).toEqual({ settings: { host: 'imap.example.org', port: 993, user: 'mira@example.org' }, collections: {} })
   })
 
+  it('takes a webmail link, and does without one', async () => {
+    const m = await setup()
+    const sent: Record<string, unknown>[] = []
+    const add = m.engine.addAccount.bind(m.engine)
+    m.engine.addAccount = (input) => (sent.push(input.fields), add(input))
+    await openCard(m)
+    expect(await m.exists('account-field-link')).toBe(true)
+    expect(await m.text('account-card')).toContain('{mailbox} and {uid}')
+    await fillIn(m, 'made-up-1')
+    await press(m, 'account-submit')
+    await until(() => m.exists('source-6'), Boolean)
+    expect(sent[0]).toEqual({ host: 'imap.example.org', port: '993', user: 'mira@example.org', password: 'made-up-1' })
+
+    const link = 'https://mail.example.org/?_mbox={mailbox}&_uid={uid}'
+    await openCard(m)
+    await fillIn(m, 'made-up-1')
+    await field(m, 'link').fill(link)
+    await press(m, 'account-submit')
+    await until(() => m.exists('source-7'), Boolean)
+    expect(sent[1]).toEqual({ host: 'imap.example.org', port: '993', user: 'mira@example.org', password: 'made-up-1', link })
+
+    // Signing in again with the link cleared takes it off the account.
+    const settings = async () => (await m.engine.getAccount({ id: 7 })).source.config.settings
+    expect((await settings()).link).toBe(link)
+    await act(m, 7, 'menu-sign-in')
+    await until(() => m.exists('account-card'), Boolean)
+    await field(m, 'link').fill('')
+    await press(m, 'account-field-password')
+    await m.key(keysOf('made-up-2'))
+    await until(() => bullets(m), (s) => s.length === 9)
+    await press(m, 'account-submit')
+    await until(() => m.exists('account-card'), (there) => !there)
+    expect(await settings()).toEqual({ host: 'imap.example.org', port: 993, user: 'mira@example.org' })
+  })
+
   it('keeps the card and what was typed when the sign-in is refused', async () => {
     const m = await setup()
     await openCard(m)
@@ -254,11 +289,11 @@ describe('accounts', () => {
     await m.key('tab')
     await m.key(keysOf(REFUSED_PASSWORD))
     await until(() => bullets(m), (s) => s.length === REFUSED_PASSWORD.length)
-    // Cancel, then Sign In.
-    for (const key of ['tab', 'tab', 'enter']) await m.key(key)
+    // The webmail link, Cancel, then Sign In.
+    for (const key of ['tab', 'tab', 'tab', 'enter']) await m.key(key)
     await until(() => m.exists('account-error'), Boolean)
     await press(m, 'account-field-password')
-    for (const key of ['tab', 'enter']) await m.key(key)
+    for (const key of ['tab', 'tab', 'enter']) await m.key(key)
     await until(() => m.exists('account-card'), (there) => !there)
     await tabTo(3, 'enter')
     expect(await until(() => m.exists('account-card-title').then((on) => (on ? m.text('account-card-title') : '')), Boolean)).toContain('office@example.com')
