@@ -4,8 +4,8 @@ import { keys, MAC, mod } from '../platform'
 import { motion, useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
 import type { Chip, Engine, ItemKind, SearchHit } from '@trove/core/types'
 
-import { excerptOf, formatCount, formatDate, formatSize, hitKey, matchedBy, otherMatches, parseSnippet, shortWhere, splitMoment, whereLine } from '../format'
-import { msg } from '../i18n'
+import { accountSources, excerptOf, folderSources, formatCount, formatDate, formatSize, hitKey, matchedBy, otherMatches, parseSnippet, shortWhere, splitMoment, whereLine } from '../format'
+import { formatList, msg } from '../i18n'
 import { clock } from '../moments'
 import { RADIUS, SPACE, TILES, TYPE, type Theme } from '../theme'
 import type { Started } from '../settings'
@@ -263,6 +263,8 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
   }, [grid]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickKind = (tab: (typeof KIND_TABS)[number] | null) => session.setKind(tab && tab.id !== kindTab?.id ? tab.raw : null, tab?.label)
+  const folders = folderSources(conn.status).length
+  const accounts = accountSources(conn.status).length
   const firstRun = conn.status !== null && conn.status.sources.length === 0
   const status = conn.status
   // Offered only where nothing was opened or searched before: with a history, that is what an empty field shows.
@@ -552,7 +554,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
       <EmptyState
         t={t}
         testId="idle"
-        title={status?.stats.items ? msg('search.idle.title', { files: msg('search.idle.files', { count: status.stats.items }), folders: msg('search.idle.folders', { count: status.sources.length }) }) : msg('search.idle.titleEmpty')}
+        title={status?.stats.items ? msg('search.idle.title', { files: msg('search.idle.files', { count: status.stats.items }), folders: formatList([...(folders ? [msg('search.idle.folders', { count: folders })] : []), ...(accounts ? [msg('search.idle.accounts', { count: accounts })] : [])]) }) : msg('search.idle.titleEmpty')}
         body={status?.indexing.active ? msg('search.idle.indexing') : msg('search.idle.body')}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: SPACE.small, marginTop: SPACE.medium }}>

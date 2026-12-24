@@ -48,7 +48,13 @@ function entry(key: Key, count: unknown): string {
  * one. An entry with plural forms is chosen by `count`.
  */
 export function msg<K extends Key>(key: K, ...[values]: Values<K>): string {
-  const given = values as Record<string, string | number> | undefined
+  return fill(key, values as Record<string, string | number> | undefined)
+}
+
+/** The entry under a key made from the id of a plugin, or undefined where the catalog has none. */
+export const msgIf = (key: string): string | undefined => (Object.hasOwn(catalog, key) ? fill(key as Key) : undefined)
+
+function fill(key: Key, given?: Record<string, string | number>): string {
   return entry(key, given?.count).replace(/\{(\w+)\}/g, (whole, name: string) => {
     const value = given?.[name]
     if (value !== undefined) return typeof value === 'number' ? formatCount(value) : value

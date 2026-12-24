@@ -1,0 +1,301 @@
+import { afterEach, describe, expect, it } from 'bun:test'
+import { SOURCE_API } from '@trove/core/source/plugin'
+import { FakeEngine, REFUSED_PASSWORD } from '../dev/fake-engine'
+import { FIXED_NOW, mount, sleep, until } from '../testing/harness'
+
+let close: (() => Promise<void>) | null = null
+afterEach(async () => {
+  await close?.()
+  close = null
+})
+
+const MOD = process.platform === 'darwin' ? 'cmd' : 'ctrl'
+type Mounted = Awaited<ReturnType<typeof mount>>
+
+async function setup(options: ConstructorParameters<typeof FakeEngine>[0] = {}, change?: (engine: FakeEngine) => void) {
+  const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, ...options })
+  change?.(engine)
+  const m = await mount({ view: 'sources', pane: 'accounts', engine })
+  close = m.close
+  await until(() => m.exists('add-account'), Boolean)
+  return m
+}
+
+const press = (m: Mounted, testId: string) => m.app.getByTestId(testId).click()
+const field = (m: Mounted, key: string) => m.app.getByTestId(`account-field-${key}`)
+const bullets = (m: Mounted) => m.text('account-field-password')
+const accounts = async (m: Mounted) => (await m.engine.status()).sources.filter((s) => s.volume === null)
+/** The keys of a text, one at a time, as a person types them. */
+const keysOf = (text: string) => [...text].join(' ')
+
+async function openCard(m: Mounted) {
+  await until(async () => (await press(m, 'add-account'), m.exists('account-card')), Boolean)
+}
+async function fillIn(m: Mounted, password: string) {
+  await field(m, 'host').fill('imap.example.org')
+  await field(m, 'user').fill('mira@example.org')
+  await press(m, 'account-field-password')
+  await m.key(keysOf(password))
+  await until(() => bullets(m), (s) => s.length === password.length)
+}
+async function act(m: Mounted, id: number, item: string) {
+  await press(m, `more-${id}`)
+  await until(() => m.exists(`${item}-${id}`), Boolean)
+  await press(m, `${item}-${id}`)
+}
+
+describe('accounts', () => {
+  it('has a tab of its own, and keeps folders and accounts apart', async () => {
+    const m = await setup({ accounts: true })
+    await until(() => m.exists('source-6'), Boolean)
+    expect(await m.text('pane-title')).toBe('Accounts')
+    expect(await m.exists('source-1')).toBe(false)
+    expect(await m.text('source-6')).toContain('Mail (IMAP)')
+    expect(await m.text('detail-6')).toBe('12,480 messages and files')
+    await press(m, 'tab-sources')
+    await until(() => m.exists('source-1'), Boolean)
+    expect(await m.exists('source-6')).toBe(false)
+  })
+
+  it('says what an account is for while there is none, and adds one', async () => {
+    const m = await setup()
+    expect(await m.text('accounts-empty')).toContain('Add a mail account')
+    await openCard(m)
+    expect(await m.text('account-card-title')).toBe('Mail (IMAP)')
+    // Nothing is sent before what is required is filled in.
+    await press(m, 'account-submit')
+    expect(await m.exists('account-error')).toBe(false)
+    let answer = () => {}
+    m.engine.signInWaits = new Promise((done) => (answer = done))
+    await fillIn(m, 'made-up-1')
+    await press(m, 'account-submit')
+    await until(() => m.text('account-submit'), (s) => s.startsWith('Signing'))
+    // An account that is being added is not left half way.
+    await press(m, 'account-cancel')
+    expect(await m.exists('account-card')).toBe(true)
+    answer()
+    await until(() => m.exists('source-6'), Boolean)
+    expect(await m.exists('account-card')).toBe(false)
+    expect(await until(() => m.text('status'), (s) => s.startsWith('Added'))).toBe('Added mira@example.org. Indexing starts now.')
+    expect((await accounts(m))[0]!.source.config).toEqual({ settings: { host: 'imap.example.org', port: 993, user: 'mira@example.org' }, collections: {} })
+  })
+
+  it('keeps the card and what was typed when the sign-in is refused', async () => {
+    const m = await setup()
+    await openCard(m)
+    await fillIn(m, REFUSED_PASSWORD)
+    await m.key('enter')
+    expect(await until(() => m.exists('account-error').then((on) => (on ? m.text('account-error') : '')), Boolean)).toBe("Couldn't sign in: the server refused the user name or password (Invalid credentials)")
+    expect(await bullets(m)).toBe('•'.repeat(REFUSED_PASSWORD.length))
+    expect(await accounts(m)).toEqual([])
+    // One character taken off, and it goes in: the rest was kept.
+    await press(m, 'account-field-password')
+    await m.key('backspace')
+    await press(m, 'account-submit')
+    await until(() => m.exists('source-6'), Boolean)
+  })
+
+  it('draws a secret as bullets and names it nowhere, not even where the server repeats it', async () => {
+    const m = await setup({}, (engine) => {
+      engine.addAccount = async (input) => {
+        throw new Error(`LOGIN mira ${input.fields.password} rejected`)
+      }
+    })
+    await openCard(m)
+    await fillIn(m, 'qzx7')
+    expect(await bullets(m)).toBe('••••')
+    const box = await field(m, 'password').element()
+    expect(JSON.stringify(box)).not.toContain('qzx7')
+    await press(m, 'account-submit')
+    expect(await until(() => m.exists('account-error').then((on) => (on ? m.text('account-error') : '')), Boolean)).toBe("Couldn't sign in: LOGIN mira ••• rejected")
+    expect(await m.text('settings-root')).not.toContain('qzx7')
+  })
+
+  it('takes characters, Backspace and paste in a secret, and lets none of it out', async () => {
+    const m = await setup()
+    let sent: unknown
+    const add = m.engine.addAccount.bind(m.engine)
+    m.engine.addAccount = (input) => ((sent = input.fields.password), add(input))
+    await openCard(m)
+    await fillIn(m, 'abc')
+    await m.key('shift-d space')
+    await until(() => bullets(m), (s) => s === '•••••')
+    await m.key('backspace')
+    await until(() => bullets(m), (s) => s === '••••')
+    m.calls.clipboard = 'pasted é\n'
+    await m.key(`${MOD}-v`)
+    await until(() => bullets(m), (s) => s === '•'.repeat(12))
+    await m.key(`${MOD}-a ${MOD}-c ${MOD}-x left delete`)
+    expect(m.calls.copy).toEqual([])
+    expect(await bullets(m)).toBe('•'.repeat(12))
+    await m.key('enter')
+    await until(() => m.exists('source-6'), Boolean)
+    expect(sent).toBe('abcDpasted é')
+
+    // The command key with Backspace takes all of it.
+    await openCard(m)
+    expect(await bullets(m)).toBe('')
+    await press(m, 'account-field-password')
+    await m.key('a b c')
+    await until(() => bullets(m), (s) => s === '•••')
+    await m.key(`${MOD}-backspace`)
+    await until(() => bullets(m), (s) => s === '')
+  })
+
+  it('forgets what was typed when the card is closed', async () => {
+    const m = await setup()
+    await openCard(m)
+    await fillIn(m, 'made-up-1')
+    await m.key('escape')
+    await until(() => m.exists('account-card'), (there) => !there)
+    await openCard(m)
+    expect(await bullets(m)).toBe('')
+    await press(m, 'account-cancel')
+    await until(() => m.exists('accounts-empty'), Boolean)
+  })
+
+  it('asks for the kind first where there are several, and draws the fields of a plugin it has no words for', async () => {
+    const m = await setup({}, (engine) => {
+      engine.kinds = [...engine.kinds, { id: 'notes', name: 'Notes', api: SOURCE_API, watches: false, fields: [{ key: 'user', type: 'text', label: 'Member' }, { key: 'shared', type: 'toggle', label: 'Shared notes too' }] }]
+    })
+    await openCard(m)
+    expect(await m.exists('account-field-host')).toBe(false)
+    await press(m, 'account-kind-notes')
+    await until(() => m.exists('account-field-shared'), Boolean)
+    expect(await m.text('account-card')).toContain('Shared notes too')
+    expect(await m.exists('account-field-password')).toBe(false)
+    await field(m, 'user').fill('mira')
+    await press(m, 'account-field-shared')
+    await press(m, 'account-submit')
+    await until(() => m.exists('source-6'), Boolean)
+    expect((await accounts(m))[0]!.source).toMatchObject({ plugin: 'notes', config: { settings: { user: 'mira', shared: true } } })
+  })
+
+  it('selects and clears a mailbox at once', async () => {
+    const m = await setup({ accounts: true })
+    await until(() => m.exists('source-6'), Boolean)
+    const read = async (name: string) => (await m.engine.getAccount({ id: 6 })).collections.find((c) => c.id === name)!.read
+    await act(m, 6, 'menu-mailboxes')
+    await until(() => m.exists('mailbox-6-Newsletters'), Boolean)
+    expect([await read('Newsletters'), await read('Junk')]).toEqual([true, false])
+    await press(m, 'mailbox-6-Newsletters')
+    await until(() => read('Newsletters'), (on) => !on)
+    await press(m, 'mailbox-6-Junk')
+    await until(() => read('Junk'), Boolean)
+    // Once more, from what the view was told of the first press.
+    await sleep(50)
+    await press(m, 'mailbox-6-Newsletters')
+    await until(() => read('Newsletters'), Boolean)
+    await act(m, 6, 'menu-mailboxes')
+    await until(() => m.exists('mailboxes-6'), (there) => !there)
+  })
+
+  it('says that an account is signed out, and signs in again from its row', async () => {
+    const m = await setup({ accounts: true })
+    await until(() => m.exists('sign-in-7'), Boolean)
+    expect(await m.exists('sign-in-6')).toBe(false)
+    expect(await m.text('state-7')).toBe('Signed out')
+    expect(await m.text('detail-7')).toBe('Signed out. Sign in again to index new messages.')
+    await press(m, 'sign-in-7')
+    await until(() => m.exists('account-card'), Boolean)
+    expect(await m.text('account-card-title')).toBe('Sign in to office@example.com again')
+    expect(await bullets(m)).toBe('')
+    // The secret has the keys: it is all there is to type.
+    await m.key(keysOf('made-up-2'))
+    await until(() => bullets(m), (s) => s.length === 9)
+    await m.key('enter')
+    await until(() => m.text('state-7'), (s) => s === 'Up to date')
+    expect(await m.exists('account-card')).toBe(false)
+    expect(await m.exists('sign-in-7')).toBe(false)
+    expect((await m.engine.getAccount({ id: 7 })).source.config.settings).toEqual({ host: 'mail.example.com', port: 993, user: 'office@example.com' })
+  })
+
+  it('indexes an account again, and removes it only after confirming', async () => {
+    const m = await setup({ accounts: true })
+    await until(() => m.exists('source-6'), Boolean)
+    await act(m, 6, 'rescan')
+    await until(async () => m.engine.rescanned, (ids) => ids.length === 1)
+    await act(m, 6, 'remove')
+    expect(await until(() => m.exists('ask-remove-6').then((on) => (on ? m.text('ask-remove-6') : '')), Boolean)).toBe('Remove from Trove? The account is no longer searched. Nothing in its mailboxes is changed.')
+    await press(m, 'cancel-remove-6')
+    await until(() => m.exists('confirm-remove-6'), (there) => !there)
+    expect(await accounts(m)).toHaveLength(2)
+    await act(m, 6, 'remove')
+    await until(() => m.exists('confirm-remove-6'), Boolean)
+    await press(m, 'confirm-remove-6')
+    await until(() => m.exists('source-6'), (there) => !there)
+    expect((await accounts(m)).map((s) => s.source.id)).toEqual([7])
+    expect(await until(() => m.text('status'), (s) => s.startsWith('Removed'))).toBe('Removed sam@example.org. The account itself is not changed.')
+  })
+
+  it('reaches every control by Tab', async () => {
+    const m = await setup({ accounts: true })
+    await until(() => m.exists('sign-in-7'), Boolean)
+    // One key to a call: a burst goes to what had the keys when the view was last drawn.
+    /** Tabs from the field above the panes and presses what has the keys, until `done`. */
+    const tabTo = async (steps: number, key?: string) => {
+      await press(m, 'find-setting')
+      for (let i = 0; i < steps; i++) await m.key('tab')
+      if (key) await m.key(key)
+    }
+    // Add Account, then the first account's menu, then the second's Sign In Again and menu.
+    await tabTo(2, 'enter')
+    await until(() => m.exists('menu-sign-in-6'), Boolean)
+    await m.key('escape')
+    await tabTo(4, 'enter')
+    await until(() => m.exists('menu-sign-in-7'), Boolean)
+    await m.key('escape')
+    await tabTo(1, 'enter')
+    await until(() => m.exists('account-card'), Boolean)
+    // Server has the keys as the card opens; Port, User name and Password follow.
+    await m.key(keysOf('host'))
+    for (const key of ['tab', 'tab']) await m.key(key)
+    await m.key(keysOf('mira'))
+    await m.key('tab')
+    await m.key(keysOf(REFUSED_PASSWORD))
+    await until(() => bullets(m), (s) => s.length === REFUSED_PASSWORD.length)
+    // Cancel, then Sign In.
+    for (const key of ['tab', 'tab', 'enter']) await m.key(key)
+    await until(() => m.exists('account-error'), Boolean)
+    await press(m, 'account-field-password')
+    for (const key of ['tab', 'enter']) await m.key(key)
+    await until(() => m.exists('account-card'), (there) => !there)
+    await tabTo(3, 'enter')
+    expect(await until(() => m.exists('account-card-title').then((on) => (on ? m.text('account-card-title') : '')), Boolean)).toContain('office@example.com')
+    await m.key('escape')
+    // The mailboxes come after the menu of their account.
+    await act(m, 6, 'menu-mailboxes')
+    await until(() => m.exists('mailbox-6-INBOX'), Boolean)
+    await tabTo(3, 'enter')
+    await until(async () => (await m.engine.getAccount({ id: 6 })).collections[0]!.read, (on) => !on)
+  })
+
+  it('is found by words for it in the search of Settings', async () => {
+    const m = await setup()
+    for (const [word, title] of [['imap', 'Add an account'], ['inbox', 'Mailboxes to index'], ['signed out', 'Sign in to an account again']] as const) {
+      await m.app.getByTestId('find-setting').fill(word)
+      expect(await until(() => m.exists('found-0').then((on) => (on ? m.text('found-0') : '')), (s) => s.includes(title))).toContain('Accounts')
+    }
+  })
+
+  it('can be in a context, and is not offered to other devices', async () => {
+    const m = await setup({ accounts: true })
+    await m.engine.saveContext({ name: 'Mail', sourceIds: [1, 6] })
+    await press(m, 'tab-contexts')
+    await until(() => m.exists('context-name'), Boolean)
+    await m.engine.saveContext({ name: 'Office', sourceIds: [7] })
+    for (let i = 0; i < 2; i++) await m.app.getByTestId('sources-view').wheel(0, -20000)
+    await until(() => m.exists('pick-6'), Boolean)
+    await press(m, 'pick-6')
+    await m.app.getByTestId('context-name').fill('Letters')
+    await press(m, 'create-context')
+    await until(() => m.exists('context-5'), Boolean)
+    expect(await m.text('context-5')).toContain('sam@example.org')
+    expect(await m.text('context-3')).toContain('Documents, sam@example.org')
+    await press(m, 'tab-devices')
+    await until(() => m.exists('devices-invite'), Boolean)
+    await press(m, 'devices-invite')
+    await until(() => m.exists('share-1'), Boolean)
+    expect(await m.exists('share-6')).toBe(false)
+  })
+})

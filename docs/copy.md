@@ -50,6 +50,7 @@ Plain, calm and short. Write what you would say to someone sitting beside you.
 | file | item | One thing found. |
 | account | mailbox, source, connector | A place Trove searches that is signed in to, such as a mail account. |
 | message | email, mail (for one of them) | One piece of mail in an account. A file that came with it is a file. |
+| mailbox | folder, label | A part of a mail account, such as the inbox. Never the account itself. |
 | device | peer, machine | Another computer with Trove on it. |
 | group | | The devices that search each other. |
 | allow, don't allow | approve, accept, let in, decline | Answering a device that asks to join the group, as the system's own dialogs do. |

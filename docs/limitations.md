@@ -23,7 +23,9 @@
 
 ## Mail
 
-- Accounts are added and changed from the command line. The app's Settings do not list them.
+- The password field in Settings takes typed characters and paste. It does not take text composed with an
+  input method, as for Chinese or Japanese, and password managers cannot fill it in. Copy the password from
+  the manager and paste it.
 - The panel shows a message or an attachment among the results and cannot open it yet.
 - Sign-in is by password or app password. Signing in through a browser (OAuth) is not supported, so an
   account that allows nothing else, such as a Microsoft 365 account with basic sign-in turned off,
