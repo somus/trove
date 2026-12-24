@@ -23,8 +23,12 @@ fetch() {
   (cd "$tmp/$1" && tar -xzf ./*.tgz --strip-components 1)
 }
 
+# Bun writes an icon into a program only when it compiles on Windows, which is where a release is built. The Start
+# menu shortcut shows the icon of the program it opens.
+icon=()
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) icon=(--windows-icon="$(cygpath -w "$repo/apps/desktop/assets/trove.ico")") ;; esac
 # No addon goes into the binary: see build-linux.sh.
-(cd "$repo/packages/cli" && bun build --compile --minify --target=bun-windows-x64 src/compiled.ts \
+(cd "$repo/packages/cli" && bun build --compile --minify --target=bun-windows-x64 ${icon[@]+"${icon[@]}"} src/compiled.ts \
   --external '@xberg-io/xberg-*' --external '@number0/iroh-*' --external '@parcel/watcher-*' --outfile "$out/trove.exe")
 fetch iroh "@number0/iroh-win32-x64-msvc@$(version @number0/iroh)"
 cp "$tmp"/iroh/*.node "$out/native/iroh.node"
@@ -40,7 +44,7 @@ echo "native/ocr-models: PaddleOCR PP-OCRv6 and PP-OCRv5 models from https://hug
 fetch watcher "@parcel/watcher-win32-x64@$(version @parcel/watcher)"
 cp "$tmp/watcher/watcher.node" "$out/native/watcher.node"
 # The panel, with no console window of its own.
-(cd "$repo/apps/desktop" && bun build --compile --minify --target=bun-windows-x64 --windows-hide-console src/entry-window.ts --outfile "$out/trove-app.exe")
+(cd "$repo/apps/desktop" && bun build --compile --minify --target=bun-windows-x64 --windows-hide-console ${icon[@]+"${icon[@]}"} src/entry-window.ts --outfile "$out/trove-app.exe")
 fetch gpuix "@gpuix/native-win32-x64-msvc@$(cd "$repo/apps/desktop" && bun -e "console.log(require('@gpuix/native/package.json').version)")"
 cp "$tmp"/gpuix/*.node "$out/native/gpuix-native.node"
 # Trove's own two programs, when the build has the certificate: the addons are other projects' and stay as they came.

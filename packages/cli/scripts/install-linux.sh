@@ -9,12 +9,13 @@ lib="$HOME/.local/lib/trove"
 bin="$HOME/.local/bin"
 unit="$HOME/.config/systemd/user/trove.service"
 desktop="${XDG_DATA_HOME:-$HOME/.local/share}/applications/trove.desktop"
+icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
 panel=
 has_systemd() { command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1; }
 
 if [ "${1:-}" = --remove ]; then
   if has_systemd; then systemctl --user disable --now trove.service 2>/dev/null || true; fi
-  rm -f "$unit" "$bin/trove" "$bin/trove-app" "$desktop"
+  rm -f "$unit" "$bin/trove" "$bin/trove-app" "$desktop" "$icons"/*/apps/trove.png
   rm -rf "$lib"
   has_systemd && systemctl --user daemon-reload || true
   echo "Removed. Data is still in ${XDG_DATA_HOME:-$HOME/.local/share}/trove."
@@ -43,6 +44,11 @@ ln -sf "$lib/trove" "$bin/trove"
 if [ -f "$here/trove-app" ]; then
   install -m 755 "$here/trove-app" "$lib/trove-app"
   ln -sf "$lib/trove-app" "$bin/trove-app"
+  for f in "$here"/icons/trove-*.png; do
+    px=${f##*-}
+    px=${px%.png}
+    install -D -m 644 "$f" "$icons/${px}x$px/apps/trove.png"
+  done
   mkdir -p "$(dirname "$desktop")"
   cat > "$desktop" <<ENTRY
 [Desktop Entry]
@@ -50,6 +56,7 @@ Type=Application
 Name=Trove
 Comment=Search your files by name and by what they say
 Exec=$lib/trove-app
+Icon=trove
 Terminal=false
 Categories=Utility;
 StartupWMClass=trove

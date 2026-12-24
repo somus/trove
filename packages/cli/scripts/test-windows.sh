@@ -28,6 +28,14 @@ done
 "$trove" status | head -2
 "$trove" sources
 fail=0
+# Both programs carry the icon: the largest picture in trove.ico is in each of them, byte for byte.
+for exe in trove.exe trove-app.exe; do
+  if ICO="$(cygpath -w "$repo/apps/desktop/assets/trove.ico")" EXE="$(cygpath -w "$(dirname "$trove")/$exe")" bun -e '
+    const fs = require("fs"), ico = fs.readFileSync(process.env.ICO), last = 6 + (ico.readUInt16LE(4) - 1) * 16
+    const at = ico.readUInt32LE(last + 12)
+    process.exit(fs.readFileSync(process.env.EXE).includes(ico.subarray(at, at + ico.readUInt32LE(last + 8))) ? 0 : 1)'
+  then echo "ok    $exe has the icon"; else echo "FAIL  $exe has no icon"; fail=1; fi
+done
 check() {
   got=$("$trove" search "$1" --limit 1 2>&1 | grep -E '^1\. ' | cut -c4- | tr -d '\r' || true)
   if [ "$got" = "$2" ]; then echo "ok    $1"; else echo "FAIL  $1: got '${got:-nothing}', wanted $2"; fail=1; fi

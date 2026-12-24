@@ -52,6 +52,7 @@ cp "$xberg/LICENSE" "$app/Contents/Resources/licenses/xberg-LICENSE"
 cp "$xberg/THIRD_PARTY_LICENSES.md" "$app/Contents/Resources/licenses/xberg-THIRD_PARTY_LICENSES.md"
 cp "$repo/LICENSE" "$app/Contents/Resources/licenses/trove-LICENSE"
 echo "Icons in the app: Solar icon set (https://solar-icons.dev) by 480 Design, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)." > "$app/Contents/Resources/licenses/solar-icons-NOTICE"
+cp "$desktop/assets/Trove.icns" "$app/Contents/Resources/Trove.icns"
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -62,6 +63,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>Trove</string>
   <key>CFBundleIdentifier</key><string>dev.trove.desktop</string>
   <key>CFBundleExecutable</key><string>trove-app</string>
+  <key>CFBundleIconFile</key><string>Trove</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
