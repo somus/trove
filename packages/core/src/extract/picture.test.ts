@@ -44,11 +44,11 @@ describe('the text kept from a picture', () => {
   test.skipIf(process.platform === 'win32')('a picture the helper does not answer for in time is given up for now, and given longer when asked again, as the first and the next after several in a row are', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'trove-picture-'))
     try {
-      // A stand-in that answers at once, or after 0.4 s while `slow` is there. Stopped, its sleep still holds the pipe
-      // that long, so each read that runs out of time takes 0.4 s here. It cannot make the models ready beforehand.
+      // A stand-in that answers at once, or after 0.4 s while `slow` is there. Its sleep does not hold the pipe, so
+      // a read that runs out of time ends then. It cannot make the models ready beforehand.
       const helper = join(dir, 'ocr-helper')
       const out = JSON.stringify({ jpeg: '', lines: [{ text: 'read at last', confidence: 1 }], width: 640, height: 480 })
-      writeFileSync(helper, `#!/bin/sh\n[ "$1" = --warm ] && { echo "no text could be read: the reason" >&2; exit 1; }\nif [ -e "${dir}/slow" ]; then sleep 0.4; fi\ncat <<'EOF'\n${out}\nEOF\n`)
+      writeFileSync(helper, `#!/bin/sh\n[ "$1" = --warm ] && { echo "no text could be read: the reason" >&2; exit 1; }\nif [ -e "${dir}/slow" ]; then sleep 0.4 >/dev/null 2>&1; fi\ncat <<'EOF'\n${out}\nEOF\n`)
       chmodSync(helper, 0o755)
       const logged: string[] = []
       const reader = (cold: number) => {
@@ -90,7 +90,7 @@ describe('the text kept from a picture', () => {
       // A stand-in that notes each time it is asked to make the models ready, which takes it 0.3 s.
       const helper = join(dir, 'ocr-helper')
       const out = JSON.stringify({ jpeg: '', lines: [{ text: 'read at last', confidence: 1 }], width: 640, height: 480 })
-      writeFileSync(helper, `#!/bin/sh\nif [ "$1" = --warm ]; then echo warmed >> "${dir}/warmed"; sleep 0.3; exit 0; fi\nif [ -e "${dir}/slow" ]; then sleep 0.6; fi\ncat <<'EOF'\n${out}\nEOF\n`)
+      writeFileSync(helper, `#!/bin/sh\nif [ "$1" = --warm ]; then echo warmed >> "${dir}/warmed"; sleep 0.3; exit 0; fi\nif [ -e "${dir}/slow" ]; then sleep 0.6 >/dev/null 2>&1; fi\ncat <<'EOF'\n${out}\nEOF\n`)
       chmodSync(helper, 0o755)
       const warmed = () => readFileSync(join(dir, 'warmed'), 'utf8').trim().split('\n').length
       const reading = new TextReading(undefined, join(dir, 'caches'))

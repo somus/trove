@@ -641,6 +641,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     const ignore = ignoreFor(source, root)
     const w = await watchTree(root, {
       ignore,
+      ...(opts.watchDebounceMs ? { debounceMs: opts.watchDebounceMs } : {}),
       onChanges: (paths) => onChanges(source.id, root, ignore, paths),
       onOverflow: () => rescanLogged(source.id),
       onError: (err) => {

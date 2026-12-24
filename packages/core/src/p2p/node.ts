@@ -77,6 +77,10 @@ export interface P2pOptions {
   version: string | null
   /** Whether a join says that this device waits to be allowed. False is what releases up to 0.3.17 do. */
   asks: boolean
+  /** How often a device waiting to be let in asks again. Default 1 s. */
+  joinPollMs?: number
+  /** The longest closing waits for the endpoint, which takes 3 s while it dials a device that is gone. Default: until it is closed. */
+  closeWaitMs?: number
   /** What each member said its version is, by id, kept for the life of the daemon. null: it said none. */
   versions: Map<string, string | null>
   /** What this device can take from the others beyond what every release could, told beside its version. */
@@ -661,7 +665,7 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
         try {
           // The other device answers at once that it has the request, and with its group once its user said yes.
           while (res?.waiting === true) {
-            await new Promise((done) => setTimeout(done, JOIN_POLL_MS))
+            await new Promise((done) => setTimeout(done, opts.joinPollMs ?? JOIN_POLL_MS))
             if (state.cancelled || closed) throw new Error('stopped waiting to join')
             res = await send()
           }
@@ -785,7 +789,8 @@ export async function startP2p(opts: P2pOptions): Promise<P2pNode> {
       closed = true
       for (const conn of conns.values()) conn.close(0n, [])
       conns.clear()
-      await endpoint.close()
+      const ended = endpoint.close()
+      await (opts.closeWaitMs ? Promise.race([ended, Bun.sleep(opts.closeWaitMs)]) : ended)
     },
   }
 }
