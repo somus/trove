@@ -159,7 +159,7 @@ export function agentRows({ t, held, change, sources, contexts, group, actions, 
           <SectionTitle key="devices-title" t={t} title={msg('devices.others')} detail={msg('agents.devices.detail')} />,
           <Card key="devices" t={t}>
             {!group.peers.length && (
-              <SettingRow t={t} title={group.enabled ? msg('agents.devices.none') : msg('devices.off.title')} titleTestId="agents-devices-state" detail={msg('agents.devices.none.detail')}>
+              <SettingRow t={t} icon="monitor-smartphone" title={group.enabled ? msg('agents.devices.none') : msg('devices.off.title')} titleTestId="agents-devices-state" detail={msg('agents.devices.none.detail')}>
                 <Button t={t} testId="agents-devices" label={msg('shared.off.devices')} onClick={onDevices} />
               </SettingRow>
             )}

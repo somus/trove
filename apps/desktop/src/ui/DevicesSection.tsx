@@ -6,9 +6,10 @@ import type { Engine, Given, P2pStatus, SourceStatus } from '@trove/core/types'
 import type { Actions } from '../actions'
 import { givenDetail, givenLine, sourceLocation } from '../format'
 import { formatList, msg } from '../i18n'
-import type { Theme } from '../theme'
+import { SPACE, type Theme } from '../theme'
 import type { Notice } from './App'
-import { Button, Card, ProgressBar, SectionTitle, SettingRow, sourceIcon, StatusDot, Switch } from './components'
+import { Button, Card, deviceIcon, Icon, ProgressBar, SectionTitle, SettingRow, sourceIcon, StatusDot, Switch, WarningIcon } from './components'
+import type { IconName } from './icons'
 
 const REFRESH_MS = 1500
 /** How many entries of what was given out are shown: `trove log` lists the rest. */
@@ -116,7 +117,7 @@ export function deviceRows({ t, engine, status, actions, confirming, onConfirm, 
     return [
       <SectionTitle key="devices-title" t={t} title={msg('devices.this')} />,
       <Card key="devices-off" t={t}>
-        <SettingRow t={t} title={msg('devices.off.title')} titleTestId="devices-state" detail={msg('devices.off.detail')}>
+        <SettingRow t={t} icon="monitor-smartphone" title={msg('devices.off.title')} titleTestId="devices-state" detail={msg('devices.off.detail')}>
           <Button t={t} testId="devices-join" label={msg('devices.pasteInvite')} onClick={join} />
           <Button t={t} testId="devices-invite" tone="primary" label={msg('devices.copyInvite')} onClick={invite} />
         </SettingRow>
@@ -141,7 +142,7 @@ export function deviceRows({ t, engine, status, actions, confirming, onConfirm, 
           </>
         )}
       </SettingRow>
-      {status.error && <SettingRow t={t} title={msg('devices.startFailed', { error: status.error })} titleTestId="devices-start-error" detail={msg('devices.startFailed.detail')} />}
+      {status.error && <SettingRow t={t} leading={<WarningIcon t={t} testId="devices-start-warning" />} title={msg('devices.startFailed', { error: status.error })} titleTestId="devices-start-error" detail={msg('devices.startFailed.detail')} />}
       {(status.address || status.addressOff) && (
         <SettingRow
           t={t}
@@ -247,6 +248,7 @@ export function deviceRows({ t, engine, status, actions, confirming, onConfirm, 
         <SettingRow
           key={`${c.device}-${c.itemId}`}
           t={t}
+          leading={<Icon name={c.running ? 'download-minimalistic' : 'hourglass'} color={t.secondary} testId={`copy-${c.running ? 'running' : 'waiting'}-${c.itemId}`} />}
           title={c.running ? `${msg('devices.copy.running', { name: c.name, device: nameOf(c.device) })} · ${msg('common.percent', { percent: c.size ? Math.floor((100 * c.received) / c.size) : 0 })}` : msg('devices.copy.waiting', { device: nameOf(c.device), name: c.name })}
           titleTestId={`copy-${c.itemId}`}
         >
@@ -269,6 +271,15 @@ function copyRows(t: Theme, peers: P2pStatus['peers'], { source }: SourceStatus)
     return [<SettingRow key={id} t={t} indent="icon" dim title={title} titleTestId={id} detail={msg(sure ? 'devices.share.copies.detail' : 'devices.share.copies.maybe.detail', { count: on.length })} detailTestId={`${id}-detail`} />]
   })
 }
+
+const ACT_ICON: Record<Given['act'], IconName> = { search: 'magnifier', text: 'glasses', file: 'file-send' }
+/** What was done, and beside it who did it: Solar has no icon that says both. */
+const GivenIcons = ({ t, g, index }: { t: Theme; g: Given; index: number }) => (
+  <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, flexShrink: 0 }}>
+    <Icon name={ACT_ICON[g.act]} color={t.secondary} testId={`given-${g.act}-${index}`} />
+    <Icon name={g.via === 'mcp' ? 'bot' : deviceIcon(false)} color={t.tertiary} size="small" testId={`given-${g.via === 'mcp' ? 'agent' : 'device'}-${index}`} />
+  </div>
+)
 
 /** The pane of what this Mac shares with the group, and of what it gave out. */
 export function sharedRows({ t, engine, status, given, sources, onDevices, onNotice, refresh }: {
@@ -297,7 +308,7 @@ export function sharedRows({ t, engine, status, given, sources, onDevices, onNot
         <SectionTitle key="given-title" t={t} title={msg('devices.given.title')} detail={msg('devices.given.detail')} />,
         <Card key="given" t={t}>
           {given.map((g, i) => (
-            <SettingRow key={`${g.at}-${i}`} t={t} title={givenLine(g)} titleTestId={`given-${i}`} detail={givenDetail(g)} />
+            <SettingRow key={`${g.at}-${i}`} t={t} leading={<GivenIcons t={t} g={g} index={i} />} title={givenLine(g)} titleTestId={`given-${i}`} detail={givenDetail(g)} />
           ))}
           {!given.length && <SettingRow t={t} title={msg('devices.given.none')} titleTestId="given-none" detail={msg('devices.given.none.detail')} />}
           {given.length > 0 && (
@@ -310,13 +321,13 @@ export function sharedRows({ t, engine, status, given, sources, onDevices, onNot
     : []
   const list = !status.enabled ? (
     <Card key="share-off" t={t}>
-      <SettingRow t={t} title={msg('devices.off.title')} titleTestId="shared-state" detail={msg('shared.off.detail')}>
+      <SettingRow t={t} icon="monitor-smartphone" title={msg('devices.off.title')} titleTestId="shared-state" detail={msg('shared.off.detail')}>
         <Button t={t} testId="shared-devices" label={msg('shared.off.devices')} onClick={onDevices} />
       </SettingRow>
     </Card>
   ) : !sources.length ? (
     <Card key="share-none" t={t}>
-      <SettingRow t={t} title={msg('shared.none.title')} titleTestId="shared-state" detail={msg('shared.none.detail')} />
+      <SettingRow t={t} icon="share" title={msg('shared.none.title')} titleTestId="shared-state" detail={msg('shared.none.detail')} />
     </Card>
   ) : (
     <Card key="share" t={t}>

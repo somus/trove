@@ -398,6 +398,7 @@ describe('accounts', () => {
     await kindsRead(m)
     expect(await m.exists('sign-in-6')).toBe(false)
     expect(await m.text('state-7')).toBe('Signed out')
+    expect([await m.exists('warning-7'), await m.exists('warning-6')]).toEqual([true, false])
     expect(await m.text('detail-7')).toBe('Signed out. Sign in again to index new messages.')
     await press(m, 'sign-in-7')
     await until(() => m.exists('account-card'), Boolean)

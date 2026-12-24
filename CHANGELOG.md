@@ -14,7 +14,8 @@ the index format and settings can change in any release.
   Schedule and Media, sharing into Devices and Shared from Here, and Privacy out of General.
 - Settings have an Agents pane, where you let agents search, copy what connects one, and choose the folders, contexts,
   accounts and devices they reach.
-- A PDF, a document and a plain text file have different icons where the system gives none for them.
+- Icons tell more apart: PDFs, documents and plain text files where the system gives them none, who did what in
+  the shared activity, copies that wait or run, warnings, the actions in menus, and results whose device is away.
 - Settings have an Accounts pane, where mail accounts are added, signed in to again and removed, and their
   mailboxes selected.
 - Opening a message shows it in the panel, with its text and the files that came with it, and from there it

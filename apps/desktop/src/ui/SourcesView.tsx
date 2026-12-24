@@ -8,7 +8,7 @@ import { accountSources, folderSources, sourceLocation, sourceStateLabel } from 
 import { msg } from '../i18n'
 import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { FooterInfo, HotkeyInfo, Notice } from './App'
-import { Badge, Button, Card, Checkbox, EmptyState, Footer, Hint, Icon, Keys, Muted, PAST_ICON, SectionTitle, SettingRow, SourceRow, StatusDot, Switch, TextField } from './components'
+import { Badge, Button, Card, Checkbox, EmptyState, Footer, Hint, Icon, Keys, Muted, PAST_ICON, SectionTitle, SettingRow, SourceRow, StatusDot, Switch, TextField, WarningIcon } from './components'
 import { ICONS, type IconName } from './icons'
 import type { Connection } from './use-engine'
 import type { Actions } from '../actions'
@@ -54,11 +54,11 @@ const PANE_ICONS: Record<Pane, IconName> = {
   accounts: 'letter',
   contexts: 'layers-minimalistic',
   schedule: 'clock-circle',
-  media: 'gallery',
+  media: 'video-library',
   exclusions: 'forbidden-circle',
   devices: 'monitor-smartphone',
   shared: 'share',
-  agents: 'plug-circle',
+  agents: 'bot',
   general: 'settings',
   privacy: 'shield-keyhole',
 }
@@ -374,7 +374,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
           </>
         ))}
         {sources.length === 0 ? (
-          <EmptyState t={t} title={msg('folders.empty.title')} body={msg('folders.empty.body')} />
+          <EmptyState t={t} icon="folder" title={msg('folders.empty.title')} body={msg('folders.empty.body')} />
         ) : (
           <virtual-list style={list}>
           {/* Each is asked once, pictures first: answering either way writes the setting, and the question is not put again. */}
@@ -422,10 +422,10 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
                     menuOpen={menuFor === id}
                     onMenu={(open) => setMenuFor(open ? id : null)}
                     menu={[
-                      { id: `rescan-${id}`, label: msg('folders.menu.indexAgain'), disabled: !s.volume.online, run: () => engine && run(() => engine.rescanSource({ id }), msg('folders.notice.indexingAgain', { name: s.source.name })) },
-                      { id: `left-out-${id}`, label: leftOut?.id === id ? msg('folders.menu.hideExclusions') : msg('folders.menu.showExclusions'), run: () => (leftOut?.id === id ? setLeftOut(null) : void showLeftOut(id)) },
-                      ...(s.errors > 0 ? [{ id: `failed-${id}`, label: failed?.id === id ? msg('folders.menu.hideNotIndexed') : msg('folders.menu.showNotIndexed'), run: () => (failed?.id === id ? setFailed(null) : void showFailed(id)) }] : []),
-                      { id: `remove-${id}`, label: msg('common.removeAsk'), tone: 'danger' as const, run: () => setConfirmRemove(id) },
+                      { id: `rescan-${id}`, icon: 'refresh', label: msg('folders.menu.indexAgain'), disabled: !s.volume.online, run: () => engine && run(() => engine.rescanSource({ id }), msg('folders.notice.indexingAgain', { name: s.source.name })) },
+                      { id: `left-out-${id}`, icon: 'forbidden-circle', label: leftOut?.id === id ? msg('folders.menu.hideExclusions') : msg('folders.menu.showExclusions'), run: () => (leftOut?.id === id ? setLeftOut(null) : void showLeftOut(id)) },
+                      ...(s.errors > 0 ? [{ id: `failed-${id}`, icon: 'file-x' as const, label: failed?.id === id ? msg('folders.menu.hideNotIndexed') : msg('folders.menu.showNotIndexed'), run: () => (failed?.id === id ? setFailed(null) : void showFailed(id)) }] : []),
+                      { id: `remove-${id}`, icon: 'minus-circle', label: msg('common.removeAsk'), tone: 'danger' as const, run: () => setConfirmRemove(id) },
                     ]}
                   />
                   {rows}
@@ -582,13 +582,14 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
               <SectionTitle t={t} title={msg('privacy.security')} />
               <Card t={t}>
                 {conn.status?.diskEncrypted === false && (
-                  <SettingRow t={t} title={msg('general.disk.title')} titleTestId="disk-state" detail={msg('general.disk.detail')}>
+                  <SettingRow t={t} leading={<WarningIcon t={t} tone="warn" testId="disk-warning" />} title={msg('general.disk.title')} titleTestId="disk-state" detail={msg('general.disk.detail')}>
                     <StatusDot t={t} tone="warn" label={msg('general.disk.state')} />
                   </SettingRow>
                 )}
                 {unsandboxed && (
                   <SettingRow
                     t={t}
+                    leading={<WarningIcon t={t} tone={conn.status?.sandbox === 'install' ? 'warn' : undefined} testId="sandbox-warning" />}
                     title={msg('general.sandbox.title')}
                     titleTestId="sandbox-state"
                     detail={

@@ -8,7 +8,7 @@ import { sourceStateLabel } from '../format'
 import { msg, msgIf } from '../i18n'
 import { SPACE, TYPE, type Theme } from '../theme'
 import type { Notice } from './App'
-import { Button, Card, Checkbox, EmptyState, Muted, PAST_ICON, Picker, SecretField, Segmented, SettingRow, SourceRow, Switch, TextField } from './components'
+import { Button, Card, Checkbox, EmptyState, Icon, Muted, PAST_ICON, Picker, SecretField, Segmented, SettingRow, SourceRow, Switch, TextField } from './components'
 
 const FIELD_WIDTH = 260
 
@@ -190,7 +190,12 @@ function SignInCard({ t, engine, kinds, account, actions, onNotice, onSignedIn, 
         })}
         <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: SPACE.small, minHeight: 44, paddingTop: SPACE.small, paddingBottom: SPACE.small, paddingLeft: SPACE.medium, paddingRight: SPACE.medium }}>
           <div style={{ flexGrow: 1, minWidth: 0, display: 'flex' }}>
-            {refusal && <text testId="account-error" style={{ color: t.danger, fontSize: TYPE.small, lineHeight: 17 }}>{refusal}</text>}
+            {refusal && (
+              <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: SPACE.small }}>
+                <Icon name="danger-triangle" color={t.danger} size="small" />
+                <text testId="account-error" style={{ color: t.danger, fontSize: TYPE.small, lineHeight: 17, minWidth: 0 }}>{refusal}</text>
+              </div>
+            )}
           </div>
           <Button t={t} testId="account-cancel" label={msg('common.cancel')} onClick={close} disabled={working} />
           <Button t={t} testId="account-submit" tone={ready ? 'primary' : 'plain'} label={working ? msg('accounts.signIn.working') : msg('accounts.signIn')} onClick={() => void signIn()} disabled={!ready || working} />
@@ -283,7 +288,7 @@ export function AccountsPane({ t, engine, accounts, actions, heading, listStyle,
         <Button t={t} testId="add-account" tone={card === null ? 'primary' : 'plain'} label={msg('accounts.add')} onClick={() => setCard('new')} disabled={!kinds.length || card !== null} />
       ))}
       {accounts.length === 0 && card === null ? (
-        <EmptyState t={t} testId="accounts-empty" title={msg('accounts.empty.title')} body={msg('accounts.empty.body')} />
+        <EmptyState t={t} testId="accounts-empty" icon="letter" title={msg('accounts.empty.title')} body={msg('accounts.empty.body')} />
       ) : (
         <virtual-list style={listStyle}>
           {card === 'new' && signInCard()}
@@ -297,6 +302,7 @@ export function AccountsPane({ t, engine, accounts, actions, heading, listStyle,
                   <SourceRow
                     t={t}
                     s={s}
+                    warning={s.signedOut}
                     beside={kindName(s.source.plugin, manifest)}
                     detail={accountDetail(s)}
                     state={stateLabel(s)}
@@ -307,10 +313,10 @@ export function AccountsPane({ t, engine, accounts, actions, heading, listStyle,
                     menuOpen={menuFor === id}
                     onMenu={(open) => onMenu(open ? id : null)}
                     menu={[
-                      { id: `rescan-${id}`, label: msg('folders.menu.indexAgain'), disabled: s.signedOut, run: () => engine && void run(() => engine.rescanSource({ id }), msg('folders.notice.indexingAgain', { name: s.source.name })) },
-                      { id: `menu-sign-in-${id}`, label: msg('accounts.signIn.again'), disabled: !manifest, run: again },
-                      { id: `menu-mailboxes-${id}`, label: mailboxes === id ? msg('accounts.menu.hideMailboxes') : msg('accounts.menu.mailboxes'), run: () => setMailboxes(mailboxes === id ? null : id) },
-                      { id: `remove-${id}`, label: msg('common.removeAsk'), tone: 'danger', run: () => onConfirm(id) },
+                      { id: `rescan-${id}`, icon: 'refresh', label: msg('folders.menu.indexAgain'), disabled: s.signedOut, run: () => engine && void run(() => engine.rescanSource({ id }), msg('folders.notice.indexingAgain', { name: s.source.name })) },
+                      { id: `menu-sign-in-${id}`, icon: 'login-2', label: msg('accounts.signIn.again'), disabled: !manifest, run: again },
+                      { id: `menu-mailboxes-${id}`, icon: 'inbox', label: mailboxes === id ? msg('accounts.menu.hideMailboxes') : msg('accounts.menu.mailboxes'), run: () => setMailboxes(mailboxes === id ? null : id) },
+                      { id: `remove-${id}`, icon: 'minus-circle', label: msg('common.removeAsk'), tone: 'danger', run: () => onConfirm(id) },
                     ]}
                   >
                     {s.signedOut && card !== id && <Button t={t} testId={`sign-in-${id}`} label={msg('accounts.signIn.again')} onClick={again} disabled={!manifest} />}
