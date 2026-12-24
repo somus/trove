@@ -90,10 +90,13 @@ export function webLink(template: string, user: string, item: { id: string; link
   return template.replace(PLACES, (_, place: string) => encodeURIComponent(values[place]!))
 }
 
-/** The message as an item, then each of its attachments as an item that came with it. */
-export function itemsOf(box: { path: string; delimiter: string; validity: string }, m: FetchMessageObject): Item[] {
+/**
+ * The message as an item, then each of its attachments as an item that came with it. `shownIn`: the mailbox of its
+ * trail, where that is not the one it is read from.
+ */
+export function itemsOf(box: { path: string; delimiter: string; validity: string }, m: FetchMessageObject, shownIn = box.path): Item[] {
   const ref = { validity: box.validity, uid: m.uid, path: box.path }
-  const trail = box.path.split(box.delimiter || '/').map((part, i) => (i === 0 && part.toUpperCase() === 'INBOX' ? 'Inbox' : part))
+  const trail = shownIn.split(box.delimiter || '/').map((part, i) => (i === 0 && part.toUpperCase() === 'INBOX' ? 'Inbox' : part))
   const parts = partsOf(m.bodyStructure)
   const name = m.envelope?.subject?.trim() || 'No subject'
   // A Date header that cannot be read comes as a date that is no time: the server's own time of arrival stands in.
@@ -103,7 +106,7 @@ export function itemsOf(box: { path: string; delimiter: string; validity: string
   const link = linkTo(m.envelope?.messageId)
   const shared = {
     version: VERSION,
-    collection: box.path,
+    collection: shownIn,
     modifiedAt: time,
     ...(from ? { author: person(from) } : {}),
     ...(recipients.length ? { recipients } : {}),

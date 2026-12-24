@@ -38,7 +38,8 @@ Mail over IMAP is the first account.
 
 - **Sign-in:** a password or an app password. Browser sign-in comes with Google Drive.
 - **Scope:** every mailbox but junk, trash and drafts, any of which can be ticked. All of it, newest first.
-  Mailboxes that repeat mail held elsewhere, such as all mail and flagged, are left unticked too.
+  Mailboxes that repeat mail held elsewhere, such as all mail and flagged, are left unticked too. Gmail is
+  read otherwise: see [Gmail's labels](#gmails-labels).
 - **Items:** a message is an item, and each attachment is an item whose parent is the message.
 - **Body:** quoted earlier messages and signatures are left out where they can be told apart. A message with
   no plain text is handed over as an HTML file, which trove reads already.
@@ -49,6 +50,31 @@ Mail over IMAP is the first account.
 - **Sharing:** an account is not shared with other devices or with agents until that is turned on. A folder
   is open to agents when no list restricts them; an account is not.
 - **Words:** the interface calls it an account. Connector and plugin are developer terms.
+
+### Gmail's labels
+
+Gmail shows every label as a mailbox, and holds each message but junk and deleted mail once in All Mail. On a
+server that names the capability `X-GM-EXT-1` and lists a mailbox marked `\All`, All Mail is read, and the
+labels of a message (`X-GM-LABELS`) say which mailboxes it is in.
+
+- **One item:** a message is listed once, under its UID in All Mail. Archived mail is listed as any other, and
+  a message keeps its id when its labels change.
+- **One trail:** a label the user made, then the inbox, then Gmail's own mailboxes, then All Mail. Labels come
+  before the inbox so that archiving a message does not move it. Of several labels the first by name is shown.
+- **Ticking a mailbox** still decides what is read. A message is read when any of its mailboxes is ticked.
+  All Mail stands for archived mail, which has no label but Starred or Important, and is ticked. Starred and
+  Important are not.
+- **Changed labels** are asked for with `CHANGEDSINCE` (CONDSTORE, RFC 7162), so archiving a message costs one
+  small answer and not a listing.
+- **Junk and deleted mail** are not in All Mail, so each is read by itself when ticked.
+
+| Alternative | Why not |
+| --- | --- |
+| Read each mailbox and drop what `X-GM-MSGID` says was seen | The cursor would hold an id of up to 20 digits for every message in every mailbox. A label taken off means finding which other mailbox holds the message. |
+| Tick All Mail by default and change nothing else | Every labelled message is fetched and stored once for each label, and the trail of a result is whichever copy ranked first. |
+
+An account that keeps All Mail out of IMAP is read by its mailboxes, as any other server is. A server that is
+not Gmail is too, and a message copied into two folders there is two items.
 
 ### Order of work
 
@@ -153,11 +179,8 @@ part at a time, so the text of a message is read without downloading its attachm
 
 ### What is not decided
 
-- Gmail keeps archived mail only in All Mail, which is unticked because it repeats every other mailbox. Until
-  Gmail is read by its own ids and labels, archived mail is found only by ticking All Mail.
-
 - How Google Drive signs in. An app that reads all of Drive may need Google's yearly security review, or
   each user brings an OAuth client of their own. The research is in
   [research/connectors-sync-and-auth.md](../research/connectors-sync-and-auth.md).
-- A message that sits in several mailboxes, as with Gmail's labels, has one trail in the interface.
+- Whether a message with several labels is found by all of them. Its trail holds one.
 - Where a user plugin is installed from, its sandbox and its permissions.

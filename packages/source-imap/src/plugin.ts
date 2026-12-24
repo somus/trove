@@ -6,6 +6,7 @@ import { basename, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { ImapFlow, type ListResponse } from 'imapflow'
 import { type Change, type Collection, type Content, type Session, SignInFailed, SOURCE_API, type SourcePlugin, StaleCursor, type SyncRequest, type SyncResult, Unreachable } from '@trove/core/source/plugin'
+import { gmailOf } from './gmail.ts'
 import { itemId, itemsOf, linkFault, parseItemId, partsOf, visibleText, webLink, YOUR_SITE } from './message.ts'
 import { formatUids, parseUids } from './uids.ts'
 
@@ -24,15 +25,35 @@ interface BoxState {
   /** The UIDs trove has been given, as a sequence set. */
   known: string
 }
+/** What the cursor holds for All Mail on a Gmail server, which stands for every mailbox but junk and deleted mail. */
+interface AllMailState {
+  path: string
+  /** As in `BoxState`. */
+  v: string
+  next: number
+  /** HIGHESTMODSEQ when the labels were last read: a message whose labels changed since has a higher one. */
+  modseq: string
+  /** Which mailboxes there were, and which of them were read: when it differs, every message is placed again. */
+  picked: string
+  /** The UIDs seen, as sequence sets, by the mailbox each message is shown in. */
+  shown: Record<string, string>
+  /** The UIDs of `shown` whose mailbox changed and which trove has not been given again. */
+  again: string
+}
 interface Cursor {
   boxes: Record<string, BoxState>
+  all?: AllMailState
 }
+
+/** The key in `AllMailState.shown` of messages that are in no mailbox that is read. No mailbox has an empty name. */
+const LEFT_OUT = ''
 
 function readCursor(cursor: string | null): Cursor {
   if (cursor === null) return { boxes: {} }
   try {
     const c = JSON.parse(cursor) as Cursor
     for (const b of Object.values(c.boxes)) parseUids(b.known)
+    if (c.all) for (const uids of [...Object.values(c.all.shown), c.all.again]) parseUids(uids)
     return c
   } catch {
     throw new StaleCursor('the cursor cannot be read')
@@ -123,7 +144,11 @@ export const imap: SourcePlugin = {
       client.close()
       throw named(err)
     }
-    const collections = [...boxes.values()].map((m): Collection => ({ id: m.path, name: m.path.split(m.delimiter || '/').join('/'), ...(m.specialUse && OFF_BY_DEFAULT.has(m.specialUse) ? { offByDefault: true } : {}) }))
+    const gmail = gmailOf(client.capabilities, boxes.values())
+    const off = (m: ListResponse) => (gmail ? gmail.offByDefault(m.path) : m.specialUse !== undefined && OFF_BY_DEFAULT.has(m.specialUse))
+    const collections = [...boxes.values()].map((m): Collection => ({ id: m.path, name: m.path.split(m.delimiter || '/').join('/'), ...(off(m) ? { offByDefault: true } : {}) }))
+    /** The mailbox new mail is reported from. */
+    const watched = gmail?.all ?? 'INBOX'
 
     let changed: (() => void) | null = null
     /** A call of this session is using the connection: what the server reports meanwhile is the call's own doing. */
@@ -135,15 +160,15 @@ export const imap: SourcePlugin = {
     client.on('expunge', notice)
 
     /**
-     * Runs one call. While watched, it leaves the inbox selected, so the server reports new mail while nothing is
+     * Runs one call. While watched, it leaves one mailbox selected, so the server reports new mail while nothing is
      * asked. Otherwise it leaves none selected: a server may drop a connection whose selected mailbox is deleted.
      */
     async function call<T>(fn: () => Promise<T>): Promise<T> {
       busy = true
       try {
         const result = await fn()
-        if (changed && boxes.has('INBOX')) {
-          if (!client.mailbox || client.mailbox.path !== 'INBOX') await client.mailboxOpen('INBOX', { readOnly: true })
+        if (changed && boxes.has(watched)) {
+          if (!client.mailbox || client.mailbox.path !== watched) await client.mailboxOpen(watched, { readOnly: true })
         } else if (client.mailbox) await client.mailboxClose()
         return result
       } catch (err) {
@@ -163,13 +188,77 @@ export const imap: SourcePlugin = {
       }
     }
 
+    /** What came, went and was labelled otherwise in All Mail, with at most `limit` messages given. */
+    async function syncAllMail({ all, mailboxOf }: { all: string; mailboxOf: (labels: Iterable<string>) => string | null }, was: AllMailState | undefined, picked: string, limit: number) {
+      const changes: Change[] = []
+      const box = boxes.get(all)
+      const status = box && (await client.status(all, { messages: true, uidNext: true, uidValidity: true, highestModseq: true }))
+      if (!status) throw new StaleCursor(`${all} is no longer there`)
+      const validity = String(status.uidValidity)
+      if (was && (was.v !== validity || was.path !== all)) throw new StaleCursor(`${all} was made again on the server`)
+      const modseq = String(status.highestModseq ?? '')
+      const shown = new Map(Object.entries(was?.shown ?? {}).flatMap(([path, uids]) => parseUids(uids).map((uid) => [uid, path] as const)))
+      const again = new Set(parseUids(was?.again ?? ''))
+      if (was && was.next === status.uidNext && was.modseq === modseq && was.picked === picked && shown.size === status.messages && !again.size) return { changes, state: was, taken: 0, more: false }
+
+      return inBox(all, async () => {
+        const removed = (uid: number) => changes.push({ removed: itemId({ validity, uid, part: null, path: all }) })
+        const present = new Set((await client.search({ all: true }, { uid: true })) || [])
+        for (const [uid, path] of shown) {
+          if (present.has(uid)) continue
+          shown.delete(uid)
+          again.delete(uid)
+          if (path !== LEFT_OUT) removed(uid)
+        }
+        if (shown.size && was && (was.modseq !== modseq || was.picked !== picked)) {
+          // Another choice of mailboxes places every message again, for which its labels alone are asked.
+          const since = was.picked === picked && was.modseq ? { changedSince: BigInt(was.modseq) } : {}
+          for await (const m of client.fetch('1:*', { uid: true, labels: true }, { uid: true, ...since })) {
+            const before = shown.get(m.uid)
+            const now = mailboxOf(m.labels ?? []) ?? LEFT_OUT
+            if (before === undefined || before === now) continue
+            if (now === LEFT_OUT) {
+              shown.set(m.uid, LEFT_OUT)
+              again.delete(m.uid)
+              removed(m.uid)
+            } else again.add(m.uid)
+          }
+        }
+        // The newest first, as in any mailbox.
+        const missing = [...present].filter((uid) => !shown.has(uid) || again.has(uid)).sort((a, b) => b - a)
+        const take = missing.slice(0, limit)
+        if (take.length) {
+          const found = await client.fetchAll(formatUids(take), { uid: true, envelope: true, bodyStructure: true, internalDate: true, size: true, labels: true }, { uid: true })
+          for (const m of found.sort((a, b) => b.uid - a.uid)) {
+            const path = mailboxOf(m.labels ?? [])
+            if (path !== null) for (const item of itemsOf({ path: all, delimiter: box.delimiter, validity }, m, path)) changes.push({ item })
+            // Its labels changed once more since they were read above.
+            else if (shown.has(m.uid)) removed(m.uid)
+            shown.set(m.uid, path ?? LEFT_OUT)
+            again.delete(m.uid)
+          }
+        }
+        const byPath = new Map<string, number[]>()
+        for (const [uid, path] of shown) {
+          const uids = byPath.get(path)
+          if (uids) uids.push(uid)
+          else byPath.set(path, [uid])
+        }
+        // The counts as they were before All Mail was read: what changed while it was read is found next time.
+        const state: AllMailState = { path: all, v: validity, next: status.uidNext ?? 0, modseq, picked, shown: Object.fromEntries([...byPath].map(([path, uids]) => [path, formatUids(uids)])), again: formatUids(again) }
+        return { changes, state, taken: take.length, more: missing.length > take.length }
+      })
+    }
+
     async function sync(request: SyncRequest): Promise<SyncResult> {
       const state = readCursor(request.cursor)
+      // The account was read the other way before: its items have other ids now.
+      if (request.cursor !== null && (state.all !== undefined) !== (gmail !== null)) throw new StaleCursor('the account is read another way now')
       const changes: Change[] = []
       // The server is not asked about a mailbox that is selected: its counts would be those of when it was selected.
       if (client.mailbox) await client.mailboxClose()
       boxes = new Map((await client.list()).filter(selectable).map((m) => [m.path, m]))
-      const wanted = request.collections.filter((path) => boxes.has(path))
+      const wanted = request.collections.filter((path) => boxes.has(path) && (!gmail || gmail.apart(path)))
 
       // A mailbox that was unticked, or is gone from the account: trove forgets what it held.
       for (const [path, box] of Object.entries(state.boxes)) {
@@ -180,6 +269,16 @@ export const imap: SourcePlugin = {
 
       let left = request.limit
       let more = false
+      if (gmail) {
+        const read = new Set(request.collections.filter((path) => !gmail.apart(path)))
+        // Told by the mailboxes known at sign-in: one made since is not read or left out until the user could choose.
+        const picked = collections.map((c) => `${read.has(c.id) ? '+' : '-'}${c.id}`).sort().join('\n')
+        const got = await syncAllMail({ all: gmail.all, mailboxOf: (labels) => gmail.mailboxOf(labels, read) }, state.all, picked, left)
+        for (const change of got.changes) changes.push(change)
+        state.all = got.state
+        left -= got.taken
+        more = got.more
+      }
       // The inbox first: it is what a person looks for first.
       for (const path of wanted.sort((a, b) => Number(b === 'INBOX') - Number(a === 'INBOX'))) {
         const status = await client.status(path, { messages: true, uidNext: true, uidValidity: true })

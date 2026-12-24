@@ -48,6 +48,9 @@ trove sources | remove 3 | rescan 3
 - **What is read:** every mailbox but junk, deleted mail, drafts, and the views that repeat other
   mailboxes (all mail, flagged). Any of them can be read: select it under Mailboxes in the account's menu
   in Settings, or use `trove account read`.
+- **Gmail** is read from All Mail, so a message with several labels is one result and archived mail is found.
+  The result shows one label. A message is read when any mailbox it is in is selected: clearing a label leaves
+  out the mail that has no other selected label. Clearing All Mail leaves out archived mail without a label.
 - **A sender** can be named in a search: `invoice from Priya` finds what Priya sent, messages and
   attachments. The name is matched by whole words, and when nobody is called that the words are searched
   as they are. `from:` always filters.
@@ -69,7 +72,8 @@ trove sources | remove 3 | rescan 3
   The link can be changed at any time, and nothing is read again for it. The page opens in
   whichever account your browser is signed in to.
 - **Presets** fill in what a provider fixes: `trove account add imap --preset gmail --user you@gmail.com`
-  sets Gmail's server and a link that finds the message in Gmail's search. `--preset roundcube` sets the
+  sets Gmail's server and a link that finds the message in Gmail's search. Leave All Mail shown in IMAP in
+  Gmail's label settings, or archived mail is not found. `--preset roundcube` sets the
   link for Roundcube webmail, which also needs `--host` and a `--link` with your webmail site's name in it.
   `--preset purelymail` sets Purelymail's server and the link to its webmail. `fastmail`, `icloud`,
   `mailbox` (mailbox.org) and `yahoo` set the server. Fastmail, iCloud and Yahoo take an app password
@@ -80,7 +84,8 @@ trove sources | remove 3 | rescan 3
   account, not your Proton password. Its messages have Open in Mail App and not Open in Browser.
 - **Opening an attachment** in the panel downloads it first. It is kept in Trove's data folder under
   `opened`, up to 500 MB. A program or script is shown in its folder and not opened.
-- **New mail** is found within seconds in the inbox, and within a quarter of an hour elsewhere.
+- **New mail** is found within seconds in the inbox, and within a quarter of an hour elsewhere. On Gmail it is
+  found within seconds under any label.
 - **Nothing is changed** in the account: trove only reads, and marks no message as read.
 - **Agents and other devices:** an account is not open to MCP until `trove mcp allow-account` names it
   ([MCP](mcp.md)), and it is shared with your other devices only once `trove peer share` or Settings > Shared from Here names it
