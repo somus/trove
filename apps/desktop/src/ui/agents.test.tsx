@@ -73,12 +73,14 @@ describe('the Agents pane', () => {
     await click(m, 'agents-copy-command')
     await click(m, 'agents-copy-configuration')
     await until(async () => m.calls.copy.length, (n) => n === 2)
-    expect(m.calls.copy[0]).toBe(`TROVE_DATA_DIR='/Users/sam/Trove Data' ${TROVE} mcp`)
+    expect(m.calls.copy[0]).toBe(`env TROVE_DATA_DIR='/Users/sam/Trove Data' ${TROVE} mcp`)
     expect(JSON.parse(m.calls.copy[1]!)).toEqual({ mcpServers: { trove: { command: TROVE, args: ['mcp'], env } } })
   })
 
   it('writes the command for the shell of the system', () => {
     expect(commandLine({ command: ["/Users/sam/My Apps/it's/trove", 'mcp'], env: {} }, 'darwin')).toBe(`'/Users/sam/My Apps/it'\\''s/trove' mcp`)
+    const moved = { command: ['/opt/trove/trove', 'mcp'], env: { TROVE_DATA_DIR: "/srv/sam's data" } }
+    for (const system of ['darwin', 'linux'] as const) expect(commandLine(moved, system)).toBe(`env TROVE_DATA_DIR='/srv/sam'\\''s data' /opt/trove/trove mcp`)
     const command = ['C:\\Programs\\trove\\trove.exe', 'mcp']
     expect(commandLine({ command, env: {} }, 'win32')).toBe('C:\\Programs\\trove\\trove.exe mcp')
     expect(commandLine({ command, env: { TROVE_DATA_DIR: 'D:\\R&D index' } }, 'win32')).toBe('cmd /c "set TROVE_DATA_DIR=D:\\R^&D index&& C:\\Programs\\trove\\trove.exe mcp"')

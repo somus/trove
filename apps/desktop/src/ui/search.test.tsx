@@ -549,17 +549,21 @@ describe('keyboard navigation and actions', () => {
 describe('two-phase search', () => {
   it('drops a slow response for an older query', async () => {
     const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 } })
-    const answerOld = holdBack(engine, (input) => input.query === 'bu in Documents')
-    const m = await setup({ engine })
+    const old = await expected(engine, 'inv in Documents', 'keyword')
     const want = await expected(engine, 'budget in Documents')
-    await m.input.fill('bu in Documents')
-    await until(async () => engine.calls.some((c) => c.query === 'bu in Documents' && c.mode === 'keyword'), Boolean)
+    // Otherwise the stale answer would look like the right one.
+    expect(countLabel(old)).not.toBe(countLabel(want))
+    expect(old[0]!.itemId).not.toBe(want[0]!.itemId)
+    const answerOld = holdBack(engine, (input) => input.query === 'inv in Documents')
+    const m = await setup({ engine })
+    await m.input.fill('inv in Documents')
+    await until(async () => engine.calls.some((c) => c.query === 'inv in Documents' && c.mode === 'keyword'), Boolean)
     await m.input.fill('budget in Documents')
     await until(() => m.text('meta'), (s) => s.startsWith(countLabel(want)) && settled(s))
     answerOld()
     await sleep(50) // let the stale responses land
     expect(await m.text('meta')).toStartWith(countLabel(want))
-    expect(engine.calls.some((c) => c.query === 'bu in Documents' && c.mode === 'keyword')).toBe(true)
+    expect(await m.text('row-0')).toContain(want[0]!.title)
     await m.input.press('enter')
     await until(async () => m.calls.open.length, (n) => n === 1)
     expect(m.calls.open).toEqual([want[0]!.provenance.absolutePath!])
