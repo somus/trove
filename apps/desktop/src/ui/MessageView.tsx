@@ -84,24 +84,27 @@ function Body({ t, testId, text, blocks, color, first, links, onOpenLink }: { t:
         ) : (
           <div key={i} style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', marginTop: b.gap * LINE }}>
             {b.pieces.map((p, j) => {
-              const after = p.space ? SPACE.tight : 0
-              if (!p.link) return <text key={j} style={{ ...style, marginRight: after }}>{p.text}</text>
+              // The space after a word is drawn with it, as wide as the font makes it.
+              if (!p.link) return <text key={j} style={style}>{p.space ? `${p.text} ` : p.text}</text>
               const address = p.link
               const n = link++
               return (
-                // Underlined in the colour of the text: the accent is kept for the one action of a screen.
-                <div
-                  key={j}
-                  testId={`message-link-${n}`}
-                  role="link"
-                  aria-label={msg('message.openLink', { address: p.text })}
-                  {...press(true, () => onOpenLink(address))}
-                  ref={(el: PublicInstance | null) => void (links.current[n] = el)}
-                  onFocus={() => links.current[n]?.scrollIntoView?.()}
-                  style={{ ...ring(true, t), display: 'flex', flexDirection: 'row', minWidth: 0, marginRight: after, borderRadius: RADIUS.badge, cursor: 'pointer', hover: { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
-                >
-                  {/* One line at most: a long address ends in an ellipsis and keeps its start, which names the site. */}
-                  <text style={{ ...style, minWidth: 0, textDecoration: 'underline', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{p.text}</text>
+                <div key={j} style={{ display: 'flex', flexDirection: 'row', minWidth: 0 }}>
+                  {/* Underlined in the colour of the text: the accent is kept for the one action of a screen. */}
+                  <div
+                    testId={`message-link-${n}`}
+                    role="link"
+                    aria-label={msg('message.openLink', { address: p.text })}
+                    {...press(true, () => onOpenLink(address))}
+                    ref={(el: PublicInstance | null) => void (links.current[n] = el)}
+                    onFocus={() => links.current[n]?.scrollIntoView?.()}
+                    style={{ ...ring(true, t), display: 'flex', flexDirection: 'row', minWidth: 0, borderRadius: RADIUS.badge, cursor: 'pointer', hover: { backgroundColor: t.hoverRow }, active: { backgroundColor: t.buttonActive } }}
+                  >
+                    {/* One line at most: a long address ends in an ellipsis and keeps its start, which names the site. */}
+                    <text style={{ ...style, minWidth: 0, textDecoration: 'underline', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{p.text}</text>
+                  </div>
+                  {/* Outside the link, so that the line under it ends with the address. */}
+                  {p.space && <text style={{ ...style, flexShrink: 0 }}> </text>}
                 </div>
               )
             })}
