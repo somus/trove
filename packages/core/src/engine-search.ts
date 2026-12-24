@@ -55,8 +55,9 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     const devices = input.local ? [] : (input.devices ?? (input.filters ? [] : undefined))
     const within = (id: string) => devices?.find((d) => d.id === id)?.sourceIds
     const folders = (id: string) => devices?.find((d) => d.id === id)?.folders
+    const live = input.live !== false
     const asked =
-      devices?.length === 0 || !node
+      devices?.length === 0 || !node || !live
         ? null
         : node.ask(
             'search',
@@ -108,7 +109,7 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     const answers = (await asked) ?? []
     // Read again: the endpoint may have stopped while the search ran.
     const nodeNow = runningNode()
-    const peers = asked && nodeNow ? nodeNow.peers().filter((p) => !devices || devices.some((d) => d.id === p.id)) : []
+    const peers = (asked || !live) && nodeNow ? nodeNow.peers().filter((p) => !devices || devices.some((d) => d.id === p.id)) : []
     const members = peers.map((p) => ({ id: p.id, name: p.name, ticket: '', addrs: [] }))
     // A device that keeps the others' text may answer for one of them. That is second-hand, and left out when
     // the device answered for itself.
@@ -131,7 +132,8 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
       if (within(from) && !within(from)!.includes(h.provenance.sourceId)) continue
       if (!best.has(key) || best.get(key)!.score < h.score) best.set(key, h)
     }
-    if (!best.size) return { ...res, query: input.query, parsed }
+    const unasked = !live && peers.some((p) => p.connected) ? { unasked: true as const } : {}
+    if (!best.size) return { ...res, query: input.query, parsed, ...unasked }
     const found = [...best.values()]
     // A peer's hits are judged against the best result overall. Local hits keep the verdict of the local search,
     // so no peer can push this machine's own results under the fold by claiming a high score.
@@ -141,6 +143,6 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     const hits = inOrder([...res.hits, ...found].sort((a, b) => b.score - a.score))
     // A device with no index of its own reports how the others searched.
     const keywordOnly = client && answers.length ? answers.every((a) => (a.result as { keywordOnly?: unknown } | null)?.keywordOnly === true) : res.keywordOnly && !keptFound.meaning
-    return { hits: hits.slice(0, limit), tookMs: Math.round(performance.now() - started), keywordOnly, query: input.query, parsed }
+    return { hits: hits.slice(0, limit), tookMs: Math.round(performance.now() - started), keywordOnly, query: input.query, parsed, ...unasked }
   }
 }

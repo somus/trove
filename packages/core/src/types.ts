@@ -806,6 +806,12 @@ export interface Engine {
     /** True searches this machine only. Default false: the other devices in the group that are connected are asked too. */
     local?: boolean
     /**
+     * False asks no other device: theirs are found in what this device holds of them, by name, and by text where it
+     * keeps that. The answer comes at once, and `unasked` says whether a device that could have answered was left
+     * out. For a first answer shown while the full one is on its way.
+     */
+    live?: boolean
+    /**
      * The devices of the group to search besides this one, each wholly or only in some of its sources. Default:
      * all of them, or none when `filters` is set, since those name this machine's sources and another device
      * cannot apply them.
@@ -822,7 +828,7 @@ export interface Engine {
      * nothing was found, with the filters as they were.
      */
     settled?: number
-  }): Promise<SearchResponse & { query: string; parsed: ParsedQuery }>
+  }): Promise<SearchResponse & { query: string; parsed: ParsedQuery; /** A connected device was not asked, because `live` was false. */ unasked?: true }>
   /** The user opened `itemId` from the results of `query`. Ignored when history is off. */
   recordOpen(input: { query: string; itemId: number; rank: number }): Promise<void>
   /**

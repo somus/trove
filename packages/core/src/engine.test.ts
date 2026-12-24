@@ -248,6 +248,14 @@ describe('engine', () => {
     const scan = hits.find((h) => h.title === 'harbour-scan.jpg')!
     const device = scan.provenance.device!.id
 
+    // Asked for a first answer, it asks no device: the files are found by name in the copy it keeps, as of a
+    // device that is connected, and the answer says one was left out.
+    const first = await eb.search({ query: 'harbour', limit: 10, live: false })
+    expect(first.hits.map((h) => h.title).sort()).toEqual(hits.map((h) => h.title).sort())
+    expect(first.hits.every((h) => h.provenance.online && h.matched.join() === 'name')).toBe(true)
+    expect(first.unasked).toBe(true)
+    expect((await eb.search({ query: 'harbour', limit: 10, live: false, local: true })).unasked).toBeUndefined()
+
     const sent = await eb.thumbnail({ itemId: scan.itemId, device })
     expect(sent!.path).toStartWith(join(b.dataDir, 'thumbs'))
     expect(isJpeg(sent!.path)).toBe(true)
