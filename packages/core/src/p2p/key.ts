@@ -43,13 +43,38 @@ export function signedByDeveloper(program = process.execPath): boolean {
   return /^TeamIdentifier=(?!not set)\S+/m.test(said)
 }
 
+const KEYRING = ['org.freedesktop.secrets', '/org/freedesktop/secrets/aliases/default', 'org.freedesktop.Secret.Collection', 'Locked'] as const
+/** How the session bus is asked whether the default keyring is locked, by what is installed: systemd's tool, then GLib's. */
+const KEYRING_ASKS: Array<[string, string[]]> = [
+  ['busctl', ['--user', 'get-property', ...KEYRING]],
+  ['gdbus', ['call', '--session', '--dest', KEYRING[0], '--object-path', KEYRING[1], '--method', 'org.freedesktop.DBus.Properties.Get', KEYRING[2], KEYRING[3]]],
+]
+
+/**
+ * Whether a Linux desktop's keyring takes a secret without asking the user anything: there is a default one and it
+ * is unlocked. With none yet, storing a secret puts "Choose password for new keyring" on the screen, and a locked
+ * one asks for its password; the question stays there after the daemon has given up on it.
+ */
+export function keyringOpen(ask: (program: string, args: string[]) => { stdout: string | null; error?: Error } = (program, args) => spawnSync(program, args, { encoding: 'utf8', timeout: STORE_TIMEOUT_MS })): boolean {
+  for (const [program, args] of KEYRING_ASKS) {
+    const said = ask(program, args)
+    // Not installed: the next one is asked. Any other answer is the bus's own, and no keyring gives none.
+    if ((said.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') continue
+    return /^(b false|\(<false>,\))\s*$/.test(said.stdout ?? '')
+  }
+  return false
+}
+
 /** The system's store, where it can be used: in an installed build, and on a Mac only in one signed by a developer. */
 export function systemStore(): SecretStore | null {
   if (!COMPILED || (process.platform === 'darwin' && !signedByDeveloper())) return null
   const service = 'Trove'
   return {
     get: (name) => Bun.secrets.get({ service, name }),
-    set: (name, value) => Bun.secrets.set({ service, name, value }),
+    set: async (name, value) => {
+      if (process.platform === 'linux' && !keyringOpen()) throw new Error('there is no unlocked keyring')
+      await Bun.secrets.set({ service, name, value })
+    },
     delete: async (name) => void (await Bun.secrets.delete({ service, name })),
   }
 }

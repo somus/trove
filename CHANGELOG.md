@@ -34,6 +34,8 @@ the index format and settings can change in any release.
   Settings > Shared from Here and `trove peer list` name the devices that are away and still have one.
 - `trove peer list` and `trove peer share` name a device on an older Trove in a line of its own, as one that may
   still have a copy. It was listed with those that drop theirs when they next connect, and stayed there.
+- On Linux, Trove no longer brings up the keyring's password prompt when it stores the device key or an
+  account's password. With no unlocked keyring, they are kept in a file only you can read.
 - What a device drops when you stop sharing is written over in its index file. The names and senders stayed
   readable in the file before, though Trove no longer showed them.
 - A device on an older Trove is given the folders you share and none of the accounts, until it is updated.
