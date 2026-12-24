@@ -786,8 +786,10 @@ export class FakeEngine implements Engine {
   }
   /** What agents may do and reach: as it is before anything is changed. */
   mcp: McpSettings = { enabled: false }
+  /** What the copied command needs in its environment: empty unless a test has Trove in another data folder. */
+  mcpEnv: Record<string, string> = {}
   async getMcp() {
-    return { settings: structuredClone(this.mcp), command: ['/Applications/Trove.app/Contents/MacOS/trove', 'mcp'] }
+    return { settings: structuredClone(this.mcp), command: ['/Applications/Trove.app/Contents/MacOS/trove', 'mcp'], env: this.mcpEnv }
   }
   async setMcp(input: McpChange) {
     checkMcpChange(input, (await this.status()).sources.map((s) => s.source))

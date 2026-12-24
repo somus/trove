@@ -44,11 +44,20 @@ export function useAgents(engine: Engine | null, shown: boolean, onError: (e: un
 const toggled = (ids: number[] | undefined, id: number): number[] => (ids?.includes(id) ? ids.filter((x) => x !== id) : [...(ids ?? []), id])
 
 /** A command as it is typed into a shell: a part with a space or the like in it is quoted. */
-export const commandLine = (command: string[]): string =>
-  command.map((part) => (process.platform === 'win32' ? (/\s/.test(part) ? `"${part}"` : part) : /[^\w@%+=:,./-]/.test(part) ? `'${part.replaceAll("'", `'\\''`)}'` : part)).join(' ')
+export function commandLine({ command, env }: Pick<Held, 'command' | 'env'>, platform: NodeJS.Platform = process.platform): string {
+  const vars = Object.entries(env)
+  if (platform === 'win32') {
+    const line = command.map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(' ')
+    // Through cmd, as PowerShell and cmd set a variable differently. A space before && would be part of the value.
+    return vars.length ? `cmd /c "${vars.map(([name, value]) => `set ${name}=${value.replace(/[&^]/g, '^$&')}&& `).join('')}${line}"` : line
+  }
+  const quoted = (part: string) => (/[^\w@%+=:,./-]/.test(part) ? `'${part.replaceAll("'", `'\\''`)}'` : part)
+  return [...vars.map(([name, value]) => `${name}=${quoted(value)}`), ...command.map(quoted)].join(' ')
+}
 
 /** The entry most agents take in their configuration file. */
-export const configuration = ([command, ...args]: string[]): string => JSON.stringify({ mcpServers: { trove: { command, args } } }, null, 2)
+export const configuration = ({ command: [command, ...args], env }: Pick<Held, 'command' | 'env'>): string =>
+  JSON.stringify({ mcpServers: { trove: { command, args, ...(Object.keys(env).length ? { env } : {}) } } }, null, 2)
 
 export function agentRows({ t, held, change, sources, contexts, group, actions, chooseFolder, onDevices, onActivity, onNotice }: {
   t: Theme
@@ -67,7 +76,7 @@ export function agentRows({ t, held, change, sources, contexts, group, actions, 
   onNotice: (notice: Notice | null) => void
 }) {
   if (!held) return []
-  const { settings: mcp, command } = held
+  const { settings: mcp } = held
   const copy = (text: string, done: string) =>
     void actions.copy(text).then(() => onNotice({ text: done, tone: 'info' }), (e) => onNotice({ text: msg('agents.error.copy', { error: e instanceof Error ? e.message : String(e) }), tone: 'error' }))
 
@@ -101,8 +110,8 @@ export function agentRows({ t, held, change, sources, contexts, group, actions, 
       </SettingRow>
       {mcp.enabled && (
         <SettingRow t={t} title={msg('agents.connect.title')} detail={msg('agents.connect.detail')}>
-          <Button t={t} testId="agents-copy-command" label={msg('agents.connect.command')} onClick={() => copy(commandLine(command), msg('agents.notice.command'))} />
-          <Button t={t} testId="agents-copy-configuration" label={msg('agents.connect.configuration')} onClick={() => copy(configuration(command), msg('agents.notice.configuration'))} />
+          <Button t={t} testId="agents-copy-command" label={msg('agents.connect.command')} onClick={() => copy(commandLine(held), msg('agents.notice.command'))} />
+          <Button t={t} testId="agents-copy-configuration" label={msg('agents.connect.configuration')} onClick={() => copy(configuration(held), msg('agents.notice.configuration'))} />
         </SettingRow>
       )}
     </Card>,

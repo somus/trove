@@ -558,6 +558,17 @@ for (const appearance of ['dark', 'light'] as const) {
       await until(() => m.exists('devices-recovery-done'), Boolean)
     },
   })
+  // The shared activity before there is any, which Show Activity in the Agents pane leads to.
+  scenes.push({
+    name: `given-none-${appearance}`,
+    appearance,
+    view: 'sources',
+    run: async (m) => {
+      await until(() => m.exists('source-1'), Boolean)
+      await m.app.getByTestId('tab-shared').click()
+      await until(() => m.exists('given-none'), Boolean)
+    },
+  })
   scenes.push({
     name: `given-${appearance}`,
     appearance,

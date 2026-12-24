@@ -480,7 +480,8 @@ describe('sources view', () => {
     const m = await setup({ view: 'sources' })
     await click(m, 'tab-shared')
     await until(() => m.exists('shared-state'), Boolean)
-    // Nothing was given: no section. An agent is given things by a device in no group too.
+    // Nothing was given: it says so. An agent is given things by a device in no group too.
+    expect(await until(() => m.exists('given-none').then((on) => (on ? m.text('given-none') : '')), Boolean)).toBe('No shared activity yet')
     expect(await m.exists('given-count')).toBe(false)
     m.engine.givenOut = [
       { at: 1_750_000_300, via: 'mcp', who: 'an-agent', act: 'search', what: 'kiln', place: null, n: 3 },
@@ -488,12 +489,14 @@ describe('sources view', () => {
       { at: 1_750_000_000, via: 'device', who: 'Server', act: 'text', what: 'a.txt', place: 'Pottery', n: 1212 },
     ]
     await until(() => m.exists('given-0'), Boolean)
+    expect(await m.exists('given-none')).toBe(false)
     expect(await m.text('given-0')).toBe('an-agent (agent) searched for "kiln" · 3 results')
     expect(await m.text('given-1')).toBe('Server copied plan.pdf')
     expect(await m.text('given-2')).toBe('Server read the text of a.txt and 1,211 more')
     expect(await m.text('given-count')).toBe('Kept on this Mac only')
     await click(m, 'given-clear')
-    await until(() => m.exists('given-0'), (shown) => !shown)
+    await until(() => m.exists('given-none'), Boolean)
+    expect(await m.exists('given-0')).toBe(false)
     expect(await m.engine.given({})).toEqual([])
     expect(await m.text('status')).toContain('Cleared the shared activity')
   })

@@ -1649,10 +1649,11 @@ describe('accounts', () => {
     // What agents may reach goes through the engine, which refuses an id in the list for the other kind.
     await expect(engine.setMcp({ allowedSourceIds: [source.id] })).rejects.toThrow('is an account: allow it with `trove mcp allow-account')
     await engine.setMcp({ enabled: true, allowedAccountIds: [source.id] })
-    const { settings, command } = await engine.getMcp()
+    const { settings, command, env } = await engine.getMcp()
     expect(settings).toEqual({ enabled: true, allowedAccountIds: [source.id] })
     expect(settings).toEqual(readSettings(w.dataDir).mcp)
     expect([command[0], command.at(-1)]).toEqual([process.execPath, 'mcp'])
+    expect(env).toEqual({ TROVE_DATA_DIR: w.dataDir })
     await engine.removeSource({ id: source.id })
     expect(keys.held.size).toBe(0)
     expect(readSettings(w.dataDir).mcp).toEqual({ enabled: true, allowedAccountIds: [] })
