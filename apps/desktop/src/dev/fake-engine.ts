@@ -913,6 +913,10 @@ export class FakeEngine implements Engine {
     return { ...read, recipients: item.recipients ?? [], attachments, ...(item.webLink ? { webLink: item.webLink } : {}) }
   }
 
+  getRemoteMessage: Engine['getRemoteMessage'] = async () => {
+    throw new Error('no such message')
+  }
+
   /** Mount or unmount a volume (dev and tests). */
   setVolumeOnline(uuid: string, online: boolean) {
     const v = this.volumes.get(uuid)

@@ -953,6 +953,60 @@ describe('engine', () => {
     expect(await found(ec)).toEqual(['clay-order.md', 'glaze-recipes.md'])
   }, 60_000)
 
+  test('an account is shared only when chosen, read from the device that holds it, and copied nowhere', async () => {
+    const [a, b] = [workspace(), workspace()]
+    a.write(join(a.corpus, 'kiln-notes.md'), 'Firing schedule for the stoneware kiln.')
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
+    writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
+    const account = new FakeAccount()
+    account.put('m1', { name: 'Kiln repair quote', mime: 'message/rfc822', text: 'The stoneware kiln needs a new element.', author: { name: 'Priya Nair', address: 'priya@example.org' }, recipients: [{ address: 'me@example.org' }], link: 'mid:m1' })
+    account.put('m1/a', { name: 'quote.txt', parent: 'm1', trail: ['Inbox', 'Kiln repair quote'], file: { name: 'quote.txt', body: 'Kiln element: four thousand.' }, author: { name: 'Priya Nair', address: 'priya@example.org' }, link: 'mid:m1' })
+    const plugin = { ...account.plugin, webLink: (item: { id: string }) => `https://mail.example.org/${item.id}` }
+    const held = new Map<string, string>()
+    const secrets = { get: async (name: string) => held.get(name) ?? null, set: async (name: string, value: string) => void held.set(name, value), delete: async (name: string) => void held.delete(name) }
+    const [ea, eb] = [await start(a.dataDir, a.volumes, undefined, undefined, { plugins: [plugin], secrets }), await start(b.dataDir, b.volumes)]
+    const folder = await ea.addFolder({ path: a.corpus })
+    const mail = await ea.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await settled(ea)
+    await letIn(eb, ea)
+    const titles = async (query = 'kiln') => (await eb.search({ query, limit: 10 })).hits.map((h) => h.title).sort()
+
+    // Sharing the folder shares no account.
+    await ea.setShared({ sourceIds: [folder.id] })
+    expect(await titles()).toEqual(['kiln-notes.md'])
+    await ea.setShared({ sourceIds: [folder.id, mail.id] })
+    expect(await titles()).toEqual(['Kiln repair quote', 'kiln-notes.md', 'quote.txt'])
+
+    const hit = (await eb.search({ query: 'kiln element', limit: 10 })).hits.find((h) => h.kind === 'message')!
+    const device = hit.provenance.device!.id
+    expect(hit).toMatchObject({ author: { name: 'Priya Nair', address: 'priya@example.org' }, link: 'mid:m1', webLink: 'https://mail.example.org/m1', provenance: { account: true, absolutePath: null } })
+    // A sender is named across devices too.
+    expect(await titles('kiln from priya')).toEqual(['Kiln repair quote', 'quote.txt'])
+
+    const read = await eb.getRemoteMessage({ device, itemId: hit.itemId })
+    expect(read).toMatchObject({ title: 'Kiln repair quote', text: 'The stoneware kiln needs a new element.', truncated: false, author: { name: 'Priya Nair' }, recipients: [{ address: 'me@example.org' }], link: 'mid:m1', webLink: 'https://mail.example.org/m1', device: { id: device, name: 'Studio Mac' } })
+    expect(read.attachments.map((f) => f.title)).toEqual(['quote.txt'])
+    const into = join(b.corpus, 'fetched')
+    const got = await eb.getRemoteFile({ device, itemId: read.attachments[0]!.itemId, dir: into })
+    expect(got).toMatchObject({ queued: false, path: join(into, 'quote.txt') })
+    expect(readFileSync(join(into, 'quote.txt'), 'utf8')).toBe('Kiln element: four thousand.')
+    // A message has no file to copy.
+    await expect(eb.getRemoteFile({ device, itemId: hit.itemId, dir: into })).rejects.toThrow()
+
+    // Nothing of the account is in the copy the laptop keeps: its names are the folder's alone.
+    await soon(async () => (await eb.p2pStatus()).peers[0]!.files === 1)
+    expect((await eb.p2pStatus()).peers[0]!.sources.map((s) => s.name)).toEqual([folder.name])
+    // An agent on the laptop is kept to folders, in a search and by an id it was not given.
+    expect((await eb.search({ query: 'kiln', limit: 10, devices: [{ id: device, folders: true }] })).hits.map((h) => h.title)).toEqual(['kiln-notes.md'])
+    await expect(eb.getRemoteText({ device, itemId: hit.itemId, folders: true })).rejects.toThrow(/no such file/)
+    await expect(eb.getRemoteFile({ device, itemId: read.attachments[0]!.itemId, dir: into, folders: true })).rejects.toThrow(/no such file/)
+
+    // No longer shared: not found, and not read by its id.
+    await ea.setShared({ sourceIds: [folder.id] })
+    expect(await titles()).toEqual(['kiln-notes.md'])
+    await expect(eb.getRemoteMessage({ device, itemId: hit.itemId })).rejects.toThrow()
+  }, 60_000)
+
   test('a device fetches text and files from another, from the folders that one shares and no others', async () => {
     const [a, b] = [workspace(), workspace()]
     const body = `Firing schedule for the stoneware kiln.\n${'Cone six, slow cool. '.repeat(40_000)}`
@@ -1511,7 +1565,6 @@ describe('accounts', () => {
     await settled(engine)
 
     await expect(engine.setSourceIgnore({ id: source.id, patterns: ['x'] })).rejects.toThrow('is an account, not a folder')
-    await expect(engine.setShared({ sourceIds: [source.id] })).rejects.toThrow('accounts are not shared with other devices')
     writeSettings({ mcp: { enabled: true, allowedAccountIds: [source.id] } }, w.dataDir)
     await engine.removeSource({ id: source.id })
     expect(keys.held.size).toBe(0)

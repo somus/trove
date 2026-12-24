@@ -11,6 +11,7 @@ import { type P2pSettings, readSettings, updateSettings } from '../settings.ts'
 import { isSmallJpeg, MAX_KEPT_BYTES } from '../thumbs.ts'
 import type { Embedder, Engine, Item, Peer, SearchHit, Wanted } from '../types.ts'
 import { createAwayHits } from './away-hits.ts'
+import { cleanPeerMessage } from './hits.ts'
 import { BUCKET, cleanFingerprints, cleanItems, fingerprints } from './catalog.ts'
 import { type SecretStore, forgetKey } from './key.ts'
 import { type P2pNode, isHostName, startP2p } from './node.ts'
@@ -59,6 +60,9 @@ export interface SharingOptions {
   /** The engine's own search and text, which answer the other devices. */
   search: Engine['search']
   getItemText: Engine['getItemText']
+  /** A message of an account here, whole, and a file that came with one, fetched to this machine. */
+  getMessage: Engine['getMessage']
+  accountFile: (item: Item) => Promise<{ path: string }>
   /** The small picture of one of this device's files as a JPEG, which another device is sent; null when it has none. */
   picture: (item: Item) => Promise<Uint8Array | null>
   /** This device's address on its tailnet, or null. Absent: it is never looked for. */
@@ -71,7 +75,7 @@ export interface SharingOptions {
   warm: () => void
 }
 
-type SharingMethods = Pick<Engine, 'p2pStatus' | 'peerInvite' | 'peerJoin' | 'peerJoinCancel' | 'peerAnswer' | 'removePeer' | 'peerRecovery' | 'leaveGroup' | 'setShared' | 'getRemoteText' | 'getRemoteFile' | 'cancelRemoteFile' | 'setKeepText' | 'setPeerAddress'>
+type SharingMethods = Pick<Engine, 'p2pStatus' | 'peerInvite' | 'peerJoin' | 'peerJoinCancel' | 'peerAnswer' | 'removePeer' | 'peerRecovery' | 'leaveGroup' | 'setShared' | 'getRemoteText' | 'getRemoteMessage' | 'getRemoteFile' | 'cancelRemoteFile' | 'setKeepText' | 'setPeerAddress'>
 
 export function createSharing(deps: SharingOptions) {
   const { store, dataDir, log, notify, now, embedder, queryModel, keptModel } = deps
@@ -143,7 +147,9 @@ export function createSharing(deps: SharingOptions) {
         },
         async file(params, peer) {
           const item = sharedItem(params)
-          const { absolutePath: path, sourceName } = provenanceOf(store, item)
+          const { absolutePath, sourceName, account } = provenanceOf(store, item)
+          // A file that came with a message is fetched from its account first, as when it is opened here.
+          const path = account ? (await deps.accountFile(item)).path : absolutePath
           if (!path) throw new Error('that file is on a drive that is not connected')
           return { path, name: item.title, sent: () => gave(peer, 'file', item.title, sourceName) }
         },
@@ -170,6 +176,15 @@ export function createSharing(deps: SharingOptions) {
             gave(peer, 'text', item.title, doc.provenance.sourceName)
             return { title: item.title, text: doc.text, truncated: doc.truncated }
           }
+          if (method === 'message') {
+            const read = await deps.getMessage({ itemId: sharedItem(params).id, maxChars: PEER_MAX_TEXT_CHARS })
+            gave(peer, 'text', read.item.title, read.provenance.sourceName)
+            return {
+              itemId: read.item.id, title: read.item.title, mtime: read.item.mtime, author: read.item.author, link: read.item.link, webLink: read.webLink,
+              text: read.text, truncated: read.truncated, recipients: read.recipients,
+              attachments: read.attachments.map((a) => ({ itemId: a.id, title: a.title, ext: a.ext, kind: a.kind, size: a.size })),
+            }
+          }
           if (method === 'thumbnail') {
             const item = sharedItem(params)
             const data = await deps.picture(item)
@@ -179,7 +194,8 @@ export function createSharing(deps: SharingOptions) {
             const from = (params as { from?: unknown } | null)?.from
             // A device from before pictures were shared takes every vector for one of text: it gets those only.
             const media = (params as { media?: unknown } | null)?.media === true
-            const passages = store.itemVectors(sharedItem(params).id, typeof from === 'number' && from > 0 ? Math.floor(from) : 0, VECTOR_PAGE + 1, media)
+            // Vectors are asked for by a device that keeps text, and an account's text is kept nowhere but here.
+            const passages = store.itemVectors(sharedItem(params, true).id, typeof from === 'number' && from > 0 ? Math.floor(from) : 0, VECTOR_PAGE + 1, media)
             return {
               model: embedder.modelId,
               more: passages.length > VECTOR_PAGE,
@@ -187,19 +203,22 @@ export function createSharing(deps: SharingOptions) {
             }
           }
           const shared = p2p.sharedSourceIds ?? []
-          if (method === 'catalog') return { buckets: [...fingerprints(store.catalogItems(shared))] }
+          // The catalog is copied to every device and stays there while this one is away: folders only.
+          if (method === 'catalog') return { buckets: [...fingerprints(store.catalogItems(sharedFolders()))] }
           if (method === 'catalogPage') {
             const bucket = (params as { bucket?: unknown } | null)?.bucket
             if (typeof bucket !== 'number' || !Number.isInteger(bucket) || bucket < 0) throw new Error('catalogPage: bucket must be a number')
-            return { items: [...store.catalogItems(shared, bucket)] }
+            return { items: [...store.catalogItems(sharedFolders(), bucket)] }
           }
           if (method !== 'search') throw new Error(`unknown method: ${method.slice(0, 100)}`)
-          const q = params as { query?: unknown; limit?: unknown; mode?: unknown; sourceIds?: unknown }
+          const q = params as { query?: unknown; limit?: unknown; mode?: unknown; sourceIds?: unknown; folders?: unknown }
           if (typeof q?.query !== 'string') throw new Error('search: query must be a string')
           if (q.query.length > PEER_MAX_QUERY_CHARS) throw new Error('search: query is too long')
           const limit = Math.min(PEER_MAX_LIMIT, typeof q.limit === 'number' ? q.limit : DEFAULT_LIMIT)
           // The asker may narrow the search to some of the shared sources, never widen it.
-          const within = Array.isArray(q.sourceIds) ? shared.filter((id) => (q.sourceIds as unknown[]).includes(id)) : shared
+          // An agent on the asking device is kept to folders: an account is opened to agents only where it is signed in.
+          const open = q.folders === true ? sharedFolders() : shared
+          const within = Array.isArray(q.sourceIds) ? open.filter((id) => (q.sourceIds as unknown[]).includes(id)) : open
           const res = await deps.search({
             query: q.query,
             limit,
@@ -236,11 +255,16 @@ export function createSharing(deps: SharingOptions) {
   function gave(peer: Peer, act: 'text' | 'file', what: string, place: string | null): void {
     store.addGiven({ at: now(), via: 'device', who: peer.name, act, what, place, n: 1 }, act === 'text' ? GIVEN_JOIN_S : undefined)
   }
-  function sharedItem(params: unknown): Item {
+  function sharedItem(params: unknown, folders = false): Item {
     const id = (params as { itemId?: unknown } | null)?.itemId
     const item = typeof id === 'number' && Number.isInteger(id) ? store.getItem(id) : null
-    if (!item || !(p2p.sharedSourceIds ?? []).includes(item.sourceId)) throw new Error('no such file')
+    if (!item || !(folders ? sharedFolders() : (p2p.sharedSourceIds ?? [])).includes(item.sourceId)) throw new Error('no such file')
     return item
+  }
+  /** The shared sources that are folders. An account that is shared is searched and read, and copied nowhere. */
+  function sharedFolders(): number[] {
+    const folders = new Set(store.listSources().filter((s) => s.kind !== 'account').map((s) => s.id))
+    return (p2p.sharedSourceIds ?? []).filter((id) => folders.has(id))
   }
   /** The running endpoint, for a request to another device. */
   async function connected(): Promise<P2pNode> {
@@ -368,7 +392,7 @@ export function createSharing(deps: SharingOptions) {
   let announced = ''
   const announceTimer = setInterval(() => {
     if (!node || !p2p.sharedSourceIds?.length) return
-    const stamp = store.catalogStamp(p2p.sharedSourceIds)
+    const stamp = store.catalogStamp(sharedFolders())
     if (stamp === announced) return
     announced = stamp
     void node.ask('catalogChanged', {}, PEER_FETCH_TIMEOUT_MS)
@@ -539,16 +563,14 @@ export function createSharing(deps: SharingOptions) {
       const known = new Set(store.listSources().map((s) => s.id))
       const unknown = input.sourceIds.filter((id) => !known.has(id))
       if (unknown.length) throw new Error(`no source with id ${unknown.join(', ')}`)
-      // An account's items have no file to send, and its owner has to turn sharing it on: there is no such switch yet.
-      const account = store.listSources().find((s) => s.kind === 'account' && input.sourceIds.includes(s.id))
-      if (account) throw new Error(`${account.name} is an account, and accounts are not shared with other devices`)
       changeP2p((p) => (p.sharedSourceIds = [...new Set(input.sourceIds)]))
       log(`p2p: shared with the group now: ${store.listSources().filter((s) => input.sourceIds.includes(s.id)).map((s) => s.name).join(', ') || 'nothing'}`)
       void node?.ask('catalogChanged', {}, PEER_FETCH_TIMEOUT_MS)
     },
     async getRemoteText(input) {
-      const allowed = (itemId: number) => !input.sourceIds || input.sourceIds.includes(store.getRemoteItem(input.device, itemId)?.sourceId ?? -1)
-      if (!allowed(input.itemId)) throw new Error('no such file')
+      const known = store.getRemoteItem(input.device, input.itemId)
+      // Only a folder's files are in the copy of a device's catalog: what is not there is not for an agent.
+      if ((input.sourceIds && !input.sourceIds.includes(known?.sourceId ?? -1)) || (input.folders && !known)) throw new Error('no such file')
       const n = await connected()
       const ask = { itemId: input.itemId, maxChars: input.maxChars }
       let res: unknown
@@ -569,10 +591,16 @@ export function createSharing(deps: SharingOptions) {
       const doc = res as Record<string, unknown> | null
       return { title: String(doc?.title ?? '').slice(0, 500), text: String(doc?.text ?? '').slice(0, max), truncated: doc?.truncated === true }
     },
+    async getRemoteMessage(input) {
+      const n = await connected()
+      const peer = n.peers().find((p) => p.id === input.device)
+      if (!peer) throw new Error('no device in the group with that id')
+      return cleanPeerMessage(await n.call(input.device, 'message', { itemId: input.itemId }, PEER_FETCH_TIMEOUT_MS), peer)
+    },
     async getRemoteFile(input) {
       if (!(await connected()).peers().some((p) => p.id === input.device)) throw new Error('no device in the group with that id')
       const known = store.getRemoteItem(input.device, input.itemId)
-      if (input.sourceIds && !input.sourceIds.includes(known?.sourceId ?? -1)) throw new Error('no such file')
+      if ((input.sourceIds && !input.sourceIds.includes(known?.sourceId ?? -1)) || (input.folders && !known)) throw new Error('no such file')
       const want = { device: input.device, itemId: input.itemId, name: known?.title ?? `item ${input.itemId}`, dir: input.dir ?? null, at: now() }
       store.addWanted(want)
       const got = await fetchOne(want)

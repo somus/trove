@@ -533,6 +533,8 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     closing: () => closing !== null,
     search: (input) => engine.search(input),
     getItemText: (input) => engine.getItemText(input),
+    getMessage: (input) => engine.getMessage(input),
+    accountFile: (item) => engine.getAccountFile({ itemId: item.id }),
     ...(opts.tailnet ? { tailnet: opts.tailnet } : {}),
     version: opts.peerVersion === undefined ? VERSION : opts.peerVersion,
     asks: opts.peerAsks ?? true,

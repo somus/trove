@@ -189,6 +189,7 @@ export async function connectEngine(socketFile: string, opts: ConnectOptions = {
     getRemoteText: (input) => call('getRemoteText', input),
     // A large file over a slow link takes as long as it takes.
     getRemoteFile: (input) => call('getRemoteFile', input, 0),
+    getRemoteMessage: (input) => call('getRemoteMessage', input),
     cancelRemoteFile: (input) => call('cancelRemoteFile', input),
     setKeepText: (input) => call('setKeepText', input),
     warm: () => call('warm'),

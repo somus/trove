@@ -54,6 +54,7 @@ export const ENGINE_METHODS: Record<Exclude<keyof Engine, 'subscribe'>, { input:
   setShared: { input: true },
   getRemoteText: { input: true },
   getRemoteFile: { input: true },
+  getRemoteMessage: { input: true },
   cancelRemoteFile: { input: true },
   setKeepText: { input: true },
   warm: { input: false },

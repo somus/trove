@@ -54,12 +54,13 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     // others cannot apply its filters, only their own sharing.
     const devices = input.local ? [] : (input.devices ?? (input.filters ? [] : undefined))
     const within = (id: string) => devices?.find((d) => d.id === id)?.sourceIds
+    const folders = (id: string) => devices?.find((d) => d.id === id)?.folders
     const asked =
       devices?.length === 0 || !node
         ? null
         : node.ask(
             'search',
-            (peer: Peer) => ({ query: input.query, limit: Math.min(PEER_MAX_LIMIT, limit), mode: input.mode, ...(within(peer.id) ? { sourceIds: within(peer.id) } : {}) }),
+            (peer: Peer) => ({ query: input.query, limit: Math.min(PEER_MAX_LIMIT, limit), mode: input.mode, ...(within(peer.id) ? { sourceIds: within(peer.id) } : {}), ...(folders(peer.id) ? { folders: true } : {}) }),
             PEER_TIMEOUT_MS[input.mode ?? 'hybrid'],
             devices?.map((d) => d.id),
           )

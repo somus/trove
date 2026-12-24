@@ -582,6 +582,21 @@ export interface Message {
   webLink?: string
 }
 
+/** A message read from another device of the group: what its device sent, checked field by field. */
+export interface RemoteMessage {
+  itemId: number
+  title: string
+  mtime: number
+  author?: Person
+  link?: string
+  webLink?: string
+  text: string
+  truncated: boolean
+  recipients: Person[]
+  attachments: Array<{ itemId: number; title: string; ext: string; kind: ItemKind; size: number }>
+  device: { id: string; name: string }
+}
+
 export interface SearchResponse {
   hits: SearchHit[]
   tookMs: number
@@ -795,7 +810,7 @@ export interface Engine {
      * all of them, or none when `filters` is set, since those name this machine's sources and another device
      * cannot apply them.
      */
-    devices?: Array<{ id: string; sourceIds?: number[] }>
+    devices?: Array<{ id: string; sourceIds?: number[]; folders?: true }>
     /**
      * True for the user's own searches (the panel, the CLI): files they opened before rank higher. Never set for a
      * device in the group or the MCP server, whose results must not show what this user opens.
@@ -916,13 +931,15 @@ export interface Engine {
   /** Chooses the sources the other devices in the group may search and fetch from. */
   setShared(input: { sourceIds: number[] }): Promise<void>
   /** The extracted text of a file on another device, by the `itemId` and `provenance.device.id` of a search hit. */
-  getRemoteText(input: { device: string; itemId: number; maxChars?: number; sourceIds?: number[] }): Promise<{ title: string; text: string; truncated: boolean }>
+  /** A message of an account another device shares, read from that device now. Nothing of it is kept here. */
+  getRemoteMessage(input: { device: string; itemId: number }): Promise<RemoteMessage>
+  getRemoteText(input: { device: string; itemId: number; maxChars?: number; sourceIds?: number[]; folders?: true }): Promise<{ title: string; text: string; truncated: boolean }>
   /**
    * Copies a file from another device into `dir` (default: the Downloads folder) and returns where it is. If the
    * device is not connected or the copy is cut short, the request is kept (`queued`) and the copy is made, or
    * continues where it stopped, when the device is next connected.
    */
-  getRemoteFile(input: { device: string; itemId: number; dir?: string; sourceIds?: number[] }): Promise<{ queued: false; path: string; size: number } | { queued: true }>
+  getRemoteFile(input: { device: string; itemId: number; dir?: string; sourceIds?: number[]; folders?: true }): Promise<{ queued: false; path: string; size: number } | { queued: true }>
   /** Stops a copy that is running or waiting, and discards what arrived of it. */
   cancelRemoteFile(input: { device: string; itemId: number }): Promise<void>
   /**
