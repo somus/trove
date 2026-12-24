@@ -12,7 +12,7 @@ import type { UsualFolder } from '../folders'
 import type { Started } from '../settings'
 import { FakeEngine, type FakeEngineOptions } from '../dev/fake-engine'
 import type { Appearance } from '../theme'
-import { App, PANEL_HEIGHT, PANEL_WIDTH } from '../ui/App'
+import { App, PANEL_HEIGHT, PANEL_WIDTH, type AppProps } from '../ui/App'
 import { SETTINGS_HEIGHT, SETTINGS_WIDTH, SettingsApp } from '../ui/SettingsApp'
 import type { Pane } from '../ui/SourcesView'
 
@@ -24,6 +24,9 @@ export type View = 'search' | 'sources'
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/** Delays before a search for tests that wait for its answer. By words still goes first. */
+export const QUICK_SEARCH = { keywordDelayMs: 5, hybridDelayMs: 40 }
+
 export type Calls = { open: string[]; openedAt: Array<number | undefined>; reveal: string[]; copy: string[]; quickLook: string[]; browse: string[]; update: number; setupDone: number; showSetup: number; started?: Started; dismiss: number; chooseFolder: number; tiles: number[]; panes: string[]; settings: Array<string | undefined>; login: boolean | null; clipboard: string }
 
 export async function until<T>(read: () => Promise<T>, ok: (v: T) => boolean, timeoutMs = 4000): Promise<T> {
@@ -31,7 +34,7 @@ export async function until<T>(read: () => Promise<T>, ok: (v: T) => boolean, ti
   let last = await read()
   while (!ok(last)) {
     if (Date.now() > end) throw new Error(`timed out, last value: ${JSON.stringify(last)}`)
-    await sleep(15)
+    await sleep(5)
     last = await read()
   }
   return last
@@ -57,6 +60,10 @@ export async function mount(opts: {
   started?: Started
   /** Whether Trove starts at sign-in as the panel opens. Null: this run cannot be, as one from source. */
   login?: boolean | null
+  /** Absent: the app's own times, as in the pictures. */
+  searchDelays?: AppProps['searchDelays']
+  noticeMs?: AppProps['noticeMs']
+  devicesRefreshMs?: number
 } = {}) {
   const engine = opts.engine ?? new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, ...opts.engineOptions })
   const calls: Calls = { open: [], openedAt: [], reveal: [], copy: [], quickLook: [], browse: [], update: 0, setupDone: 0, showSetup: 0, dismiss: 0, chooseFolder: 0, tiles: [], panes: [], settings: [], clipboard: '', login: opts.login === undefined ? false : opts.login }
@@ -103,6 +110,7 @@ export async function mount(opts: {
           pane={opts.pane}
           onPane={(p) => void calls.panes.push(p)}
           retry={{ initialMs: 50, maxMs: 200 }}
+          devicesRefreshMs={opts.devicesRefreshMs}
         />
       )
     }
@@ -124,6 +132,8 @@ export async function mount(opts: {
         setup={setup}
         started={opts.started}
         onStarted={(started) => void (calls.started = started)}
+        searchDelays={opts.searchDelays}
+        noticeMs={opts.noticeMs}
         retry={{ initialMs: 50, maxMs: 200 }}
       />
     )

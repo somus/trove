@@ -4,6 +4,9 @@ import { FakeEngine } from '../dev/fake-engine'
 import { FIXED_NOW, mount, sleep, until } from '../testing/harness'
 import { PANES } from './SourcesView'
 
+/** For the tests that wait for the view to read a change of the group. */
+const REFRESH_MS = 50
+
 let close: (() => Promise<void>) | null = null
 afterEach(async () => {
   await close?.()
@@ -268,7 +271,7 @@ describe('sources view', () => {
   it('shows the other devices and their copies', async () => {
     const engine = await grouped()
     engine.p2p.transfers = [{ device: 'dev-b', itemId: 9, name: 'glaze.pdf', received: 1, size: 2 }]
-    const m = await setup({ view: 'sources', engine })
+    const m = await setup({ view: 'sources', devicesRefreshMs: REFRESH_MS, engine })
     await click(m, 'tab-devices')
     await until(() => m.exists('copy-running-9'), Boolean)
     expect(await m.exists('copy-waiting-9')).toBe(false)
@@ -368,7 +371,7 @@ describe('sources view', () => {
   })
 
   it('says which devices still have a copy of what is no longer shared, until each has been back', async () => {
-    const m = await setup({ view: 'sources', engineOptions: { accounts: true } })
+    const m = await setup({ view: 'sources', devicesRefreshMs: REFRESH_MS, engineOptions: { accounts: true } })
     await m.engine.peerJoin({ invite: 'trove2.fake-invite' })
     const [mac] = m.engine.p2p.peers
     m.engine.p2p.peers.push({ ...mac!, id: 'dev-b', name: 'Laptop' }, { ...mac!, id: 'dev-c', name: 'Server' })
@@ -411,7 +414,7 @@ describe('sources view', () => {
   })
 
   it('names the accounts another device shares beside its folders', async () => {
-    const m = await setup({ view: 'sources', engineOptions: { remoteAccount: true } })
+    const m = await setup({ view: 'sources', devicesRefreshMs: REFRESH_MS, engineOptions: { remoteAccount: true } })
     await click(m, 'tab-devices')
     await until(() => m.exists('device-Studio Mac'), Boolean)
     // An account has no count of files, and is not "no folders".
@@ -426,7 +429,7 @@ describe('sources view', () => {
   })
 
   it('says why this device could not connect to its group', async () => {
-    const m = await setup({ view: 'sources' })
+    const m = await setup({ view: 'sources', devicesRefreshMs: REFRESH_MS })
     await click(m, 'tab-devices')
     await until(() => m.exists('devices-invite'), Boolean)
     await click(m, 'devices-invite')
@@ -439,7 +442,7 @@ describe('sources view', () => {
   })
 
   it('asks before a device with the invite is let in, and shows the digits to compare', async () => {
-    const m = await setup({ view: 'sources' })
+    const m = await setup({ view: 'sources', devicesRefreshMs: REFRESH_MS })
     await click(m, 'tab-devices')
     await until(() => m.exists('devices-invite'), Boolean)
     await click(m, 'devices-invite')
@@ -522,7 +525,7 @@ describe('sources view', () => {
   })
 
   it('shows the address the group reaches this device on, and stops and starts finding it on Tailscale', async () => {
-    const m = await setup({ view: 'sources' })
+    const m = await setup({ view: 'sources', devicesRefreshMs: REFRESH_MS })
     await click(m, 'tab-devices')
     await click(m, 'devices-invite')
     await until(() => m.text('devices-state'), (s) => s.startsWith('This Mac ·'))
@@ -544,7 +547,7 @@ describe('sources view', () => {
   })
 
   it('lists what this device gave out, newest first, and forgets it', async () => {
-    const m = await setup({ view: 'sources' })
+    const m = await setup({ view: 'sources', devicesRefreshMs: REFRESH_MS })
     await click(m, 'tab-shared')
     await until(() => m.exists('shared-state'), Boolean)
     // Nothing was given: it says so. An agent is given things by a device in no group too.
@@ -574,7 +577,7 @@ describe('sources view', () => {
   })
 
   it('removes a device with the recovery code on the clipboard, in a group that has one', async () => {
-    const m = await setup({ view: 'sources' })
+    const m = await setup({ view: 'sources', devicesRefreshMs: REFRESH_MS })
     await click(m, 'tab-devices')
     await until(() => m.exists('devices-state'), Boolean)
     m.calls.clipboard = 'trove2.abc'

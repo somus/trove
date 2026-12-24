@@ -15,13 +15,13 @@ import type { Connection } from './use-engine'
 const SHOWN_EVERY_MS = 60_000
 
 /** The message in the footer. It is read and then it goes, unless it says that something is under way. */
-export function useNotice(): [Notice | null, (notice: Notice | null) => void] {
+export function useNotice(shownMs: { info: number; problem: number } = NOTICE_MS): [Notice | null, (notice: Notice | null) => void] {
   const [notice, setNotice] = useState<Notice | null>(null)
   useEffect(() => {
     if (!notice || notice.working) return
-    const timer = setTimeout(() => setNotice((now) => (now === notice ? null : now)), notice.tone === 'info' ? NOTICE_MS.info : NOTICE_MS.problem)
+    const timer = setTimeout(() => setNotice((now) => (now === notice ? null : now)), notice.tone === 'info' ? shownMs.info : shownMs.problem)
     return () => clearTimeout(timer)
-  }, [notice])
+  }, [notice, shownMs.info, shownMs.problem])
   return [notice, setNotice]
 }
 
