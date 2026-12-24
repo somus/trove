@@ -68,6 +68,11 @@ suggests='xclip | wl-clipboard, zenity | kdialog'
 if [ -f "$from/trove-app" ]; then
   install -m 755 "$from/trove-app" "$lib/trove-app"
   ln -s ../lib/trove/trove-app "$root/usr/bin/trove-app"
+  for f in "$from"/icons/trove-*.png; do
+    px=${f##*-}
+    px=${px%.png}
+    install -D -m 644 "$f" "$root/usr/share/icons/hicolor/${px}x$px/apps/trove.png"
+  done
   mkdir -p "$root/usr/share/applications"
   cat > "$root/usr/share/applications/trove.desktop" <<'ENTRY'
 [Desktop Entry]
@@ -75,6 +80,7 @@ Type=Application
 Name=Trove
 Comment=Search your files by name and by what they say
 Exec=/usr/lib/trove/trove-app
+Icon=trove
 Terminal=false
 Categories=Utility;
 StartupWMClass=trove

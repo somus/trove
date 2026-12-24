@@ -178,11 +178,35 @@ final class Helper: NSObject, NSApplicationDelegate, NSMenuDelegate {
     emit(["type": type, "t": nowMs(), "screen": mouseScreenFrame()])
   }
 
+  // The app icon's cluster of dots in one colour: the large dot is the one that was found, and the others shrink
+  // with their distance from it. The drawing is in apps/desktop/scripts/icon.ts.
+  func menuBarImage() -> NSImage {
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+      // 19 dots hold up only where a point is two pixels or more; a plain screen gets the seven around the centre.
+      let sharp = (NSGraphicsContext.current?.cgContext.ctm.a ?? 1) >= 2
+      let rings = sharp ? 2 : 1
+      let pitch: CGFloat = sharp ? 3.7 : 5.4
+      let radii: [CGFloat] = sharp ? [2.1, 1.35, 0.95, 0.7] : [2.9, 1.55, 1.55]
+      NSColor.black.setFill()
+      for q in -rings...rings {
+        for r in -rings...rings where abs(q + r) <= rings {
+          let radius = radii[max(abs(q - 1), abs(r + 1), abs(q + r))]
+          let x = 9 + pitch * (CGFloat(q) + CGFloat(r) / 2)
+          let y = 9 - pitch * 0.866 * CGFloat(r)
+          NSBezierPath(ovalIn: NSRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)).fill()
+        }
+      }
+      return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "Trove"
+    return image
+  }
+
   func buildStatusItem() {
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     if let button = statusItem.button {
-      button.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Trove")
-      button.image?.isTemplate = true
+      button.image = menuBarImage()
     }
     let menu = NSMenu()
     showItem = NSMenuItem(title: word("showSearch", "Show Search"), action: #selector(showSearch), keyEquivalent: "")

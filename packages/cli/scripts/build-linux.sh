@@ -54,6 +54,8 @@ if [ "$arch-$libc" = x64-gnu ]; then
   (cd "$repo/apps/desktop" && bun build --compile --minify --target="bun-$name" src/entry-window.ts --outfile "$out/trove-app")
   fetch gpuix "@gpuix/native-linux-x64-gnu@$(cd "$repo/apps/desktop" && bun -e "console.log(require('@gpuix/native/package.json').version)")"
   cp "$tmp"/gpuix/*.node "$out/native/gpuix-native.node"
+  mkdir "$out/icons"
+  cp "$repo"/apps/desktop/assets/trove-*.png "$out/icons/"
 fi
 # llama.cpp publishes its server for glibc, which the daemon downloads when first asked to embed. For musl there is
 # none, so one is built here in an Alpine container (or taken from TROVE_LLAMA_MUSL, a folder made by

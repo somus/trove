@@ -117,6 +117,7 @@ dist/Trove.app/Contents/
       xberg-node.darwin-arm64.node and its dylibs (onnxruntime, heif, de265, aom)
       iroh.node                  @number0/iroh addon, for the devices of a group
       gpuix-native.node          the toolkit's addon, loaded by trove-app
+  Resources/Trove.icns           the icon, from assets/ (drawn by scripts/icon.ts)
   Resources/licenses/            trove, Xberg and Xberg third-party licence texts
 ```
 
