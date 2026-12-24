@@ -52,7 +52,8 @@ export function commandLine({ command, env }: Pick<Held, 'command' | 'env'>, pla
     return vars.length ? `cmd /c "${vars.map(([name, value]) => `set ${name}=${value.replace(/[&^]/g, '^$&')}&& `).join('')}${line}"` : line
   }
   const quoted = (part: string) => (/[^\w@%+=:,./-]/.test(part) ? `'${part.replaceAll("'", `'\\''`)}'` : part)
-  return [...vars.map(([name, value]) => `${name}=${quoted(value)}`), ...command.map(quoted)].join(' ')
+  // Through env, as an agent runs the words it is given without a shell and would take NAME=value for the program.
+  return [...(vars.length ? ['env'] : []), ...vars.map(([name, value]) => `${name}=${quoted(value)}`), ...command.map(quoted)].join(' ')
 }
 
 /** The entry most agents take in their configuration file. */
