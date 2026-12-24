@@ -53,9 +53,14 @@ trove sources | remove 3 | rescan 3
   as they are. `from:` always filters.
 - **A message** is one result, found by its subject and its text. What it quotes from earlier messages
   and its signature are left out. Each attachment is a result of its own, read as a file is.
-- **Opening a message** in the panel opens it in your mail app, when that app answers `message:` links
-  (Mail on a Mac) or `mid:` links (Thunderbird).
-- **Opening in webmail:** give the account a link and a message opens in your browser instead. The link
+- **Opening a message** shows it in the panel, in place of the results: who it is from and to, its date, its
+  text and the files that came with it. Esc goes back to the results. The text is plain, and nothing is
+  fetched for it, so its sender does not learn that it was read.
+- **Attachments** are listed under the text. The arrows or Tab reach them and Enter opens one. An attachment
+  among the results opens as a file, and Show Message in its actions shows the message it came with.
+- **Open in Mail App**, in the actions of a message (Cmd+O, or Ctrl+O), hands it to your mail app, when that app
+  answers `message:` links (Mail on a Mac) or `mid:` links (Thunderbird). A message without an ID does not have it.
+- **Open in Browser** (Cmd+Shift+O, or Ctrl+Shift+O) is there once the account has a webmail link. The link
   is the address your webmail shows for a message, with `{mailbox}`, `{uid}` or `{messageId}` where it has
   them. It must start with `https://`. For webmail built on Roundcube:
   `trove account signin <id> --link "https://mail.example.org/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show"`.
@@ -66,7 +71,7 @@ trove sources | remove 3 | rescan 3
   link for Roundcube webmail, which also needs `--host` and a `--link` with your webmail site's name in it.
 - **Proton Mail** is read through Proton Mail Bridge, which must be running on this computer:
   `trove account add imap --preset proton --user you@proton.me`, with the password Bridge shows for the
-  account, not your Proton password. A message opens in your mail app, not in Proton's site.
+  account, not your Proton password. Its messages have Open in Mail App and not Open in Browser.
 - **Opening an attachment** in the panel downloads it first. It is kept in Trove's data folder under
   `opened`, up to 500 MB. A program or script is shown in its folder and not opened.
 - **New mail** is found within seconds in the inbox, and within a quarter of an hour elsewhere.

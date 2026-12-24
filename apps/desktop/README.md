@@ -53,9 +53,11 @@ Environment:
 
 | Key | Action |
 |---|---|
-| Enter | Open with the default app (offline items: "Connect <volume> to open") |
+| Enter | Open with the default app (offline items: "Connect <volume> to open"). A message is shown in the panel |
 | Cmd+Enter | Reveal in Finder |
 | Cmd+Shift+C | Copy the path. Cmd+C stays with the text field: GPUIX's input consumes it |
+| Cmd+O, Cmd+Shift+O | A message: open it in the mail app, or in the browser |
+| Cmd+Shift+M | A file that came with a message: show the message |
 | Cmd+Y | Quick Look (`qlmanage -p`) |
 | Up, Down, Page Up, Page Down | Move the selection. Among tiles, Down is the next one and Up the one before, and a page is three lines |
 | Up, at the top of the list | With nothing typed, the last search a result was opened from; again, the one before it |
@@ -64,6 +66,7 @@ Environment:
 | Tab, Shift+Tab | Go through the kinds under the field: All, PDFs, Documents, Pictures, Recordings, Videos |
 | Cmd+K | The actions menu for the selected result; arrows move in it, Enter runs, Escape closes |
 | Cmd+. | Show or hide the weaker matches |
+| In a message | Up, Down, Page Up, Page Down, Home and End scroll its text, and Down at the end goes on to its files. Tab goes through the files, Back and Actions; Enter opens a file; Escape goes back to the results |
 | Backspace in an empty field | Remove the last chip |
 | Escape | Clear the query, then hide |
 | Cmd+, | Settings, in a window of their own (also from the menu bar); there Cmd+1 to Cmd+7 or the arrows switch the panes, typing finds a setting by its name, and Tab goes through the controls of a pane |
