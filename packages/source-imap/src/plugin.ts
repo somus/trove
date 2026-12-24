@@ -94,6 +94,8 @@ export const imap: SourcePlugin = {
     presets: [
       // Gmail has no address for a message by what IMAP knows of it: a search for the one message is the nearest.
       { id: 'gmail', name: 'Gmail', values: { host: 'imap.gmail.com', port: 993, link: 'https://mail.google.com/mail/u/?authuser={user}#search/rfc822msgid%3A{messageId}' } },
+      // Proton's mail is read through its Bridge on this machine: the user name and password are the ones Bridge shows.
+      { id: 'proton', name: 'Proton Bridge', values: { host: '127.0.0.1', port: 1143 } },
       { id: 'roundcube', name: 'Roundcube', values: { port: 993, link: `https://${YOUR_SITE}/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show` } },
     ],
     watches: true,

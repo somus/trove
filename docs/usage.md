@@ -64,6 +64,9 @@ trove sources | remove 3 | rescan 3
 - **Presets** fill in what a provider fixes: `trove account add imap --preset gmail --user you@gmail.com`
   sets Gmail's server and a link that finds the message in Gmail's search. `--preset roundcube` sets the
   link for Roundcube webmail, which also needs `--host` and a `--link` with your webmail site's name in it.
+- **Proton Mail** is read through Proton Mail Bridge, which must be running on this computer:
+  `trove account add imap --preset proton --user you@proton.me`, with the password Bridge shows for the
+  account, not your Proton password. A message opens in your mail app, not in Proton's site.
 - **Opening an attachment** in the panel downloads it first. It is kept in Trove's data folder under
   `opened`, up to 500 MB. A program or script is shown in its folder and not opened.
 - **New mail** is found within seconds in the inbox, and within a quarter of an hour elsewhere.

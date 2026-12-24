@@ -113,8 +113,7 @@ describe('the items of a message', () => {
 
   test('every preset of the plugin gives a link that reads, once it names a site', () => {
     for (const p of imap.manifest.presets!) {
-      const link = String(p.values.link).replace('webmail.example.org', 'mail.example.net')
-      expect(linkFault(link)).toBeNull()
+      if (p.values.link !== undefined) expect(linkFault(String(p.values.link).replace('webmail.example.org', 'mail.example.net'))).toBeNull()
       for (const key of Object.keys(p.values)) expect(imap.manifest.fields.map((f) => f.key)).toContain(key)
     }
     const gmail = String(imap.manifest.presets!.find((p) => p.id === 'gmail')!.values.link)
