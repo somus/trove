@@ -41,11 +41,16 @@ const lastCall = (method: string) => engine.calls.filter(([m]) => m === method).
 describe('trove against a running daemon', () => {
   test('an account is added with its password read from standard input, never from the command line', async () => {
     const kinds = await trove(['account', 'kinds'])
-    expect(kinds.stdout).toBe('imap  Mail (IMAP): --host Server, --port Port (993), --user User name, Password or app password (asked for)\n')
+    expect(kinds.stdout).toBe('imap  Mail (IMAP): --host Server, --port Port (993), --user User name, Password or app password (asked for), --link Webmail link to a message; --preset gmail\n')
 
     const added = await trove(['account', 'add', 'imap', '--host', 'imap.example.org', '--user', 'me@example.org', '--name', 'Work'], dir, 'hunter2\n')
     expect(added).toMatchObject({ code: 0, stdout: 'Added source 9 "Work"; reading started. `trove account show 9` lists its mailboxes.\n' })
     expect(lastCall('addAccount')).toEqual({ plugin: 'imap', name: 'Work', fields: { host: 'imap.example.org', user: 'me@example.org', password: 'hunter2' } })
+
+    // A preset fills in what the provider fixes, and what is given outright stands over it.
+    await trove(['account', 'add', 'imap', '--preset', 'gmail', '--user', 'me@gmail.com', '--port', '143'], dir, 'hunter2\n')
+    expect(lastCall('addAccount')).toEqual({ plugin: 'imap', fields: { host: 'imap.gmail.com', port: '143', link: 'https://mail.google.com/{messageId}', user: 'me@gmail.com', password: 'hunter2' } })
+    expect((await trove(['account', 'add', 'imap', '--preset', 'yahoo'])).stderr).toContain('has no preset named yahoo; there are: gmail')
 
     const flag = await trove(['account', 'add', 'imap', '--host', 'h', '--user', 'u', '--password', 'hunter2'])
     expect(flag.code).toBe(2)

@@ -61,6 +61,9 @@ trove sources | remove 3 | rescan 3
   `trove account signin <id> --link "https://mail.example.org/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show"`.
   Changing the link reads the account's messages again; they are not embedded again. The page opens in
   whichever account your browser is signed in to.
+- **Presets** fill in what a provider fixes: `trove account add imap --preset gmail --user you@gmail.com`
+  sets Gmail's server and a link that finds the message in Gmail's search. `--preset roundcube` sets the
+  link for Roundcube webmail, which also needs `--host` and a `--link` with your webmail site's name in it.
 - **Opening an attachment** in the panel downloads it first. It is kept in Trove's data folder under
   `opened`, up to 500 MB. A program or script is shown in its folder and not opened.
 - **New mail** is found within seconds in the inbox, and within a quarter of an hour elsewhere.

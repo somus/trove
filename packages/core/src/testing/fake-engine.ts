@@ -42,7 +42,9 @@ const MAIL: Manifest = {
     { key: 'port', type: 'number', label: 'Port', default: 993 },
     { key: 'user', type: 'text', label: 'User name' },
     { key: 'password', type: 'secret', label: 'Password or app password' },
+    { key: 'link', type: 'text', label: 'Webmail link to a message', optional: true },
   ],
+  presets: [{ id: 'gmail', name: 'Gmail', values: { host: 'imap.gmail.com', port: 993, link: 'https://mail.google.com/{messageId}' } }],
   watches: true,
 }
 
