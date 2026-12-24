@@ -29,6 +29,7 @@ the index format and settings can change in any release.
   opens in your mail app or your browser.
 - A search can name a sender, as in `invoice from Priya` or `from:acme.example`, and `email` asks for
   messages. A sender's name or address on its own finds what they sent.
+- A search can name who a message was sent to, as in `to:priya` or `budget to Priya Nair`.
 - A kind asked for with `type:` or `kind:` is kept when nothing of that kind matches. Files of other kinds were
   shown instead.
 - A mail account can be shared with your other devices, where its messages are found and read while the

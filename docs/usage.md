@@ -56,6 +56,9 @@ trove sources | remove 3 | rescan 3
 - **A sender** can be named in a search: `invoice from Priya` finds what Priya sent, messages and
   attachments. The name is matched by whole words. When nobody is called that, or nothing they sent matches,
   the words are searched as they are, so `flights from Pune` finds your files. `from:` always filters.
+- **Who a message was sent to** is named with `to:`, as in `to:priya` or `to:priya@example.org`, and finds what
+  went to them, in To or Cc, attachments included. It always filters. In plain words only an address or a whole
+  name counts, as in `budget to Priya Nair`, because "to" is seldom about mail: `flights to Pune` stays words.
 - **A sender's name on its own**, such as `Tanvi Kapoor` or `acme.example`, finds what they sent beside the files
   that have those words.
 - **A message** is one result, found by its subject and its text. What it quotes from earlier messages
@@ -215,10 +218,10 @@ treated as a filter, and every result has it, in its text or in its name and fol
 | Kinds | `pdf`, `spreadsheet`, `slides`, `image`, `type:docx`, `ext:md` |
 | Places | `in <source or context name>`, `in:"Work Docs"` |
 | Path | `path:<text>` |
-| Mail | `email`, `mail`, `type:mail`; a sender with `from Priya`, `from:priya@example.org`, `from:acme.example` |
+| Mail | `email`, `mail`, `type:mail`; a sender with `from Priya`, `from:priya@example.org`, `from:acme.example`; who it was sent to with `to:priya`, `to:acme.example`, `to Priya Nair` |
 
-When a kind, a period or a sender given in plain words leaves nothing, it is searched as words, and the line above
-the results says so. `type:`, `kind:` and `from:` always filter, also when nothing matches.
+When a kind, a period, a sender or a recipient given in plain words leaves nothing, it is searched as words, and the
+line above the results says so. `type:`, `kind:`, `from:` and `to:` always filter, also when nothing matches.
 
 ## More
 

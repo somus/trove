@@ -23,7 +23,7 @@ import type { Account, Person } from '../source/plugin.ts'
 import { EMBEDDING_DIM, MAX_QUEUE_ATTEMPTS, VECTOR_KIND } from '../types.ts'
 import { passageHash, writeItemDates } from './schema.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
-import { senderMatches } from '../search/filter-sql.ts'
+import { recipientMatches, senderMatches } from '../search/filter-sql.ts'
 import { openDatabase } from './open.ts'
 import { remoteStore } from './remote-store.ts'
 import { type ItemRow, type SourceRow, type VolumeRow, toItem, toSource, toVolume } from './rows.ts'
@@ -311,6 +311,18 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
         .query(
           `select coalesce(i.author_name, i.author_address) label from items i
            where (i.author_name is not null or i.author_address is not null) and ${m.where}${sourceIds ? ' and i.source_id in (select value from json_each(?))' : ''}
+           group by label order by count(*) desc, label limit 1`,
+        )
+        .get(...m.params, ...(sourceIds ? [JSON.stringify(sourceIds)] : [])) as { label: string } | null
+      return r?.label ?? null
+    },
+    recipientNamed(words, sourceIds) {
+      if (!words.trim()) return null
+      const m = recipientMatches(words)
+      const r = db
+        .query(
+          `select coalesce(r.name, r.address) label from recipients r${sourceIds ? ' join items i on i.id = r.item_id' : ''}
+           where (r.name is not null or r.address is not null) and ${m.where}${sourceIds ? ' and i.source_id in (select value from json_each(?))' : ''}
            group by label order by count(*) desc, label limit 1`,
         )
         .get(...m.params, ...(sourceIds ? [JSON.stringify(sourceIds)] : [])) as { label: string } | null

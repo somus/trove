@@ -28,7 +28,7 @@ const FILTER_HELP = [
   'file kinds ("pdf", "spreadsheet", "slides", "image", "screenshot", "code", or type:docx, ext:md);',
   'places by name from list_sources ("in NGO", "from the backup drive", in:"Work Docs");',
   'path:<text> for a folder or file name fragment;',
-  'for mail the user let this server read, "email" or type:mail, and a sender ("from Priya", from:priya@example.org).',
+  'for mail the user let this server read, "email" or type:mail, a sender ("from Priya", from:priya@example.org) and who it was sent to (to:priya@example.org).',
   'Put exact phrases in double quotes; quoted text is never treated as a filter.',
 ].join(' ')
 

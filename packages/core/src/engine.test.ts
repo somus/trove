@@ -1921,6 +1921,49 @@ describe('accounts', () => {
     }
   })
 
+  test('mail is found by who it was sent to, and so is what came with it', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'letter.md'), 'A letter to Tom Mathew about the invoice.')
+    const account = new FakeAccount()
+    const me = { address: 'me@example.org' }
+    const tom = { name: 'Tom Mathew', address: 'tom@acme.example' }
+    const priya = { name: 'Priya Nair', address: 'priya@example.org' }
+    account.put('m1', { mime: 'message/rfc822', name: 'Invoice for the borewell', text: 'Please pay the invoice by Friday.', author: priya, recipients: [me, tom] })
+    account.put('m1/a', { name: 'invoice.txt', parent: 'm1', trail: ['Inbox', 'Invoice for the borewell'], file: { name: 'invoice.txt', body: 'Invoice total: forty thousand.' }, author: priya, recipients: [me, tom] })
+    account.put('m2', { mime: 'message/rfc822', name: 'Your invoice is ready', text: 'The invoice for November is attached.', author: { address: 'billing@acme.example' }, recipients: [me] })
+    account.put('m3', { mime: 'message/rfc822', name: 'Lunch', text: 'Shall we eat at one?', author: tom, recipients: [priya] })
+    const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: null })
+    await engine.addFolder({ path: w.corpus })
+    await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await settled(engine)
+    const sorted = async (query: string, filters?: SearchFilters) => (await titles(engine, query, filters)).sort()
+
+    // By a word of the name, the address and its domain. Who sent it is not who it was sent to.
+    const to = await engine.search({ query: 'invoice to:tom' })
+    expect(to.parsed).toMatchObject({ text: 'invoice', filters: { to: ['tom'] } })
+    expect(to.parsed.chips.map((c) => c.label)).toEqual(['To: Tom Mathew'])
+    expect(to.hits.map((h) => h.title).sort()).toEqual(['Invoice for the borewell', 'invoice.txt'])
+    expect(await sorted('to:tom@acme.example')).toEqual(['Invoice for the borewell', 'invoice.txt'])
+    expect(await sorted('invoice to:acme.example')).toEqual(['Invoice for the borewell', 'invoice.txt'])
+    expect(await sorted('to:priya')).toEqual(['Lunch'])
+    expect(await sorted('invoice to:me@example.org from:priya')).toEqual(['Invoice for the borewell', 'invoice.txt'])
+    expect(await sorted('invoice', { to: ['tom'] })).toEqual(['Invoice for the borewell', 'invoice.txt'])
+    // Asked for outright it filters, also when nothing was sent to them.
+    expect(await sorted('invoice to:arjun')).toEqual([])
+    // In words, a whole name is a recipient, and gives way when nothing sent to them matches. One word is a word.
+    expect(await sorted('invoice to tom mathew')).toEqual(['Invoice for the borewell', 'invoice.txt'])
+    const none = await engine.search({ query: 'letter to tom mathew' })
+    expect({ titles: none.hits.map((h) => h.title), dropped: none.parsed.dropped?.map((c) => c.label) }).toEqual({ titles: ['letter.md'], dropped: ['To: Tom Mathew'] })
+    expect((await engine.search({ query: 'letter to tom' })).parsed.chips).toEqual([])
+    expect(await sorted('letter to tom')).toContain('letter.md')
+
+    // A caller kept to the folder learns of no recipient, and the operator is words for it.
+    const folder = (await engine.status()).sources.find((s) => s.source.kind === 'folder')!.source.id
+    for (const query of ['invoice to tom mathew', 'invoice to:tom']) {
+      expect((await engine.search({ query, filters: { sourceIds: [folder] }, scopeVocabulary: true })).parsed).toMatchObject({ filters: {}, chips: [] })
+    }
+  })
+
   test('mail asked for in words gives way when nothing matches, and asked for outright does not', async () => {
     const w = workspace()
     w.write(join(w.corpus, 'hampi.md'), 'The sleeper bus leaves Pune at nine for Hosapete.')

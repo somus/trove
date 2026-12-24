@@ -47,7 +47,7 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     // The same for senders: a caller kept to some sources learns of no sender outside them.
     const scope = input.scopeVocabulary && input.filters ? vocab.sources.map((s) => s.id) : undefined
     const accounts = all.filter((s) => s.kind === 'account' && (!scope || scope.includes(s.id)))
-    const vocabulary = { ...vocab, now: now(), timeZone, ...(accounts.length ? { mail: true, sender: (words: string) => store.senderNamed(words, scope) } : {}) }
+    const vocabulary = { ...vocab, now: now(), timeZone, ...(accounts.length ? { mail: true, sender: (words: string) => store.senderNamed(words, scope), recipient: (words: string) => store.recipientNamed(words, scope) } : {}) }
     let parsed = parseQuery(input.query, vocabulary)
     const limit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(input.limit ?? DEFAULT_LIMIT)))
     const started = performance.now()
@@ -90,7 +90,8 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     const filtering = parsed.chips.filter((c) => !c.soft && c.kind !== 'sort')
     // Not one the user has settled on: a tab chosen, a token left standing. Those are meant as filters.
     const settled = filtering.some((c) => c.start < (input.settled ?? 0))
-    const guess = (c: Chip) => c.kind === 'date' || ((c.kind === 'kind' || c.kind === 'from') && !/^(type|kind|from):/i.test(c.raw))
+    const person = (c: Chip) => c.kind === 'from' || c.kind === 'to'
+    const guess = (c: Chip) => c.kind === 'date' || ((c.kind === 'kind' || person(c)) && !/^(type|kind|from|to):/i.test(c.raw))
     const guessed = filtering.length > 0 && !settled && filtering.every(guess)
     const byMeaningAlone = (h: SearchHit) => h.matchedIn === 'text' && !h.matched.includes('keyword') && !h.matched.includes('name')
     const inMode = async (p: ParsedQuery, r: SearchResponse, mode: 'keyword' | 'hybrid') => ((input.mode ?? 'hybrid') === mode ? r : run(p, mode))
@@ -102,12 +103,12 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
       if (kinds.some((k) => k === 'image' || k === 'audio' || k === 'video')) return (await inMode(p, r, 'hybrid')).hits.every(byMeaningAlone)
       if ((await inMode(p, r, 'keyword')).hits.length) return false
       // Mail seldom has the words it is remembered by, so a message found by its meaning keeps "email" and "from priya".
-      return !(kinds.includes('message') || p.filters.from) || !(await inMode(p, r, 'hybrid')).hits.length
+      return !(kinds.includes('message') || p.filters.from || p.filters.to) || !(await inMode(p, r, 'hybrid')).hits.length
     }
     if (guessed && (await leavesNothing(parsed, res))) {
       // With a sender beside other filters, one of the two may still be meant: "code review from farhan" is mail from
       // Farhan, and "photos from pune" is photos.
-      const [senders, others] = [filtering.filter((c) => c.kind === 'from'), filtering.filter((c) => c.kind !== 'from')]
+      const [senders, others] = [filtering.filter(person), filtering.filter((c) => !person(c))]
       let kept: { parsed: ParsedQuery; res: SearchResponse } | undefined
       for (const drop of senders.length && others.length ? [others, senders] : []) {
         const p = parseQuery(input.query, vocabulary, drop)

@@ -244,7 +244,10 @@ describe('mail', () => {
   // An index that holds mail from two people.
   const people = ['Priya Nair', 'May Chen', 'Pune Municipal Corporation', 'Scratch Educators', 'Scratch', 'billing@acme.example']
   const sender = (words: string) => people.find((p) => ` ${p.toLowerCase().replace('@', ' ')} `.includes(` ${words.toLowerCase()} `) || p === words) ?? null
-  const MAIL: ParserVocabulary = { ...KOLKATA, mail: true, sender }
+  // And mail to three: a name matches by whole words of it, as a sender's does.
+  const sentTo = ['Meera Kulkarni', 'Dehradun', 'team@acme.example']
+  const recipient = (words: string) => sentTo.find((p) => ` ${p.toLowerCase()} `.includes(` ${words.toLowerCase()} `)) ?? null
+  const MAIL: ParserVocabulary = { ...KOLKATA, mail: true, sender, recipient }
   const cases: Case[] = [
     { q: 'invoice from priya', text: 'invoice', labels: ['From: Priya Nair'], filters: { from: ['priya'] } },
     { q: 'invoice from Priya Nair last week', text: 'invoice', labels: ['From: Priya Nair', 'Last week'], modified: ['2026-11-16T00:00:00+05:30', '2026-11-23T00:00:00+05:30'], filters: { from: ['priya nair'] } },
@@ -270,6 +273,21 @@ describe('mail', () => {
     // Asked for outright, it filters whoever is named.
     { q: 'from:grandma letter', text: 'letter', labels: ['From: grandma'], filters: { from: ['grandma'] } },
     { q: 'from:"priya nair"', text: '', labels: ['From: Priya Nair'], filters: { from: ['priya nair'] } },
+    // Who it was sent to, asked for outright: a name, a word of it, an address, and someone nothing was sent to.
+    { q: 'to:meera budget', text: 'budget', labels: ['To: Meera Kulkarni'], filters: { to: ['meera'] } },
+    { q: 'to:"meera kulkarni"', text: '', labels: ['To: Meera Kulkarni'], filters: { to: ['meera kulkarni'] } },
+    { q: 'to:team@acme.example', text: '', labels: ['To: team@acme.example'], filters: { to: ['team@acme.example'] } },
+    { q: 'to:grandma letter', text: 'letter', labels: ['To: grandma'], filters: { to: ['grandma'] } },
+    // In words, only a whole name of several words or an address: "to" is seldom about mail.
+    { q: 'budget to meera kulkarni', text: 'budget', labels: ['To: Meera Kulkarni'], filters: { to: ['meera kulkarni'] } },
+    { q: 'invite to team@acme.example last week', text: 'invite', labels: ['To: team@acme.example', 'Last week'], modified: ['2026-11-16T00:00:00+05:30', '2026-11-23T00:00:00+05:30'], filters: { to: ['team@acme.example'] } },
+    { q: 'how to write to meera kulkarni', text: 'how to write', labels: ['To: Meera Kulkarni'], filters: { to: ['meera kulkarni'] } },
+    { q: 'budget to meera', text: 'budget to meera' },
+    { q: 'how to pay helpers back', text: 'how to pay helpers back' },
+    { q: 'bus to dehradun', text: 'bus to dehradun' },
+    { q: 'letter to meera kulkarni and sons', text: 'letter and sons', labels: ['To: Meera Kulkarni'], filters: { to: ['meera kulkarni'] } },
+    // With a recipient named, "from" before it is a sender and no journey.
+    { q: 'from priya to meera kulkarni', text: '', labels: ['From: Priya Nair', 'To: Meera Kulkarni'], filters: { from: ['priya'], to: ['meera kulkarni'] } },
     // A place and a date are still what they were, whoever is called May.
     { q: 'from the backup drive', text: '', labels: ['In: Backup Drive'], filters: { sourceIds: [1] } },
     { q: 'budget from may', text: 'budget', labels: ['May 2026'], modified: ['2026-05-01T00:00:00+05:30', '2026-06-01T00:00:00+05:30'] },
@@ -283,7 +301,7 @@ describe('mail', () => {
   for (const c of cases) test(c.q, () => check(MAIL, c))
 
   // With no account the operators are words, as they were before there was mail.
-  for (const q of ['from:grandma letter', 'type:email audit', 'kind:message audit']) test(`${q}, with no account`, () => expect(parseQuery(q, KOLKATA).filters).toEqual({}))
+  for (const q of ['from:grandma letter', 'to:grandma letter', 'type:email audit', 'kind:message audit']) test(`${q}, with no account`, () => expect(parseQuery(q, KOLKATA).filters).toEqual({}))
 
   test('a chip whose words are searched is read as nothing else', () => {
     const query = 'code review from priya'

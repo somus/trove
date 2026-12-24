@@ -14,7 +14,8 @@ A shared account can also be found while its device is away. This is off at firs
 account in Settings > Shared from Here, or with `trove peer share 1 7 --while-away 7`. The other devices then keep
 the subject, sender, mailbox and date of each message and the names of its files, and find it by those.
 The text of a message is never copied, on a device that keeps text included, so a message found this way
-is read once its device is back. It opens at once in your mail app where the same account is set up
+is read once its device is back. Who a message was sent to is not copied either: a search with `to:` finds
+it only while its device is connected. It opens at once in your mail app where the same account is set up
 there. Turning this off, or no longer sharing the account, removes the copies (see
 [When you stop sharing](#when-you-stop-sharing)).
 

@@ -20,31 +20,32 @@ Tags: `keyword`, `paraphrase` (no distinctive target words), `name` (file name),
 
 `mail/messages.json` is the mailbox of the same person: 42 messages, 7 of them with an attached file, about the things in the files (a grant approved, a bus booked, a section wanted for the annual report). `mail/account.ts` hands them to the engine as an account through `FakeAccount`, the in-memory plugin of the engine's tests, so they are read, stored and searched as mail over IMAP is, without a server. One message is in Junk, which is not read. The account is added to the index of `corpus/` by itself. `--no-mail` removes it and scores the files alone.
 
-`queries-mail.json` holds 80 queries for it. `expect` names a message `mail/<id>` and an attachment `mail/<id>/<file name>`. `from` lists the senders the query must be read as naming. A query with no `from`, in any of the sets, must be read as naming none, and a run prints each one read otherwise.
+`queries-mail.json` holds 91 queries for it. `expect` names a message `mail/<id>` and an attachment `mail/<id>/<file name>`. `from` lists the senders the query must be read as naming, and `to` the recipients. A query with neither, in any of the sets, must be read as naming none, and a run prints each one read otherwise.
 
 | Tag | What it asks |
 |---|---|
 | `m-subject`, `m-body` | a message by the words or the meaning of its subject or text |
 | `m-sender` | a sender by name, address or domain, with `from:` and without |
 | `m-from` | "from <name>" beside other words |
+| `m-to` | who a message was sent to, with `to:` and by a whole name after "to" |
 | `m-kind`, `m-date` | mail as a kind, and a period |
 | `m-order` | a file and a message both fit, and `expect` is the one that belongs first |
 | `m-attach` | an attachment by its content, and by its message's subject or sender |
-| `m-guard` | "from" that names no sender ("from scratch", "from pune to dehradun") |
+| `m-guard` | "from" that names no sender ("from scratch", "from pune to dehradun"), and "to" before a name in a file |
 | `m-none` | nothing to find |
 
 A query with `known` fails today for the reason it gives. It counts in the scores like any other, and a run lists it, or says to remove the mark once it passes.
 
-Measured on 24 December 2026 with `--split all`, over the queries with an answer:
+Measured on 24 December 2026 with `--split all`, over the queries with an answer, and the mail rows on 25 December:
 
 | Queries | Mode | Index | First | In the first 5 | MRR |
 |---|---|---|---|---|---|
 | 330 for files | full | files | 94% | 98% | 0.96 |
 | 330 for files | full | files and mail | 92% | 97% | 0.95 |
-| 76 for mail | full | files and mail | 91% | 97% | 0.94 |
+| 87 for mail | full | files and mail | 92% | 98% | 0.95 |
 | 330 for files | `--keyword` | files | 67% | 70% | 0.68 |
 | 330 for files | `--keyword` | files and mail | 66% | 70% | 0.68 |
-| 76 for mail | `--keyword` | files and mail | 84% | 87% | 0.86 |
+| 87 for mail | `--keyword` | files and mail | 86% | 89% | 0.87 |
 
 With the mail in the index nine file queries put the right file lower, and none puts it higher. For "eye operation" the message above the file is a fair answer.
 
