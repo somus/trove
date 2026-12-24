@@ -35,7 +35,8 @@ jobs:
             printf 'linux=true\nmac=true\ndesktop=true\n' | tee -a "$GITHUB_OUTPUT"
           fi
       # The owner's own machines take the owner's work: a pull request from a branch of this repository that the
-      # owner opened, and a push to master. Anyone else's code runs on GitHub's machines, never on those. Each
+      # owner opened, and a push to master. Anyone else's code is sent to GitHub's machines. This is no guard
+      # against a fork that edits this file: the approval asked of outside contributors is (docs/development.md). Each
       # variable names a self-hosted runner by its label. One of GitHub's machines takes the job instead while the
       # variable is empty, while that runner is not online, and when it cannot be told whether it is.
       - id: runner

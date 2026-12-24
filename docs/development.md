@@ -151,8 +151,10 @@ GitHub's. Everything else runs on `macos-latest`.
 - **Which runner:** two repository variables name a self-hosted runner by its label, `OWN_MAC_RUNNER` for `mac`
   and `OWN_DESKTOP_RUNNER` for `desktop`. `desktop` needs Apple silicon, because the toolkit's test renderer is
   built for nothing else.
-- **Whose work:** a push to `master`, and a pull request the owner opened from a branch of this repository. A
-  fork's pull request never reaches the runner.
+- **Whose work:** a push to `master`, and a pull request the owner opened from a branch of this repository.
+- **What that does not stop:** a fork's pull request runs the workflow file it brings, which can name the
+  runner's label itself. The repository therefore asks for approval before any outside contributor's run
+  starts (Settings, Actions, General). Read a fork's changes under `.github/` before approving its run.
 - **Whether it is online:** `plan` asks GitHub with the secret `RUNNER_STATUS_TOKEN`, a fine-grained token that
   may read this repository's administration and nothing else. Without the secret, or while the runner is
   offline, the job goes to `macos-latest`.
