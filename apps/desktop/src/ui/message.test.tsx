@@ -276,6 +276,22 @@ describe('the ways out of a message', () => {
     close = long.close
   })
 
+  it('have an icon each, in the menu of the results and in that of the message', async () => {
+    const m = await found('borewell', quote.title)
+    const icons = (ids: string[]) => Promise.all(ids.map((id) => m.exists(`${id}-icon`)))
+    await m.key(`${CMD}-k`)
+    await until(() => m.exists('action-open'), Boolean)
+    const listed = ['action-open', 'action-reveal', 'action-mail-app', 'action-browser', 'action-copy', ...(MAC ? ['action-quicklook'] : []), 'action-sources']
+    expect(await icons(listed)).toEqual(listed.map(() => true))
+    await m.key('escape')
+    await m.key('enter')
+    await opened(m)
+    await m.key(`${CMD}-k`)
+    await until(() => m.exists('action-back'), Boolean)
+    const read = ['action-mail-app', 'action-browser', 'action-copy', 'action-back', 'action-sources']
+    expect(await icons(read)).toEqual(read.map(() => true))
+  })
+
   it('are none of them what Enter does: the menu has to be opened first, and the arrows go through it', async () => {
     const m = await found('borewell', quote.title)
     await m.key('enter')
@@ -408,6 +424,15 @@ describe('a message of another device', () => {
     await results.key('enter')
     await until(async () => results.engine.p2p.waiting.map((w) => w.name), (names) => names.length === 1)
     expect(results.engine.p2p.waiting[0]!.name).toBe(file.name)
+  })
+
+  it('is marked with its device in its row and beside where it is, and otherwise once that device is away', async () => {
+    const m = await found('joana glaze', glaze.title)
+    const marks = () => Promise.all([`row-device-${m.at}`, 'preview-device', `row-device-away-${m.at}`, 'preview-device-away'].map(m.exists))
+    expect(await marks()).toEqual([true, true, false, false])
+    await m.close()
+    const away = await found('joana glaze', glaze.title, (engine) => engine.remoteLeaves())
+    expect(await Promise.all([`row-device-${away.at}`, 'preview-device', `row-device-away-${away.at}`, 'preview-device-away'].map(away.exists))).toEqual([false, false, true, true])
   })
 
   it('is found by subject and sender while its device is away, and handed to the mail app from there', async () => {
