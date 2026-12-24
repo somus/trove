@@ -1,0 +1,642 @@
+[
+ {
+  "q": "planned shutdown september",
+  "expect": [
+   "mail/mahavidyut-outage"
+  ],
+  "tag": "m-subject"
+ },
+ {
+  "q": "refund faulty relay",
+  "expect": [
+   "mail/circuitwala-refund"
+  ],
+  "tag": "m-subject"
+ },
+ {
+  "q": "diya painting",
+  "expect": [
+   "mail/anjali-diwali"
+  ],
+  "tag": "m-subject"
+ },
+ {
+  "q": "on-call swap",
+  "expect": [
+   "mail/kestrel-oncall"
+  ],
+  "tag": "m-subject"
+ },
+ {
+  "q": "mundhwa room keys deposit",
+  "expect": [
+   "mail/second-centre-keys"
+  ],
+  "tag": "m-subject"
+ },
+ {
+  "q": "new signatory",
+  "expect": [
+   "mail/deepak-bank"
+  ],
+  "tag": "m-subject"
+ },
+ {
+  "q": "छठी कक्षा दाख़िला काग़ज़",
+  "expect": [
+   "mail/sunil-hindi"
+  ],
+  "tag": "m-subject"
+ },
+ {
+  "q": "mosquito control",
+  "expect": [
+   "mail/property-tax-notice"
+  ],
+  "tag": "m-subject"
+ },
+ {
+  "q": "core dumps checkpoint",
+  "expect": [
+   "mail/kestrel-postmortem"
+  ],
+  "tag": "m-body"
+ },
+ {
+  "q": "FBX90021745IN",
+  "expect": [
+   "mail/fabnest-shipped"
+  ],
+  "tag": "m-body"
+ },
+ {
+  "q": "malayalam books baner",
+  "expect": [
+   "mail/library-donation"
+  ],
+  "tag": "m-body"
+ },
+ {
+  "q": "kitchen tap drips",
+  "expect": [
+   "mail/gokhale-renewal"
+  ],
+  "tag": "m-body"
+ },
+ {
+  "q": "who owns the equipment when the project ends",
+  "expect": [
+   "mail/banyan-questions"
+  ],
+  "tag": "m-body"
+ },
+ {
+  "q": "trustees want to watch a read-aloud session",
+  "expect": [
+   "mail/sahyadri-visit"
+  ],
+  "tag": "m-body"
+ },
+ {
+  "q": "landlord wants higher rent",
+  "expect": [
+   "mail/gokhale-renewal"
+  ],
+  "tag": "m-body"
+ },
+ {
+  "q": "widow giving money every year in memory of her husband",
+  "expect": [
+   "mail/kalpana-thanks"
+  ],
+  "tag": "m-body"
+ },
+ {
+  "q": "our funding request was turned down",
+  "expect": [
+   "mail/banyan-no"
+  ],
+  "tag": "m-body",
+  "known": "the request itself comes before the message that refuses it"
+ },
+ {
+  "q": "recipe for jaggery flatbread aai",
+  "expect": [
+   "mail/aai-recipe"
+  ],
+  "tag": "m-body",
+  "known": "a Marathi message is not found by its meaning in English"
+ },
+ {
+  "q": "from:priya storybooks",
+  "expect": [
+   "mail/library-donation"
+  ],
+  "tag": "m-sender",
+  "from": [
+   "Priya Nair"
+  ]
+ },
+ {
+  "q": "from:\"Prakash Gokhale\"",
+  "expect": [
+   "mail/gokhale-renewal"
+  ],
+  "tag": "m-sender",
+  "from": [
+   "Prakash Gokhale"
+  ]
+ },
+ {
+  "q": "from:deepak@aksharsaathi.example.org bills",
+  "expect": [
+   "mail/deepak-bills"
+  ],
+  "tag": "m-sender",
+  "from": [
+   "Deepak Yadav"
+  ]
+ },
+ {
+  "q": "from:nimbus.example.com mentors",
+  "expect": [
+   "mail/nimbus-csr"
+  ],
+  "tag": "m-sender",
+  "from": [
+   "Tanvi Kapoor"
+  ]
+ },
+ {
+  "q": "from:kestrel salary",
+  "expect": [
+   "mail/kestrel-letter",
+   "mail/kestrel-letter/revision-letter.txt"
+  ],
+  "tag": "m-sender",
+  "from": [
+   "Aditi Rane"
+  ]
+ },
+ {
+  "q": "from:sahyadri visit",
+  "expect": [
+   "mail/sahyadri-visit"
+  ],
+  "tag": "m-sender",
+  "from": [
+   "Revati Apte"
+  ]
+ },
+ {
+  "q": "kalpana bhatt",
+  "expect": [
+   "mail/kalpana-thanks"
+  ],
+  "tag": "m-sender"
+ },
+ {
+  "q": "tanvi kapoor",
+  "expect": [
+   "mail/nimbus-pickup",
+   "mail/nimbus-csr"
+  ],
+  "tag": "m-sender",
+  "known": "senders are not searched as words, only through from"
+ },
+ {
+  "q": "fabnest.example.com",
+  "expect": [
+   "mail/fabnest-shipped"
+  ],
+  "tag": "m-sender",
+  "known": "senders are not searched as words, only through from"
+ },
+ {
+  "q": "emails from imran",
+  "expect": [
+   "mail/imran-spiti"
+  ],
+  "tag": "m-sender",
+  "from": [
+   "Imran Patel"
+  ]
+ },
+ {
+  "q": "flash cards from neha",
+  "expect": [
+   "mail/neha-letter-group"
+  ],
+  "tag": "m-from",
+  "from": [
+   "Neha Joshi"
+  ]
+ },
+ {
+  "q": "dinner with parents from priya nair",
+  "expect": [
+   "mail/priya-kochi"
+  ],
+  "tag": "m-from",
+  "from": [
+   "Priya Nair"
+  ]
+ },
+ {
+  "q": "code review from farhan",
+  "expect": [
+   "mail/farhan-code"
+  ],
+  "tag": "m-from",
+  "from": [
+   "Farhan Shaikh"
+  ],
+  "known": "code is read as a kind of file beside the sender, and no message is a code file"
+ },
+ {
+  "q": "seat belts from farhan",
+  "expect": [
+   "mail/bus-seatbelt"
+  ],
+  "tag": "m-from",
+  "from": [
+   "Farhan Shaikh"
+  ]
+ },
+ {
+  "q": "booking from shivneri",
+  "expect": [
+   "mail/bus-confirmed"
+  ],
+  "tag": "m-from",
+  "from": [
+   "Shivneri Travels"
+  ]
+ },
+ {
+  "q": "cancelled grant from banyanroots",
+  "expect": [
+   "mail/banyan-no"
+  ],
+  "tag": "m-from",
+  "from": [
+   "Grants Desk"
+  ]
+ },
+ {
+  "q": "annual report from meera",
+  "expect": [
+   "mail/report-sections"
+  ],
+  "tag": "m-from",
+  "from": [
+   "Meera Kulkarni"
+  ]
+ },
+ {
+  "q": "refund from circuitwala",
+  "expect": [
+   "mail/circuitwala-refund"
+  ],
+  "tag": "m-from",
+  "from": [
+   "Circuitwala Store"
+  ]
+ },
+ {
+  "q": "maze ideas from scratch educators",
+  "expect": [
+   "mail/scratch-newsletter"
+  ],
+  "tag": "m-from",
+  "from": [
+   "Scratch Educators"
+  ],
+  "known": "from scratch is never read as a sender, not even in a sender's whole name"
+ },
+ {
+  "q": "type:mail annual report",
+  "expect": [
+   "mail/report-sections"
+  ],
+  "tag": "m-kind"
+ },
+ {
+  "q": "email about the reading corners grant",
+  "expect": [
+   "mail/sahyadri-approved"
+  ],
+  "tag": "m-kind"
+ },
+ {
+  "q": "mails about the sports ground",
+  "expect": [
+   "mail/sports-permission"
+  ],
+  "tag": "m-kind"
+ },
+ {
+  "q": "kind:email rishikesh hostel",
+  "expect": [
+   "mail/neha-rishikesh"
+  ],
+  "tag": "m-kind",
+  "known": "a kind asked for is given up when no message has the words, though one matches by meaning"
+ },
+ {
+  "q": "email scooter insurance renewal",
+  "expect": [
+   "mail/raksha-reminder"
+  ],
+  "tag": "m-kind",
+  "known": "a kind asked for is given up when no message has the words, though one matches by meaning"
+ },
+ {
+  "q": "type:message broadband",
+  "expect": [],
+  "tag": "m-none",
+  "known": "a kind asked for with type: is given up when no message has the words, and files are shown"
+ },
+ {
+  "q": "email from priya in april 2026",
+  "expect": [
+   "mail/priya-kochi"
+  ],
+  "tag": "m-date",
+  "from": [
+   "Priya Nair"
+  ]
+ },
+ {
+  "q": "from:deepak after:2026-09-15 before:2026-10-03",
+  "expect": [
+   "mail/deepak-bills"
+  ],
+  "tag": "m-date",
+  "from": [
+   "Deepak Yadav"
+  ]
+ },
+ {
+  "q": "mail from pune municipal corporation in may 2026",
+  "expect": [
+   "mail/property-tax-notice"
+  ],
+  "tag": "m-date",
+  "from": [
+   "Pune Municipal Corporation"
+  ]
+ },
+ {
+  "q": "emails about grants in november 2026",
+  "expect": [
+   "mail/banyan-no"
+  ],
+  "tag": "m-date"
+ },
+ {
+  "q": "from scratch educators in october 2026",
+  "expect": [
+   "mail/scratch-week"
+  ],
+  "tag": "m-date",
+  "from": [
+   "Scratch Educators"
+  ],
+  "known": "from scratch is never read as a sender, not even in a sender's whole name"
+ },
+ {
+  "q": "latest email from revati",
+  "expect": [
+   "mail/sahyadri-visit"
+  ],
+  "tag": "m-date",
+  "from": [
+   "Revati Apte"
+  ]
+ },
+ {
+  "q": "annual report",
+  "expect": [
+   "ngo/reports/annual-report-2025-26.md"
+  ],
+  "tag": "m-order",
+  "known": "a message whose subject starts with the file's name comes just before the file"
+ },
+ {
+  "q": "annual report sections by friday",
+  "expect": [
+   "mail/report-sections"
+  ],
+  "tag": "m-order"
+ },
+ {
+  "q": "sahyadri community trust proposal",
+  "expect": [
+   "ngo/grants/sahyadri-community-trust-proposal.md"
+  ],
+  "tag": "m-order"
+ },
+ {
+  "q": "reading corners application approved",
+  "expect": [
+   "mail/sahyadri-approved"
+  ],
+  "tag": "m-order"
+ },
+ {
+  "q": "scooter insurance",
+  "expect": [
+   "home/vehicle/scooter-insurance-renewal.md"
+  ],
+  "tag": "m-order"
+ },
+ {
+  "q": "cover ends in 15 days",
+  "expect": [
+   "mail/raksha-reminder"
+  ],
+  "tag": "m-order"
+ },
+ {
+  "q": "cataract surgery",
+  "expect": [
+   "home/health/cataract-claim-papa.md"
+  ],
+  "tag": "m-order"
+ },
+ {
+  "q": "after the eye operation drops and dark glasses",
+  "expect": [
+   "mail/nayan-followup"
+  ],
+  "tag": "m-order"
+ },
+ {
+  "q": "children listed twice after offline sync",
+  "expect": [
+   "projects/attendance-app/bug-notes.md"
+  ],
+  "tag": "m-order",
+  "known": "a message with words of the query in its subject comes just before the file that has them all in its text"
+ },
+ {
+  "q": "tablet showed children twice",
+  "expect": [
+   "mail/tablet-offline"
+  ],
+  "tag": "m-order"
+ },
+ {
+  "q": "science park bus booking confirmed",
+  "expect": [
+   "mail/bus-confirmed"
+  ],
+  "tag": "m-order"
+ },
+ {
+  "q": "led clock pcb order",
+  "expect": [
+   "electronics/pcb-order-notes.md"
+  ],
+  "tag": "m-order"
+ },
+ {
+  "q": "moxifloxacin prednisolone",
+  "expect": [
+   "mail/nayan-followup/eye-drops-chart.txt"
+  ],
+  "tag": "m-attach"
+ },
+ {
+  "q": "asset tag battery health",
+  "expect": [
+   "mail/nimbus-pickup/asset-list.csv"
+  ],
+  "tag": "m-attach"
+ },
+ {
+  "q": "plaque at every corner unspent money returned",
+  "expect": [
+   "mail/sahyadri-approved/grant-letter.txt"
+  ],
+  "tag": "m-attach"
+ },
+ {
+  "q": "variable pay target notice period",
+  "expect": [
+   "mail/kestrel-letter/revision-letter.txt"
+  ],
+  "tag": "m-attach"
+ },
+ {
+  "q": "GR-55018",
+  "expect": [
+   "mail/sports-permission/allotment-letter.txt"
+  ],
+  "tag": "m-attach"
+ },
+ {
+  "q": "new signatory at the bank resolution format",
+  "expect": [
+   "mail/deepak-bank/board-resolution-format.txt"
+  ],
+  "tag": "m-attach",
+  "known": "the message comes before the attachment, whose name has the words asked for"
+ },
+ {
+  "q": "collecting the five machines asset list",
+  "expect": [
+   "mail/nimbus-pickup/asset-list.csv"
+  ],
+  "tag": "m-attach"
+ },
+ {
+  "q": "grant letter from revati",
+  "expect": [
+   "mail/sahyadri-approved/grant-letter.txt"
+  ],
+  "tag": "m-attach",
+  "from": [
+   "Revati Apte"
+  ]
+ },
+ {
+  "q": "children make a small game from scratch",
+  "expect": [
+   "ngo/grants/banyan-roots-proposal.md"
+  ],
+  "tag": "m-guard",
+  "known": "not read as a sender, but ranked under other files, without the mail too"
+ },
+ {
+  "q": "teaching fractions from scratch",
+  "expect": [
+   "ngo/lessons/maths-fractions-lesson-plan.md"
+  ],
+  "tag": "m-guard"
+ },
+ {
+  "q": "sleeper bus from pune to hosapete",
+  "expect": [
+   "travel/hampi-itinerary-2025.md"
+  ],
+  "tag": "m-guard",
+  "known": "a place after from is taken for a sender with that word in its name, and the filter hides every file"
+ },
+ {
+  "q": "flights from pune to dehradun",
+  "expect": [
+   "travel/doc-7f3a.txt"
+  ],
+  "tag": "m-guard",
+  "known": "a place after from is taken for a sender with that word in its name, and the filter hides every file"
+ },
+ {
+  "q": "train from pune to ernakulam",
+  "expect": [
+   "travel/kerala-trip-plan.md"
+  ],
+  "tag": "m-guard",
+  "known": "a place after from is taken for a sender with that word in its name, and the filter hides every file"
+ },
+ {
+  "q": "quote from urja power",
+  "expect": [
+   "home/purchases/inverter-battery-quote.md"
+  ],
+  "tag": "m-guard"
+ },
+ {
+  "q": "what changed from last year budget",
+  "expect": [
+   "ngo/finance/budget-2025-26.md"
+  ],
+  "tag": "m-guard"
+ },
+ {
+  "q": "volunteers from modern arts college",
+  "expect": [
+   "ngo/meetings/2026-06-volunteer-meeting.md"
+  ],
+  "tag": "m-guard"
+ },
+ {
+  "q": "dubai holiday cruise",
+  "expect": [],
+  "tag": "m-none"
+ },
+ {
+  "q": "email about scuba diving",
+  "expect": [],
+  "tag": "m-none"
+ },
+ {
+  "q": "from:nobody@example.net",
+  "expect": [],
+  "tag": "m-none",
+  "from": [
+   "nobody@example.net"
+  ]
+ }
+]
