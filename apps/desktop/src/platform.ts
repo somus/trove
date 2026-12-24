@@ -16,6 +16,17 @@ export const sentenceCase = (label: string): string =>
  * A button, menu item or tab as this system writes it: title case on macOS and Linux, sentence case on Windows
  * (docs/copy.md). Labels are written in title case in the code.
  */
+/**
+ * A message's address in the form this system's mail application takes. A result holds the standard `mid:` form,
+ * the same on every device; Mail on a Mac answers only its own, with the ID in angle brackets.
+ */
+export function mailAppLink(link: string, platform: NodeJS.Platform = process.platform): string {
+  const m = /^(?:mid:|message:\/\/)(.+)$/i.exec(link)
+  if (!m) return link
+  const id = decodeURIComponent(m[1]!).replace(/^<|>$/g, '')
+  return platform === 'darwin' ? `message://${encodeURIComponent(`<${id}>`)}` : `mid:${encodeURIComponent(id)}`
+}
+
 export const caps = (label: string): string => (process.platform === 'win32' ? sentenceCase(label) : label)
 /**
  * The shortcut on Windows and Linux, where the system holds it and not Trove. Windows has one from the installer, on

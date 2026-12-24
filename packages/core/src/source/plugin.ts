@@ -88,7 +88,10 @@ export interface Item {
   mime?: string
   author?: Person
   recipients?: Person[]
-  /** Opens the item where it lives: in the mail application, on the service's site. Kept only as `message:`, `mid:` or `https:`. */
+  /**
+   * The item's own address, the same on every system: `mid:` and the Message-ID for mail, `https:` for a page.
+   * Whatever opens the result puts it in the form its system takes. Kept only as `message:`, `mid:` or `https:`.
+   */
   link?: string
   /** The item this one came with: the message of an attachment. */
   parent?: string
@@ -141,6 +144,11 @@ export interface SourcePlugin {
   manifest: Manifest
   /** Signs in. Throws `SignInFailed` when the account refuses what it was given. */
   open(config: Config, secrets: Secrets): Promise<Session>
+  /**
+   * A web page that shows an item, for an account whose settings say where that is. Asked when a result is shown,
+   * with the settings as they are then, and without a session: it must not ask the account anything.
+   */
+  webLink?(item: { id: string; link?: string }, config: Config): string | undefined
 }
 
 /** The account refused the sign-in: the user is asked to sign in again, and nothing is retried until then. */

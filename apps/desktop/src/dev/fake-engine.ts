@@ -880,6 +880,10 @@ export class FakeEngine implements Engine {
     throw new Error(`no item ${input.itemId}`)
   }
 
+  getMessage: Engine['getMessage'] = async (input) => {
+    throw new Error(`no message with id ${input.itemId}`)
+  }
+
   /** Mount or unmount a volume (dev and tests). */
   setVolumeOnline(uuid: string, online: boolean) {
     const v = this.volumes.get(uuid)

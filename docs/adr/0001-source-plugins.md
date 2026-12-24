@@ -44,7 +44,8 @@ Mail over IMAP is the first account.
   no plain text is handed over as an HTML file, which trove reads already.
 - **Search:** mail ranks among files in one list, and the query understands a sender (`invoice from Priya`).
   Mail queries go into the eval before any scoring is tuned for them.
-- **Opening:** a message opens at its link. An attachment is fetched and opened as a file.
+- **Opening:** a message is read in trove, and from there handed to a mail application or to webmail. An
+  attachment is fetched and opened as a file. See [Reading a message](#reading-a-message).
 - **Sharing:** an account is not shared with other devices or with agents until that is turned on. A folder
   is open to agents when no list restricts them; an account is not.
 - **Words:** the interface calls it an account. Connector and plugin are developer terms.
@@ -83,6 +84,26 @@ Open, reveal, copy path, preview and thumbnails need a local path today. Results
 have none and are fetched before they open; an account's items follow that route. Reveal and copy path do
 not apply to them and say so.
 
+### Reading a message
+
+A message is read in the panel: its sender, who it went to, its date, its text and what came with it. That is
+the one way to see a message that works on every device, whatever mail application it has. Spotlight and X1
+Search show the whole message in the search tool too, and hand over only for what a mail application does.
+
+Two ways out are offered where they can work on the device at hand, and neither is the default:
+
+- **A mail application.** The plugin gives the message's standard address, `mid:` and its Message-ID, the same
+  on every system. Whatever opens the result puts it in the form its system takes: Mail on a Mac answers only
+  `message:`. A link in one system's form, made when the message was listed, would be of no use on another.
+- **Webmail.** A plugin can make a web page for an item from the account's settings (`webLink`). It is asked
+  when a result is shown, so a change of settings is not a reason to list the account again.
+
+The text shown is the text indexed: plain, with quoted messages and signatures left out. Trove fetches no
+remote content for it, so reading a message here tells its sender nothing. A message that needs its layout is
+read in the mail application.
+
+Reply, forward and anything that changes the account stay out: trove only reads.
+
 ### Wording
 
 A plugin's field labels are strings a person reads. For a plugin that ships with trove they come from the
@@ -116,5 +137,7 @@ part at a time, so the text of a message is read without downloading its attachm
 - How Google Drive signs in. An app that reads all of Drive may need Google's yearly security review, or
   each user brings an OAuth client of their own. The research is in
   [research/connectors-sync-and-auth.md](../research/connectors-sync-and-auth.md).
+- How a message is read on another device of the group. An account is not shared today. Sharing would be a
+  switch for each account, with the text asked of the device that holds it, as a file's text is.
 - A message that sits in several mailboxes, as with Gmail's labels, has one trail in the interface.
 - Where a user plugin is installed from, its sandbox and its permissions.

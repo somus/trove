@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { ImapFlow, type ListResponse } from 'imapflow'
 import { type Change, type Collection, type Content, type Session, SignInFailed, SOURCE_API, type SourcePlugin, StaleCursor, type SyncRequest, type SyncResult, Unreachable } from '@trove/core/source/plugin'
-import { itemId, itemsOf, linkFault, parseItemId, partsOf, visibleText, YOUR_SITE } from './message.ts'
+import { itemId, itemsOf, linkFault, parseItemId, partsOf, visibleText, webLink, YOUR_SITE } from './message.ts'
 import { formatUids, parseUids } from './uids.ts'
 
 /** Mailboxes left out unless ticked: junk, deleted mail and drafts, and the views that repeat mail held elsewhere. */
@@ -26,8 +26,6 @@ interface BoxState {
 }
 interface Cursor {
   boxes: Record<string, BoxState>
-  /** The account's own link when the messages were listed: each item holds its link, so another one lists them again. */
-  link?: string
 }
 
 function readCursor(cursor: string | null): Cursor {
@@ -101,6 +99,8 @@ export const imap: SourcePlugin = {
     watches: true,
   },
 
+  webLink: (item, config) => (typeof config.link === 'string' && config.link ? webLink(config.link, String(config.user ?? ''), item) : undefined),
+
   async open(config, secrets): Promise<Session> {
     const user = String(config.user ?? '')
     const link = typeof config.link === 'string' && config.link ? config.link : undefined
@@ -158,9 +158,6 @@ export const imap: SourcePlugin = {
 
     async function sync(request: SyncRequest): Promise<SyncResult> {
       const state = readCursor(request.cursor)
-      if (request.cursor !== null && state.link !== link) throw new StaleCursor('the link to open messages was changed')
-      if (link) state.link = link
-      else delete state.link
       const changes: Change[] = []
       // The server is not asked about a mailbox that is selected: its counts would be those of when it was selected.
       if (client.mailbox) await client.mailboxClose()
@@ -204,7 +201,7 @@ export const imap: SourcePlugin = {
             const box = { path, delimiter: boxes.get(path)!.delimiter, validity }
             const found = await client.fetchAll(formatUids(take), { uid: true, envelope: true, bodyStructure: true, internalDate: true, size: true }, { uid: true })
             for (const m of found.sort((a, b) => b.uid - a.uid)) {
-              for (const item of itemsOf(box, m, link ? { link, user } : {})) changes.push({ item })
+              for (const item of itemsOf(box, m)) changes.push({ item })
               known.add(m.uid)
             }
           }

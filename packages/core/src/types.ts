@@ -275,6 +275,8 @@ export interface AccountStore {
   /** Deletes an account's item, and what came with it. */
   deleteAccountItem(sourceId: number, externalId: string): void
   recipients(itemId: number): Person[]
+  /** What came with an account's item: the files of a message. */
+  attachments(itemId: number): Item[]
   /** Items of these accounts whose content is to be fetched, newest first. */
   accountItemsDue(sourceIds: number[], limit: number): Item[]
   /** Before an account is listed from the start again: marks every item of it as not named yet. */
@@ -563,9 +565,21 @@ export interface SearchHit {
   copies?: number
   /** Who an account's item is from: the sender of a message, or of the message an attachment came with. */
   author?: Person
-  /** Opens an account's item where it lives. Never set for a result from another device. */
+  /** The address of an account's item, as its plugin gave it: `mid:` for mail. Whatever opens it puts it in its system's form. */
   link?: string
+  /** A web page that shows the item, when its account's settings say where that is. */
+  webLink?: string
   provenance: Provenance
+}
+
+export interface Message {
+  item: Item
+  provenance: Provenance
+  text: string
+  truncated: boolean
+  recipients: Person[]
+  attachments: Item[]
+  webLink?: string
 }
 
 export interface SearchResponse {
@@ -867,6 +881,11 @@ export interface Engine {
   listFailed(input: { sourceId: number; limit?: number }): Promise<Array<{ path: string; error: string }>>
   /** Chunk texts of one item, for previews and the MCP fetch tool. */
   getItemText(input: { itemId: number; maxChars?: number }): Promise<{ item: Item; provenance: Provenance; text: string; truncated: boolean }>
+  /**
+   * A message as it is read: its text, who it went to and what came with it. Given a file that came with a message,
+   * the message it came with. `sourceIds` is the caller's scope, as for a search.
+   */
+  getMessage(input: { itemId: number; maxChars?: number; sourceIds?: number[] }): Promise<Message>
   /**
    * A small picture of a picture, of a video at `second` or of a PDF's page `page` (its first when none is given), as
    * a file on this machine to show beside its result. Null when there is none to show: another kind of file, a

@@ -7,6 +7,7 @@ import { PACKAGE_UPDATE_COMMAND } from '@trove/core/update'
 import type { Actions } from '../actions'
 import type { UsualFolder } from '../folders'
 import { msg, type Key } from '../i18n'
+import { mailAppLink } from '../platform'
 import type { Started } from '../settings'
 import { FONT, themeOf, type Appearance } from '../theme'
 import { SearchSession } from './search-session'
@@ -214,7 +215,8 @@ export function App(props: AppProps) {
         return
       }
       if (p.account) {
-        const link = hit.link
+        // The page of the account's webmail where it has one, else the message in this system's mail application.
+        const link = hit.webLink ?? (hit.link ? mailAppLink(hit.link) : undefined)
         // A message is in no folder, and its text is beside the list already.
         if (hit.kind === 'message' && (kind === 'reveal' || kind === 'quickLook')) return
         if (kind === 'copy' || hit.kind === 'message') {

@@ -1600,6 +1600,40 @@ describe('accounts', () => {
     expect(await titles(engine, 'budget in Letters')).toEqual([])
   })
 
+  test('a message is read whole, with who it went to and what came with it, and has the page its account names now', async () => {
+    const w = workspace()
+    const account = new FakeAccount()
+    account.put('m1', { name: 'Invoice for the borewell', mime: 'message/rfc822', text: 'Please pay the invoice by Friday.', author: { name: 'Priya Nair', address: 'priya@example.org' }, recipients: [{ name: 'Me', address: 'me@example.org' }, { address: 'tom@example.org' }], link: 'mid:m1' })
+    account.put('m1/a', { name: 'invoice.txt', parent: 'm1', trail: ['Inbox', 'Invoice for the borewell'], file: { name: 'invoice.txt', body: 'Invoice total: forty thousand.' }, link: 'mid:m1' })
+    // The page is made from the settings as they are when it is asked for, and only a web page is passed on.
+    const plugin = { ...account.plugin, webLink: (item: { id: string }, config: Record<string, unknown>) => (config.host === 'example.org' ? `https://mail.example.org/${item.id}` : 'file:///etc/passwd') }
+    const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [plugin], secrets: keychain().store })
+    w.write(join(w.corpus, 'invoice notes.md'), 'How we file an invoice.')
+    const folder = await engine.addFolder({ path: w.corpus })
+    const source = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await settled(engine)
+
+    const hits = (await engine.search({ query: 'invoice' })).hits
+    const message = hits.find((h) => h.kind === 'message')!
+    const file = hits.find((h) => h.title === 'invoice.txt')!
+    expect(message).toMatchObject({ link: 'mid:m1', webLink: 'https://mail.example.org/m1' })
+    expect(file.webLink).toBe('https://mail.example.org/m1/a')
+    expect(hits.find((h) => h.title === 'invoice notes.md')!.webLink).toBeUndefined()
+
+    const read = await engine.getMessage({ itemId: message.itemId })
+    expect(read).toMatchObject({ text: 'Please pay the invoice by Friday.', truncated: false, recipients: [{ name: 'Me', address: 'me@example.org' }, { address: 'tom@example.org' }], webLink: 'https://mail.example.org/m1' })
+    expect(read.item).toMatchObject({ title: 'Invoice for the borewell', author: { name: 'Priya Nair', address: 'priya@example.org' } })
+    expect(read.attachments.map((a) => [a.id, a.title])).toEqual([[file.itemId, 'invoice.txt']])
+    // Asked by the file that came with it, the message is what is read.
+    expect((await engine.getMessage({ itemId: file.itemId })).item.id).toBe(message.itemId)
+    await expect(engine.getMessage({ itemId: message.itemId, sourceIds: [folder.id] })).rejects.toThrow('no message')
+    await expect(engine.getMessage({ itemId: hits.find((h) => h.title === 'invoice notes.md')!.itemId })).rejects.toThrow('no message')
+
+    await engine.updateAccount({ id: source.id, fields: { host: 'example.net' } })
+    await settled(engine)
+    expect((await engine.search({ query: 'invoice' })).hits.find((h) => h.kind === 'message')!.webLink).toBeUndefined()
+  })
+
   test('a file that came with a message is fetched once to be opened, and goes with its account', async () => {
     const w = workspace()
     const account = new FakeAccount()

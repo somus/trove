@@ -59,7 +59,7 @@ trove sources | remove 3 | rescan 3
   is the address your webmail shows for a message, with `{mailbox}`, `{uid}` or `{messageId}` where it has
   them. It must start with `https://`. For webmail built on Roundcube:
   `trove account signin <id> --link "https://mail.example.org/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show"`.
-  Changing the link reads the account's messages again; they are not embedded again. The page opens in
+  The link can be changed at any time, and nothing is read again for it. The page opens in
   whichever account your browser is signed in to.
 - **Presets** fill in what a provider fixes: `trove account add imap --preset gmail --user you@gmail.com`
   sets Gmail's server and a link that finds the message in Gmail's search. `--preset roundcube` sets the

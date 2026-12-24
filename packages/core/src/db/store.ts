@@ -314,6 +314,9 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     retryAccountItems(sourceId) {
       db.query(`update items set state = 'pending', error = null where source_id = ? and external_id is not null and state = 'error'`).run(sourceId)
     },
+    attachments(itemId) {
+      return (db.query('select * from items where parent_id = ? order by path').all(itemId) as ItemRow[]).map(toItem)
+    },
     recipients(itemId) {
       const rows = db.query('select name, address from recipients where item_id = ? order by ord').all(itemId) as Array<{ name: string | null; address: string | null }>
       return rows.map((r): Person => ({ ...(r.name === null ? {} : { name: r.name }), ...(r.address === null ? {} : { address: r.address }) }))
