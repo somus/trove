@@ -136,9 +136,15 @@ export function itemsOf(box: { path: string; delimiter: string; validity: string
   ]
 }
 
-/** The words the sender wrote: without the earlier messages a reply quotes, and without a signature. */
-export function visibleText(text: string): string {
-  const visible = new EmailReplyParser().read(text).getVisibleText().trim()
+/**
+ * The words the sender wrote, without a signature, and apart from them the earlier messages a reply quotes. Only the
+ * first is indexed.
+ */
+export function visibleText(text: string): { text: string; quoted?: string } {
+  const read = new EmailReplyParser().read(text)
+  const visible = read.getVisibleText().trim()
   // Nothing left: all of it was taken for a quotation, as when a message is only one that was sent on.
-  return visible || text.trim()
+  if (!visible) return { text: text.trim() }
+  const quoted = read.getFragments().filter((f) => f.isQuoted()).map((f) => f.getContent().trim()).filter(Boolean).join('\n\n')
+  return { text: visible, ...(quoted ? { quoted } : {}) }
 }

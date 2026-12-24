@@ -16,8 +16,8 @@ export const MEDIA: FakeMedia[] = [
   { kind: 'video', ext: 'mov', title: 'Drone flight', folder: 'Videos', found: { about: ['harbour', 'boats', 'drone'], second: 8 } },
   { kind: 'video', ext: 'mp4', title: 'Offsite walkthrough', folder: 'Videos', found: { about: [], second: 3730, words: 'and this is the room over the harbour where we would all sit' } },
 ]
-/** A message of the first made-up account, with what came with it. `webLink` is the page its webmail would have for it. */
-export type FakeMail = { title: string; daysAgo: number; author: Message['recipients'][number]; recipients: Message['recipients']; text: string; link?: string; webLink?: string; files?: Array<{ name: string; kind: ItemKind; size: number; text: string }> }
+/** A message of the first made-up account, with what came with it. `webLink` is the page its webmail would have for it, `quoted` what it repeats of the message it answers. */
+export type FakeMail = { title: string; daysAgo: number; author: Message['recipients'][number]; recipients: Message['recipients']; text: string; quoted?: string; link?: string; webLink?: string; files?: Array<{ name: string; kind: ItemKind; size: number; text: string }> }
 const person = (name: string) => ({ name, address: `${name.split(' ')[0]!.toLowerCase()}@example.org` })
 const SAM = person('Sam Okafor')
 const WELL_NOTES = [
@@ -62,6 +62,25 @@ export const MAIL_MESSAGES: FakeMail[] = [
     text: 'The sample from the borewell passed on every count. The full report follows by post.',
   },
 ]
+/**
+ * A reply with web addresses in it, one of them longer than a line, an address that is no web page, and the message
+ * it answers quoted below. Found by "handpump", and by none of the words the other messages are looked for with.
+ */
+export const REPLY: FakeMail = {
+  title: 'Re: Spares for the handpump',
+  daysAgo: 1,
+  author: person('Anil Deshpande'),
+  recipients: [SAM],
+  link: 'mid:spares-7%40example.org',
+  text: [
+    'Hi Sam,',
+    'The seal kit is at https://pumps.example.com/parts/seal-kit?size=50 (the 50 mm one). It is in stock, and we can send it on Monday.',
+    'The fitting guide, should the crew want it:\nhttps://pumps.example.com/guides/fitting-a-seal-kit-on-a-deep-handpump-step-by-step-with-pictures-and-torque-tables.pdf',
+    'The price list is still on the old server, ftp://files.example.com/price-list, until we move it.',
+    'Anil',
+  ].join('\n\n'),
+  quoted: ['On 22 Nov 2026, at 09:12, Sam Okafor <sam@example.org> wrote:', '> Do you have the seal kit for the handpump? The old one is listed at', '> https://pumps.example.com/parts/old-seal-kit and I am not sure it fits.', '>', '> Sam'].join('\n'),
+}
 /** The mail of the account another device shares. Found by "glaze". */
 export const REMOTE_MESSAGES: FakeMail[] = [
   {

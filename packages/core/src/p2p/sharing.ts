@@ -204,11 +204,12 @@ export function createSharing(deps: SharingOptions) {
             return { title: item.title, text: doc.text, truncated: doc.truncated }
           }
           if (method === 'message') {
-            const read = await deps.getMessage({ itemId: sharedItem(params, plain(peer)).id, maxChars: PEER_MAX_TEXT_CHARS })
+            const quoted = (params as { quoted?: unknown } | null)?.quoted === true
+            const read = await deps.getMessage({ itemId: sharedItem(params, plain(peer)).id, maxChars: PEER_MAX_TEXT_CHARS, ...(quoted ? { quoted } : {}) })
             gave(peer, 'text', read.item.title, read.provenance.sourceName)
             return {
               itemId: read.item.id, title: read.item.title, mtime: read.item.mtime, author: read.item.author, link: read.item.link, webLink: read.webLink,
-              text: read.text, truncated: read.truncated, recipients: read.recipients,
+              text: read.text, truncated: read.truncated, quoted: read.quoted?.slice(0, PEER_MAX_TEXT_CHARS), recipients: read.recipients,
               attachments: read.attachments.map((a) => ({ itemId: a.id, title: a.title, ext: a.ext, kind: a.kind, size: a.size })),
             }
           }
@@ -667,7 +668,7 @@ export function createSharing(deps: SharingOptions) {
       const n = await connected()
       const peer = n.peers().find((p) => p.id === input.device)
       if (!peer) throw new Error('no device in the group with that id')
-      return cleanPeerMessage(await n.call(input.device, 'message', { itemId: input.itemId }, PEER_FETCH_TIMEOUT_MS), peer)
+      return cleanPeerMessage(await n.call(input.device, 'message', { itemId: input.itemId, ...(input.quoted ? { quoted: true } : {}) }, PEER_FETCH_TIMEOUT_MS), peer)
     },
     async getRemoteFile(input) {
       if (!(await connected()).peers().some((p) => p.id === input.device)) throw new Error('no device in the group with that id')

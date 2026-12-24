@@ -318,7 +318,7 @@ export function createAccountSync(deps: Deps): AccountSync {
         const got = await locked(l, () => session.content(item.externalId!, into))
         if ('text' in got) {
           done()
-          return { text: got.text, done() {} }
+          return { text: got.text, ...(got.quoted ? { quoted: got.quoted } : {}), done() {} }
         }
         // A plugin names the file: it is read only when it is inside the folder it was given.
         const file = realpathSync(got.file)

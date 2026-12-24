@@ -47,6 +47,7 @@ export function cleanPeerMessage(result: unknown, peer: { id: string; name: stri
     ...cleanLinks(x),
     text: str(x.text, 2_000_000),
     truncated: x.truncated === true,
+    ...(typeof x.quoted === 'string' && x.quoted ? { quoted: str(x.quoted, 2_000_000) } : {}),
     recipients: (Array.isArray(x.recipients) ? x.recipients.slice(0, 500) : []).flatMap((r) => cleanPerson(r) ?? []),
     attachments: (Array.isArray(x.attachments) ? x.attachments.slice(0, 200) : []).flatMap((a) => {
       const f = (typeof a === 'object' && a !== null ? a : {}) as Record<string, unknown>

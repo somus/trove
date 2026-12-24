@@ -1,9 +1,9 @@
 /** Reading a message in the panel, through the harness: what is shown, the keys, and the ways out. */
 import { afterEach, describe, expect, it } from 'bun:test'
-import { MAIL_MESSAGES, REMOTE_MESSAGES } from '../dev/fake-corpus'
-import { MAC, mailAppLink } from '../platform'
+import { MAIL_MESSAGES, REMOTE_MESSAGES, REPLY } from '../dev/fake-corpus'
+import { caps, MAC, mailAppLink } from '../platform'
 import { FIXED_NOW, mount, QUICK_SEARCH, until } from '../testing/harness'
-import { FakeEngine } from '../dev/fake-engine'
+import { FakeEngine, type FakeEngineOptions } from '../dev/fake-engine'
 
 type Mounted = Awaited<ReturnType<typeof mount>>
 let close: (() => Promise<void>) | null = null
@@ -17,8 +17,8 @@ const [quote, diary, test] = MAIL_MESSAGES as [(typeof MAIL_MESSAGES)[0], (typeo
 const settled = (s: string) => /keyword \+ semantic/.test(s) && !/pending/.test(s)
 
 /** The panel with the results of `query`, and the row of `title` selected. */
-async function found(query: string, title: string, change?: (engine: FakeEngine) => void) {
-  const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true, remoteAccount: true })
+async function found(query: string, title: string, change?: (engine: FakeEngine) => void, more?: FakeEngineOptions) {
+  const engine = new FakeEngine({ now: FIXED_NOW, latency: { keyword: 0, hybrid: 0 }, accounts: true, remoteAccount: true, ...more })
   change?.(engine)
   const { hits } = await engine.search({ query, limit: 200 })
   const at = hits.findIndex((h) => h.title === title)
@@ -161,6 +161,125 @@ describe('reading a message', () => {
     expect(await top()).toBe(end)
     await m.key('home')
     await until(top, (y) => y === start)
+  })
+})
+
+describe('the web addresses in a message', () => {
+  const [seal, guide] = ['https://pumps.example.com/parts/seal-kit?size=50', REPLY.text.split('\n').find((line) => line.endsWith('.pdf'))!]
+  const reply = async () => {
+    const m = await found('handpump', REPLY.title, undefined, { mail: [REPLY] })
+    await m.key('enter')
+    await opened(m)
+    return m
+  }
+
+  it('are links, opened with Tab and Enter or a click, and nothing but a web page is one', async () => {
+    const m = await reply()
+    expect([await m.text('message-link-0'), await m.text('message-link-1')]).toEqual([seal, guide])
+    // The address of a file server is text like the words around it.
+    expect(await m.exists('message-link-2')).toBe(false)
+    expect(await m.text('message-text')).toContain('ftp://files.example.com/price-list,')
+    // From the text, Tab goes from link to link.
+    await m.key('tab')
+    await m.key('enter')
+    await until(async () => m.calls.browse.length, (n) => n === 1)
+    await m.key('tab')
+    await m.key('enter')
+    await until(async () => m.calls.browse.length, (n) => n === 2)
+    await m.app.getByTestId('message-link-0').click()
+    await until(async () => m.calls.browse.length, (n) => n === 3)
+    expect(m.calls.browse).toEqual([seal, guide, seal])
+    // The panel makes way for the browser, as it does for a file that is opened.
+    expect(m.calls.dismiss).toBe(3)
+  })
+
+  it('stand in the line they were written in, and one longer than the line is cut short of its end', async () => {
+    const m = await reply()
+    const [text, first, long] = await Promise.all(['message-text', 'message-link-0', 'message-link-1'].map((id) => m.app.getByTestId(id).bounds()))
+    // After "The seal kit is at", not on a line of its own.
+    expect(first!.x).toBeGreaterThan(text!.x + 50)
+    expect(first!.height).toBeLessThanOrEqual(22)
+    expect(long!.x).toBeCloseTo(text!.x, 0)
+    expect(long!.x + long!.width).toBeLessThanOrEqual(text!.x + text!.width + 1)
+    expect(long!.height).toBeLessThanOrEqual(22)
+  })
+
+  it('leave the arrows to the text while one of them has the keys', async () => {
+    const m = await found('handpump', REPLY.title, undefined, { mail: [{ ...REPLY, text: `${REPLY.text}\n\n${diary.text}` }] })
+    await m.key('enter')
+    await opened(m)
+    const top = async () => (await m.app.getByTestId('message-text').bounds()).y
+    const start = await top()
+    await m.key('tab')
+    await m.key('down')
+    await until(top, (y) => y < start)
+    // The link still has them.
+    await m.key('enter')
+    await until(async () => m.calls.browse.length, (n) => n === 1)
+    expect(m.calls.browse).toEqual([seal])
+  })
+})
+
+describe('what a message quotes', () => {
+  const old = 'https://pumps.example.com/parts/old-seal-kit'
+  const label = (shown: boolean) => caps(shown ? 'Hide Quoted Text' : 'Show Quoted Text')
+
+  it('is hidden until it is asked for, by its button, its key or the menu, and its links open too', async () => {
+    const m = await found('handpump', REPLY.title, undefined, { mail: [REPLY] })
+    await m.key('enter')
+    await opened(m)
+    await until(() => m.exists('message-quoted-toggle'), Boolean)
+    expect([await m.text('message-quoted-toggle'), await m.exists('message-quoted')]).toEqual([label(false), false])
+    expect(await m.text('message-text')).not.toContain('Do you have the seal kit')
+    // Past the two links of the text, Tab is on the button.
+    for (let i = 0; i < 3; i++) await m.key('tab')
+    await m.key('enter')
+    await until(() => m.exists('message-quoted'), Boolean)
+    expect(await m.text('message-quoted')).toContain('> Do you have the seal kit for the handpump? The old one is listed at')
+    expect(await m.text('message-quoted-toggle')).toBe(label(true))
+    // The link in it comes after the button.
+    await m.key('tab')
+    await m.key('enter')
+    await until(async () => m.calls.browse.length, (n) => n === 1)
+    expect(m.calls.browse).toEqual([old])
+
+    // Hidden under the link that has the keys, it leaves them with the text: the menu still opens.
+    await m.key(`${CMD}-.`)
+    await until(() => m.exists('message-quoted'), (is) => !is)
+    await m.key(`${CMD}-k`)
+    await until(() => m.exists('action-quoted'), Boolean)
+    expect(await m.exists('action-quoted-icon')).toBe(true)
+    await m.app.getByTestId('action-quoted').click()
+    await until(() => m.exists('message-quoted'), Boolean)
+    await m.app.getByTestId('message-quoted-toggle').click()
+    await until(() => m.exists('message-quoted'), (is) => !is)
+  })
+
+  it('has no button in a message that quotes nothing, or while its account does not answer', async () => {
+    let asked = 0
+    const counted = (fail: boolean) => (engine: FakeEngine) => {
+      const read = engine.getMessage.bind(engine)
+      engine.getMessage = async (input) => {
+        if (!input.quoted) return read(input)
+        try {
+          if (fail) throw new Error('sam@example.org cannot be reached now')
+          return await read(input)
+        } finally {
+          asked++
+        }
+      }
+    }
+    for (const [title, fail] of [[quote.title, false], [REPLY.title, true]] as const) {
+      asked = 0
+      const m = await found(title === quote.title ? 'borewell' : 'handpump', title, counted(fail), { mail: [REPLY] })
+      await m.key('enter')
+      await opened(m)
+      await until(async () => asked, (n) => n === 1)
+      await m.key(`${CMD}-k`)
+      await until(() => m.exists('action-back'), Boolean)
+      expect([await m.exists('message-quoted-toggle'), await m.exists('action-quoted'), await m.exists('message-error')]).toEqual([false, false, false])
+      await close!()
+    }
   })
 })
 
@@ -356,6 +475,39 @@ describe('a message of another device', () => {
     await m.key('escape')
     await back(m)
     expect(await m.text('preview-title')).toBe(glaze.title)
+  })
+
+  it('has what it quotes read from that device, and none of it from a device on an older Trove', async () => {
+    const asks: Array<true | undefined> = []
+    const device = (quoted?: string) => (engine: FakeEngine) => {
+      const read = engine.getRemoteMessage.bind(engine)
+      engine.getRemoteMessage = async (input) => {
+        const got = { ...(await read(input)), ...(input.quoted && quoted ? { quoted } : {}) }
+        asks.push(input.quoted)
+        return got
+      }
+    }
+    const m = await found('glaze', glaze.title, device('> Which celadon did we use last year?'))
+    await m.key('enter')
+    await opened(m)
+    await until(() => m.exists('message-quoted-toggle'), Boolean)
+    await m.key(`${CMD}-.`)
+    await until(() => m.exists('message-quoted'), Boolean)
+    expect(await m.text('message-quoted')).toBe('> Which celadon did we use last year?')
+    expect(asks).toEqual([undefined, true])
+    await close!()
+
+    // It answers as before it was asked for them: the message is read, and nothing offers what it does not send.
+    asks.length = 0
+    const older = await found('glaze', glaze.title, device())
+    await older.key('enter')
+    await opened(older)
+    await until(async () => asks.length, (n) => n === 2)
+    await older.key(`${CMD}-.`)
+    await older.key(`${CMD}-k`)
+    await until(() => older.exists('action-back'), Boolean)
+    expect([await older.exists('message-quoted-toggle'), await older.exists('message-quoted'), await older.exists('action-quoted')]).toEqual([false, false, false])
+    expect(await older.text('message-text')).toBe(glaze.text)
   })
 
   it('has its link copied from the results, and no folder to be shown in', async () => {

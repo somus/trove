@@ -348,7 +348,7 @@ export const imap: SourcePlugin = {
         }
         const chunks: Buffer[] = []
         for await (const chunk of got.content) chunks.push(chunk as Buffer)
-        return { text: visibleText(Buffer.concat(chunks).toString('utf8')) }
+        return visibleText(Buffer.concat(chunks).toString('utf8'))
       })
     }
 

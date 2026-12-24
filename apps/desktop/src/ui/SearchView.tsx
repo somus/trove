@@ -70,6 +70,8 @@ type Props = {
   tiles?: number
   onTiles?: (tiles: number) => void
   onAction: (kind: HitAction, hit: SearchHit | null) => void
+  /** A web address written in the message that is read. */
+  onOpenLink: (address: string) => void
   /** The result whose message is read in place of the results, and what goes back to them. */
   reading: SearchHit | null
   onBack: () => void
@@ -122,7 +124,7 @@ export function useExamples(engine: Engine | null, source: string | undefined, c
   return engine ? found : null
 }
 
-export function SearchView({ t, session, snap, conn, summon, footer, started, onStarted, openAt, iconOf, tiles, onTiles, onAction: actOn, reading, onBack, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
+export function SearchView({ t, session, snap, conn, summon, footer, started, onStarted, openAt, iconOf, tiles, onTiles, onAction: actOn, onOpenLink, reading, onBack, onAddFolder, onEscapeEmpty, onOpenSources, update, updated, onOpenUpdate, onInstallUpdate, onUpdateLater, onUpdateNotes }: Props) {
   const renderer = useGpuixRequired()
   const inputRef = useRef<PublicInstance>(null)
   const listRef = useRef<PublicInstance>(null)
@@ -702,7 +704,7 @@ export function SearchView({ t, session, snap, conn, summon, footer, started, on
         </div>
       )}
       {!reading && <div style={{ flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{body}</div>}
-      {reading && <MessageView key={hitKey(reading)} t={t} hit={reading} engine={engine} footer={footer} icons={icons} onAction={actOn} onBack={onBack} onOpenSettings={onOpenSources} />}
+      {reading && <MessageView key={hitKey(reading)} t={t} hit={reading} engine={engine} footer={footer} icons={icons} onAction={actOn} onOpenLink={onOpenLink} onBack={onBack} onOpenSettings={onOpenSources} />}
 
       {!reading && <Footer t={t} {...footer}>
         {update?.later && (
