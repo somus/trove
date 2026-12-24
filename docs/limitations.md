@@ -31,13 +31,14 @@
 - Sign-in is by password or app password. Signing in through a browser (OAuth) is not supported, so an
   account that allows nothing else, such as a Microsoft 365 account with basic sign-in turned off,
   cannot be added.
-- Gmail keeps archived mail only in All Mail, which is left out because it repeats every other
-  mailbox. Archived mail is found once `trove account read <id> "[Gmail]/All Mail"` is run, and every
-  message then appears once for each label it has.
+- A Gmail message with several labels shows one of them, and a path filter finds it by that one alone.
+- Gmail can limit how many messages a folder shows over IMAP. Mail past the limit in All Mail is not
+  found. The limit is in Gmail's settings, under Forwarding and POP/IMAP.
 - A recording or a video attached to a message is found by its name, not by what is in it.
 - A sender is matched by name or address as the message gives them. A query cannot name who a message
   was sent to.
-- Only Dovecot has been tested. Other servers follow the same protocol, and none was run.
+- Only Dovecot has been tested. Other servers follow the same protocol, and none was run. How Gmail is
+  read follows Google's documentation and has not been run against Gmail.
 
 ## OCR
 

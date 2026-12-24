@@ -10,6 +10,7 @@ the index format and settings can change in any release.
 - A mail account can have a webmail link, which adds Open in Browser to its messages. Presets fill it
   in for Gmail, Purelymail and Roundcube, and others set the server for Fastmail, iCloud, mailbox.org, Yahoo and
   Proton Mail Bridge, in Settings and with `trove account add imap --preset`.
+- In a Gmail account each message is found once, whatever labels it has, and archived mail is found too.
 - The panes of Settings are in groups with icons, and the ones that had grown long are split: indexing into
   Schedule and Media, sharing into Devices and Shared from Here, and Privacy out of General.
 - Settings have an Agents pane, where you let agents search, copy what connects one, and choose the folders, contexts,
