@@ -1573,6 +1573,33 @@ describe('accounts', () => {
     }
   })
 
+  test('a context holds an account beside a folder, and loses it when the account is removed', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'budget notes.md'), 'The budget for the offsite is four thousand.')
+    w.write(join(w.backup, 'old budget.md'), 'Last year the budget was three thousand.')
+    const account = new FakeAccount()
+    account.put('m1', { name: 'Budget approved', mime: 'message/rfc822', text: 'The budget is approved.', author: { name: 'Priya Nair' } })
+    const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: keychain().store })
+    const folder = await engine.addFolder({ path: w.corpus })
+    await engine.addFolder({ path: w.backup })
+    const mail = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await settled(engine)
+
+    const work = await engine.saveContext({ name: 'Work', sourceIds: [folder.id, mail.id] })
+    const letters = await engine.saveContext({ name: 'Letters', sourceIds: [mail.id] })
+    expect((await titles(engine, 'budget')).sort()).toEqual(['Budget approved', 'budget notes.md', 'old budget.md'])
+    expect((await titles(engine, 'budget in Work')).sort()).toEqual(['Budget approved', 'budget notes.md'])
+    expect(await titles(engine, 'budget in Letters')).toEqual(['Budget approved'])
+    expect(await titles(engine, 'budget', { contextIds: [letters.id] })).toEqual(['Budget approved'])
+    // A sender is named within a context that holds the account.
+    expect(await titles(engine, 'budget from priya in Work')).toEqual(['Budget approved'])
+
+    await engine.removeSource({ id: mail.id })
+    expect((await engine.listContexts()).map((c) => [c.id, c.sourceIds])).toEqual([[letters.id, []], [work.id, [folder.id]]])
+    expect(await titles(engine, 'budget in Work')).toEqual(['budget notes.md'])
+    expect(await titles(engine, 'budget in Letters')).toEqual([])
+  })
+
   test('a file that came with a message is fetched once to be opened, and goes with its account', async () => {
     const w = workspace()
     const account = new FakeAccount()
