@@ -21,7 +21,7 @@ import { sandboxState } from './extract/sandbox.ts'
 import { createThumbs, type Thumbs } from './thumbs.ts'
 import { createSearcher, type Scoring } from './search/searcher.ts'
 import { type IndexingSettings, indexingInForce, parseIndexing, pruneMcpAllowList, readSettings, updateSettings } from './settings.ts'
-import type { ChunkLoc, Embedder, Engine, EngineEvent, EngineStatus, Item, SourceStatus } from './types.ts'
+import type { ChunkLoc, Embedder, Engine, EngineEvent, EngineStatus, Item, SearchHit, SourceStatus } from './types.ts'
 import { MEDIA_KINDS, type MediaKind, backgroundEmbedder } from './embed/background.ts'
 import { provenanceOf } from './search/provenance.ts'
 import { createEngineSearch } from './engine-search.ts'
@@ -339,6 +339,18 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     return plugin
   }
   const opened = openedFiles(join(paths.dataDir, 'opened'))
+  /** The page of its account's webmail that shows an item, where the account has one. Only a web page is passed on. */
+  const webLinkOf = (item: Item): string | undefined => {
+    const source = item.externalId === null ? null : store.getSource(item.sourceId)
+    if (source?.kind !== 'account') return undefined
+    const link = plugins.find((p) => p.manifest.id === source.plugin)?.webLink?.({ id: item.externalId!, ...(item.link ? { link: item.link } : {}) }, source.config.settings)
+    return link && /^https:\/\//i.test(link) ? link : undefined
+  }
+  const withWebLink = (hit: SearchHit): SearchHit => {
+    const item = hit.provenance.account && !hit.provenance.device ? store.getItem(hit.itemId) : null
+    const webLink = item ? webLinkOf(item) : undefined
+    return webLink ? { ...hit, webLink } : hit
+  }
   const accountOf = (id: number) => {
     const source = store.getSource(id)
     if (!source) throw new Error(`no source with id ${id}`)
@@ -541,7 +553,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   modelWanted()
 
   const engine: Engine = {
-    search: createEngineSearch({ store, searcher, now, timeZone, client, worked, historyOn: () => historyOn, node: sharing.node, awayHits: sharing.awayHits }),
+    search: createEngineSearch({ store, searcher, now, timeZone, client, worked, historyOn: () => historyOn, node: sharing.node, awayHits: sharing.awayHits, shown: withWebLink }),
 
     async warm() {
       warmModels()
@@ -769,7 +781,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       return store.recentOpens(Math.min(Math.max(1, Math.floor(input.limit ?? 8)), MAX_RECENT_OPENS)).flatMap(({ itemId }) => {
         const item = store.getItem(itemId)
         if (!item) return []
-        return [{ itemId, kind: item.kind, title: item.title, ext: item.ext, size: item.size, mtime: item.mtime, score: 0, snippet: '', loc: null, matched: [], provenance: provenanceOf(store, item) }]
+        return [withWebLink({ itemId, kind: item.kind, title: item.title, ext: item.ext, size: item.size, mtime: item.mtime, score: 0, snippet: '', loc: null, matched: [], ...(item.author ? { author: item.author } : {}), ...(item.link ? { link: item.link } : {}), provenance: provenanceOf(store, item) })]
       })
     },
 
@@ -843,6 +855,16 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       }, paths.dataDir)
       indexer.setPaused(input.paused)
       statusChanged()
+    },
+
+    async getMessage(input) {
+      const asked = typeof input.itemId === 'number' ? store.getItem(input.itemId) : null
+      const item = asked?.parentId ? store.getItem(asked.parentId) : asked
+      const source = item && store.getSource(item.sourceId)
+      if (!item || item.kind !== 'message' || source?.kind !== 'account' || (input.sourceIds && !input.sourceIds.includes(source.id))) throw new Error(`no message with id ${input.itemId}`)
+      const read = await engine.getItemText({ itemId: item.id, ...(input.maxChars === undefined ? {} : { maxChars: input.maxChars }) })
+      const webLink = webLinkOf(item)
+      return { ...read, recipients: store.recipients(item.id), attachments: store.attachments(item.id), ...(webLink ? { webLink } : {}) }
     },
 
     async getItemText(input) {

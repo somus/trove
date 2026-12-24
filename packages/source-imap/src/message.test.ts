@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { FetchMessageObject, MessageStructureObject } from 'imapflow'
 import { imap } from './plugin.ts'
-import { itemId, itemsOf, linkFault, parseItemId, partsOf, visibleText } from './message.ts'
+import { itemId, itemsOf, linkFault, parseItemId, partsOf, visibleText, webLink } from './message.ts'
 
 const leaf = (part: string, type: string, over: Partial<MessageStructureObject> = {}): MessageStructureObject => ({ part, type, size: 100, ...over }) as MessageStructureObject
 const multi = (type: string, childNodes: MessageStructureObject[], part?: string): MessageStructureObject => ({ type, childNodes, ...(part ? { part } : {}) }) as MessageStructureObject
@@ -66,7 +66,7 @@ describe('the items of a message', () => {
   const box = { path: 'INBOX/Clubs', delimiter: '/', validity: '99' }
 
   test('a message is an item, and an attachment an item that came with it', () => {
-    const [message, file, ...rest] = itemsOf(box, fetched(), { platform: 'linux' })
+    const [message, file, ...rest] = itemsOf(box, fetched())
     expect(rest).toEqual([])
     expect(message).toEqual({
       id: 'm:99:7:INBOX/Clubs',
@@ -85,19 +85,23 @@ describe('the items of a message', () => {
     expect(file).toMatchObject({ id: 'a:99:7:2:INBOX/Clubs', name: 'menu.pdf', trail: ['Inbox', 'Clubs', 'Lunch on Friday'], parent: 'm:99:7:INBOX/Clubs', size: 2048, mime: 'application/pdf', content: 'file', author: { name: 'Priya Nair', address: 'priya@example.org' }, link: 'mid:abc%2B1%40example.org' })
   })
 
-  test('Mail on a Mac opens its own kind of link', () => {
-    expect(itemsOf(box, fetched(), { platform: 'darwin' })[0]!.link).toBe('message://%3Cabc%2B1%40example.org%3E')
-  })
-
-  test("an account's own link opens the message on its webmail, and the file that came with it too", () => {
+  test("an account's own link makes the page of its webmail for a message, and for the file that came with it", () => {
     const link = 'https://mail.example.org/?_task=mail&_mbox={mailbox}&_uid={uid}&_action=show'
-    const [message, file] = itemsOf(box, fetched(), { link, platform: 'darwin' })
-    expect(message!.link).toBe('https://mail.example.org/?_task=mail&_mbox=INBOX%2FClubs&_uid=7&_action=show')
-    expect(file!.link).toBe(message!.link)
+    const [message, file] = itemsOf(box, fetched())
+    const page = 'https://mail.example.org/?_task=mail&_mbox=INBOX%2FClubs&_uid=7&_action=show'
+    expect(webLink(link, 'me@example.org', message!)).toBe(page)
+    expect(webLink(link, 'me@example.org', file!)).toBe(page)
     // A message with no ID still has a place in its mailbox, and none where the link asks for the ID.
-    expect(itemsOf(box, fetched({ envelope: {} }), { link })[0]!.link).toBe(message!.link)
-    expect(itemsOf(box, fetched({ envelope: {} }), { link: 'https://mail.example.org/m/{messageId}' })[0]!.link).toBeUndefined()
-    expect(itemsOf(box, fetched(), { link: 'https://mail.example.org/m/{messageId}' })[0]!.link).toBe('https://mail.example.org/m/abc%2B1%40example.org')
+    const [bare] = itemsOf(box, fetched({ envelope: {} }))
+    expect(bare!.link).toBeUndefined()
+    expect(webLink(link, 'me@example.org', bare!)).toBe(page)
+    expect(webLink('https://mail.example.org/m/{messageId}', '', bare!)).toBeUndefined()
+    expect(webLink('https://mail.example.org/m/{messageId}', '', message!)).toBe('https://mail.example.org/m/abc%2B1%40example.org')
+    // Not an item of this plugin, or a link that would not be taken at sign-in.
+    expect(webLink(link, '', { id: 'report.pdf' })).toBeUndefined()
+    expect(webLink('file:///tmp/{uid}', '', message!)).toBeUndefined()
+    expect(imap.webLink!(message!, { link, user: 'me@example.org' })).toBe(page)
+    expect(imap.webLink!(message!, { user: 'me@example.org' })).toBeUndefined()
   })
 
   test('a link that is not a web page of a named site, or opens one page for every message, is refused', () => {
@@ -117,11 +121,11 @@ describe('the items of a message', () => {
       for (const key of Object.keys(p.values)) expect(imap.manifest.fields.map((f) => f.key)).toContain(key)
     }
     const gmail = String(imap.manifest.presets!.find((p) => p.id === 'gmail')!.values.link)
-    expect(itemsOf(box, fetched(), { link: gmail, user: 'me@gmail.com' })[0]!.link).toBe('https://mail.google.com/mail/u/?authuser=me%40gmail.com#search/rfc822msgid%3Aabc%2B1%40example.org')
+    expect(webLink(gmail, 'me@gmail.com', itemsOf(box, fetched())[0]!)).toBe('https://mail.google.com/mail/u/?authuser=me%40gmail.com#search/rfc822msgid%3Aabc%2B1%40example.org')
   })
 
   test('a message with little in its envelope is still an item', () => {
-    const [m] = itemsOf({ path: 'Archive.2019', delimiter: '.', validity: '1' }, fetched({ envelope: {}, bodyStructure: leaf('1', 'text/html') }), { platform: 'linux' })
+    const [m] = itemsOf({ path: 'Archive.2019', delimiter: '.', validity: '1' }, fetched({ envelope: {}, bodyStructure: leaf('1', 'text/html') }))
     expect(m).toEqual({ id: 'm:1:7:Archive.2019', version: '1', name: 'No subject', trail: ['Archive', '2019'], collection: 'Archive.2019', modifiedAt: Date.parse('2024-03-02T08:00:00Z'), size: 5000, mime: 'message/rfc822', content: 'file' })
   })
 

@@ -113,25 +113,20 @@ describe.skipIf(!enabled)('mail over IMAP, against Dovecot', () => {
     expect(third).toEqual({ changes: [], cursor: second.cursor, more: false, complete: true })
   })
 
-  test("an account's own link is on each message, and another link lists them again", async () => {
+  test("an account's own link is checked at sign-in, and changing it lists nothing again", async () => {
     const user = newUser()
     const d = await direct(user)
     await d.append('INBOX', mail(1))
-    const link = 'https://mail.example.org/?_mbox={mailbox}&_uid={uid}'
     await expect(session(user, PASSWORD, 'http://mail.example.org/{uid}')).rejects.toThrow('https://')
 
     const plain = await session(user)
     const first = await plain.sync({ cursor: null, collections: ['INBOX'], limit: 10 })
-    expect(items(first.changes)[0]!.link).toMatch(/^(mid:|message:)/)
-
-    const web = await session(user, PASSWORD, link)
-    await expect(web.sync({ cursor: first.cursor, collections: ['INBOX'], limit: 10 })).rejects.toBeInstanceOf(StaleCursor)
-    const again = await web.sync({ cursor: null, collections: ['INBOX'], limit: 10 })
-    const uid = items(again.changes)[0]!.id.split(':')[2]
-    expect(items(again.changes)[0]!.link).toBe(`https://mail.example.org/?_mbox=INBOX&_uid=${uid}`)
-    // The same link: nothing is listed again. Taken away: everything is.
-    expect((await web.sync({ cursor: again.cursor, collections: ['INBOX'], limit: 10 })).changes).toEqual([])
-    await expect(plain.sync({ cursor: again.cursor, collections: ['INBOX'], limit: 10 })).rejects.toBeInstanceOf(StaleCursor)
+    const [message] = items(first.changes)
+    expect(message!.link).toBe('mid:m1%40example.org')
+    // The link is made when a result is shown, so the same cursor goes on under another link.
+    const web = await session(user, PASSWORD, 'https://mail.example.org/?_mbox={mailbox}&_uid={uid}')
+    expect((await web.sync({ cursor: first.cursor, collections: ['INBOX'], limit: 10 })).changes).toEqual([])
+    expect(imap.webLink!(message!, { link: 'https://mail.example.org/?_mbox={mailbox}&_uid={uid}', user })).toBe(`https://mail.example.org/?_mbox=INBOX&_uid=${message!.id.split(':')[2]}`)
   })
 
   test('later syncs give what came and name what went', async () => {

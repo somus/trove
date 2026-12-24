@@ -40,6 +40,7 @@ export const ENGINE_METHODS: Record<Exclude<keyof Engine, 'subscribe'>, { input:
   recordGiven: { input: true },
   updates: { input: true },
   getItemText: { input: true },
+  getMessage: { input: true },
   thumbnail: { input: true },
   p2pStatus: { input: false },
   peerInvite: { input: false },

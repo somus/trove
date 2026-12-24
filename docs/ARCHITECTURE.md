@@ -177,7 +177,9 @@ An account is read in two steps, and only the second goes through the queue loop
 - **A sender** is a filter (`from`). `from:` always filters. Plain "from Priya" filters only when a sender in
   scope has those words as whole words of its name or address, so "from scratch" stays text. A scoped caller's
   lookup sees its own accounts alone.
-- **Opening**: a message opens at the link its plugin gave. A file is fetched by `getAccountFile` into
+- **Opening**: an item holds its standard address (`mid:` for mail), and the panel puts it in the form its
+  system's mail application takes. A web page comes from the plugin's `webLink`, asked with the account's
+  settings each time a result is shown. `getMessage` gives a message whole. A file is fetched by `getAccountFile` into
   `opened/<source>/<item>-<version hash>/` in the data folder, once for a version. Past 500 MB the files opened
   longest ago go, and removing the account removes its folder.
 - **Secrets** go to the system keychain under `account <id> (<data folder>)`. Where the keychain cannot be used,

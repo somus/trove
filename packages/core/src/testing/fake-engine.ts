@@ -308,6 +308,12 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
       const max = input.maxChars ?? full.length
       return { item: it, provenance: provenance(it), text: full.slice(0, max), truncated: full.length > max }
     },
+    async getMessage(input) {
+      engine.calls.push(['getMessage', input])
+      const it = items.find((i) => i.id === input.itemId)
+      if (!it || it.kind !== 'message') throw new Error(`no message with id ${input.itemId}`)
+      return { ...(await engine.getItemText(input)), recipients: [{ address: 'me@example.org' }], attachments: [] }
+    },
     subscribe(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)

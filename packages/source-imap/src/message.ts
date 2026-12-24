@@ -71,31 +71,27 @@ export function linkFault(template: string): string | null {
   return /[{}]/.test(template.replace(PLACES, '')) ? 'the link may hold {mailbox}, {uid}, {messageId} and {user}, and no other braces' : null
 }
 
-/**
- * Opens the message where it is read. With a link of the account's own, that page on its webmail. Otherwise the
- * mail application: Mail on a Mac takes `message:`, others the standard `mid:`.
- */
-function linkTo(at: { path: string; uid: number }, messageId: string | undefined, where: Where): string | undefined {
+/** The message's own address, the same on every system: a mail application is told it in its own form where it is opened. */
+function linkTo(messageId: string | undefined): string | undefined {
   const id = messageId?.trim().replace(/^<|>$/g, '')
-  if (where.link) {
-    if (!id && where.link.includes('{messageId}')) return undefined
-    const values: Record<string, string> = { mailbox: at.path, uid: String(at.uid), messageId: id ?? '', user: where.user ?? '' }
-    return where.link.replace(PLACES, (_, place: string) => encodeURIComponent(values[place]!))
-  }
-  if (!id) return undefined
-  return (where.platform ?? process.platform) === 'darwin' ? `message://${encodeURIComponent(`<${id}>`)}` : `mid:${encodeURIComponent(id)}`
+  return id ? `mid:${encodeURIComponent(id)}` : undefined
 }
 
-/** How a message is opened: by the account's own link when it has one, else as the system's mail application does. */
-export interface Where {
-  link?: string
-  /** The user name of the account, for webmail that is told which of several accounts to show. */
-  user?: string
-  platform?: NodeJS.Platform
+/**
+ * The page of the account's webmail that shows an item, from the link the account was given. Made when a result is
+ * shown and not when it is listed, so it follows the account's settings as they are.
+ */
+export function webLink(template: string, user: string, item: { id: string; link?: string }): string | undefined {
+  const ref = parseItemId(item.id)
+  if (!ref || linkFault(template)) return undefined
+  const messageId = item.link?.startsWith('mid:') ? decodeURIComponent(item.link.slice(4)) : ''
+  if (!messageId && template.includes('{messageId}')) return undefined
+  const values: Record<string, string> = { mailbox: ref.path, uid: String(ref.uid), messageId, user }
+  return template.replace(PLACES, (_, place: string) => encodeURIComponent(values[place]!))
 }
 
 /** The message as an item, then each of its attachments as an item that came with it. */
-export function itemsOf(box: { path: string; delimiter: string; validity: string }, m: FetchMessageObject, where: Where = {}): Item[] {
+export function itemsOf(box: { path: string; delimiter: string; validity: string }, m: FetchMessageObject): Item[] {
   const ref = { validity: box.validity, uid: m.uid, path: box.path }
   const trail = box.path.split(box.delimiter || '/').map((part, i) => (i === 0 && part.toUpperCase() === 'INBOX' ? 'Inbox' : part))
   const parts = partsOf(m.bodyStructure)
@@ -103,7 +99,7 @@ export function itemsOf(box: { path: string; delimiter: string; validity: string
   const date = m.envelope?.date ?? m.internalDate
   const from = m.envelope?.from?.[0]
   const recipients = [...(m.envelope?.to ?? []), ...(m.envelope?.cc ?? [])].map(person)
-  const link = linkTo({ path: box.path, uid: m.uid }, m.envelope?.messageId, where)
+  const link = linkTo(m.envelope?.messageId)
   const shared = {
     version: VERSION,
     collection: box.path,

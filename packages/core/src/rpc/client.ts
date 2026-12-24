@@ -173,6 +173,7 @@ export async function connectEngine(socketFile: string, opts: ConnectOptions = {
     recordGiven: (input) => call('recordGiven', input),
     updates: (input) => call('updates', input),
     getItemText: (input) => call('getItemText', input),
+    getMessage: (input) => call('getMessage', input),
     thumbnail: (input) => call('thumbnail', input),
     p2pStatus: () => call('p2pStatus'),
     peerInvite: () => call('peerInvite'),

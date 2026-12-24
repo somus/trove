@@ -31,9 +31,11 @@ export interface EngineSearchOptions {
   /** The group's endpoint while it runs. */
   node: () => P2pNode | null
   awayHits: AwayHits
+  /** Adds to a hit of this machine what is known only when it is shown: the web page of an account's item. */
+  shown: (hit: SearchHit) => SearchHit
 }
 
-export function createEngineSearch({ store, searcher, now, timeZone, client, worked, historyOn, node: runningNode, awayHits }: EngineSearchOptions): Engine['search'] {
+export function createEngineSearch({ store, searcher, now, timeZone, client, worked, historyOn, node: runningNode, awayHits, shown }: EngineSearchOptions): Engine['search'] {
   return async function search(input) {
     const node = runningNode()
     worked()
@@ -101,7 +103,7 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     // "latest minutes": the matches worth showing, in date order. Weaker ones stay below them.
     const inOrder = (hits: SearchHit[]) =>
       parsed.sort ? [...hits.filter((h) => !h.weak).sort((a, b) => (parsed.sort === 'newest' ? b.mtime - a.mtime : a.mtime - b.mtime)), ...hits.filter((h) => h.weak)] : hits
-    res = { ...res, hits: inOrder(res.hits) }
+    res = { ...res, hits: inOrder(res.hits).map(shown) }
     const answers = (await asked) ?? []
     // Read again: the endpoint may have stopped while the search ran.
     const nodeNow = runningNode()
