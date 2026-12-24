@@ -45,7 +45,7 @@ export function createResults({ db }: { db: Database }) {
     const rows = db
       .query(
         // An account has no volume: it is online unless its last sync failed, and its items have no path to open.
-        `select i.id, i.kind, i.title, i.ext, i.size, i.mtime, i.path, i.source_id, s.name source_name, s.root,
+        `select i.id, i.kind, i.title, i.ext, i.size, i.mtime, i.path, i.source_id, i.author_name, i.author_address, i.link, s.name source_name, s.root,
            v.uuid volume_uuid, v.name volume_name, v.mount_point, v.online,
            (select y.error from source_sync y where y.source_id = s.id) sync_error
          from items i join sources s on s.id = i.source_id left join volumes v on v.uuid = s.volume_uuid
@@ -60,6 +60,9 @@ export function createResults({ db }: { db: Database }) {
       mtime: number
       path: string
       source_id: number
+      author_name: string | null
+      author_address: string | null
+      link: string | null
       source_name: string
       root: string | null
       volume_uuid: string | null
@@ -105,6 +108,8 @@ export function createResults({ db }: { db: Database }) {
           loc,
           matched: acc ? (['keyword', 'semantic', 'name'] as const).filter((m) => acc.matched.has(m)) : [],
           ...(shown ? { matchedIn: shown.in } : {}),
+          ...(r.author_name !== null || r.author_address !== null ? { author: { ...(r.author_name === null ? {} : { name: r.author_name }), ...(r.author_address === null ? {} : { address: r.author_address }) } } : {}),
+          ...(r.link === null ? {} : { link: r.link }),
           provenance: {
             sourceId: r.source_id,
             sourceName: r.source_name,

@@ -32,11 +32,20 @@ const KIND_WORDS: Record<string, KindSpec> = {
   code: { label: 'Code', kinds: ['code'] },
 }
 
+/** Read as kinds only where the index holds mail (ParserVocabulary.mail): elsewhere they are words of a file's name. */
+const MAIL_WORDS: Record<string, KindSpec> = {
+  email: { label: 'Mail', kinds: ['message'] },
+  mail: { label: 'Mail', kinds: ['message'] },
+}
+
 /** Extra names accepted only after type: or kind:. */
 const KIND_OPERATOR_WORDS: Record<string, KindSpec> = {
   document: { label: 'Document', kinds: ['document'] },
   text: { label: 'Text', kinds: ['text'] },
   archive: { label: 'Archive', kinds: ['archive'] },
+  message: { label: 'Mail', kinds: ['message'] },
+  mail: { label: 'Mail', kinds: ['message'] },
+  email: { label: 'Mail', kinds: ['message'] },
   other: { label: 'Other', kinds: ['other'] },
 }
 
@@ -55,7 +64,15 @@ const KIND_RE = new RegExp(
 /** "code" after these words is not about source files: zip code, promo code, ... */
 const CODE_COMPOUNDS = /(?:zip|postal|post|promo|promotion|discount|coupon|voucher|gift|qr|bar|area|country|dial|dress|access|verification|confirmation|security|error|status|tax|morse|otp|pin|swift|ifsc|sort|hs|source|activation|redeem|referral|invite|invitation|booking|reference)\s+$/iu
 
-const OPERATORS = ['type', 'kind', 'ext', 'path', 'in', 'source', 'context', 'after', 'before', 'newer_than', 'older_than'] as const
+/** "email" and "mail", singular or plural, with the same care for file name punctuation as KIND_RE. */
+const MAIL_RE = /(?<![\p{L}\p{N}_\-./:#@])(e-?mails?|mails?)(?![\p{L}\p{N}_\-/:@]|\.[\p{L}\p{N}])/giu
+/** "from" and up to three words after it, which may name a sender. */
+const FROM_RE = new RegExp(`${B}from\\s+([\\p{L}\\p{N}][\\p{L}\\p{N}.@_'+-]*(?:\\s+[\\p{L}\\p{N}][\\p{L}\\p{N}.@_'+-]*){0,2})`, 'giu')
+
+/** Words that follow "from" without naming anyone, whatever a sender is called: "from the", "from last". */
+const NOT_A_NAME = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'his', 'her', 'their', 'its', 'this', 'that', 'these', 'those', 'last', 'next', 'all', 'any', 'some', 'each', 'every', 'here', 'there', 'now', 'then', 'me', 'us', 'it', 'home', 'work', 'scratch'])
+
+const OPERATORS = ['type', 'kind', 'ext', 'path', 'in', 'source', 'context', 'from', 'after', 'before', 'newer_than', 'older_than'] as const
 type Operator = (typeof OPERATORS)[number]
 const OPERATOR_RE = new RegExp(`(${OPERATORS.join('|')}):(?:["“]([^"”]*)["”]?|([^\\s"“”]+))`, 'iy')
 const QUOTE_OPEN = new Set(['"', '“'])
@@ -77,7 +94,7 @@ interface Candidate {
   apply: (f: SearchFilters, parsed: Pick<ParsedQuery, 'prefer' | 'sort' | 'frames'>) => void
 }
 
-const PRIORITY: Record<ChipKind, number> = { context: 5, source: 4, path: 3, date: 2, kind: 1, ext: 1, sort: 1 }
+const PRIORITY: Record<ChipKind, number> = { context: 5, source: 4, path: 3, date: 2, from: 1.5, kind: 1, ext: 1, sort: 1 }
 
 /** Splits the input into quoted phrases, operator tokens and plain text runs. */
 function segment(input: string): Segment[] {
@@ -170,6 +187,8 @@ function operatorCandidate(s: Extract<Segment, { type: 'operator' }>, vocab: Par
   if (!value) return null
   if (op === 'type' || op === 'kind') {
     const spec = kindSpec(value)
+    // With no account in scope there is no mail to ask for: the words stay text, as they were before accounts.
+    if (spec?.kinds?.includes('message') && !vocab.mail) return null
     if (spec) return kindCandidate(start, end, spec)
     if (/^\.?[a-z0-9]{1,10}$/i.test(value)) return extCandidate(start, end, [value.replace(/^\./, '').toLowerCase()])
     return null
@@ -181,6 +200,8 @@ function operatorCandidate(s: Extract<Segment, { type: 'operator' }>, vocab: Par
   if (op === 'path') {
     return { start, end, priority: PRIORITY.path, chip: { kind: 'path', label: `Path: ${value}` }, apply: (f) => { f.pathContains ??= value } }
   }
+  // Asked for outright, the filter stands even when nothing is from that sender. Not where there is no sender at all.
+  if (op === 'from') return vocab.sender ? fromCandidate(start, end, value, vocab.sender(value) ?? value) : null
   if (op === 'in' || op === 'source' || op === 'context') {
     const wanted = normName(value)
     // A context wins over a source with the same name for in:.
@@ -189,6 +210,10 @@ function operatorCandidate(s: Extract<Segment, { type: 'operator' }>, vocab: Par
   }
   const date = parseDateOperator(op, value, vocab)
   return date ? dateCandidate(start, end, date.label, date.range) : null
+}
+
+function fromCandidate(start: number, end: number, words: string, label: string): Candidate {
+  return { start, end, priority: PRIORITY.from, chip: { kind: 'from', label: `From: ${label}` }, apply: (f) => { f.from = union(f.from, [words.trim().toLowerCase()]) } }
 }
 
 function extCandidate(start: number, end: number, exts: string[]): Candidate {
@@ -242,6 +267,25 @@ function plainCandidates(input: string, start: number, end: number, vocab: Parse
     // "a picture of a man in a tie" is as well a frame of a video; "screenshot" and type:image are not.
     const still = !spec.exts && spec.kinds?.length === 1 && spec.kinds[0] === 'image'
     out.push(still ? { ...candidate, apply: (f, p) => (candidate.apply(f, p), void (p.frames = true)) } : candidate)
+  }
+
+  if (vocab.mail) {
+    for (const m of text.matchAll(MAIL_RE)) out.push(kindCandidate(start + m.index, start + m.index + m[0].length, MAIL_WORDS.mail!))
+  }
+  if (vocab.sender) {
+    for (const m of text.matchAll(FROM_RE)) {
+      // The most words that name a sender: "from priya nair last week" is Priya Nair, and "last" is left alone.
+      const words = [...m[1]!.matchAll(/\S+/g)]
+      if (NOT_A_NAME.has(words[0]![0].toLowerCase()) || /^\d+$/.test(words[0]![0])) continue
+      for (let n = words.length; n > 0; n--) {
+        const last = words[n - 1]!
+        const named = m[1]!.slice(0, last.index + last[0].length)
+        const label = vocab.sender(named.replace(/\s+/g, ' '))
+        if (label === null) continue
+        out.push(fromCandidate(start + m.index, start + m.index + m[0].length - (m[1]!.length - named.length), named.replace(/\s+/g, ' '), label))
+        break
+      }
+    }
   }
 
   for (const t of targets) {

@@ -47,6 +47,9 @@ trove sources | remove 3 | rescan 3
   not sent. A server on this machine, such as a mail bridge, is exempt.
 - **What is read:** every mailbox but junk, deleted mail, drafts, and the views that repeat other
   mailboxes (all mail, flagged). Any of them can be read with `trove account read`.
+- **A sender** can be named in a search: `invoice from Priya` finds what Priya sent, messages and
+  attachments. The name is matched by whole words, and when nobody is called that the words are searched
+  as they are. `from:` always filters.
 - **A message** is one result, found by its subject and its text. What it quotes from earlier messages
   and its signature are left out. Each attachment is a result of its own, read as a file is.
 - **New mail** is found within seconds in the inbox, and within a quarter of an hour elsewhere.
@@ -166,6 +169,7 @@ treated as a filter.
 | Kinds | `pdf`, `spreadsheet`, `slides`, `image`, `type:docx`, `ext:md` |
 | Places | `in <source or context name>`, `in:"Work Docs"` |
 | Path | `path:<text>` |
+| Mail | `email`, `mail`, `type:mail`; a sender with `from Priya`, `from:priya@example.org`, `from:acme.example` |
 
 ## More
 

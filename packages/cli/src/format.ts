@@ -84,7 +84,9 @@ export function formatSearch(full: SearchResponse & { parsed: ParsedQuery }, col
     const copies = hit.copies ? ` · +${hit.copies} ${hit.copies === 1 ? 'copy' : 'copies'}` : ''
     // A file on another device is fetched by this reference: trove get <ref>.
     const ref = hit.provenance.device ? ` · ${clean(hit.provenance.device.id.slice(0, 10))}:${hit.itemId}` : ''
-    const prov = `${location(hit.provenance)} · modified ${formatDay(hit.mtime)}${hit.provenance.online ? '' : ' · offline'}${copies}${ref}`
+    // A message, or a file that came with one, says who sent it and when.
+    const from = hit.author ? ` · from ${clean(hit.author.name ?? hit.author.address ?? '')}` : ''
+    const prov = `${location(hit.provenance)}${from} · ${hit.author ? 'sent' : 'modified'} ${formatDay(hit.mtime)}${hit.provenance.online ? '' : ' · offline'}${copies}${ref}`
     lines.push(`${pad}${color ? `${DIM}${prov}${UNBOLD}` : prov}`)
     // A picture, recording or video found by what it shows or how it sounds has no words: say which found it.
     const how = hit.matchedIn === 'picture' ? 'found by what it shows' : hit.matchedIn === 'sound' ? 'found by how it sounds' : ''

@@ -89,7 +89,7 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
     item(100, 1, 'tax/2026 budget.pdf', 1_773_446_400), // 14 Mar 2026
     item(200, 2, 'grants/budget plan.pdf', 1_773_446_400),
     item(300, 3, 'old/budget 2019.pdf', 1_560_000_000),
-    ...(opts.account ? [{ ...item(900, 9, 'Inbox/Re: budget for the offsite', 1_773_446_400), kind: 'message' as const, ext: '', inode: null, externalId: 'm1', version: '1' }] : []),
+    ...(opts.account ? [{ ...item(900, 9, 'Inbox/Re: budget for the offsite', 1_773_446_400), kind: 'message' as const, ext: '', inode: null, externalId: 'm1', version: '1', author: { name: 'Priya Nair', address: 'priya@example.org' }, link: 'mid:m1' }] : []),
   ]
   const listeners = new Set<(e: EngineEvent) => void>()
   let paused = false
@@ -167,6 +167,8 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
           snippet: `the \u0001budget\u0002 for ${it.title}`,
           loc: { page: 1, charStart: 0, charEnd: 20 },
           matched: ['keyword'],
+          ...(it.author ? { author: it.author } : {}),
+          ...(it.link ? { link: it.link } : {}),
           provenance: provenance(it),
         }))
       return { hits, tookMs: 3, keywordOnly: input.mode === 'keyword', query: input.query, parsed }
