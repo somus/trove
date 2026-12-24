@@ -83,7 +83,8 @@ The Accounts tab of the app's Settings lists the mail accounts Trove searches, a
 - **Sign In Again** is in the menu, for a new password. It is in the row itself while the account is signed out.
 - **Remove** takes the account out of the index. Nothing in the account is changed.
 
-An account can be part of a context. It is not listed among what is shared with your other devices.
+An account can be part of a context. The Devices tab lists it below the folders, to share it with your
+[other devices](devices.md#mail-and-other-accounts).
 
 ## Folders of numbered files
 

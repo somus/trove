@@ -55,7 +55,8 @@ trove sources | remove 3 | rescan 3
   and its signature are left out. Each attachment is a result of its own, read as a file is.
 - **Opening a message** shows it in the panel, in place of the results: who it is from and to, its date, its
   text and the files that came with it. Esc goes back to the results. The text is plain, and nothing is
-  fetched for it, so its sender does not learn that it was read.
+  fetched for it, so its sender does not learn that it was read. A message of an account that another device
+  shares is read from that device, which has to be on.
 - **Attachments** are listed under the text. The arrows or Tab reach them and Enter opens one. An attachment
   among the results opens as a file, and Show Message in its actions shows the message it came with.
 - **Open in Mail App**, in the actions of a message (Cmd+O, or Ctrl+O), hands it to your mail app, when that app
