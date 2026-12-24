@@ -12,6 +12,7 @@ the index format and settings can change in any release.
   Proton Mail Bridge, in Settings and with `trove account add imap --preset`.
 - The panes of Settings are in groups with icons, and the ones that had grown long are split: indexing into
   Schedule and Media, sharing into Devices and Shared from Here, and Privacy out of General.
+- A PDF, a document and a plain text file have different icons where the system gives none for them.
 - Settings have an Accounts pane, where mail accounts are added, signed in to again and removed, and their
   mailboxes selected.
 - Opening a message shows it in the panel, with its text and the files that came with it, and from there it
