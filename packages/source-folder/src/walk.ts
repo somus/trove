@@ -3,8 +3,8 @@
 import { type Dirent, existsSync, lstatSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { INDEXING_DEFAULTS } from '../settings.ts'
-import type { SkipReason } from '../types.ts'
+import { INDEXING_DEFAULTS } from '@trove/core/settings'
+import type { SkipReason } from '@trove/core/types'
 
 export type { SkipReason }
 import { fileFlags, lstatFast } from './flags.ts'

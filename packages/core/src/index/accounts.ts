@@ -8,10 +8,9 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:f
 import { join, sep } from 'node:path'
 import { type Classification, classify } from '../extract/classify.ts'
 import { type VolumeEvent, type VolumeService } from '../fs/volumes.ts'
-import type { SkipReason } from '../fs/walk.ts'
 import { type Config, type Content, type Item as SourceItem, type Secrets, type Session, SignInFailed, type SourcePlugin, StaleCursor, TryLater, Unreachable } from '../source/plugin.ts'
-import type { AccountStore, FolderSource, HeldItems, Item, ItemKind, Source, SourceProgress, Store } from '../types.ts'
-import { FOLDER_PLUGIN, folderPresent } from './folders.ts'
+import type { AccountStore, FolderSource, HeldItems, Item, ItemKind, SkipReason, Source, SourceProgress, Store } from '../types.ts'
+import { FOLDER_PLUGIN, folderPresent } from '../source/folder.ts'
 import type { LeftOut, ScanOptions, ScanResult } from './indexer-types.ts'
 
 /** Changes asked for in one answer: stored in one transaction, so search is not held up by a first sync of years of mail. */
@@ -55,6 +54,8 @@ interface Deps extends Omit<AccountSyncOptions, 'secrets' | 'dir' | 'local'> {
   volumes: VolumeService | null
   /** How a file of a folder is filed and read by the settings in force, by its path below the folder: asked for once for the items of an answer. */
   classifier: () => (path: string, size: number) => Classification
+  /** The settings a folder's session is opened with, the folder being where it is now: see `folderConfig`. */
+  folderConfig: (source: FolderSource, folder: string) => Config
   localPollMs?: number
   log: (line: string) => void
   /** The status changed. */
@@ -185,7 +186,7 @@ export function createAccountSync(deps: Deps): AccountSync {
   function settingsOf(s: Source): Config | null {
     if (s.kind !== 'folder') return s.config.settings
     const folder = rootOf(s)
-    return folder === null ? null : { folder, exclude: s.config.excludeGlobs, includeCode: s.config.includeCode, readAnyway: s.config.readAnyway ?? [] }
+    return folder === null ? null : deps.folderConfig(s, folder)
   }
   const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
@@ -508,6 +509,10 @@ export function createAccountSync(deps: Deps): AccountSync {
           } else if (!quiet || result.changes.length || result.cursor !== cursor) store.setSyncState(id, { cursor: result.cursor, error: null, syncedAt: Math.floor(Date.now() / 1000), ...(result.complete ? { complete: true } : {}) })
         })
         if (listing) listing.unlisted.push(...(result.unlisted ?? []))
+        if (result.complete && local && listing?.unlisted.length) {
+          const some = listing.unlisted.slice(0, 3).map((trail) => trail.join('/') || '.')
+          log(`${source.name}: could not read ${listing.unlisted.length} folder(s) or file(s), what is indexed of them is kept: ${some.join(', ')}`)
+        }
         if (whole) {
           // Nothing is dropped for a folder that is not where it was listed.
           if (source.kind === 'folder' && (rootNow(id) !== l.root || !folderPresent(l.root!))) return await failed(id, l, new Unreachable(`folder not found: ${l.root}`))

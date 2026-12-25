@@ -12,6 +12,7 @@
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createEngine } from '../src/engine.ts'
+import { testFolderPlugin } from '../src/testing/folder-plugin.ts'
 import type { SearchHit } from '../src/types.ts'
 import { mailAccount, mailPath } from './mail/account.ts'
 
@@ -36,8 +37,9 @@ if (process.argv.includes('--fresh')) rmSync(dataDir, { recursive: true, force: 
 if (frozen && !existsSync(join(dataDir, 'settings.json'))) writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ paused: true }))
 
 const account = await mailAccount()
-// An index of someone's own files is given no plugin, so accounts in a copy of it are left as they are.
-const engine = await createEngine({ dataDir, power: null, log: () => {}, plugins: frozen || args('--folder').length ? [] : [account.plugin] })
+// An index of someone's own files is given no plugin for accounts, so those in a copy of it are left as they are.
+// Frozen, it is given none at all, and no folder is listed either.
+const engine = await createEngine({ dataDir, power: null, log: () => {}, plugins: frozen ? [] : [testFolderPlugin, ...(args('--folder').length ? [] : [account.plugin])] })
 try {
   if (!frozen && !(await engine.status()).sources.length) for (const path of folders) await engine.addFolder({ path })
   // The mail goes with the fictional corpus, never into an index of someone's own files.

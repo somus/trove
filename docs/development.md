@@ -6,6 +6,7 @@
 |---|---|
 | `packages/core` | The engine: store, indexer, extraction, embedding, search, query parser, RPC |
 | `packages/cli` | The `trove` command: daemon, CLI and MCP server |
+| `packages/source-folder`, `packages/source-imap` | The source plugins that ship with Trove: folders on a disk, and mail over IMAP |
 | `apps/desktop` | The search panel (GPUIX), see [`apps/desktop/README.md`](../apps/desktop/README.md) |
 | `native/` | Native parts: SQLite build, Hamming kernel, Swift helpers |
 | `docs/` | User guides, `ARCHITECTURE.md`, the roadmap and research notes |
@@ -119,7 +120,7 @@ bun packages/core/evals/compare.ts before.json after.json
 how to score a private set from your own files. `bun run eval:media` does the same for pictures, recordings
 and videos. `packages/core/bench/search-bench.ts` and the Bench workflow measure speed.
 
-A change to how folders are scanned, watched or read is measured with `bun packages/core/bench/index-bench.ts`
+A change to how folders are scanned, watched or read is measured with `bun packages/source-folder/bench/index-bench.ts`
 on the base and on the change. It prints processor time beside wall-clock time, which holds on a busy machine.
 
 ## Continuous integration

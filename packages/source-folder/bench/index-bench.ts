@@ -1,14 +1,15 @@
 // Indexing benchmark on a folder of small text files, with the real store and a fake embedder.
-//   bun packages/core/bench/index-bench.ts [files=20000] [burst=2000]
+//   bun packages/source-folder/bench/index-bench.ts [files=20000] [burst=2000]
 // Reports wall-clock and processor time for the first scan, reading the queue, scans of the folder unchanged and
 // with 1% changed, and a burst of saved files seen by the watcher. Processor time is this process's alone, so it
 // holds on a busy machine; compare that column between two checkouts.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openStore } from '../src/db/store.ts'
-import { createIndexer } from '../src/index/indexer.ts'
-import { FakeEmbedder, FakeVolumes, fakeVolume } from '../src/testing/fakes.ts'
+import { openStore } from '@trove/core/db/store'
+import { createIndexer } from '@trove/core/index/indexer'
+import { FakeEmbedder, FakeVolumes, fakeVolume } from '@trove/core/testing/fakes'
+import { folderPlugin } from '../src/plugin.ts'
 
 const FILES = Number(process.argv[2] ?? 20_000)
 const BURST = Number(process.argv[3] ?? 2_000)
@@ -28,7 +29,7 @@ const store = openStore(join(dir, 'index.db'))
 const volume = fakeVolume('BENCH', dir)
 store.upsertVolume({ ...volume, online: true })
 const source = store.addSource({ kind: 'folder', name: 'library', volumeUuid: 'BENCH', root: 'library', enabled: true, config: { includeCode: false, excludeGlobs: [] } })
-const indexer = createIndexer({ store, embedder: new FakeEmbedder(), volumes: new FakeVolumes([volume]), power: null, heat: null, watchDebounceMs: 100 })
+const indexer = createIndexer({ store, embedder: new FakeEmbedder(), volumes: new FakeVolumes([volume]), accounts: { store, plugins: [folderPlugin({ watchDebounceMs: 100 })], secrets: async () => ({}), dir: join(dir, 'fetched') }, power: null, heat: null })
 
 let peak = 0
 const rss = setInterval(() => (peak = Math.max(peak, process.memoryUsage.rss())), 50)

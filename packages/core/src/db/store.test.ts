@@ -7,6 +7,7 @@ import type { Extractor } from '../extract/extractor.ts'
 import { createIndexer } from '../index/indexer.ts'
 import { FakeEmbedder } from '../testing/fakes.ts'
 import { hashEmbed } from '../testing/fake-embedder.ts'
+import { writeV26 } from '../testing/v26.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
 import type { Item as SourceItem } from '../source/plugin.ts'
 import { type FolderSource, MAX_QUEUE_ATTEMPTS, type NewItem } from '../types.ts'
@@ -473,40 +474,10 @@ describe('migrations', () => {
     }
   })
 
-  test('v26 to v27 gives the files of folders the id and version their plugin gives, so none is read again', async () => {
+  test('v26 to v27 gives the files of folders the id and version their plugin gives', () => {
     const old = join(dir, 'v26.db')
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'trove-v26-')))
-    const raw = new Database(old, { create: true })
-    raw.run('pragma foreign_keys = on')
-    migrate(raw, 26)
-    raw.run(`insert into volumes values ('V', 'HD', '${root}', 0, 0, 'apfs', 1, 1)`)
-    raw.run(`insert into sources(id, kind, name, plugin, volume_uuid, root, config, created_at) values
-      (1, 'folder', 'Docs', 'folder', 'V', '', '{"includeCode":false,"excludeGlobs":[]}', 1),
-      (2, 'account', 'me@example.com', 'imap', null, null, '{"settings":{},"collections":{}}', 1),
-      (3, 'folder', 'Code', 'folder', 'V', 'code', '{"includeCode":true,"excludeGlobs":[]}', 1)`)
-    // A file of every state, each as the folder indexer stored it from the file that is on disk.
-    const files: Array<[id: number, path: string, kind: string, state: string, hash: string, indexedAt: number | null, error: string | null]> = [
-      [1, 'read.txt', 'text', 'indexed', "x'01'", 5, null],
-      [2, 'sub/waits.txt', 'text', 'pending', 'null', null, null],
-      [3, 'long.txt', 'text', 'pending', "x''", 5, 'the first 64 of 300 passages are indexed; the rest follows'],
-      [4, 'broken.txt', 'text', 'error', 'null', null, 'timeout'],
-      [5, 'photo.jpg', 'image', 'meta_only', 'null', 5, null],
-      [6, 'tool.ts', 'code', 'meta_only', 'null', 5, null],
-    ]
-    const add = raw.query(`insert into items(id, source_id, kind, path, title, ext, size, mtime, birthtime, inode, state, content_hash, indexed_at, error) values (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    mkdirSync(join(root, 'sub'))
-    for (const [id, path, kind, state, , indexedAt, error] of files) {
-      writeFileSync(join(root, path), `the words of ${path}`)
-      const s = statSync(join(root, path))
-      add.run(id, kind, path, basename(path), path.split('.').pop()!, s.size, Math.floor(s.mtimeMs / 1000), s.birthtimeMs > 0 ? Math.floor(s.birthtimeMs / 1000) : null, s.ino, state, null, indexedAt, error)
-    }
-    for (const [id, , , , hash] of files) raw.run(`update items set content_hash = ${hash} where id = ${id}`)
-    raw.run(`insert into items(id, source_id, kind, path, title, ext, size, mtime, birthtime, state, external_id, version) values
-      (11, 2, 'message', 'Inbox/Read', 'Read', '', 10, 100, null, 'indexed', 'm1', '7'),
-      (12, 3, 'code', 'main.ts', 'main.ts', 'ts', 10, 100, null, 'indexed', null, null)`)
-    raw.run(`insert into chunks(item_id, ord, text, loc) values (1, 0, 'forty-two heron feathers', '{}'), (3, 0, 'the opening', '{}')`)
-    raw.run(`insert into index_queue(item_id, reason, enqueued_at, prio) values (2, 'new', 1, 1), (3, 'rest', 1, 5)`)
-    raw.close()
+    writeV26(old, root)
 
     const now = openStore(old)
     try {
@@ -522,25 +493,6 @@ describe('migrations', () => {
       expect(now.getItem(11)).toMatchObject({ externalId: 'm1', version: '7' })
       expect(now.stats()).toMatchObject({ items: 8, indexed: 3, pending: 2, errors: 1, metaOnly: 2, chunks: 2, queued: 2 })
 
-      // The folder listed by its plugin finds every file as it is stored: nothing is written, and nothing is read again.
-      const read: string[] = []
-      const extractor: Extractor = { extract: async (abs) => (read.push(basename(abs)), { text: `the words of ${basename(abs)}`, ocrPages: 0, truncated: false }), close: async () => {} }
-      const indexer = createIndexer({ store: now, embedder: new FakeEmbedder(), extractor, volumes: null, watch: false, power: null, heat: null })
-      indexer.setPaused(true)
-      const rows = () => JSON.stringify(now.db.query('select * from items order by id').all())
-      const before = rows()
-      const listed = await indexer.scanSource(1)
-      expect(listed).toMatchObject({ files: 6, added: 0, changed: 0, deleted: 0, unchanged: 6 })
-      expect(rows()).toBe(before)
-      expect(now.stats()).toMatchObject({ items: 8, indexed: 3, pending: 2, errors: 1, metaOnly: 2, queued: 2 })
-      // The two that waited are read, and no other.
-      indexer.setPaused(false)
-      await indexer.start()
-      await indexer.idle()
-      await indexer.stop()
-      expect(read.sort()).toEqual(['long.txt', 'waits.txt'])
-      expect(now.getItem(1)).toMatchObject({ state: 'indexed' })
-      expect(now.getItem(4)).toMatchObject({ state: 'error', error: 'timeout' })
       expect(now.db.query('pragma foreign_key_check').all()).toEqual([])
     } finally {
       now.close()

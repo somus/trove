@@ -10,6 +10,7 @@ import { defaultOcr } from '../extract/ocr.ts'
 import type { Embedder } from '../types.ts'
 import { createIndexer } from './indexer.ts'
 import { FakeStore } from '../testing/fake-store.ts'
+import { testFolderPlugin } from '../testing/folder-plugin.ts'
 import { FakeEmbedder, FakeVolumes, fakeVolume } from '../testing/fakes.ts'
 
 const fixtures = join(import.meta.dir, '..', '..', 'test-fixtures')
@@ -28,7 +29,7 @@ async function indexFixtures(embedder: Embedder) {
   const source = store.addSource({
     kind: 'folder', name: 'fixtures', volumeUuid: 'VOL-P', root: '', enabled: true, config: { includeCode: false, excludeGlobs: [] },
   })
-  const indexer = createIndexer({ store, embedder, volumes: new FakeVolumes([vol]), watch: false, power: null })
+  const indexer = createIndexer({ store, embedder, volumes: new FakeVolumes([vol]), accounts: { store, plugins: [testFolderPlugin], secrets: async () => ({}), dir: `${dir}-fetched` }, power: null })
   const t0 = performance.now()
   await indexer.start()
   await indexer.idle()

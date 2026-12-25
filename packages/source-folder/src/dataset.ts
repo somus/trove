@@ -2,7 +2,7 @@
 // training data or an export, not the user's own material. Their media is listed by name and never read, which
 // would take the model seconds to minutes a file. The rule is DigUp's (MIT), judged here from the file names a scan
 // already has, with a margin so a folder near the line does not flip on every scan.
-import { extOf, type MediaFormats } from '../extract/classify.ts'
+import { extOf, type MediaFormats } from '@trove/core/extract/classify'
 
 /** Files of one kind a folder needs, and the share of them with machine-made names, to become a dataset (DigUp's numbers). */
 const ENTER = { files: 300, share: 0.7 }

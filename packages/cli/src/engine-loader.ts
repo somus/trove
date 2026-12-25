@@ -9,7 +9,7 @@ export async function loadCreateEngine(): Promise<typeof createEngine> {
   return (await import('@trove/core/engine')).createEngine
 }
 
-/** The source plugins that ship with trove, loaded with the engine: only the daemon reads accounts. */
+/** The source plugins that ship with trove, loaded with the engine: only the daemon reads folders and accounts. */
 export async function loadPlugins(): Promise<SourcePlugin[]> {
-  return [(await import('@trove/source-imap')).imap]
+  return [(await import('@trove/source-folder')).folder, (await import('@trove/source-imap')).imap]
 }

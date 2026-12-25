@@ -35,6 +35,7 @@
       "dependencies": {
         "@modelcontextprotocol/sdk": "1.32.2",
         "@trove/core": "workspace:*",
+        "@trove/source-folder": "workspace:*",
         "@trove/source-imap": "workspace:*",
         "zod": "4.6.7",
       },
@@ -44,8 +45,14 @@
       "version": "0.4.3",
       "dependencies": {
         "@number0/iroh": "1.2.0",
-        "@parcel/watcher": "2.6.0",
         "@xberg-io/xberg": "1.5.5",
+      },
+    },
+    "packages/source-folder": {
+      "name": "@trove/source-folder",
+      "dependencies": {
+        "@parcel/watcher": "2.6.0",
+        "@trove/core": "workspace:*",
       },
     },
     "packages/source-imap": {
@@ -157,6 +164,8 @@
     "@trove/core": ["@trove/core@workspace:packages/core"],
 
     "@trove/desktop": ["@trove/desktop@workspace:apps/desktop"],
+
+    "@trove/source-folder": ["@trove/source-folder@workspace:packages/source-folder"],
 
     "@trove/source-imap": ["@trove/source-imap@workspace:packages/source-imap"],
 

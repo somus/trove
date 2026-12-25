@@ -1,9 +1,8 @@
 // The indexer as the engine sees it: its options, its status and what a scan returns.
 import { type Extractor } from '../extract/extractor.ts'
 import { type VolumeService } from '../fs/volumes.ts'
-import { type SkipReason } from '../fs/walk.ts'
 import { indexingInForce } from '../settings.ts'
-import type { AccountStore, Embedder, Item, MediaProgress, SourceStatus, Store, Transcriber } from '../types.ts'
+import type { AccountStore, Embedder, Item, MediaProgress, SkipReason, SourceStatus, Store, Transcriber } from '../types.ts'
 import type { AccountSyncOptions, Fetched } from './accounts.ts'
 import { type PowerSource } from './power.ts'
 
@@ -59,10 +58,6 @@ export interface IndexerOptions {
   extractor?: Extractor
   /** Default: the native volume-helper. null disables mount tracking (sources are used as the store describes them). */
   volumes?: VolumeService | null
-  /** Watch online sources for live changes. Default true. */
-  watch?: boolean
-  /** How long a watched folder must be quiet before its changes are taken in. Default 500 ms. */
-  watchDebounceMs?: number
   /** Default: pmset. null disables the battery policy. */
   power?: PowerSource | null
   onStatus?: (s: IndexerStatus) => void
@@ -78,8 +73,6 @@ export interface IndexerOptions {
   embedderRetryMs?: number
   /** First wait after several pictures or scanned pages in a row were not read in time; doubles up to 5 minutes. Default 60 s. */
   picturesRetryMs?: number
-  /** st_flags bit of a dataless (cloud placeholder) file. Test seam; default SF_DATALESS. */
-  datalessFlag?: number
   /** Where a fetched ffmpeg is kept. Default: the models folder of the data directory. */
   modelsDir?: string
   /** The accounts to read, through their plugins. Absent: only folders are read. */

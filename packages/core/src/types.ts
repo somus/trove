@@ -730,8 +730,8 @@ export interface SourceProgress {
 }
 
 /**
- * Why the ignore rules leave a path out (fs/walk.ts). 'dataset': a folder that looks like training data or an
- * export, whose pictures, recordings and videos are listed by name and not read (index/dataset.ts).
+ * Why the ignore rules leave a path out (the folder plugin). 'dataset': a folder that looks like training data or an
+ * export, whose pictures, recordings and videos are listed by name and not read.
  */
 export type SkipReason = 'hidden' | 'folder' | 'project' | 'package' | 'optout' | 'library' | 'pattern' | 'dataset'
 

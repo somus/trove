@@ -1,15 +1,9 @@
-// What the indexer asks of the file system about one path: whether it is there, and its entry as a walk would give it.
+// What the plugin asks of the file system about one path: whether it is there, and its entry as a walk would give it.
 import { lstatSync, realpathSync, type Stats } from 'node:fs'
 import { sep } from 'node:path'
-import { type WalkEntry } from '../fs/walk.ts'
-import type { ItemStat } from '../types.ts'
+import { type WalkEntry } from './walk.ts'
 
-const toSeconds = (ms: number) => Math.floor(ms / 1000)
-export const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
-
-export function statOf(rel: string, s: Pick<WalkEntry, 'size' | 'mtimeMs' | 'birthtimeMs' | 'inode'>): ItemStat {
-  return { path: rel, size: s.size, mtime: toSeconds(s.mtimeMs), birthtime: s.birthtimeMs > 0 ? toSeconds(s.birthtimeMs) : null, inode: s.inode }
-}
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 export function entryOf(rel: string, s: Stats, flags: number): WalkEntry {
   return { rel, size: s.size, mtimeMs: s.mtimeMs, birthtimeMs: s.birthtimeMs, inode: s.ino, flags }
@@ -45,13 +39,4 @@ export function probe(abs: string, rel: string): Probe {
   }
   // `rel` is written with forward slashes on every platform.
   return real.split(sep).join('/').normalize('NFC').endsWith(`/${rel}`.normalize('NFC')) ? { kind: 'present', stats } : { kind: 'gone' }
-}
-
-/** Adds every folder above `path` to `dirs`. */
-export function addDirs(dirs: Set<string>, path: string): void {
-  for (let i = path.lastIndexOf('/'); i > 0; i = path.lastIndexOf('/', i - 1)) {
-    const d = path.slice(0, i)
-    if (dirs.has(d)) return
-    dirs.add(d)
-  }
 }

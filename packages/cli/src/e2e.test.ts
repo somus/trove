@@ -9,6 +9,7 @@ import { createEngine } from '@trove/core/engine'
 import { serveEngine } from '@trove/core/rpc/index'
 import { FakeEmbedder } from '@trove/core/testing/fake-embedder'
 import type { SearchHit } from '@trove/core/types'
+import { loadPlugins } from './engine-loader.ts'
 
 const MAIN = join(import.meta.dir, 'main.ts')
 const FIXTURES = join(import.meta.dir, '..', '..', 'core', 'test-fixtures')
@@ -46,7 +47,7 @@ describe('trove CLI with the real engine', () => {
     mkdirSync(join(corpus, 'letters'), { recursive: true })
     writeFileSync(join(corpus, 'letters', 'harbour.txt'), 'The harbour master logged three schooners at dawn.')
     writeFileSync(join(corpus, 'recipes.md'), '# Bread\n\nKnead the dough for ten minutes.')
-    const engine = await createEngine({ dataDir, embedder: new FakeEmbedder(), power: null, log: () => {} })
+    const engine = await createEngine({ dataDir, embedder: new FakeEmbedder(), power: null, log: () => {}, plugins: await loadPlugins() })
     let stopped = false
     const server = await serveEngine(engine, join(dataDir, 'core.sock'), {
       onShutdown: () => {

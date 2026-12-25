@@ -11,6 +11,7 @@ import { createEngine } from '../../src/engine.ts'
 import { SCORING } from '../../src/search/searcher.ts'
 import { updateSettings, writeSettings } from '../../src/settings.ts'
 import { type SearchHit, VECTOR_KIND } from '../../src/types.ts'
+import { testFolderPlugin } from '../../src/testing/folder-plugin.ts'
 import { photoDay } from './photos.ts'
 
 const here = import.meta.dir
@@ -49,7 +50,7 @@ if (!existsSync(join(dataDir, 'settings.json'))) {
 const scoring = Object.fromEntries(args('--scoring').map((s) => [s.split('=')[0]!, Number(s.split('=')[1])]))
 for (const [k, v] of Object.entries(scoring)) if (!(k in SCORING) || !Number.isFinite(v)) throw new Error(`--scoring ${k}=${v}: not a number of SCORING`)
 // "last summer" is read by the day and the place: mid-January 2026 in India, after the last of the photos.
-const engine = await createEngine({ dataDir, power: null, log: () => {}, scoring, now: () => Date.UTC(2026, 0, 15, 12) / 1000, timeZone: 'Asia/Kolkata' })
+const engine = await createEngine({ dataDir, power: null, log: () => {}, scoring, now: () => Date.UTC(2026, 0, 15, 12) / 1000, timeZone: 'Asia/Kolkata', plugins: [testFolderPlugin] })
 try {
   // An index made in another checkout names that one's files: none is a right answer here, and every query scores 0%.
   const folders = (await engine.status()).sources.map((s) => join(s.volume.mountPoint ?? '/', s.source.root))
