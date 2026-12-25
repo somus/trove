@@ -163,6 +163,8 @@ trove config set pictures on                  # also find pictures by what they 
 Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), and
 [SECURITY.md](SECURITY.md) for reporting a vulnerability.
 
+Trove is maintained by [Somasundaram Ayyappan](https://github.com/somus).
+
 ## License
 
 MIT, see [LICENSE](LICENSE). The packaged builds also ship Xberg's native libraries, including libheif
