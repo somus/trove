@@ -70,7 +70,7 @@ describe('scan diffing', () => {
     expect(r).toMatchObject({ files: 2, added: 2, changed: 0, deleted: 0, unchanged: 0 })
     // Findable by name right away: metadata rows exist, still pending.
     expect(store.item(source.id, 'a.txt')).toMatchObject({ state: 'pending', kind: 'text', ext: 'txt', title: 'a.txt' })
-    expect(store.queue.map((q) => q.path).sort()).toEqual(['a.txt', 'docs/b.md'])
+    expect(store.queuedPaths().sort()).toEqual(['a.txt', 'docs/b.md'])
 
     await run(indexer)
     const a = store.item(source.id, 'a.txt')
@@ -97,7 +97,9 @@ describe('scan diffing', () => {
     unlinkSync(join(dir, 'gone.txt'))
     const r = await indexer.scanSource(source.id)
     expect(r).toMatchObject({ files: 2, added: 0, changed: 1, deleted: 1, unchanged: 1 })
-    expect(store.queue.map((q) => [q.op, q.path])).toEqual([['delete', 'gone.txt'], ['upsert', 'edit.txt']])
+    // What is gone leaves the index with the scan; only what is to be read is queued.
+    expect(store.queuedPaths()).toEqual(['edit.txt'])
+    expect(store.items.size).toBe(2)
     await indexer.idle()
 
     expect(store.getItemByPath(source.id, 'gone.txt')).toBeNull()
@@ -261,7 +263,7 @@ describe('content handling', () => {
     write('fake.txt', new Uint8Array([1, 0, 2]))
     await indexer.scanSource(source.id)
     // Catalogue-only files never enter the queue.
-    expect(store.queue.map((q) => q.path)).toEqual(['fake.txt'])
+    expect(store.queuedPaths()).toEqual(['fake.txt'])
     await run(indexer)
     for (const p of ['photo.jpg', 'song.mp3', 'main.ts', 'blob.xyz', 'fake.txt']) {
       expect(store.item(source.id, p).state).toBe('meta_only')
@@ -296,7 +298,7 @@ describe('content handling', () => {
       expect(it.state).toBe('error')
       expect(it.error).toBeTruthy()
       // failQueue keeps the entry with backoff.
-      expect(store.queue.find((q) => q.path === p)?.attempts).toBe(1)
+      expect(store.queue.find((q) => q.itemId === it.id)?.attempts).toBe(1)
     }
     expect(store.item(source.id, 'poison.txt').error).toContain('fake embedder failure')
     // The log says which file and why, and what the scan before it found.
@@ -548,27 +550,46 @@ describe('deletes need positive evidence', () => {
     await run(indexer)
     indexer.setPaused(true)
     rmSync(join(dir, 'docs', 'gone.txt'))
-    await indexer.scanSource(source.id) // queues a delete for gone.txt
+    // What is gone leaves the index when it is listed, paused or not.
+    await indexer.scanSource(source.id)
+    expect(store.getItemByPath(source.id, 'gone.txt')).toBeNull()
     write('new.txt', 'added before the move')
-    await indexer.scanSource(source.id) // and an upsert for new.txt
+    await indexer.scanSource(source.id) // queues new.txt
     renameSync(join(dir, 'docs'), join(dir, 'docs-moved'))
     indexer.setPaused(false)
     await until(() => store.queue.length === 0)
-    expect(store.stats().items).toBe(7)
+    expect(store.stats().items).toBe(6)
     expect(store.item(source.id, 'new.txt').state).toBe('pending')
     expect(indexer.status().sources[source.id]).toMatchObject({ state: 'error', lastError: expect.stringContaining('folder not found') })
 
     renameSync(join(dir, 'docs-moved'), join(dir, 'docs'))
-    await until(() => store.getItemByPath(source.id, 'new.txt')?.state === 'indexed' && !store.getItemByPath(source.id, 'gone.txt'))
+    await until(() => store.getItemByPath(source.id, 'new.txt')?.state === 'indexed')
     expect(indexer.status().sources[source.id]!.lastError).toBeNull()
   })
 
-  test('a queued delete whose file is back indexes it instead', async () => {
-    const { store, source, indexer, write } = setup()
-    write('a.txt', 'here')
-    store.enqueue([{ sourceId: source.id, path: 'a.txt', op: 'delete', reason: 'vanished' }])
+  test('a file deleted while indexing is paused leaves the index when the watcher reports it', async () => {
+    const { dir, store, source, indexer, write } = setup({ watch: true })
+    write('kept.txt', 'still here')
+    write('removed.txt', 'not for long')
     await run(indexer)
-    expect(store.item(source.id, 'a.txt').state).toBe('indexed')
+    indexer.setPaused(true)
+    unlinkSync(join(dir, 'removed.txt'))
+    await until(() => !store.getItemByPath(source.id, 'removed.txt'))
+    expect(store.item(source.id, 'kept.txt').state).toBe('indexed')
+    expect(store.queue).toEqual([])
+  })
+
+  test('a queued file that is gone by its turn leaves the index, and its entry with it', async () => {
+    const { dir, store, source, indexer, write } = setup()
+    write('a.txt', 'here')
+    write('b.txt', 'there')
+    await indexer.scanSource(source.id)
+    unlinkSync(join(dir, 'a.txt'))
+    await indexer.start()
+    await indexer.idle()
+    expect(store.getItemByPath(source.id, 'a.txt')).toBeNull()
+    expect(store.item(source.id, 'b.txt').state).toBe('indexed')
+    expect(store.queue).toEqual([])
   })
 
   test('a case-only rename through the watcher leaves one item', async () => {
@@ -980,7 +1001,7 @@ describe('cloud placeholders and large files', () => {
     const id = store.item(source.id, 'lecture.m4a').id
     store.setItemContent(id, { contentHash: new Uint8Array(0), chunks: [{ text: '', loc: { charStart: 0, charEnd: 0, second: 0 }, vector: heard(), media: 'audio' }] })
     store.setItemState(id, 'pending', 'how it sounds in the first 5 minutes is indexed; the rest follows')
-    store.enqueue([{ sourceId: source.id, path: 'lecture.m4a', op: 'upsert', reason: 'rest' }])
+    store.enqueue([{ itemId: id, reason: 'rest' }])
     audio = false
     await indexer.scanSource(source.id)
     expect(store.queue.map((q) => q.reason)).toEqual(['reclassify'])
@@ -1296,10 +1317,10 @@ describe('cloud placeholders and large files', () => {
     const call = store.item(source.id, 'memos/call.m4a')
     expect(store.chunks.get(call.id)!.map((c) => c.media)).toEqual(Array(14).fill('audio'))
     expect(heardAt).toEqual([])
-    expect(store.untranscribed()).toEqual([{ sourceId: source.id, path: 'memos/call.m4a' }])
+    expect(store.untranscribed()).toEqual([call.id])
 
     transcripts = true
-    store.enqueue(store.untranscribed().map((it) => ({ ...it, op: 'upsert' as const, reason: SPEECH_REASON })))
+    store.enqueue(store.untranscribed().map((itemId) => ({ itemId, reason: SPEECH_REASON })))
     indexer.wake()
     await indexer.idle()
     expect(heardAt).toEqual([0, 1, 2])
@@ -1353,8 +1374,8 @@ describe('cloud placeholders and large files', () => {
     ocrOn = true
     // What the engine does when the setting is turned on.
     const again = store.reopenNoted(OCR_OFF_NOTE)
-    expect(again).toEqual([{ sourceId: source.id, path: 'scan.pdf' }])
-    store.enqueue(again.map((it) => ({ ...it, op: 'upsert' as const, reason: 'ocr' })))
+    expect(again).toEqual([store.item(source.id, 'scan.pdf').id])
+    store.enqueue(again.map((itemId) => ({ itemId, reason: 'ocr' })))
     indexer.wake()
     await indexer.idle()
     expect(store.item(source.id, 'scan.pdf')).toMatchObject({ state: 'indexed', error: null })

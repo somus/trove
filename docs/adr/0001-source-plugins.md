@@ -143,6 +143,14 @@ It holds only with these, which the steps below include:
 - A new item is stored by one insert. That brought the first listing to within 12% of the scan.
 - What a listing named is kept apart from the item's row.
 
+#### The queue
+
+- **Order:** what is quickest to read first, the newest of each group: messages and files of text under 1 MB,
+  then larger files and what came with a message, pictures, recordings and videos, and second passes last.
+- **A source that cannot be read:** an entry met then is dropped and its item stays waiting. Every waiting item
+  of the source is queued again when it is back: a folder's when it is listed, an account's at its next sign-in.
+- **A removal** changes the index when it is listed, while indexing is paused too.
+
 #### What changes on disk
 
 Each is a migration of its own:

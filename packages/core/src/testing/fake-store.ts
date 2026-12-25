@@ -1,6 +1,6 @@
 // In-memory Store for indexer tests. Follows the contract in types.ts; search-side methods are not needed here.
 import type {
-  ChunkInput, Context, Item, ItemKind, ItemStat, ItemState, NewItem, NewSource, QueueEntry, QueueOp, Source, SourceStats, Store, StoreStats, Volume,
+  ChunkInput, Context, Item, ItemKind, ItemStat, ItemState, NewItem, NewSource, QueueEntry, Source, SourceStats, Store, StoreStats, Volume,
 } from '../types.ts'
 import { MAX_QUEUE_ATTEMPTS } from '../types.ts'
 
@@ -69,7 +69,6 @@ export class FakeStore implements Store {
   removeSource(id: number) {
     this.sources.delete(id)
     for (const it of [...this.items.values()]) if (it.sourceId === id) this.deleteItem(it.id)
-    this.queue = this.queue.filter((q) => q.sourceId !== id)
   }
 
   listContexts() {
@@ -235,7 +234,7 @@ export class FakeStore implements Store {
     if (!old || !fresh || old.state !== 'indexed' || old.inode === null) return false
     if (old.inode !== fresh.inode || old.size !== fresh.size || old.mtime !== fresh.mtime) return false
     this.deleteItem(fresh.id)
-    this.queue = this.queue.filter((q) => q.sourceId !== sourceId || (q.path !== from && q.path !== to))
+    this.queue = this.queue.filter((q) => q.itemId !== old.id)
     Object.assign(old, { path: to, title: fresh.title, ext: fresh.ext, kind: fresh.kind })
     return true
   }
@@ -257,7 +256,7 @@ export class FakeStore implements Store {
   untranscribed() {
     return [...this.items.values()]
       .filter((it) => it.state === 'indexed' && (it.kind === 'audio' || it.kind === 'video') && !this.listened.has(it.id))
-      .map((it) => ({ sourceId: it.sourceId, path: it.path }))
+      .map((it) => it.id)
   }
   failedItems(sourceId: number, limit: number) {
     return [...this.items.values()]
@@ -267,15 +266,15 @@ export class FakeStore implements Store {
       .map((it) => ({ path: it.path, error: it.error ?? '' }))
   }
   queuedKinds(kinds: ItemKind[]) {
-    return this.queue.filter((q) => q.op === 'upsert' && kinds.includes(this.getItemByPath(q.sourceId, q.path)?.kind as ItemKind)).length
+    return this.queue.filter((q) => kinds.includes(this.items.get(q.itemId)?.kind as ItemKind)).length
   }
   reopenNoted(text: string) {
-    const out: Array<{ sourceId: number; path: string }> = []
+    const out: number[] = []
     for (const it of this.items.values()) {
       if (it.state !== 'indexed' || !it.error?.includes(text)) continue
       it.state = 'pending'
       it.contentHash = null
-      out.push({ sourceId: it.sourceId, path: it.path })
+      out.push(it.id)
     }
     return out
   }
@@ -289,27 +288,37 @@ export class FakeStore implements Store {
   deleteItem(id: number) {
     this.items.delete(id)
     this.chunks.delete(id)
+    // An entry goes with its item.
+    this.queue = this.queue.filter((q) => q.itemId !== id)
   }
   deleteItemByPath(sourceId: number, path: string) {
     const it = this.getItemByPath(sourceId, path)
     if (it) this.deleteItem(it.id)
   }
 
-  enqueue(entries: Array<{ sourceId: number; path: string; op: QueueOp; reason: string }>) {
+  /** For tests: the paths of the queued items, in the queue's order. */
+  queuedPaths(): string[] {
+    return this.queue.map((q) => this.items.get(q.itemId)!.path)
+  }
+  enqueue(entries: Array<{ itemId: number; reason: string }>) {
     for (const e of entries) {
-      if (e.reason === 'resume' && this.queue.some((q) => q.sourceId === e.sourceId && q.path === e.path)) continue
-      this.queue = this.queue.filter((q) => q.sourceId !== e.sourceId || q.path !== e.path)
+      if (!this.items.has(e.itemId)) continue
+      if (e.reason === 'resume' && this.queue.some((q) => q.itemId === e.itemId)) continue
+      this.queue = this.queue.filter((q) => q.itemId !== e.itemId)
       // A new id every time, never one used before, as the store's: completing an entry that was being worked on
       // must not remove one queued after it.
       this.queue.push({ ...e, id: this.nextId++, attempts: 0, readyAt: 0, error: null })
     }
+  }
+  enqueueWaiting(sourceId: number) {
+    this.enqueue([...this.items.values()].filter((it) => it.sourceId === sourceId && it.state === 'pending').map((it) => ({ itemId: it.id, reason: 'resume' })))
   }
   peekQueue(limit: number): QueueEntry[] {
     const now = this.now()
     return this.queue
       .filter((q) => q.readyAt <= now)
       .slice(0, limit)
-      .map(({ id, sourceId, path, op, reason, attempts }) => ({ id, sourceId, path, op, reason, attempts }))
+      .map(({ id, itemId, reason, attempts }) => ({ id, itemId, reason, attempts }))
   }
   completeQueue(ids: number[]) {
     const set = new Set(ids)

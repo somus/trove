@@ -50,7 +50,8 @@ and hands them to `createEngine`.
 1. `addFolder` resolves the folder's volume (UUID, mount point) and stores the source as a
    volume-relative root, so a drive mounted elsewhere later still matches.
 2. A scan walks the tree (skipping dotfiles, `node_modules`, VCS folders, bundles, user globs),
-   upserts one metadata row per file and queues changed files. Names are searchable right away.
+   upserts one metadata row per file and queues changed files. Names are searchable right away. A file that
+   is gone leaves the index there and then, paused or not: a removal is never queued.
 3. The queue loop drains what is quickest to read first: text under 1 MB, larger files, pictures, then
    recordings and videos. Within each of those groups, the newest go first. The steps are:
    - Hash: skip unchanged bytes.
@@ -102,7 +103,8 @@ read or a group to search. `status().embedder.ready` turns true once the server 
   removed, prefix indexes 2 and 3).
 - `chunk_vec_bin` (96-byte sign bits) and `chunk_vec_i8` (768-byte int8) per chunk, and
   `chunk_tombstones` so the in-memory binary index can follow deletions incrementally.
-- `index_queue`, coalesced per (source, path), with attempts and backoff.
+- `index_queue`, one entry an item that waits to be read, with attempts and backoff. An entry goes with its
+  item.
 - `item_dates`: the dates written in a file's text, with how often and whether they lead the file.
 - `opens`: which file was opened from which search, and at what position (see [History](#history)).
 - `given`: what was given out, to a device of the group or to an agent through MCP. A device gets the text
@@ -132,8 +134,8 @@ The indexer waits for one of four reasons, shown in the status:
 - heat: `notifyutil -g com.apple.system.thermalpressurelevel` at 2 or more
 - the hours set.
 
-With `onBattery: recent`, the default, a round takes only removals and files changed in the last day. Each
-group of the queue is newest first, so those are at its head.
+With `onBattery: recent`, the default, a round takes only items changed in the last day. Each group of the
+queue is newest first, so those are at its head.
 
 ### Ignored paths
 
@@ -157,19 +159,21 @@ uses. Folders the user has read anyway are `config.readAnyway` on the source row
 
 ### Accounts
 
-An account is read in two steps, and only the second goes through the queue loop.
+An account is read in two steps, and the second goes through the queue as a file does.
 
 - **Listing** (`index/accounts.ts`): one session per account. The plugin is asked with the cursor from
   `source_sync`, 200 changes an answer, and each answer is stored with its cursor in one transaction. It is asked
   at start, when the plugin says something changed, and every 15 minutes (5 for a plugin that does not watch).
-- **Content**: an item waits in state `pending`, not in `index_queue`, whose entries name a path and an account
-  can hold two items at one path. Each round of the queue loop takes up to 16 of them after its files, newest
-  first, so pausing, battery, heat and the embedder apply to mail as to files.
+- **Content**: an item to read is queued when its answer is stored, and one function in `indexer.ts` reads the
+  item of an entry, whatever its source. Pausing, battery, heat, the embedder, retries with backoff and the
+  first pass over a long item so apply to mail as to files. What came with a message is ordered with the large
+  files, after messages. An entry met while its account is signed out of is dropped: the item stays `pending`,
+  and the next sign-in queues every item of the account that waits.
 - **A file from a plugin** is written into a folder of its own under `fetched/` in the data folder, read as a
   file of a folder is, and removed. A file outside that folder is refused. A plugin that runs in the daemon can
-  name a file where it lives instead (`path`): it is read there, left, and opened from there. A recording or video is read whole in
-  one pass, without the first step a file of a folder has, since an item has no queue entry to sort last. What was
-  made of it is kept in `extract_cache` as for a file, so after a stop it is fetched again and read on from there.
+  name a file where it lives instead (`path`): it is read there, left, and opened from there. A file is fetched
+  again for a second pass, and for a recording or video read on after a stop: what was made of it is kept in
+  `extract_cache` as for a file of a folder.
 - **A stale cursor** clears the `version` of every item of the account before it is listed from the start. An
   item named again gets its version back, and what still has none when the list is whole is deleted. Content
   whose hash did not change is not embedded again.
