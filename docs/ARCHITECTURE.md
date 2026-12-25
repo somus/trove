@@ -162,8 +162,10 @@ uses. Folders the user has read anyway are `config.readAnyway` on the source row
 An account is read in two steps, and the second goes through the queue as a file does.
 
 - **Listing** (`index/accounts.ts`): one session per account. The plugin is asked with the cursor from
-  `source_sync`, 200 changes an answer, and each answer is stored with its cursor in one transaction. It is asked
+  `source_sync`, 500 changes an answer, and each answer is stored with its cursor in one transaction. It is asked
   at start, when the plugin says something changed, and every 15 minutes (5 for a plugin that does not watch).
+- **Comparing**: trove decides what an answer changes. An item at the version it is stored with is not written
+  and not fetched, a new one is one insert, and one at another version is queued.
 - **Content**: an item to read is queued when its answer is stored, and one function in `indexer.ts` reads the
   item of an entry, whatever its source. Pausing, battery, heat, the embedder, retries with backoff and the
   first pass over a long item so apply to mail as to files. What came with a message is ordered with the large
@@ -174,9 +176,12 @@ An account is read in two steps, and the second goes through the queue as a file
   name a file where it lives instead (`path`): it is read there, left, and opened from there. A file is fetched
   again for a second pass, and for a recording or video read on after a stop: what was made of it is kept in
   `extract_cache` as for a file of a folder.
-- **A stale cursor** clears the `version` of every item of the account before it is listed from the start. An
-  item named again gets its version back, and what still has none when the list is whole is deleted. Content
-  whose hash did not change is not embedded again.
+- **A listing from the start** (no cursor, or a stale one) of an account that holds items keeps the ids it named
+  in memory, and its cursor with them. When the plugin says it is whole, what it did not name is deleted, 500 at
+  a time, and the cursor is stored. Cut short, it starts over, so nothing is dropped on half a list. Nothing
+  below a trail in `unlisted` is dropped.
+- **A move**: an item that goes and one that comes in the same sync with the same `key` and version are one
+  item, which keeps its text and vectors. The key is kept in `items.inode` when it is a whole number.
 - **Failures**: an account that is not reached is tried again after 30 s, doubling to 15 minutes, and keeps what
   is indexed. A refused sign-in is not tried again until the user signs in or asks for a rescan.
 - **Agents** reach an account only when `mcp.allowedAccountIds` names it. With no allow-list MCP sees every

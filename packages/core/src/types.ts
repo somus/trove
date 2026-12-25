@@ -268,18 +268,29 @@ export interface AccountStore {
    * returns the id. A parent has to be stored before what came with it.
    */
   upsertAccountItem(sourceId: number, item: SourceItem, as: { kind: ItemKind; ext: string }): number
+  /**
+   * Stores the items of one answer, comparing each with what is held: one that is the same is not written, and a
+   * new one is one insert. Gives for each, in order, its id, its state now, the key kept for it, and what it was to
+   * the index: `new`, `changed` when its version differs, or `same`. `error`: it could not be stored.
+   */
+  putAccountItems(sourceId: number, items: Array<{ item: SourceItem; as: { kind: ItemKind; ext: string } }>): Array<{ id: number; was: 'new' | 'changed' | 'same'; state: ItemState; key: number | null } | { error: string }>
   getItemByExternalId(sourceId: number, externalId: string): Item | null
   /** Deletes an account's item, and what came with it. */
   deleteAccountItem(sourceId: number, externalId: string): void
+  /** The items of an account at or below a trail. */
+  accountItemsUnder(sourceId: number, trail: string[]): Array<Pick<Item, 'id' | 'inode' | 'state'>>
+  /** The items of an account that are not among `named`, but those at or below one of the `unlisted` trails. */
+  unnamedAccountItems(sourceId: number, named: ReadonlySet<number>, unlisted: string[][]): Array<Pick<Item, 'id' | 'inode' | 'state'>>
+  /**
+   * An item that went and one that came with the same key are one: when both are at the same version, the one that
+   * went takes the id, place and name of the one that came, which is deleted, and keeps its content. Returns whether it did.
+   */
+  moveAccountItem(goneId: number, cameId: number): boolean
   recipients(itemId: number): Person[]
   /** The other folders an account's item is in, beside the one of its path: a message's other mailboxes. */
   alsoIn(itemId: number): string[]
   /** What came with an account's item: the files of a message. */
   attachments(itemId: number): Item[]
-  /** Before an account is listed from the start again: marks every item of it as not named yet. */
-  resetAccountItems(sourceId: number): void
-  /** Deletes the items of an account that were not named since `resetAccountItems`; returns how many. */
-  sweepAccountItems(sourceId: number): number
   /**
    * What the sender `words` name is called, the one most items are from, or null when no item is from such a
    * sender. `sourceIds`: only among the items of these sources.
@@ -451,6 +462,7 @@ export interface Store {
   /** Marks the indexed items whose note holds `text` 'pending' without a content hash, to be read again, and returns their ids. */
   reopenNoted(text: string): number[]
   deleteItem(id: number): void
+  deleteItems(ids: number[]): void
   deleteItemByPath(sourceId: number, path: string): void
 
   /** One entry an item: a later one replaces an earlier one, except with the reason 'resume', which leaves an entry as it is. */
