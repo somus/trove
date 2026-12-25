@@ -7,6 +7,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "@trove/core": "workspace:*",
+    "@trove/source-folder": "workspace:*",
     "@trove/source-imap": "workspace:*",
     "zod": "4.6.7"
   }

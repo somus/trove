@@ -1,0 +1,12 @@
+{
+  "name": "@trove/source-folder",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/plugin.ts"
+  },
+  "dependencies": {
+    "@parcel/watcher": "2.6.0",
+    "@trove/core": "workspace:*"
+  }
+}

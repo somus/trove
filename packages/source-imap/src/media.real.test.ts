@@ -43,7 +43,7 @@ describe.skipIf(!enabled || !findEncoders() || !findSpeech() || !decodes)('mail 
     const source = store.addSource({ kind: 'account', plugin: 'imap', name: 'me@gmail.com', enabled: true, config: { settings: { host: '127.0.0.1', port: gmail.port, user: 'me@gmail.com' }, collections: {} } })
     const fetched = join(dir, 'fetched')
     const indexer = createIndexer({
-      store, embedder, transcriber, volumes: null, watch: false, power: null, heat: null,
+      store, embedder, transcriber, volumes: null, power: null, heat: null,
       policy: () => ({ ...indexingInForce(), audio: true, video: true, transcripts: true }),
       accounts: { store, plugins: [imap], secrets: async () => ({ password: 'made up' }), dir: fetched },
     })

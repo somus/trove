@@ -30,6 +30,7 @@ import { type SecretStore, systemStore } from './p2p/key.ts'
 import { createSharing } from './p2p/sharing.ts'
 import { openedFiles } from './source/opened.ts'
 import { readFields } from './source/fields.ts'
+import { FOLDER_PLUGIN } from './source/folder.ts'
 import type { SourcePlugin } from './source/plugin.ts'
 import { accountSecrets } from './source/secrets.ts'
 
@@ -104,11 +105,9 @@ export interface EngineOptions {
   joinPollMs?: number
   /** Test seam: the longest a shutdown waits for the connections to the other devices to close. Default: until they are. */
   closeWaitMs?: number
-  /** Test seam: how long a watched folder must be quiet before its changes are taken in. Default 500 ms. */
-  watchDebounceMs?: number
   /** Log sink for model download and server messages. Default: stderr (the daemon's log file). */
   log?: (line: string) => void
-  /** The source plugins that read accounts. Whatever starts the engine hands them over: core imports none. */
+  /** The source plugins, the one for folders among them. Whatever starts the engine hands them over: core imports none. */
   plugins?: SourcePlugin[]
   /** The ids of those that run in the daemon: such a plugin names a file where it lives. Said here, never by a plugin. */
   localPlugins?: string[]
@@ -333,8 +332,9 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   const plugins = client ? [] : (opts.plugins ?? [])
   const systemSecrets = opts.secrets === undefined ? systemStore() : opts.secrets
   const secrets = accountSecrets(paths.dataDir, systemSecrets, log)
+  // A folder is added as a folder, until it and an account are one kind of source.
   const pluginOf = (id: string) => {
-    const plugin = plugins.find((p) => p.manifest.id === id)
+    const plugin = id === FOLDER_PLUGIN ? undefined : plugins.find((p) => p.manifest.id === id)
     if (!plugin) throw new Error(`this build has no plugin named ${id}`)
     return plugin
   }
@@ -370,7 +370,6 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     volumes,
     ...(opts.extractor ? { extractor: opts.extractor } : client ? { extractor: { extract: noIndex, close: async () => {} } } : {}),
     power: client ? null : opts.power,
-    ...(opts.watchDebounceMs ? { watchDebounceMs: opts.watchDebounceMs } : {}),
     onStatus: statusChanged,
     log,
   })
@@ -691,7 +690,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     },
 
     async accountKinds() {
-      return plugins.map((p) => p.manifest)
+      return plugins.filter((p) => p.manifest.id !== FOLDER_PLUGIN).map((p) => p.manifest)
     },
 
     async addAccount(input) {

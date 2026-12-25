@@ -27,13 +27,13 @@ Under `packages/core/src`:
 | `engine.ts`, `engine-search.ts` | The engine: what it owns and starts, and its search across this device and the group |
 | `settings.ts` | `settings.json`: defaults, validation, reading and writing |
 | `db/` | Schema and migrations (`schema.ts`), the store (`store.ts`, `rows.ts`) and its part about other devices (`remote-store.ts`) |
-| `index/` | The indexer's queue loop (`indexer.ts`, its types in `indexer-types.ts`), the folder plugin (`folders.ts`), listing every source (`accounts.ts`), sources, datasets, battery and heat (`power.ts`) |
-| `fs/` | Walking, watching, volumes, hashing |
+| `index/` | The indexer's queue loop (`indexer.ts`, its types in `indexer-types.ts`), listing every source (`accounts.ts`), sources, battery and heat (`power.ts`) |
+| `fs/` | Volumes and hashing |
 | `extract/` | Classifying files, the parser child, OCR, chunking, pictures, sound and video |
 | `embed/` | The pinned models and their download (`model.ts`), llama-server (`server.ts`), the embedder and transcriber, and how the engine runs them (`background.ts`) |
 | `query/` | The query parser: filters, dates, seasons, chips |
 | `search/` | The searcher (`searcher.ts`), its arms (`arms.ts`), constants (`scoring.ts`), filter SQL, result building, the in-memory binary index |
-| `source/` | What a source of items is to trove (`plugin.ts`, see [ADR 1](adr/0001-source-plugins.md)), checking what its fields were filled in with (`fields.ts`) and where its secrets are kept (`secrets.ts`) |
+| `source/` | What a source of items is to trove (`plugin.ts`, see [ADR 1](adr/0001-source-plugins.md)), checking what its fields were filled in with (`fields.ts`), where its secrets are kept (`secrets.ts`) and the settings a folder's session is opened with (`folder.ts`) |
 | `p2p/` | The device group: the endpoint (`node.ts`), what the engine does with it (`sharing.ts`), catalogs, kept vectors, transfers, search of devices that are away (`away-hits.ts`) |
 | `rpc/` | The socket protocol, server and client, and `ensureDaemon` |
 | `testing/` | Fakes shared by the tests |
@@ -41,15 +41,17 @@ Under `packages/core/src`:
 `packages/cli/src` has the entry (`main.ts`), one module per group of commands (`commands/`), output formatting
 (`format.ts`) and the MCP server (`mcp.ts`).
 
-A source plugin that ships with Trove is a package of its own: `packages/source-imap` is mail over IMAP. It
-imports the plugin interface from core and nothing else of it. Core imports no plugin: the daemon loads them
-and hands them to `createEngine`.
+A source plugin that ships with Trove is a package of its own: `packages/source-imap` is mail over IMAP and
+`packages/source-folder` is folders on a disk (the walk, the watcher, the exclude rules, datasets, cloud
+placeholders). Core imports no plugin: the daemon loads them and hands them to `createEngine`. Core's tests and
+the search evals index folders through `testing/folder-plugin.ts`, which lists a folder and nothing more. What
+depends on the real plugin is tested in its package, with the indexing benchmark.
 
 ## Data flow
 
 1. `addFolder` resolves the folder's volume (UUID, mount point) and stores the source as a
    volume-relative root, so a drive mounted elsewhere later still matches.
-2. A folder is a source with the plugin `folder` (`index/folders.ts`), listed as an account is (see
+2. A folder is a source with the plugin `folder` (`packages/source-folder`), listed as an account is (see
    [Accounts](#accounts)). Its session walks the tree (skipping dotfiles, `node_modules`, VCS folders, bundles,
    user globs) and gives each file with a version made of its size and times. Trove compares each with the row
    it holds, writes what differs and queues what is to be read. Names are searchable right away. A file that is
@@ -80,7 +82,7 @@ and hands them to `createEngine`.
 
    An item is deleted only on proof: its exact path returns ENOENT (or a different real casing) or holds a
    folder, while the source root exists, is readable and its volume is online. A listing that lacks a name is
-   not proof: the path is looked at again (`left` in `folders.ts`, and `Session.gone` for a whole listing). A folder that
+   not proof: the path is looked at again (`left` in the plugin, and `Session.gone` for a whole listing). A folder that
    cannot be read is named in `unlisted` and keeps what is below it. A vanished root or an unplugged drive makes
    the session answer `Unreachable`, which drops nothing. A root that comes back is picked up within 30 s.
 5. `search` parses the query into free text, filters and chips, intersects the filters with any
@@ -155,7 +157,7 @@ they go when it does.
 
 ### Datasets
 
-A folder that looks like a dataset (`index/dataset.ts`) has its pictures, recordings and videos listed by name.
+A folder that looks like a dataset (`dataset.ts` in `packages/source-folder`) has its pictures, recordings and videos listed by name.
 The walk hands each folder's file names to `onFolder` before it yields them. So the folder is judged before its
 files are noted, from names alone. The watcher judges a folder again from a listing when a media file in it
 comes or goes.

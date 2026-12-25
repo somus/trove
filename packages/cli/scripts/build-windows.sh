@@ -5,7 +5,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 name=windows-x64
 out="$repo/dist/$name"
-version() { (cd "$repo/packages/core" && bun -e "console.log(require('$1/package.json').version)"); }
+# The second argument is the package that depends on it, core unless given.
+version() { (cd "$repo/packages/${2:-core}" && bun -e "console.log(require('$1/package.json').version)"); }
 rm -rf "$out" "$repo/dist/trove-$name.zip"
 mkdir -p "$out/native" "$out/licenses"
 tmp=$(mktemp -d)
@@ -41,7 +42,7 @@ echo "Icons in the app: Solar icon set (https://solar-icons.dev) by 480 Design, 
 # The models scanned pages are read with (PaddleOCR through Xberg), so nothing is fetched on the user's machine.
 bash "$repo/packages/cli/scripts/fetch-ocr-models.sh" "$out/native/ocr-models"
 echo "native/ocr-models: PaddleOCR PP-OCRv6 and PP-OCRv5 models from https://huggingface.co/xberg-io/paddleocr-onnx-models, Apache-2.0." > "$out/licenses/paddleocr-models-NOTICE"
-fetch watcher "@parcel/watcher-win32-x64@$(version @parcel/watcher)"
+fetch watcher "@parcel/watcher-win32-x64@$(version @parcel/watcher source-folder)"
 cp "$tmp/watcher/watcher.node" "$out/native/watcher.node"
 # The panel, with no console window of its own.
 (cd "$repo/apps/desktop" && bun build --compile --minify --target=bun-windows-x64 --windows-hide-console ${icon[@]+"${icon[@]}"} src/entry-window.ts --outfile "$out/trove-app.exe")

@@ -29,7 +29,7 @@ function setup(collections: Record<string, boolean> = {}, more: Partial<IndexerO
   const logs: string[] = []
   const fetched = join(dir, 'fetched')
   const indexer = createIndexer({
-    store, embedder, volumes: null, watch: false, power: null, heat: null, log: (l) => logs.push(l), embedderRetryMs: 20,
+    store, embedder, volumes: null, power: null, heat: null, log: (l) => logs.push(l), embedderRetryMs: 20,
     accounts: { store, plugins: [account.plugin], secrets: async () => ({ password: 'pw' }), dir: fetched, pollMs: 3_600_000, retryMs: 30, local },
     ...more,
   })

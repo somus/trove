@@ -5,52 +5,35 @@
 // that exact path, or a folder that was listed without it, while the folder of the source still exists and is
 // readable. Any other failure (unreadable folder, I/O error, vanished root, unplugged drive) says nothing: an
 // unreadable folder is named in `unlisted`, and a missing root makes the session answer `Unreachable`.
-import { accessSync, constants, readdirSync, statSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Classification, classifier, extOf, isCodeExt, type MediaFormats } from '../extract/classify.ts'
-import { fileFlags } from '../fs/flags.ts'
-import { folderFiles, type IgnoreFn, isIgnoredPath, makeIgnore, type SkipReason, walk, type WalkEntry } from '../fs/walk.ts'
-import { type TreeWatcher, watchTree } from '../fs/watcher.ts'
-import { indexingInForce } from '../settings.ts'
-import { type Change, type Config, type Content, type Item, type LeftOut, type Session, SOURCE_API, type SourcePlugin, StaleCursor, type SyncResult, TryLater, Unreachable } from '../source/plugin.ts'
-import { NOT_ALLOWED } from '../types.ts'
+import { extOf, isCodeExt, type MediaFormats } from '@trove/core/extract/classify'
+import { FOLDER_PLUGIN, folderPresent } from '@trove/core/source/folder'
+import { type Change, type Config, type Content, type Item, type LeftOut, type Session, SOURCE_API, type SourcePlugin, StaleCursor, type SyncResult, TryLater, Unreachable } from '@trove/core/source/plugin'
+import { NOT_ALLOWED, type SkipReason } from '@trove/core/types'
 import { datasetFiles, mediaKindOf } from './dataset.ts'
+import { fileFlags, SF_DATALESS } from './flags.ts'
 import { entryOf, folderOf, probe, under } from './fs-probe.ts'
+import { folderFiles, type IgnoreFn, isIgnoredPath, makeIgnore, walk, type WalkEntry } from './walk.ts'
+import { type TreeWatcher, watchTree } from './watcher.ts'
 
-export const FOLDER_PLUGIN = 'folder'
 /** Ends the version of a file the folder says is found by its name alone: code it leaves out, the media of a dataset. */
 const BY_NAME = '+name'
 
-export interface FolderPluginDeps {
-  /** The indexing settings in force: the exclude rules of every folder, and the kinds that are not read. */
-  policy: () => ReturnType<typeof indexingInForce>
-  /** The picture and sound formats that are read now. */
-  media: () => MediaFormats
-  log: (line: string) => void
+/** What a test changes about the plugin. Trove runs it as it is. */
+export interface FolderPluginOptions {
   /** st_flags bit of a dataless (cloud placeholder) file. */
-  datalessFlag: number
+  datalessFlag?: number
   watch?: boolean
   watchDebounceMs?: number
-}
-
-/** The folder, when it exists and can be read: only then is a missing file really gone. */
-export function folderPresent(root: string): boolean {
-  try {
-    if (!statSync(root).isDirectory()) return false
-    // Windows has no search permission on a folder to ask about.
-    accessSync(root, process.platform === 'win32' ? constants.R_OK : constants.R_OK | constants.X_OK)
-    return true
-  } catch {
-    return false
-  }
 }
 
 const lines = (value: Config[string] | undefined): string[] => (Array.isArray(value) ? value : [])
 const trailOf = (rel: string): string[] => (rel === '' ? [] : rel.split('/'))
 const seconds = (ms: number) => Math.floor(ms / 1000)
 
-export function folderPlugin(deps: FolderPluginDeps): SourcePlugin {
-  const { policy, media, log, datalessFlag } = deps
+export function folderPlugin(deps: FolderPluginOptions = {}): SourcePlugin {
+  const datalessFlag = deps.datalessFlag ?? SF_DATALESS
   /**
    * Per folder, the folders in it that look like a dataset, with how many of their files are listed by name for it.
    * Kept across sessions: a folder stays one by a lower bar than it takes to become one.
@@ -71,8 +54,14 @@ export function folderPlugin(deps: FolderPluginDeps): SourcePlugin {
       throw refused(err as NodeJS.ErrnoException)
     }
 
-    const g = policy().exclude
-    const ignore: IgnoreFn = makeIgnore(root, { excludeGlobs: [...g.patterns, ...lines(config.exclude)], includeHidden: !g.hidden, folders: g.folders, projectFolders: g.projectFolders, projectMarkers: g.projectMarkers, packages: g.packages })
+    // The rules every folder shares come with the folder's own: see `folderConfig` in core. A list that is not
+    // given is the default.
+    const given = (key: string) => (Array.isArray(config[key]) ? { [key]: config[key] as string[] } : {})
+    const ignore: IgnoreFn = makeIgnore(root, { excludeGlobs: lines(config.exclude), includeHidden: config.hidden === false, ...given('folders'), ...given('projectFolders'), ...given('projectMarkers'), ...given('packages') })
+    /** The formats of pictures, recordings and videos that are read now: what makes a folder a dataset. */
+    const formats = (key: string) => (Array.isArray(config[key]) ? new Set(config[key] as string[]) : undefined)
+    const media: MediaFormats = { pictures: formats('pictures'), audio: formats('audio'), video: formats('video') }
+    const kindOf = mediaKindOf(media)
     let known = datasets.get(root)
     if (!known) datasets.set(root, (known = new Map()))
     const sets = known
@@ -85,7 +74,7 @@ export function folderPlugin(deps: FolderPluginDeps): SourcePlugin {
      */
     function judge(dir: string, names: string[]): boolean {
       const was = sets.has(dir)
-      const files = dir === '' || asked(dir) ? 0 : datasetFiles(names, mediaKindOf(media()), was)
+      const files = dir === '' || asked(dir) ? 0 : datasetFiles(names, kindOf, was)
       if (files) sets.set(dir, files)
       else sets.delete(dir)
       return was !== files > 0
@@ -102,8 +91,6 @@ export function folderPlugin(deps: FolderPluginDeps): SourcePlugin {
     const forget = (rel: string) => listed.get(folderOf(rel))?.delete(rel.slice(rel.lastIndexOf('/') + 1))
     const below = (dir: string) => [...listed.keys()].filter((d) => under(d, dir))
 
-    /** How a file is filed by the settings in force: made again for each answer, which the settings can change between. */
-    let filed: (path: string, size: number) => Classification = classifier({ includeCode }, policy().unread, media())
     /** The trail of the folder a file was last given from: a walk gives the files of one folder together. */
     let last: { dir: string; trail: string[] } = { dir: '', trail: [] }
 
@@ -111,13 +98,8 @@ export function folderPlugin(deps: FolderPluginDeps): SourcePlugin {
       const dir = folderOf(f.rel)
       if (dir !== last.dir) last = { dir, trail: trailOf(dir) }
       const name = f.rel.slice(dir ? dir.length + 1 : 0)
-      // What the folder decides: code it leaves out, and the media of a folder that looks like a dataset. Most
-      // files are neither, and are not filed here at all.
-      let byName = false
-      if ((!includeCode && isCodeExt(extOf(name))) || (sets.has(dir) && !asked(dir))) {
-        const c = filed(f.rel, f.size)
-        byName = c.kind === 'code' ? !includeCode : sets.has(dir) && (c.mode === 'picture' || c.mode === 'audio' || c.mode === 'video')
-      }
+      // What the folder decides: code it leaves out, and the media of a folder that looks like a dataset.
+      const byName = (!includeCode && isCodeExt(extOf(name))) || (sets.has(dir) && !asked(dir) && kindOf(name) !== undefined)
       const born = f.birthtimeMs > 0 ? seconds(f.birthtimeMs) : ''
       const item: Item = {
         id: f.rel,
@@ -165,7 +147,6 @@ export function folderPlugin(deps: FolderPluginDeps): SourcePlugin {
       const before = whole ? [] : below(from)
       const seen = new Set<string>()
       const failedDirs: string[] = []
-      const sample: string[] = []
       const gone: Change[] = []
       const onFolder = (dir: string, names: string[]) => {
         seen.add(dir)
@@ -186,7 +167,6 @@ export function folderPlugin(deps: FolderPluginDeps): SourcePlugin {
         if (isDir) {
           if (rel === '') throw refused(err)
           failedDirs.push(rel)
-          if (failedDirs.length <= 3) sample.push(`${rel} (${err.code ?? err.message})`)
           whole?.unlisted.push(trailOf(rel))
         } else if (err.code !== 'ENOENT') whole?.unlisted.push(trailOf(rel))
       }
@@ -201,7 +181,6 @@ export function folderPlugin(deps: FolderPluginDeps): SourcePlugin {
         yield { item: toItem(f) }
       }
       yield* gone.splice(0)
-      if (failedDirs.length) log(`${root}: could not read ${failedDirs.length} folder(s), what is indexed of them is kept: ${sample.join(', ')}`)
       // A folder the walk did not reach is gone, or left out now; one it could not read stays as it was.
       const kept = (dir: string) => seen.has(dir) || failedDirs.some((f) => under(dir, f))
       for (const dir of whole ? [...listed.keys()] : before) {
@@ -221,7 +200,6 @@ export function folderPlugin(deps: FolderPluginDeps): SourcePlugin {
     function* take(paths: string[]): Generator<Change> {
       // A picture, recording or video that came or went can make its folder a dataset, or stop it being one: the
       // folder is judged again from its names before its files are given, and one that changed is listed again.
-      const kindOf = mediaKindOf(media())
       const again = new Set<string>()
       for (const dir of new Set(paths.filter((rel) => kindOf(rel)).map(folderOf))) {
         if (!dir) continue
@@ -267,7 +245,6 @@ export function folderPlugin(deps: FolderPluginDeps): SourcePlugin {
     async function sync({ cursor, limit }: { cursor: string | null; limit: number }): Promise<SyncResult> {
       if (failed) throw new Unreachable(failed)
       if (!folderPresent(root)) throw missing()
-      filed = classifier({ includeCode }, policy().unread, media())
       if (cursor === null) {
         // Everything is listed, so what was reported before now is covered.
         reported.clear()
@@ -433,3 +410,6 @@ export function folderPlugin(deps: FolderPluginDeps): SourcePlugin {
     open,
   }
 }
+
+/** The plugin as trove runs it. */
+export const folder = folderPlugin()

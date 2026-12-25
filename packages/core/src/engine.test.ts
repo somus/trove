@@ -1,4 +1,5 @@
-// End to end through createEngine: real store, crawl, watcher, parser and searcher; fake embedder and volumes.
+// End to end through createEngine: real store, parser and searcher; fake embedder and volumes, and folders listed by
+// the small plugin of testing/. The watcher and the rules of a folder are tested in packages/source-folder.
 import { Database } from 'bun:sqlite'
 import { afterAll, afterEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
@@ -15,6 +16,7 @@ import { nativeDir } from './paths.ts'
 import { readSettings, writeSettings } from './settings.ts'
 import { SignInFailed, Unreachable } from './source/plugin.ts'
 import { FakeAccount } from './testing/fake-plugin.ts'
+import { testFolderPlugin } from './testing/folder-plugin.ts'
 import type { Release } from './update.ts'
 import { VERSION } from './version.ts'
 import type { Engine, EngineEvent, SearchFilters } from './types.ts'
@@ -48,7 +50,7 @@ function workspace() {
 }
 
 async function start(dataDir: string, volumes: FakeVolumes, embedder = new FakeEmbedder(), release?: () => Promise<Release>, more: Partial<EngineOptions> = {}) {
-  const engine = await createEngine({ dataDir, embedder, volumes, power: null, timeZone: 'UTC', log: () => {}, notify: (text) => void notices.push(text), joinPollMs: 20, closeWaitMs: 200, watchDebounceMs: 100, ...(release ? { release } : {}), ...more })
+  const engine = await createEngine({ dataDir, embedder, volumes, power: null, timeZone: 'UTC', log: () => {}, notify: (text) => void notices.push(text), joinPollMs: 20, closeWaitMs: 200, ...(release ? { release } : {}), ...more, plugins: [testFolderPlugin, ...(more.plugins ?? [])] })
   engines.push(engine)
   return engine
 }
@@ -97,17 +99,6 @@ async function eventually(engine: Engine, query: string, ok: (t: string[]) => bo
 }
 
 describe('engine', () => {
-  test('a folder added with exclusions leaves them out from its first scan', async () => {
-    const w = workspace()
-    w.write(join(w.corpus, 'notes/garden.md'), 'Tomatoes need full sun.')
-    w.write(join(w.corpus, 'Archive/old-garden.md'), 'Tomatoes of an earlier year.')
-    const engine = await start(w.dataDir, w.volumes)
-    const source = await engine.addFolder({ path: w.corpus, exclude: ['Archive/**', ' Archive/** '] })
-    expect(source.config.excludeGlobs).toEqual(['Archive/**'])
-    await settled(engine)
-    expect(await titles(engine, 'tomatoes')).toEqual(['garden.md'])
-    expect(engine.addFolder({ path: w.backup, exclude: [''] })).rejects.toThrow('exclude must be a list')
-  })
 
   test('what is in quotes is in every result, whether words, a name or the meaning would find the file', async () => {
     const w = workspace()
@@ -409,7 +400,7 @@ describe('engine', () => {
       extract: async (abs, c, x) => (c.mode === 'picture' ? { text: '', picture: new TextEncoder().encode(shows.get(basename(abs))!), ocrPages: 0, truncated: false } : text.extract(abs, c, x)),
       close: () => text.close(),
     }
-    const engine = await createEngine({ dataDir: w.dataDir, embedder, extractor, volumes: w.volumes, power: null, timeZone: 'UTC', log: () => {} })
+    const engine = await createEngine({ dataDir: w.dataDir, embedder, extractor, volumes: w.volumes, power: null, timeZone: 'UTC', log: () => {}, plugins: [testFolderPlugin] })
     engines.push(engine)
     await engine.addFolder({ path: w.corpus })
     await settled(engine)
@@ -461,7 +452,7 @@ describe('engine', () => {
       },
       close: () => text.close(),
     }
-    const engine = await createEngine({ dataDir: w.dataDir, embedder, extractor, volumes: w.volumes, power: null, timeZone: 'UTC', log: () => {} })
+    const engine = await createEngine({ dataDir: w.dataDir, embedder, extractor, volumes: w.volumes, power: null, timeZone: 'UTC', log: () => {}, plugins: [testFolderPlugin] })
     engines.push(engine)
     await engine.addFolder({ path: w.corpus })
     await settled(engine)
@@ -481,65 +472,6 @@ describe('engine', () => {
     expect(keyword.hits.filter((h) => h.kind === 'video')).toEqual([])
   })
 
-  test('follows modifications, renames and deletions through the live watcher, and removes a source', async () => {
-    const w = workspace()
-    w.write(join(w.corpus, 'a.txt'), 'the first draft mentions zebras')
-    w.write(join(w.corpus, 'b.txt'), 'giraffes are tall')
-    const engine = await start(w.dataDir, w.volumes)
-    const source = await engine.addFolder({ path: w.corpus })
-    await settled(engine)
-    expect(await titles(engine, 'zebras')).toEqual(['a.txt'])
-
-    writeFileSync(join(w.corpus, 'a.txt'), 'the second draft mentions okapis')
-    await eventually(engine, 'okapis', (t) => t.length === 1)
-    expect(await titles(engine, 'zebras')).toEqual([])
-
-    renameSync(join(w.corpus, 'b.txt'), join(w.corpus, 'tall-animals.txt'))
-    await eventually(engine, 'giraffes', (t) => t.join() === 'tall-animals.txt')
-
-    unlinkSync(join(w.corpus, 'a.txt'))
-    await eventually(engine, 'okapis', (t) => t.length === 0)
-
-    w.write(join(w.corpus, 'deep/new/c.md'), 'lemurs live on Madagascar')
-    await eventually(engine, 'lemurs', (t) => t.join() === 'c.md')
-
-    await engine.removeSource({ id: source.id })
-    expect(await titles(engine, 'giraffes')).toEqual([])
-    expect((await engine.status()).sources).toEqual([])
-    await expect(engine.removeSource({ id: source.id })).rejects.toThrow('no source')
-    // Longer than the waits above, so a change that is never seen fails in `eventually`, which names it.
-  }, 60_000)
-
-  test('a pattern of one source leaves its folder out of that source only, and comes back when removed', async () => {
-    const w = workspace()
-    w.write(join(w.corpus, 'Codex/notes.md'), 'pangolins in the first folder')
-    w.write(join(w.corpus, 'kept.md'), 'pangolins beside it')
-    w.write(join(w.backup, 'Codex/notes.md'), 'pangolins in the second folder')
-    const engine = await start(w.dataDir, w.volumes)
-    const source = await engine.addFolder({ path: w.corpus, name: 'Corpus' })
-    await engine.addFolder({ path: w.backup, name: 'Backup' })
-    await settled(engine)
-    expect(await titles(engine, 'pangolins')).toEqual(['kept.md', 'notes.md', 'notes.md'])
-
-    await engine.setSourceIgnore({ id: source.id, patterns: [' Codex/** ', 'Codex/**'] })
-    await eventually(engine, 'pangolins', (t) => t.length === 2)
-    const hits = (await engine.search({ query: 'pangolins', limit: 10 })).hits
-    expect(hits.map((h) => h.provenance.sourceName).sort()).toEqual(['Backup', 'Corpus'])
-    expect((await engine.status()).sources.find((s) => s.source.id === source.id)!.source.config).toMatchObject({ excludeGlobs: ['Codex/**'] })
-    expect(await engine.listSkipped({ sourceId: source.id })).toEqual([{ path: 'Codex', folder: true, why: 'pattern' }])
-    // The watcher follows the pattern too: a new file under the folder is not picked up. It is back once the scan is done.
-    while ((await engine.status()).sources.some((x) => x.state === 'scanning')) await Bun.sleep(10)
-    w.write(join(w.corpus, 'Codex/later.md'), 'pangolins written afterwards')
-    w.write(join(w.corpus, 'beside.md'), 'aardvarks beside it')
-    await eventually(engine, 'aardvarks', (t) => t.length === 1)
-    expect(await titles(engine, 'pangolins')).toHaveLength(2)
-
-    await engine.setSourceIgnore({ id: source.id, patterns: [] })
-    await eventually(engine, 'pangolins', (t) => t.length === 4)
-    await expect(engine.setSourceIgnore({ id: 99, patterns: [] })).rejects.toThrow('no source')
-    await expect(engine.setSourceIgnore({ id: source.id, patterns: [''] })).rejects.toThrow('glob patterns')
-  })
-
   test('the folders of a source read although they look like a dataset are kept with it, as the user names them', async () => {
     const w = workspace()
     const first = await start(w.dataDir, w.volumes)
@@ -557,12 +489,13 @@ describe('engine', () => {
   test('pause and resume persist in settings', async () => {
     const w = workspace()
     const engine = await start(w.dataDir, w.volumes)
-    await engine.addFolder({ path: w.corpus })
+    const source = await engine.addFolder({ path: w.corpus })
     await settled(engine)
     await engine.setPaused({ paused: true })
     expect(JSON.parse(readFileSync(join(w.dataDir, 'settings.json'), 'utf8')).paused).toBe(true)
     w.write(join(w.corpus, 'later.txt'), 'pelicans gather at dawn')
-    // The watcher still catalogues the file by name, but its content waits.
+    // A listing still catalogues the file by name, but its content waits.
+    await engine.rescanSource({ id: source.id })
     await eventually(engine, 'later', (t) => t.join() === 'later.txt')
     await Bun.sleep(300)
     expect(await titles(engine, 'pelicans')).toEqual([])
@@ -736,7 +669,7 @@ describe('engine', () => {
     mkdirSync(w.dataDir, { recursive: true })
     writeFileSync(join(w.dataDir, 'settings.json'), '{"paused": tru')
     const logs: string[] = []
-    const engine = await createEngine({ dataDir: w.dataDir, embedder: new FakeEmbedder(), volumes: w.volumes, power: null, timeZone: 'UTC', log: (l) => logs.push(l) })
+    const engine = await createEngine({ dataDir: w.dataDir, embedder: new FakeEmbedder(), volumes: w.volumes, power: null, timeZone: 'UTC', log: (l) => logs.push(l), plugins: [testFolderPlugin] })
     engines.push(engine)
     expect((await engine.status()).indexing.paused).toBe(false)
     expect(logs.some((l) => l.startsWith('ignoring settings:') && l.includes('settings.json'))).toBe(true)
@@ -847,12 +780,13 @@ describe('engine', () => {
       return embedDocuments(inputs)
     }
     const engine = await start(w.dataDir, w.volumes, embedder)
-    await engine.addFolder({ path: w.corpus })
+    const source = await engine.addFolder({ path: w.corpus })
     const first = (await settled(engine)).stats.chunks
     expect(embedded).toBe(first)
 
     // A copy under the same name: nothing to embed, and it is found like the original.
     w.write(join(w.corpus, 'archive/handbook.md'), body())
+    await engine.rescanSource({ id: source.id })
     for (let i = 0; i < 1000 && (await engine.status()).stats.chunks < 2 * first; i++) await Bun.sleep(10)
     await settled(engine)
     expect(embedded).toBe(first)
@@ -861,25 +795,12 @@ describe('engine', () => {
 
     // An edit to one section: only the passages it touches.
     w.write(join(w.corpus, 'hr/handbook.md'), body('The sabbatical clause is new.'))
+    await engine.rescanSource({ id: source.id })
     await eventually(engine, 'sabbatical', (t) => t.length === 1)
     await settled(engine)
     expect(embedded - first).toBeGreaterThan(0)
     expect(embedded - first).toBeLessThanOrEqual(2)
   }, 30_000)
-
-  test('a folder that becomes a code project drops its build output from the index on the next scan', async () => {
-    const w = workspace()
-    w.write(join(w.corpus, 'app/dist/changelog.md'), 'Quartz release notes.')
-    w.write(join(w.corpus, 'app/guide.md'), 'Quartz user guide.')
-    const engine = await start(w.dataDir, w.volumes)
-    const source = await engine.addFolder({ path: w.corpus })
-    await settled(engine)
-    expect(await titles(engine, 'quartz')).toEqual(['changelog.md', 'guide.md'])
-    w.write(join(w.corpus, 'app/package.json'), '{}')
-    await engine.rescanSource({ id: source.id })
-    await eventually(engine, 'quartz', (t) => t.length === 1)
-    expect(await titles(engine, 'quartz')).toEqual(['guide.md'])
-  })
 
   test('devices in a group answer each other\'s searches; a removed device gets nothing and can join again', async () => {
     const [a, b, c] = [workspace(), workspace(), workspace()]

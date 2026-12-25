@@ -124,10 +124,17 @@ All are additions a plugin need not know, so `SOURCE_API` stays 1.
 | The queue | An entry names an item. Every source's items wait in it, so mail has the retries and waits a file has, and a long file from an account has its opening read first. A removal is not queued. | Second passes, the five-minute give-way and backing off are the queue's, and belong to no kind of source. |
 | Pausing, battery, heat, hours | Trove's, as for accounts. | One place. |
 | One kind of source | A folder and an account are the same record, told apart by their plugin. A folder is added as any source is, with its plugin and its settings. | Two kinds would keep two ways to add, change and show a source. |
+| The settings every folder shares | Trove gives them with the folder's own when it opens the session: the exclude lists and the formats that are read now, as plain values (`folderConfig` in `source/folder.ts`). A change to any of them opens the session again and lists from the start. | A plugin that reads `settings.json` itself cannot run as a process, and would need telling when it changed. The other way, asking trove through a callback, is a second interface. |
+| What a folder could not read | The plugin names it in `unlisted` and logs nothing. Trove writes the log line when a whole listing ends. | A plugin has no log of its own. |
 | Core's own tests | Core's tests and the search evals index folders through a small plugin in `packages/core/src/testing`, which lists a folder and nothing more. The tests of the walk, the watcher, the rules and placeholders are in the package, with the indexing benchmark. | Core depending on the package for its tests would be a cycle. |
 
-The package imports from core the interface and how a file's name is filed (`classify`), which says what is code.
-`@parcel/watcher` leaves core with it.
+The package imports from core the interface, how a file's name is filed (`classify`), which says what is code,
+and the defaults of the exclude lists. `@parcel/watcher` leaves core with it. The plugin's
+seams for tests (a watcher, its debounce, the flag of a placeholder) are options of `folderPlugin()`, not of the
+indexer.
+
+The kinds listed as unread in the settings are trove's alone. The plugin ends a version in `+name` for code the
+folder leaves out and for the media of a dataset, and for nothing else.
 
 #### What comparing in trove costs
 
@@ -212,7 +219,7 @@ Each is a migration of its own:
 
 Each step leaves one working product:
 
-1. Listing (volumes, roots, scans, the watcher, datasets) apart from the queue loop, in `index/folders.ts`.
+1. Listing (volumes, roots, scans, the watcher, datasets) apart from the queue loop, in one module.
 2. What the queue loop asks of the disk about a file is answered there too (`locate`), so the loop starts from a
    file and an item.
 3. `Content` takes a `path`.
@@ -222,7 +229,8 @@ Each step leaves one working product:
    is one insert. `key`, `removedUnder` and `unlisted` are honoured.
 6. The folder code answers `sync`, `content` and `leftOut` as a plugin, still inside core: `locate` becomes its
    `content`, and the folder indexer goes. Trove follows the volumes and opens the sessions.
-7. The plugin moves to `packages/source-folder` with its tests, and core's tests take the small plugin.
+7. The plugin moves to `packages/source-folder` with its tests, and core's tests take the small plugin. Trove
+   gives the plugin the shared settings as part of its config.
 8. A folder and an account become one kind of source.
 
 ### Order of work

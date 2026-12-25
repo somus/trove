@@ -11,7 +11,8 @@ case "$arch-$libc" in x64-gnu | arm64-gnu | x64-musl | arm64-musl) ;; *) echo "u
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 name="linux-$arch$([ "$libc" = musl ] && echo -musl || true)"
 out="$repo/dist/$name"
-version() { (cd "$repo/packages/core" && bun -e "console.log(require('$1/package.json').version)"); }
+# The second argument is the package that depends on it, core unless given.
+version() { (cd "$repo/packages/${2:-core}" && bun -e "console.log(require('$1/package.json').version)"); }
 rm -rf "$out"
 mkdir -p "$out/native"
 tmp=$(mktemp -d)
@@ -47,7 +48,7 @@ echo "Icons in the app: Solar icon set (https://solar-icons.dev) by 480 Design, 
 # The models scanned pages are read with (PaddleOCR through Xberg), so nothing is fetched on the user's machine.
 bash "$repo/packages/cli/scripts/fetch-ocr-models.sh" "$out/native/ocr-models"
 echo "native/ocr-models: PaddleOCR PP-OCRv6 and PP-OCRv5 models from https://huggingface.co/xberg-io/paddleocr-onnx-models, Apache-2.0." > "$out/licenses/paddleocr-models-NOTICE"
-fetch watcher "@parcel/watcher-linux-$arch-$([ "$libc" = gnu ] && echo glibc || echo musl)@$(version @parcel/watcher)"
+fetch watcher "@parcel/watcher-linux-$arch-$([ "$libc" = gnu ] && echo glibc || echo musl)@$(version @parcel/watcher source-folder)"
 cp "$tmp/watcher/watcher.node" "$out/native/watcher.node"
 # The panel. Its toolkit is built for x64 with glibc only.
 if [ "$arch-$libc" = x64-gnu ]; then

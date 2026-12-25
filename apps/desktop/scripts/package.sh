@@ -22,12 +22,12 @@ mkdir -p "$desktop/dist"
 
 # Package directories of the native addons, resolved the way the runtime resolves them.
 resolve_pkg() {
-  (cd "$repo/packages/core" && bun -e "
+  (cd "$repo/packages/${3:-core}" && bun -e "
     const from = require.resolve('$1/package.json')
     console.log(require('path').dirname(require.resolve('$2/package.json', { paths: [from] })))")
 }
 xberg="$(resolve_pkg @xberg-io/xberg @xberg-io/xberg-darwin-arm64)"
-watcher="$(resolve_pkg @parcel/watcher @parcel/watcher-darwin-arm64)"
+watcher="$(resolve_pkg @parcel/watcher @parcel/watcher-darwin-arm64 source-folder)"
 iroh="$(resolve_pkg @number0/iroh @number0/iroh-darwin-arm64)"
 gpuix="$(cd "$desktop" && bun -e "console.log(require('path').dirname(require.resolve('@gpuix/native-darwin-arm64/package.json')))")"
 

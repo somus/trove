@@ -1,6 +1,6 @@
 // The indexer: drains the queue (extract -> OCR -> chunk -> embed -> store), waits for the battery, heat and hours,
-// and reports status. Sources are listed through their plugins in accounts.ts, a folder through the plugin in
-// folders.ts; the items of all of them wait in one queue and are read by one function.
+// and reports status. Sources are listed through their plugins in accounts.ts; the items of all of them wait in
+// one queue and are read by one function.
 import { statSync } from 'node:fs'
 import { basename } from 'node:path'
 import { createAccountSync, span } from './accounts.ts'
@@ -12,19 +12,19 @@ import { defaultOcr, TextTimeout, TIMEOUTS_IN_A_ROW } from '../extract/ocr.ts'
 import { defaultAudio, HOP_SECONDS, SPEECH_SECONDS } from '../extract/audio.ts'
 import { defaultVideo, FRAME_SECONDS } from '../extract/video.ts'
 import { defaultPictures } from '../extract/picture.ts'
-import { SF_DATALESS } from '../fs/flags.ts'
 import { hashFile, sameHash } from '../fs/hash.ts'
 import { helperVolumes } from '../fs/volumes.ts'
 import { indexingInForce } from '../settings.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
 import type { Chunk } from '../extract/chunk.ts'
 import type { ChunkInput, Item, ItemKind, MediaProgress, QueueEntry, Source, StoredVector } from '../types.ts'
-import { FOLDER_PLUGIN, folderPlugin } from './folders.ts'
+import { FOLDER_PLUGIN, folderConfig } from '../source/folder.ts'
 import { pmsetPower, shouldPauseForPower, thermalPressure, withinHours } from './power.ts'
-import { message } from './fs-probe.ts'
 import { type Indexer, type IndexerOptions, type IndexerStatus, OCR_OFF_NOTE, SPEECH_REASON, type SourceState } from './indexer-types.ts'
 
 export { type Indexer, type IndexerOptions, type IndexerStatus, type LeftOut, OCR_OFF_NOTE, SPEECH_REASON, type ScanOptions, type ScanResult, type SourceState } from './indexer-types.ts'
+
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 const RATE_WINDOW_MS = 20_000
 /** The time estimate looks at the files finished in this window, and waits for this much to go on. */
@@ -96,7 +96,6 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   const log = opts.log ?? (() => {})
   const embedBatch = opts.embedBatch ?? 32
   const queueWindow = opts.queueWindow ?? 64
-  const datalessFlag = opts.datalessFlag ?? SF_DATALESS
   const embedderRetryMs = opts.embedderRetryMs ?? 5_000
   const picturesRetryMs = opts.picturesRetryMs ?? 60_000
 
@@ -114,19 +113,14 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   // A caller that turns the battery check off (tests, the evals) is not waiting on the machine's state at all.
   const heat = opts.heat === undefined ? (power && process.platform === 'darwin' ? thermalPressure : null) : opts.heat
   let loop: Promise<void> | null = null
-  // The folder plugin runs in the daemon, and is the one plugin that is given a folder of this machine.
-  const folders = folderPlugin({
-    policy, media, log, datalessFlag,
-    ...(opts.watch === undefined ? {} : { watch: opts.watch }),
-    ...(opts.watchDebounceMs === undefined ? {} : { watchDebounceMs: opts.watchDebounceMs }),
-  })
   const sources = createAccountSync({
     ...opts.accounts,
     store,
-    plugins: [folders, ...(opts.accounts?.plugins ?? [])],
+    plugins: opts.accounts?.plugins ?? [],
     local: new Set([FOLDER_PLUGIN, ...(opts.accounts?.local ?? [])]),
     volumes,
     classifier: () => classifier({ includeCode: true }, policy().unread, media()),
+    folderConfig: (source, folder) => folderConfig(source, folder, policy(), media()),
     ...(opts.rootCheckMs === undefined ? {} : { localPollMs: opts.rootCheckMs }),
     log, changed, kick: () => kick(), paused: () => paused(),
   })

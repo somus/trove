@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileFlags } from './flags.ts'
-import { hashFile, sameHash } from './hash.ts'
+import { hashFile, sameHash } from '@trove/core/fs/hash'
 import { folderFiles, isIgnoredPath, makeIgnore, walk } from './walk.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'trove-walk-'))

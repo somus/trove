@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { testFolderPlugin } from './testing/folder-plugin.ts'
 import { createEngine } from './engine.ts'
 import { FakeVolumes, fakeVolume } from './testing/fakes.ts'
 import { FakeEmbedder } from './testing/fake-embedder.ts'
@@ -42,7 +43,7 @@ beforeAll(async () => {
   const days = Array.from({ length: 40 }, (_, i) => `${(i % 27) + 1} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October'][i % 10]} 2025: went to the library, opening hours as usual.`)
   write('letters/diary.txt', `Diary of the year, a letter to myself.\n\n${days.join('\n')}`, '2026-03-03')
   const volumes = new FakeVolumes([fakeVolume('MAIN', join(base, 'main'))])
-  engine = await createEngine({ dataDir: join(base, 'data'), embedder: new FakeEmbedder(), volumes, power: null, timeZone: 'UTC', now: () => NOW, log: () => {} })
+  engine = await createEngine({ dataDir: join(base, 'data'), embedder: new FakeEmbedder(), volumes, power: null, timeZone: 'UTC', now: () => NOW, log: () => {}, plugins: [testFolderPlugin] })
   await engine.addFolder({ path: join(base, 'main/corpus') })
   for (;;) {
     const s = await engine.status()
