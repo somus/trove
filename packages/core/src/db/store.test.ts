@@ -10,7 +10,7 @@ import { hashEmbed } from '../testing/fake-embedder.ts'
 import { writeV26 } from '../testing/v26.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
 import type { Item as SourceItem } from '../source/plugin.ts'
-import { type FolderSource, MAX_QUEUE_ATTEMPTS, type NewItem } from '../types.ts'
+import { type FolderSource, folderRules, MAX_QUEUE_ATTEMPTS, type NewItem } from '../types.ts'
 import { openDatabase } from './open.ts'
 import { SCHEMA_VERSION, migrate } from './schema.ts'
 import { openStore, type TroveStore } from './store.ts'
@@ -39,7 +39,7 @@ function dropAt(sourceId: number, path: string) {
 
 function addSource() {
   store.upsertVolume({ uuid: 'VOL-1', name: 'Macintosh HD', mountPoint: '/', isExternal: false, isRemovable: false, fsType: 'apfs', online: true })
-  return store.addSource({ kind: 'folder', name: 'Docs', volumeUuid: 'VOL-1', root: 'Users/me/Docs', enabled: true, config: { includeCode: false, excludeGlobs: [] } }) as FolderSource
+  return store.addSource({ plugin: 'folder', name: 'Docs', volumeUuid: 'VOL-1', root: 'Users/me/Docs', enabled: true, config: { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} } }) as FolderSource
 }
 
 const newItem = (sourceId: number, path: string, over: Partial<NewItem> = {}): NewItem => ({
@@ -336,9 +336,9 @@ describe('migrations', () => {
       expect(v2.listContexts()).toEqual([{ id: 1, name: 'A', sourceIds: [1] }])
       expect(v2.stats()).toMatchObject({ items: 1, queued: 0 })
       // Removed ids are never handed out again.
-      const cfg = { includeCode: false, excludeGlobs: [] }
+      const cfg = { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} }
       v2.removeSource(3)
-      expect(v2.addSource({ kind: 'folder', name: 'New', volumeUuid: 'V', root: 'new', enabled: true, config: cfg }).id).toBe(4)
+      expect(v2.addSource({ plugin: 'folder', name: 'New', volumeUuid: 'V', root: 'new', enabled: true, config: cfg }).id).toBe(4)
       // Context 2 was deleted before the upgrade, above the highest id left, so it is not known to be taken.
       const c = v2.saveContext({ name: 'C', sourceIds: [] })
       expect(c.id).toBe(2)
@@ -368,7 +368,7 @@ describe('migrations', () => {
     const now = openStore(old)
     try {
       expect(now.getMeta('schema_version')).toBe(String(SCHEMA_VERSION))
-      expect(now.listSources().map((s) => [s.id, s.kind, s.name])).toEqual([[1, 'folder', 'S1'], [2, 'folder', 'S2']])
+      expect(now.listSources().map((s) => [s.id, s.plugin, s.name])).toEqual([[1, 'folder', 'S1'], [2, 'folder', 'S2']])
       expect(now.getItem(1)).toMatchObject({ path: 'notes/garden.txt', state: 'indexed', inode: 42, parentId: null, author: null, link: null })
       expect(now.stats()).toMatchObject({ items: 2, indexed: 1, pending: 1, chunks: 1, queued: 1 })
       expect(now.untranscribed()).toEqual([])
@@ -380,12 +380,12 @@ describe('migrations', () => {
       now.db.run(`update items set title = 'orchard.txt', path = 'notes/orchard.txt' where id = 1`)
       expect(now.db.query(`select rowid from items_fts where items_fts match 'orchard'`).values()).toEqual([[1]])
       // Source 3 was removed before the upgrade: its id stays taken.
-      const cfg = { includeCode: false, excludeGlobs: [] }
-      expect(now.addSource({ kind: 'folder', name: 'New', volumeUuid: 'V', root: 'new', enabled: true, config: cfg }).id).toBe(4)
-      expect(() => now.addSource({ kind: 'folder', name: 'Twice', volumeUuid: 'V', root: 'new', enabled: true, config: cfg })).toThrow(/UNIQUE/)
-      const mail = now.addSource({ kind: 'account', name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: { host: 'mail.example.org' }, collections: {} } })
+      const cfg = { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} }
+      expect(now.addSource({ plugin: 'folder', name: 'New', volumeUuid: 'V', root: 'new', enabled: true, config: cfg }).id).toBe(4)
+      expect(() => now.addSource({ plugin: 'folder', name: 'Twice', volumeUuid: 'V', root: 'new', enabled: true, config: cfg })).toThrow(/UNIQUE/)
+      const mail = now.addSource({ name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: { host: 'mail.example.org' }, collections: {} } })
       expect(now.getSource(mail.id)).toEqual(mail)
-      expect(mail).toMatchObject({ kind: 'account', plugin: 'imap' })
+      expect(mail).toMatchObject({ plugin: 'imap' })
       // Foreign keys point at the tables made again, and still cascade.
       now.removeSource(1)
       expect(now.getItem(1)).toBeNull()
@@ -415,6 +415,43 @@ describe('migrations', () => {
       expect(now.alsoIn(1)).toEqual(['Inbox'])
       expect(now.getItem(1)!.state).toBe('indexed')
       expect(now.stats()).toMatchObject({ items: 1, chunks: 1 })
+    } finally {
+      now.close()
+    }
+  })
+
+  test('v27 to v28 keeps the rules of a folder as the settings of its plugin, and leaves an account as it is', () => {
+    const old = join(dir, 'v27.db')
+    const raw = new Database(old, { create: true })
+    raw.run('pragma foreign_keys = on')
+    migrate(raw, 27)
+    raw.run(`insert into volumes values ('V', 'HD', '/', 0, 0, 'apfs', 1, 1)`)
+    // A folder as it was first stored, one with every rule set, one that reads code and is turned off, and an
+    // account with a part unticked.
+    raw.run(`insert into sources(id, kind, name, plugin, volume_uuid, root, enabled, config, created_at) values
+      (1, 'folder', 'Docs', 'folder', 'V', 'docs', 1, '{"includeCode":false,"excludeGlobs":[]}', 1),
+      (2, 'folder', 'Work', 'folder', 'V', 'work', 1, '{"includeCode":false,"excludeGlobs":["Archive/**","*.tmp"],"readAnyway":["data/coco","it''s \\"quoted\\""]}', 2),
+      (3, 'folder', 'Code', 'folder', 'V', '', 0, '{"includeCode":true,"excludeGlobs":[]}', 3),
+      (4, 'account', 'me@example.com', 'imap', null, null, 1, '{"settings":{"host":"mail.example.org","port":993},"collections":{"Junk":true}}', 4)`)
+    raw.run(`insert into items(id, source_id, kind, path, title, ext, size, mtime, state, content_hash, indexed_at, external_id, version) values
+      (1, 2, 'text', 'read.txt', 'read.txt', 'txt', 10, 100, 'indexed', x'01', 5, 'read.txt', '10-100-'),
+      (2, 4, 'message', 'Inbox/Read', 'Read', '', 10, 100, 'indexed', null, 5, 'm1', '7')`)
+    raw.close()
+
+    const now = openStore(old)
+    try {
+      expect(now.getMeta('schema_version')).toBe(String(SCHEMA_VERSION))
+      const [docs, work, code, mail] = now.listSources()
+      expect(docs).toEqual({ id: 1, name: 'Docs', plugin: 'folder', volumeUuid: 'V', root: 'docs', enabled: true, createdAt: 1, config: { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} } })
+      expect(work!.config).toEqual({ settings: { exclude: ['Archive/**', '*.tmp'], includeCode: false, readAnyway: ['data/coco', `it's "quoted"`] }, collections: {} })
+      expect(folderRules(work!)).toEqual({ exclude: ['Archive/**', '*.tmp'], includeCode: false, readAnyway: ['data/coco', `it's "quoted"`] })
+      expect(code).toMatchObject({ plugin: 'folder', volumeUuid: 'V', root: '', enabled: false, config: { settings: { exclude: [], includeCode: true, readAnyway: [] }, collections: {} } })
+      expect(mail).toEqual({ id: 4, name: 'me@example.com', plugin: 'imap', volumeUuid: null, root: null, enabled: true, createdAt: 4, config: { settings: { host: 'mail.example.org', port: 993 }, collections: { Junk: true } } })
+      // No item changed: what was read is as it was listed, so nothing is read again.
+      expect(now.getItem(1)).toMatchObject({ state: 'indexed', externalId: 'read.txt', version: '10-100-' })
+      expect(now.getItem(2)).toMatchObject({ state: 'indexed', externalId: 'm1', version: '7' })
+      // A source added now is stored beside them.
+      expect(now.addSource({ plugin: 'folder', name: 'New', volumeUuid: 'V', root: 'new', enabled: true, config: { settings: {}, collections: {} } }).id).toBe(5)
     } finally {
       now.close()
     }
@@ -508,7 +545,7 @@ describe('migrations', () => {
 })
 
 describe('accounts', () => {
-  const account = () => store.addSource({ kind: 'account', name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: { host: 'mail.example.org' }, collections: { Junk: true } } })
+  const account = () => store.addSource({ name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: { host: 'mail.example.org' }, collections: { Junk: true } } })
   const message = (id: string, over: Partial<SourceItem> = {}): SourceItem => ({
     id,
     version: '1',
@@ -721,12 +758,12 @@ describe('volumes, sources, contexts', () => {
 
   test('source CRUD and contexts', () => {
     const s = addSource()
-    expect(s).toMatchObject({ id: 1, root: 'Users/me/Docs', enabled: true, config: { includeCode: false }, createdAt: clock })
-    store.updateSource(s.id, { name: 'Papers', enabled: false, config: { includeCode: true, excludeGlobs: ['*.log'], readAnyway: ['Data/coco'] } })
-    expect(store.getSource(s.id)).toMatchObject({ name: 'Papers', enabled: false, config: { includeCode: true, excludeGlobs: ['*.log'], readAnyway: ['Data/coco'] } })
+    expect(s).toMatchObject({ id: 1, root: 'Users/me/Docs', enabled: true, plugin: 'folder', config: { settings: { includeCode: false }, collections: {} }, createdAt: clock })
+    store.updateSource(s.id, { name: 'Papers', enabled: false, config: { settings: { exclude: ['*.log'], includeCode: true, readAnyway: ['Data/coco'] }, collections: {} } })
+    expect(store.getSource(s.id)).toMatchObject({ name: 'Papers', enabled: false, config: { settings: { exclude: ['*.log'], includeCode: true, readAnyway: ['Data/coco'] }, collections: {} } })
     store.updateSource(s.id, { enabled: true })
     expect(store.getSource(s.id)).toMatchObject({ name: 'Papers', enabled: true })
-    const s2 = store.addSource({ kind: 'folder', name: 'B', volumeUuid: 'VOL-1', root: 'b', enabled: true, config: { includeCode: false, excludeGlobs: [] } })
+    const s2 = store.addSource({ plugin: 'folder', name: 'B', volumeUuid: 'VOL-1', root: 'b', enabled: true, config: { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} } })
     const c = store.saveContext({ name: 'NGO', sourceIds: [s.id, s2.id] })
     expect(c).toEqual({ id: 1, name: 'NGO', sourceIds: [s.id, s2.id] })
     expect(store.saveContext({ id: c.id, name: 'NGO 2', sourceIds: [s2.id] })).toEqual({ id: 1, name: 'NGO 2', sourceIds: [s2.id] })

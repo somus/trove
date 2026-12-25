@@ -102,7 +102,7 @@ function SignInCard({ t, engine, kinds, account, actions, onNotice, onSignedIn, 
     // An empty field is left to its default, or to there being none. An account keeps what it is not sent, so one that was cleared is sent empty.
     const input = Object.fromEntries(fields.filter((f) => given(f) !== '' || (f.optional && account?.config.settings[f.key] !== undefined)).map((f) => [f.key, given(f)]))
     try {
-      const name = account ? account.name : (await engine.addAccount({ plugin: kind.id, fields: input })).name
+      const name = account ? account.name : (await engine.addSource({ plugin: kind.id, fields: input })).name
       if (account) await engine.updateAccount({ id: account.id, fields: input })
       setSecrets({})
       onSignedIn(account ? msg('accounts.notice.signedIn', { name }) : msg('accounts.notice.added', { name }))

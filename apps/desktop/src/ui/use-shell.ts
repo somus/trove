@@ -67,7 +67,7 @@ export function useAddFolder(conn: Connection, chooseFolder: () => Promise<strin
     const path = await chooseFolder()
     if (!path) return
     try {
-      const source = await conn.engine.addFolder({ path })
+      const source = await conn.engine.addSource({ plugin: 'folder', fields: { folder: path } })
       setNotice({ text: msg('panel.added', { name: source.name }), tone: 'info' })
       await conn.refreshStatus()
     } catch (e) {

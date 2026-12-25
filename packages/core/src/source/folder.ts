@@ -3,7 +3,7 @@
 import { accessSync, constants, statSync } from 'node:fs'
 import type { MediaFormats } from '../extract/classify.ts'
 import type { indexingInForce } from '../settings.ts'
-import type { FolderSource } from '../types.ts'
+import { type FolderSource, folderRules } from '../types.ts'
 import type { Config } from './plugin.ts'
 
 export const FOLDER_PLUGIN = 'folder'
@@ -27,13 +27,14 @@ export function folderPresent(root: string): boolean {
  */
 export function folderConfig(source: FolderSource, folder: string, policy: ReturnType<typeof indexingInForce>, media: MediaFormats): Config {
   const g = policy.exclude
+  const own = folderRules(source)
   const formats = (exts: ReadonlySet<string> | undefined) => (exts ? { exts: [...exts] } : null)
   const [pictures, audio, video] = [formats(media.pictures), formats(media.audio), formats(media.video)]
   return {
     folder,
-    exclude: [...g.patterns, ...source.config.excludeGlobs],
-    includeCode: source.config.includeCode,
-    readAnyway: source.config.readAnyway ?? [],
+    exclude: [...g.patterns, ...own.exclude],
+    includeCode: own.includeCode,
+    readAnyway: own.readAnyway,
     hidden: g.hidden,
     folders: g.folders,
     projectFolders: g.projectFolders,

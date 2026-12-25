@@ -56,7 +56,7 @@ function build() {
   const t0 = performance.now()
   store.upsertVolume({ uuid: 'BENCH', name: 'Bench', mountPoint: '/', isExternal: false, isRemovable: false, fsType: 'apfs', online: true })
   for (let s = 0; s < SOURCES; s++) {
-    store.addSource({ kind: 'folder', name: `S${s}`, volumeUuid: 'BENCH', root: `bench/s${s}`, enabled: true, config: { includeCode: false, excludeGlobs: [] } })
+    store.addSource({ plugin: 'folder', name: `S${s}`, volumeUuid: 'BENCH', root: `bench/s${s}`, enabled: true, config: { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} } })
   }
   const items = N / CHUNKS_PER_ITEM
   for (let start = 0; start < items; start += 500) {

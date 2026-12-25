@@ -53,8 +53,8 @@ async function fillIn(m: Mounted, password: string, host: string | null = 'imap.
 /** What the engine is given as accounts are added. */
 function sentBy(m: Mounted) {
   const sent: Record<string, unknown>[] = []
-  const add = m.engine.addAccount.bind(m.engine)
-  m.engine.addAccount = (input) => (sent.push(input.fields), add(input))
+  const add = m.engine.addSource.bind(m.engine)
+  m.engine.addSource = (input) => (sent.push(input.fields), add(input))
   return sent
 }
 async function act(m: Mounted, id: number, item: string) {
@@ -299,7 +299,7 @@ describe('accounts', () => {
 
   it('draws a secret as bullets and names it nowhere, not even where the server repeats it', async () => {
     const m = await setup({}, (engine) => {
-      engine.addAccount = async (input) => {
+      engine.addSource = async (input) => {
         throw new Error(`LOGIN mira ${input.fields.password} rejected`)
       }
     })
@@ -316,8 +316,8 @@ describe('accounts', () => {
   it('takes characters, Backspace and paste in a secret, and lets none of it out', async () => {
     const m = await setup()
     let sent: unknown
-    const add = m.engine.addAccount.bind(m.engine)
-    m.engine.addAccount = (input) => ((sent = input.fields.password), add(input))
+    const add = m.engine.addSource.bind(m.engine)
+    m.engine.addSource = (input) => ((sent = input.fields.password), add(input))
     await openCard(m)
     await fillIn(m, 'abc')
     await m.key('shift-d space')

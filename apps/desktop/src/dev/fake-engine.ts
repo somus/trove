@@ -7,9 +7,9 @@
  */
 import { SOURCE_API, type Collection, type Manifest } from '@trove/core/source/plugin'
 import { readFields } from '@trove/core/source/fields'
+import { folderRules } from '@trove/core/types'
 import type {
   AccountDetails,
-  AccountSource,
   AccountStatus,
   Context,
   Engine,
@@ -28,6 +28,7 @@ import type {
   SkipReason,
   FolderSource,
   FolderStatus,
+  Source,
   SourceStatus,
   Volume,
 } from '@trove/core/types'
@@ -94,7 +95,7 @@ type SourceRuntime = {
   errors: number
 }
 
-type AccountRuntime = { source: AccountSource; items: number; signedOut: boolean }
+type AccountRuntime = { source: AccountStatus['source']; items: number; signedOut: boolean }
 
 /** The one password the made-up mail server refuses. */
 export const REFUSED_PASSWORD = 'wrong-password'
@@ -214,12 +215,12 @@ export class FakeEngine implements Engine {
   private createSource(name: string, volumeUuid: string, root: string): SourceRuntime {
     const source: FolderSource = {
       id: this.nextSourceId++,
-      kind: 'folder',
+      plugin: 'folder',
       name,
       volumeUuid,
       root,
       enabled: true,
-      config: { includeCode: false, excludeGlobs: [] },
+      config: { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} },
       createdAt: this.now - 90 * DAY,
     }
     const rt: SourceRuntime = { source, indexedCount: 0, scanning: 0, errors: 0 }
@@ -228,8 +229,8 @@ export class FakeEngine implements Engine {
     return rt
   }
 
-  private createAccount(name: string, settings: AccountSource['config']['settings'], items: number): AccountRuntime {
-    const source: AccountSource = { id: this.nextSourceId++, kind: 'account', plugin: MAIL.id, name, enabled: true, config: { settings, collections: {} }, createdAt: this.now }
+  private createAccount(name: string, settings: Source['config']['settings'], items: number): AccountRuntime {
+    const source: AccountStatus['source'] = { id: this.nextSourceId++, plugin: MAIL.id, volumeUuid: null, root: null, name, enabled: true, config: { settings, collections: {} }, createdAt: this.now }
     const rt: AccountRuntime = { source, items, signedOut: false }
     this.accounts.set(source.id, rt)
     return rt
@@ -587,9 +588,10 @@ export class FakeEngine implements Engine {
 
   // ---------- management ----------
 
-  async addFolder(input: { path: string; name?: string; includeCode?: boolean; exclude?: string[] }): Promise<FolderSource> {
+  async addSource(input: { plugin: string; name?: string; fields: Record<string, unknown> }): Promise<Source> {
+    if (input.plugin !== 'folder') return this.addAccount(input)
     await sleep(this.opts.simulate ? 80 : 0)
-    const path = input.path.replace(/\/+$/, '')
+    const path = String(input.fields.folder).replace(/\/+$/, '')
     const work = this.volumes.get('vol-work')!
     const onWork = work.mountPoint && path.startsWith(`${work.mountPoint}/`)
     const volumeUuid = onWork ? 'vol-work' : 'vol-mac'
@@ -599,8 +601,8 @@ export class FakeEngine implements Engine {
       throw new Error(`${name} is already a source`)
     }
     const rt = this.createSource(name, volumeUuid, root)
-    rt.source.config.includeCode = input.includeCode ?? false
-    rt.source.config.excludeGlobs = input.exclude ?? []
+    rt.source.config.settings.includeCode = input.fields.includeCode === true
+    rt.source.config.settings.exclude = Array.isArray(input.fields.exclude) ? (input.fields.exclude as string[]) : []
     rt.source.createdAt = this.now
     this.generateItems(rt.source, 240, ['', 'Notes', 'Archive'])
     rt.scanning = 240
@@ -653,7 +655,7 @@ export class FakeEngine implements Engine {
     return rt
   }
 
-  async addAccount(input: { plugin: string; name?: string; fields: Record<string, unknown> }): Promise<AccountSource> {
+  private async addAccount(input: { plugin: string; name?: string; fields: Record<string, unknown> }): Promise<AccountStatus['source']> {
     const settings = await this.signIn(input.plugin, input.fields)
     const same = [...this.accounts.values()].find((a) => JSON.stringify(a.source.config.settings) === JSON.stringify(settings))
     if (same) throw new Error(`${same.source.name} is already added`)
@@ -799,17 +801,18 @@ export class FakeEngine implements Engine {
   }
   async setSourceIgnore(input: { id: number; patterns: string[] }) {
     const s = this.sources.get(input.id)
-    if (s) s.source.config.excludeGlobs = input.patterns
+    if (s) s.source.config.settings.exclude = input.patterns
     this.emitStatus()
   }
   async setSourceReadAnyway(input: { id: number; folders: string[] }) {
     const s = this.sources.get(input.id)
-    if (s) s.source.config.readAnyway = input.folders
+    if (s) s.source.config.settings.readAnyway = input.folders
     this.emitStatus()
   }
   /** Source 1 holds a folder that looks like a dataset, until it is read anyway. */
   private datasetRead() {
-    return this.sources.get(1)?.source.config.readAnyway?.includes(FAKE_DATASET.path) ?? false
+    const source = this.sources.get(1)?.source
+    return source ? folderRules(source).readAnyway.includes(FAKE_DATASET.path) : false
   }
   async listSkipped(input: { sourceId: number }): Promise<Array<{ path: string; folder: boolean; why: SkipReason; files?: number }>> {
     const dataset = input.sourceId === 1 && !this.datasetRead() ? [{ path: FAKE_DATASET.path, folder: true, why: 'dataset' as const, files: FAKE_DATASET.files }] : []

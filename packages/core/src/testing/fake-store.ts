@@ -52,7 +52,7 @@ export class FakeStore implements Store, AccountStore {
   }
 
   addSource(s: NewSource) {
-    const src: Source = { ...s, id: this.nextId++, createdAt: Math.floor(this.now() / 1000) }
+    const src = { ...s, volumeUuid: s.volumeUuid ?? null, root: s.root ?? null, id: this.nextId++, createdAt: Math.floor(this.now() / 1000) } as Source
     this.sources.set(src.id, src)
     return src
   }

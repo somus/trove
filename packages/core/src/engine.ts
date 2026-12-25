@@ -21,7 +21,7 @@ import { sandboxState } from './extract/sandbox.ts'
 import { createThumbs, remotePictureName, type Thumbs } from './thumbs.ts'
 import { createSearcher, type Scoring } from './search/searcher.ts'
 import { type IndexingSettings, changeMcp, checkMcpChange, indexingInForce, parseIndexing, pruneMcpAllowList, readSettings, updateSettings } from './settings.ts'
-import type { ChunkLoc, Embedder, Engine, EngineEvent, EngineStatus, Item, SearchHit, SourceStatus } from './types.ts'
+import { type ChunkLoc, type Embedder, type Engine, type EngineEvent, type EngineStatus, folderRules, type Item, type SearchHit, type SourceStatus } from './types.ts'
 import { MEDIA_KINDS, type MediaKind, backgroundEmbedder } from './embed/background.ts'
 import { provenanceOf } from './search/provenance.ts'
 import { createEngineSearch } from './engine-search.ts'
@@ -29,8 +29,7 @@ import { diskEncrypted, excludeFromBackups } from './disk.ts'
 import { type SecretStore, systemStore } from './p2p/key.ts'
 import { createSharing } from './p2p/sharing.ts'
 import { openedFiles } from './source/opened.ts'
-import { readFields } from './source/fields.ts'
-import { FOLDER_PLUGIN } from './source/folder.ts'
+import { folderField, readFields } from './source/fields.ts'
 import type { SourcePlugin } from './source/plugin.ts'
 import { accountSecrets } from './source/secrets.ts'
 
@@ -332,9 +331,8 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   const plugins = client ? [] : (opts.plugins ?? [])
   const systemSecrets = opts.secrets === undefined ? systemStore() : opts.secrets
   const secrets = accountSecrets(paths.dataDir, systemSecrets, log)
-  // A folder is added as a folder, until it and an account are one kind of source.
   const pluginOf = (id: string) => {
-    const plugin = id === FOLDER_PLUGIN ? undefined : plugins.find((p) => p.manifest.id === id)
+    const plugin = plugins.find((p) => p.manifest.id === id)
     if (!plugin) throw new Error(`this build has no plugin named ${id}`)
     return plugin
   }
@@ -342,7 +340,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   /** The page of its account's webmail that shows an item, where the account has one. Only a web page is passed on. */
   const webLinkOf = (item: Item): string | undefined => {
     const source = item.externalId === null ? null : store.getSource(item.sourceId)
-    if (source?.kind !== 'account') return undefined
+    if (!source || source.volumeUuid !== null) return undefined
     const link = plugins.find((p) => p.manifest.id === source.plugin)?.webLink?.({ id: item.externalId!, ...(item.link ? { link: item.link } : {}) }, source.config.settings)
     return link && /^https:\/\//i.test(link) ? link : undefined
   }
@@ -351,10 +349,15 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     const webLink = item ? webLinkOf(item) : undefined
     return webLink ? { ...hit, webLink } : hit
   }
+  /** The glob patterns a folder leaves out, as they were given: trimmed, each once. */
+  const patterns = (given: unknown, what: string): string[] => {
+    if (!Array.isArray(given) || given.length > 200 || given.some((p) => typeof p !== 'string' || !p.trim())) throw new Error(`${what} must be a list of up to 200 glob patterns`)
+    return [...new Set((given as string[]).map((p) => p.trim()))]
+  }
   const accountOf = (id: number) => {
     const source = store.getSource(id)
     if (!source) throw new Error(`no source with id ${id}`)
-    if (source.kind !== 'account') throw new Error(`${source.name} is a folder, not an account`)
+    if (source.volumeUuid !== null) throw new Error(`${source.name} is a folder, not an account`)
     return source
   }
   const indexer: Indexer = createIndexer({
@@ -408,7 +411,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       const counts = store.sourceStats(source.id)
       const s = ix.sources[source.id] ?? { state: 'idle' as const, lastError: null }
       return {
-        ...(source.kind === 'folder' ? { source, volume: store.getVolume(source.volumeUuid)! } : { source, volume: null, ...(store.syncState(source.id).signInFailed ? { signedOut: true as const } : {}) }),
+        ...(source.volumeUuid !== null ? { source, volume: store.getVolume(source.volumeUuid)! } : { source, volume: null, ...(store.syncState(source.id).signInFailed ? { signedOut: true as const } : {}) }),
         items: counts.items,
         indexed: counts.indexed,
         pending: counts.pending,
@@ -580,28 +583,11 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       return status()
     },
 
-    async addFolder(input) {
-      const exclude = input.exclude ?? []
-      if (!Array.isArray(exclude) || exclude.length > 200 || exclude.some((p) => typeof p !== 'string' || !p.trim())) throw new Error('exclude must be a list of up to 200 glob patterns')
-      const source = await addFolderSource(store, input.path, {
-        volumes,
-        ...(input.name ? { name: input.name } : {}),
-        includeCode: input.includeCode ?? false,
-        excludeGlobs: [...new Set(exclude.map((p) => p.trim()))],
-      })
-      log(`source ${source.name} was added: ${input.path}${exclude.length ? `, ${exclude.length} exclusions` : ''}`)
-      // Scanning a large folder takes a while; callers follow progress through status.
-      modelWanted()
-      void indexer.rescan(source.id).catch((err) => log(`scan of ${source.name} failed: ${(err as Error).message}`))
-      statusChanged()
-      return source
-    },
-
     async removeSource(input) {
       const gone = store.getSource(input.id)
       if (!gone) throw new Error(`no source with id ${input.id}`)
       await indexer.removeSource(input.id)
-      if (gone.kind === 'account') {
+      if (gone.volumeUuid === null) {
         await secrets.delete(input.id)
         opened.forget(input.id)
       }
@@ -654,10 +640,9 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     async setSourceIgnore(input) {
       const source = store.getSource(input.id)
       if (!source) throw new Error(`no source with id ${input.id}`)
-      if (source.kind !== 'folder') throw new Error(`${source.name} is an account, not a folder`)
-      if (!Array.isArray(input.patterns) || input.patterns.length > 200 || input.patterns.some((p) => typeof p !== 'string' || !p.trim())) throw new Error('patterns must be a list of up to 200 glob patterns')
-      store.updateSource(source.id, { config: { ...source.config, excludeGlobs: [...new Set(input.patterns.map((p) => p.trim()))] } })
-      log(`source ${source.name} has ${new Set(input.patterns.map((p) => p.trim())).size} exclusions now`)
+      if (source.volumeUuid === null) throw new Error(`${source.name} is an account, not a folder`)
+      store.updateSource(source.id, { config: { ...source.config, settings: { ...source.config.settings, exclude: patterns(input.patterns, 'patterns') } } })
+      log(`source ${source.name} has ${folderRules(store.getSource(source.id)!).exclude.length} exclusions now`)
       // As with the shared rules: the walk drops what is now left out and restarts the watcher.
       void indexer.rescan(source.id).catch((err) => log(`rescan of source ${source.id} failed: ${(err as Error).message}`))
       statusChanged()
@@ -665,11 +650,11 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     async setSourceReadAnyway(input) {
       const source = store.getSource(input.id)
       if (!source) throw new Error(`no source with id ${input.id}`)
-      if (source.kind !== 'folder') throw new Error(`${source.name} is an account, not a folder`)
+      if (source.volumeUuid === null) throw new Error(`${source.name} is an account, not a folder`)
       // As `trove excluded` prints them: relative to the source's root, with a slash after the name. Its root is never a dataset.
       const folders = Array.isArray(input.folders) ? [...new Set(input.folders.map((f) => (typeof f === 'string' ? f.trim().replace(/^\.\/|\/+$/g, '') : '')))] : []
       if (!Array.isArray(input.folders) || folders.length > 200 || folders.some((f) => !f || f.startsWith('/'))) throw new Error('folders must be a list of up to 200 folders inside the source, relative to its root')
-      store.updateSource(source.id, { config: { ...source.config, readAnyway: folders } })
+      store.updateSource(source.id, { config: { ...source.config, settings: { ...source.config.settings, readAnyway: folders } } })
       log(`source ${source.name} has ${folders.length} folders read whatever the exclusions say`)
       // The scan judges each folder again: what is now to be read is queued, and what is not goes back to its name.
       void indexer.rescan(source.id).catch((err) => log(`rescan of source ${source.id} failed: ${(err as Error).message}`))
@@ -690,20 +675,36 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     },
 
     async accountKinds() {
-      return plugins.filter((p) => p.manifest.id !== FOLDER_PLUGIN).map((p) => p.manifest)
+      return plugins.filter((p) => !folderField(p.manifest)).map((p) => p.manifest)
     },
 
-    async addAccount(input) {
+    async addSource(input) {
+      if (client) return noIndex()
       const plugin = pluginOf(input.plugin)
+      const place = folderField(plugin.manifest)
+      if (place) {
+        // Where the folder is, is kept as a volume and a path below it. Its other fields are its settings.
+        const { [place.key]: path, ...rest } = input.fields
+        if (typeof path !== 'string' || !path) throw new Error(`${place.key} is missing`)
+        if (rest.exclude !== undefined) rest.exclude = patterns(rest.exclude, 'exclude')
+        const { settings } = readFields({ ...plugin.manifest, fields: plugin.manifest.fields.filter((f) => f !== place) }, rest)
+        const source = await addFolderSource(store, path, { volumes, plugin: input.plugin, settings, ...(input.name ? { name: input.name } : {}) })
+        const exclusions = folderRules(source).exclude.length
+        log(`source ${source.name} was added: ${path}${exclusions ? `, ${exclusions} exclusions` : ''}`)
+        // Scanning a large folder takes a while; callers follow progress through status.
+        modelWanted()
+        void indexer.rescan(source.id).catch((err) => log(`scan of ${source.name} failed: ${(err as Error).message}`))
+        statusChanged()
+        return source
+      }
       const fields = readFields(plugin.manifest, input.fields)
-      const same = store.listSources().find((s) => s.kind === 'account' && s.plugin === input.plugin && JSON.stringify(s.config.settings) === JSON.stringify(fields.settings))
+      const same = store.listSources().find((s) => s.volumeUuid === null && s.plugin === input.plugin && JSON.stringify(s.config.settings) === JSON.stringify(fields.settings))
       if (same) throw new Error(`${same.name} is already added`)
       // Signed in once here, so a wrong password is said to whoever typed it and nothing of it is stored.
       const session = await plugin.open(fields.settings, fields.secrets)
       const account = session.account
       await session.close().catch(() => {})
-      const source = store.addSource({ kind: 'account', plugin: input.plugin, name: input.name?.trim() || account.label, enabled: true, config: { settings: fields.settings, collections: {} } })
-      if (source.kind !== 'account') throw new Error('the account was not stored')
+      const source = store.addSource({ plugin: input.plugin, name: input.name?.trim() || account.label, enabled: true, config: { settings: fields.settings, collections: {} } })
       await secrets.set(source.id, fields.secrets)
       store.setSyncState(source.id, { account })
       log(`account ${source.name} was added`)
@@ -729,7 +730,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     async getAccountFile(input) {
       const item = typeof input.itemId === 'number' ? store.getItem(input.itemId) : null
       const source = item && store.getSource(item.sourceId)
-      if (!item || source?.kind !== 'account' || (input.sourceIds && !input.sourceIds.includes(source.id))) throw new Error(`no file of an account with id ${input.itemId}`)
+      if (!item || !source || source.volumeUuid !== null || (input.sourceIds && !input.sourceIds.includes(source.id))) throw new Error(`no file of an account with id ${input.itemId}`)
       if (item.kind === 'message') throw new Error(`${item.title} is a message, not a file`)
       const held = opened.held(item)
       if (held) return { path: held, size: statSync(held).size }
@@ -874,7 +875,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       const asked = typeof input.itemId === 'number' ? store.getItem(input.itemId) : null
       const item = asked?.parentId ? store.getItem(asked.parentId) : asked
       const source = item && store.getSource(item.sourceId)
-      if (!item || item.kind !== 'message' || source?.kind !== 'account' || (input.sourceIds && !input.sourceIds.includes(source.id))) throw new Error(`no message with id ${input.itemId}`)
+      if (!item || item.kind !== 'message' || !source || source.volumeUuid !== null || (input.sourceIds && !input.sourceIds.includes(source.id))) throw new Error(`no message with id ${input.itemId}`)
       const read = await engine.getItemText({ itemId: item.id, ...(input.maxChars === undefined ? {} : { maxChars: input.maxChars }) })
       const webLink = webLinkOf(item)
       // Only the sender's own words are indexed: what the message quotes is asked of its account, when that answers.

@@ -170,7 +170,7 @@ export function SetupView({ t, conn, actions, folders, chooseFolder, hotkey, onC
     for (const row of rows) {
       if (!row.on || row.path in added || row.path in done) continue
       try {
-        done[row.path] = (await engine.addFolder({ path: row.path, ...(row.excluded.length ? { exclude: row.excluded.map((f) => `${f}/**`) } : {}) })).id
+        done[row.path] = (await engine.addSource({ plugin: 'folder', fields: { folder: row.path, ...(row.excluded.length ? { exclude: row.excluded.map((f) => `${f}/**`) } : {}) } })).id
       } catch (e) {
         failed.push(msg('setup.folders.addFailed', { name: row.name, error: message(e) }))
       }

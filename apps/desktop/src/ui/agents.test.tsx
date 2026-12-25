@@ -147,7 +147,7 @@ describe('the Agents pane', () => {
 
   it('brings the shared activity into view below more folders than the window shows', async () => {
     const m = await setup({ peer: true })
-    for (let i = 0; i < 12; i++) await m.engine.addFolder({ path: `/Users/sam/Extra ${i}` })
+    for (let i = 0; i < 12; i++) await m.engine.addSource({ plugin: 'folder', fields: { folder: `/Users/sam/Extra ${i}` } })
     await m.app.getByTestId('tab-shared').click()
     await until(() => m.exists('share-1'), Boolean)
     const inView = async () => m.app.getByTestId('given-none').bounds().then((b) => b.y + b.height < 560, () => false)
@@ -162,7 +162,7 @@ describe('the Agents pane', () => {
   it('shows a shared activity longer than the window from its start', async () => {
     const givenOut: FakeEngine['givenOut'] = Array.from({ length: 30 }, (_, i) => ({ at: FIXED_NOW - i, via: 'mcp', who: 'an-agent', act: 'search', what: `kiln ${i}`, place: null, n: 3 }))
     const m = await setup({ peer: true, givenOut })
-    for (let i = 0; i < 12; i++) await m.engine.addFolder({ path: `/Users/sam/Extra ${i}` })
+    for (let i = 0; i < 12; i++) await m.engine.addSource({ plugin: 'folder', fields: { folder: `/Users/sam/Extra ${i}` } })
     await click(m, 'agents-activity')
     const pane = await m.app.getByTestId('pane-body').bounds()
     await until(() => m.app.getByTestId('given-0').bounds().then((b) => b.y - pane.y, () => -1), (y) => y > 0 && y < 80)

@@ -147,11 +147,10 @@ export async function connectEngine(socketFile: string, opts: ConnectOptions = {
   return {
     search: (input) => call('search', input),
     status: () => call('status'),
-    addFolder: (input) => call('addFolder', input),
     removeSource: (input) => call('removeSource', input),
     rescanSource: (input) => call('rescanSource', input),
     accountKinds: () => call('accountKinds'),
-    addAccount: (input) => call('addAccount', input),
+    addSource: (input) => call('addSource', input),
     getAccount: (input) => call('getAccount', input),
     updateAccount: (input) => call('updateAccount', input),
     getAccountFile: (input) => call('getAccountFile', input, 0),

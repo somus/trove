@@ -26,8 +26,8 @@ function setup(opts: Partial<IndexerOptions> & { includeCode?: boolean; root?: s
   const volumes = new FakeVolumes([vol])
   store.upsertVolume({ ...vol, online: true })
   const source = store.addSource({
-    kind: 'folder', name: 'test', volumeUuid: 'VOL-1', root: opts.root ?? '', enabled: true,
-    config: { includeCode: opts.includeCode ?? false, excludeGlobs: [] },
+    plugin: 'folder', name: 'test', volumeUuid: 'VOL-1', root: opts.root ?? '', enabled: true,
+    config: { settings: { exclude: [], includeCode: opts.includeCode ?? false, readAnyway: [] }, collections: {} },
   })
   const embedder = new FakeEmbedder()
   const logs: string[] = []

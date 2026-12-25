@@ -308,8 +308,8 @@ describe.skipIf(!enabled)('mail over IMAP, against Dovecot', () => {
     }
     const titles = async (query: string) => (await engine.search({ query, limit: 20 })).hits.map((h) => h.title).sort()
 
-    await expect(engine.addAccount({ plugin: 'imap', fields: { host: '127.0.0.1', port, user, password: 'wrong' } })).rejects.toThrow()
-    const source = await engine.addAccount({ plugin: 'imap', fields: { host: '127.0.0.1', port, user, password: PASSWORD } })
+    await expect(engine.addSource({ plugin: 'imap', fields: { host: '127.0.0.1', port, user, password: 'wrong' } })).rejects.toThrow()
+    const source = await engine.addSource({ plugin: 'imap', fields: { host: '127.0.0.1', port, user, password: PASSWORD } })
     expect(source.name).toBe(user)
     const status = await settled()
     expect(status.sources[0]).toMatchObject({ items: 4, indexed: 4, errors: 0, state: 'idle' })

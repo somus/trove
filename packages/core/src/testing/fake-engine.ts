@@ -3,7 +3,7 @@
 import { parseQuery } from '../query/index.ts'
 import { narrowFilters, scopedVocabulary } from '../search/filters.ts'
 import { type IndexingSettings, type McpSettings, checkMcpChange, indexingInForce, withMcpChange } from '../settings.ts'
-import type { AccountSource, Context, Engine, EngineEvent, EngineStatus, FolderSource, Given, Item, Provenance, SearchHit, Source, SourceStatus, Volume } from '../types.ts'
+import type { Context, Engine, EngineEvent, EngineStatus, FolderSource, Given, Item, Provenance, SearchHit, Source, SourceStatus, Volume } from '../types.ts'
 import type { Manifest } from '../source/plugin.ts'
 
 export interface FakeEngine extends Engine {
@@ -32,7 +32,7 @@ const volume: Volume = {
 }
 const backup: Volume = { ...volume, uuid: 'VOL-2', name: 'Backup', mountPoint: null, isExternal: true, online: false }
 
-const ACCOUNT: AccountSource = { id: 9, kind: 'account', plugin: 'imap', name: 'me@example.org', enabled: true, createdAt: 1_780_000_000, config: { settings: { host: 'imap.example.org', port: 993, user: 'me@example.org' }, collections: {} } }
+const ACCOUNT: Source = { id: 9, plugin: 'imap', volumeUuid: null, root: null, name: 'me@example.org', enabled: true, createdAt: 1_780_000_000, config: { settings: { host: 'imap.example.org', port: 993, user: 'me@example.org' }, collections: {} } }
 /** The one kind of account the fake reads. */
 const MAIL: Manifest = {
   id: 'imap',
@@ -50,7 +50,7 @@ const MAIL: Manifest = {
 }
 
 function source(id: number, name: string, vol: Volume, root: string): FolderSource {
-  return { id, kind: 'folder', name, volumeUuid: vol.uuid, root, enabled: true, config: { includeCode: false, excludeGlobs: [] }, createdAt: 1_780_000_000 }
+  return { id, plugin: 'folder', name, volumeUuid: vol.uuid, root, enabled: true, config: { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} }, createdAt: 1_780_000_000 }
 }
 
 function item(id: number, sourceId: number, path: string, mtime: number): Item {
@@ -100,7 +100,7 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
   const provenance = (it: Item): Provenance => {
     const s = sources.find((x) => x.id === it.sourceId)!
     const folder = it.path.includes('/') ? it.path.slice(0, it.path.lastIndexOf('/')) : ''
-    if (s.kind === 'account') return { sourceId: s.id, sourceName: s.name, volumeUuid: '', volumeName: '', online: true, folder, absolutePath: null }
+    if (s.volumeUuid === null) return { sourceId: s.id, sourceName: s.name, volumeUuid: '', volumeName: '', online: true, folder, absolutePath: null }
     const v = volumes.get(s.volumeUuid)!
     return {
       sourceId: s.id,
@@ -116,13 +116,13 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
   const status = (): EngineStatus => ({
     sources: sources.map(
       (s): SourceStatus => ({
-        ...(s.kind === 'folder' ? { source: s, volume: volumes.get(s.volumeUuid)! } : { source: s, volume: null }),
+        ...(s.volumeUuid !== null ? { source: s, volume: volumes.get(s.volumeUuid)! } : { source: s, volume: null }),
         items: items.filter((i) => i.sourceId === s.id).length,
         indexed: items.filter((i) => i.sourceId === s.id).length,
         metaOnly: 0,
         pending: 0,
         errors: 0,
-        state: s.kind === 'account' || volumes.get(s.volumeUuid)!.online ? 'idle' : 'offline',
+        state: s.volumeUuid === null || volumes.get(s.volumeUuid)!.online ? 'idle' : 'offline',
         lastError: null,
       }),
     ),
@@ -181,13 +181,6 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
       engine.calls.push(['status', undefined])
       return status()
     },
-    async addFolder(input) {
-      engine.calls.push(['addFolder', input])
-      const s = source(sources.length + 1, input.name ?? input.path.split('/').pop()!, volume, input.path.slice(1))
-      s.config.includeCode = input.includeCode ?? false
-      sources.push(s)
-      return s
-    },
     async removeSource(input) {
       engine.calls.push(['removeSource', input])
       const i = sources.findIndex((s) => s.id === input.id)
@@ -201,11 +194,18 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
       engine.calls.push(['accountKinds', undefined])
       return [MAIL]
     },
-    async addAccount(input) {
-      engine.calls.push(['addAccount', input])
+    async addSource(input) {
+      engine.calls.push(['addSource', input])
+      if (input.plugin === 'folder') {
+        const path = String(input.fields.folder)
+        const s = source(sources.length + 1, input.name ?? path.split('/').pop()!, volume, path.slice(1))
+        s.config.settings.includeCode = input.fields.includeCode === true
+        sources.push(s)
+        return s
+      }
       if (input.plugin !== MAIL.id) throw new Error(`this build has no plugin named ${input.plugin}`)
       if (input.fields.password === 'wrong') throw new Error('the sign-in was refused')
-      return { id: 9, kind: 'account', plugin: MAIL.id, name: input.name ?? String(input.fields.user), enabled: true, createdAt: 1_780_000_000, config: { settings: {}, collections: {} } }
+      return { id: 9, plugin: MAIL.id, volumeUuid: null, root: null, name: input.name ?? String(input.fields.user), enabled: true, createdAt: 1_780_000_000, config: { settings: {}, collections: {} } }
     },
     async getAccount(input) {
       engine.calls.push(['getAccount', input])
@@ -263,14 +263,14 @@ export function createFakeEngine(opts: { account?: boolean } = {}): FakeEngine {
     async setSourceIgnore(input) {
       engine.calls.push(['setSourceIgnore', input])
       const s = sources.find((x) => x.id === input.id)
-      if (s?.kind !== 'folder') throw new Error(`no source with id ${input.id}`)
-      s.config.excludeGlobs = input.patterns
+      if (!s || s.volumeUuid === null) throw new Error(`no source with id ${input.id}`)
+      s.config.settings.exclude = input.patterns
     },
     async setSourceReadAnyway(input) {
       engine.calls.push(['setSourceReadAnyway', input])
       const s = sources.find((x) => x.id === input.id)
-      if (s?.kind !== 'folder') throw new Error(`no source with id ${input.id}`)
-      s.config.readAnyway = input.folders
+      if (!s || s.volumeUuid === null) throw new Error(`no source with id ${input.id}`)
+      s.config.settings.readAnyway = input.folders
     },
     async listSkipped(input) {
       engine.calls.push(['listSkipped', input])

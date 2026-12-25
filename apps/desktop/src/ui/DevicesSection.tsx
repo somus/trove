@@ -268,7 +268,7 @@ function copyRows(t: Theme, peers: P2pStatus['peers'], { source }: SourceStatus)
     if (!on.length) return []
     const names = { name: source.name, devices: formatList(on) }
     const id = `share-copies-${sure ? '' : 'maybe-'}${source.id}`
-    const title = !sure ? msg('devices.share.copies.maybe', names) : source.kind === 'account' ? msg('devices.share.copies.account', names) : msg('devices.share.copies.folder', names)
+    const title = !sure ? msg('devices.share.copies.maybe', names) : source.volumeUuid === null ? msg('devices.share.copies.account', names) : msg('devices.share.copies.folder', names)
     return [<SettingRow key={id} t={t} indent="icon" dim title={title} titleTestId={id} detail={msg(sure ? 'devices.share.copies.detail' : 'devices.share.copies.maybe.detail', { count: on.length })} detailTestId={`${id}-detail`} />]
   })
 }
@@ -338,7 +338,7 @@ export function sharedRows({ t, engine, status, given, givenTitle, sources, onDe
         <SettingRow key={s.source.id} t={t} icon={sourceIcon(s)} title={msg('devices.share', { name: s.source.name })} detail={s.volume ? sourceLocation(s) : msg(found.has(s.source.id) ? 'devices.share.accountFound' : 'devices.share.account')} detailTestId={`share-detail-${s.source.id}`}>
           <Switch t={t} checked={shared.has(s.source.id)} onToggle={() => share(s.source.id)} testId={`share-${s.source.id}`} label={msg('devices.shareWith', { name: s.source.name })} />
         </SettingRow>,
-        ...(s.source.kind === 'account' && shared.has(s.source.id)
+        ...(s.source.volumeUuid === null && shared.has(s.source.id)
           ? [
               <SettingRow key={`${s.source.id}-away`} t={t} indent="icon" title={msg('devices.share.whileAway')} detail={msg('devices.share.whileAway.detail')} detailTestId={`share-away-detail-${s.source.id}`}>
                 <Switch t={t} checked={found.has(s.source.id)} onToggle={() => findAway(s.source.id)} testId={`share-away-${s.source.id}`} label={msg('devices.share.whileAwayOf', { name: s.source.name })} />

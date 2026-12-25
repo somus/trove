@@ -14,11 +14,10 @@ import type { Engine } from '../types.ts'
 export const ENGINE_METHODS: Record<Exclude<keyof Engine, 'subscribe'>, { input: boolean }> = {
   search: { input: true },
   status: { input: false },
-  addFolder: { input: true },
   removeSource: { input: true },
   rescanSource: { input: true },
   accountKinds: { input: false },
-  addAccount: { input: true },
+  addSource: { input: true },
   getAccount: { input: true },
   updateAccount: { input: true },
   getAccountFile: { input: true },

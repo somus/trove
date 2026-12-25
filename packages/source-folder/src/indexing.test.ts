@@ -24,8 +24,8 @@ function setup({ watch = false, datalessFlag, ...opts }: Partial<IndexerOptions>
   const volumes = new FakeVolumes([vol])
   store.upsertVolume({ ...vol, online: true })
   const source = store.addSource({
-    kind: 'folder', name: 'test', volumeUuid: 'VOL-1', root: opts.root ?? '', enabled: true,
-    config: { includeCode: opts.includeCode ?? false, excludeGlobs: [] },
+    plugin: 'folder', name: 'test', volumeUuid: 'VOL-1', root: opts.root ?? '', enabled: true,
+    config: { settings: { exclude: [], includeCode: opts.includeCode ?? false, readAnyway: [] }, collections: {} },
   })
   const embedder = new FakeEmbedder()
   const logs: string[] = []
@@ -511,7 +511,7 @@ describe('folders that look like a dataset', () => {
     photos('data/coco', numbered(300))
     await run(indexer)
     expect(read()).toBe(0)
-    store.updateSource(source.id, { config: { ...source.config, readAnyway: ['data'] } })
+    store.updateSource(source.id, { config: { ...source.config, settings: { ...source.config.settings, readAnyway: ['data'] } } })
     await indexer.rescan(source.id)
     // Not reported once the folder is listed with it.
     expect(indexer.status().sources[source.id]!.leftOut).toEqual({})
@@ -520,7 +520,7 @@ describe('folders that look like a dataset', () => {
     expect(read()).toBe(300)
     expect(await indexer.listSkipped(source.id, 10)).toEqual([])
 
-    store.updateSource(source.id, { config: { ...source.config, readAnyway: [] } })
+    store.updateSource(source.id, { config: { ...source.config, settings: { ...source.config.settings, readAnyway: [] } } })
     await indexer.rescan(source.id)
     await indexer.idle()
     expect(states(store, 'data/coco/')).toEqual({ meta_only: 300 })
@@ -536,12 +536,12 @@ describe('folders that look like a dataset', () => {
     embedder.embedPictures = async (images) => {
       // Mid round, with files read whose writes wait for the batch: the user undoes it, and the scan runs at once.
       if (++read === 20) {
-        store.updateSource(source.id, { config: { ...source.config, readAnyway: [] } })
+        store.updateSource(source.id, { config: { ...source.config, settings: { ...source.config.settings, readAnyway: [] } } })
         await indexer.rescan(source.id)
       }
       return images.map(() => new Float32Array(768).fill(1 / Math.sqrt(768)))
     }
-    store.updateSource(source.id, { config: { ...source.config, readAnyway: ['data'] } })
+    store.updateSource(source.id, { config: { ...source.config, settings: { ...source.config.settings, readAnyway: ['data'] } } })
     await indexer.rescan(source.id)
     await indexer.idle()
     expect(read).toBeGreaterThanOrEqual(20)

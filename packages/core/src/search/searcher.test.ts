@@ -44,10 +44,10 @@ beforeEach(() => {
   embedder = new FakeEmbedder()
   store.upsertVolume({ uuid: 'VOL-1', name: 'Macintosh HD', mountPoint: '/', isExternal: false, isRemovable: false, fsType: 'apfs', online: true })
   store.upsertVolume({ uuid: 'VOL-2', name: 'Backup Disk', mountPoint: null, isExternal: true, isRemovable: true, fsType: 'exfat', online: false })
-  const cfg = { includeCode: false, excludeGlobs: [] }
-  const a = store.addSource({ kind: 'folder', name: 'Docs', volumeUuid: 'VOL-1', root: 'Users/me/Docs', enabled: true, config: cfg })
-  const b = store.addSource({ kind: 'folder', name: 'Backup', volumeUuid: 'VOL-2', root: 'Backup', enabled: true, config: cfg })
-  const c = store.addSource({ kind: 'folder', name: 'Other', volumeUuid: 'VOL-1', root: 'Users/me/Other', enabled: true, config: cfg })
+  const cfg = { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} }
+  const a = store.addSource({ plugin: 'folder', name: 'Docs', volumeUuid: 'VOL-1', root: 'Users/me/Docs', enabled: true, config: cfg })
+  const b = store.addSource({ plugin: 'folder', name: 'Backup', volumeUuid: 'VOL-2', root: 'Backup', enabled: true, config: cfg })
+  const c = store.addSource({ plugin: 'folder', name: 'Other', volumeUuid: 'VOL-1', root: 'Users/me/Other', enabled: true, config: cfg })
   ctxWork = store.saveContext({ name: 'work', sourceIds: [a.id, c.id] }).id
 
   ids.acme = addItem(a.id, 'finance/invoice-acme.pdf', 'pdf', T0 - 10 * DAY, [
@@ -530,7 +530,7 @@ describe('offline volumes', () => {
   })
 
   test('a path filter finds an item by any of its places, and what came with it too', async () => {
-    const mail = store.addSource({ kind: 'account', name: 'me@gmail.com', plugin: 'imap', enabled: true, config: { settings: {}, collections: {} } })
+    const mail = store.addSource({ name: 'me@gmail.com', plugin: 'imap', enabled: true, config: { settings: {}, collections: {} } })
     const item = (id: string, name: string, more: Partial<SourceItem> = {}): SourceItem => ({ id, version: '1', name, trail: ['Clubs', 'Chess'], collection: 'Clubs/Chess', modifiedAt: T0 * 1000, content: 'none', ...more })
     const twice = store.upsertAccountItem(mail.id, item('m1', 'Pangolin fixtures', { also: [['Receipts'], ['Inbox']] }), { kind: 'message', ext: '' })
     const file = store.upsertAccountItem(mail.id, item('m1/1', 'pangolin-table.pdf', { trail: ['Clubs', 'Chess', 'Pangolin fixtures'], also: [['Receipts', 'Pangolin fixtures'], ['Inbox', 'Pangolin fixtures']], parent: 'm1' }), { kind: 'pdf', ext: 'pdf' })
@@ -546,7 +546,7 @@ describe('offline volumes', () => {
   })
 
   test("an account's item is found with no volume and no path, and counts as offline while its sync fails", async () => {
-    const mail = store.addSource({ kind: 'account', name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: {}, collections: {} } })
+    const mail = store.addSource({ name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: {}, collections: {} } })
     const id = store.upsertAccountItem(mail.id, { id: 'm1', version: '1', name: 'Pangolin census', trail: ['Inbox'], collection: 'Inbox', modifiedAt: T0 * 1000, content: 'text' }, { kind: 'text', ext: '' })
     store.setItemContent(id, { contentHash: new Uint8Array([1]), chunks: [{ text: 'The pangolin census counted forty burrows.', loc: { charStart: 0, charEnd: 42 }, vector: hashEmbed('The pangolin census counted forty burrows.') }] })
     const s = createSearcher({ store, embedder })
@@ -564,7 +564,7 @@ describe('offline volumes', () => {
 
 describe('senders', () => {
   test('a name, address or domain alone finds what the sender sent, above the fold', async () => {
-    const mail = store.addSource({ kind: 'account', name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: {}, collections: {} } })
+    const mail = store.addSource({ name: 'me@example.org', plugin: 'imap', enabled: true, config: { settings: {}, collections: {} } })
     let n = 0
     const put = (name: string, author: { name?: string; address?: string }) => {
       const id = `m${++n}`

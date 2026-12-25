@@ -565,8 +565,8 @@ for (const appearance of ['dark', 'light'] as const) {
     view: 'sources',
     engine: newInstall(),
     run: async (m) => {
-      await m.engine.addFolder({ path: '/Users/sam/Documents/Clients/Riverside Community Trust/Correspondence and minutes/2024 to 2026/Archive' })
-      await m.engine.addFolder({ path: '/Users/sam/Documents/Minutes of the quarterly meetings of the Riverside Community Trust and its two partner organisations' })
+      await m.engine.addSource({ plugin: 'folder', fields: { folder: '/Users/sam/Documents/Clients/Riverside Community Trust/Correspondence and minutes/2024 to 2026/Archive' } })
+      await m.engine.addSource({ plugin: 'folder', fields: { folder: '/Users/sam/Documents/Minutes of the quarterly meetings of the Riverside Community Trust and its two partner organisations' } })
       await until(() => m.exists('source-2'), Boolean)
     },
   })

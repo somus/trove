@@ -427,10 +427,10 @@ export function withMcpChange(mcp: McpSettings, change: McpChange): McpSettings 
 }
 
 /** Refuses an id in the list for the other kind of source: each list opens one kind, so it would silently open nothing. */
-export function checkMcpChange(change: McpChange, sources: Array<Pick<Source, 'id' | 'name' | 'kind'>>): void {
+export function checkMcpChange(change: McpChange, sources: Array<Pick<Source, 'id' | 'name' | 'volumeUuid'>>): void {
   for (const s of sources) {
-    if (s.kind === 'account' && change.allowedSourceIds?.includes(s.id)) throw new Error(`${s.name} is an account: allow it with \`trove mcp allow-account ${s.id}\``)
-    if (s.kind !== 'account' && change.allowedAccountIds?.includes(s.id)) throw new Error(`${s.name} is a folder: allow it with \`trove mcp allow-source ${s.id}\``)
+    if (s.volumeUuid === null && change.allowedSourceIds?.includes(s.id)) throw new Error(`${s.name} is an account: allow it with \`trove mcp allow-account ${s.id}\``)
+    if (s.volumeUuid !== null && change.allowedAccountIds?.includes(s.id)) throw new Error(`${s.name} is a folder: allow it with \`trove mcp allow-source ${s.id}\``)
   }
 }
 

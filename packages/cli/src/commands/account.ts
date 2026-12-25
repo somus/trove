@@ -132,7 +132,7 @@ export async function account(rest: string[]): Promise<void> {
       const kind = kinds.find((k) => k.id === more[0])
       if (!kind) throw new UsageError(`no kind of account named ${more[0]}; there ${kinds.length === 1 ? 'is' : 'are'}: ${kinds.map((k) => k.id).join(', ') || 'none in this build'}`)
       const { name, fields } = given(kind, more.slice(1))
-      const s = await e.addAccount({ plugin: kind.id, ...(name ? { name } : {}), fields: await fill(kind, fields) })
+      const s = await e.addSource({ plugin: kind.id, ...(name ? { name } : {}), fields: await fill(kind, fields) })
       console.log(clean(`Added source ${s.id} "${s.name}"; reading started. \`trove account show ${s.id}\` lists its mailboxes.`))
     })
   }

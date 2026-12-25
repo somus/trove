@@ -19,9 +19,9 @@ function setup() {
 describe('addFolderSource', () => {
   test('stores the volume and a root relative to the mount point', async () => {
     const { store, volumes } = setup()
-    const s = await addFolderSource(store, join(base, 'vol/docs/work'), { volumes, includeCode: true })
-    expect(s).toMatchObject({ kind: 'folder', name: 'work', volumeUuid: 'VOL-A', root: 'docs/work', enabled: true })
-    expect(s.config).toEqual({ includeCode: true, excludeGlobs: [] })
+    const s = await addFolderSource(store, join(base, 'vol/docs/work'), { volumes, settings: { includeCode: true } })
+    expect(s).toMatchObject({ plugin: 'folder', name: 'work', volumeUuid: 'VOL-A', root: 'docs/work', enabled: true })
+    expect(s.config).toEqual({ settings: { includeCode: true }, collections: {} })
     expect(store.getVolume('VOL-A')).toMatchObject({ online: true, mountPoint: join(base, 'vol') })
     const root = await addFolderSource(store, join(base, 'other'), { volumes, name: 'Other drive' })
     expect(root).toMatchObject({ root: '', name: 'Other drive', volumeUuid: 'VOL-B' })

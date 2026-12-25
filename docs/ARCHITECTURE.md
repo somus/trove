@@ -49,8 +49,10 @@ depends on the real plugin is tested in its package, with the indexing benchmark
 
 ## Data flow
 
-1. `addFolder` resolves the folder's volume (UUID, mount point) and stores the source as a
-   volume-relative root, so a drive mounted elsewhere later still matches.
+1. A source is one record whatever reads it: its plugin, what the plugin's fields were filled in with, and which
+   of its parts are read. `addSource` takes the plugin and the fields. For a plugin with a field of type `folder`
+   it resolves the folder's volume (UUID, mount point) and stores a volume-relative root, so a drive mounted
+   elsewhere later still matches. That place is the only thing that tells a folder from an account.
 2. A folder is a source with the plugin `folder` (`packages/source-folder`), listed as an account is (see
    [Accounts](#accounts)). Its session walks the tree (skipping dotfiles, `node_modules`, VCS folders, bundles,
    user globs) and gives each file with a version made of its size and times. Trove compares each with the row
@@ -151,7 +153,7 @@ status, from the session's `leftOut`). `listSkipped` asks the session, which wal
 paths: nothing about them is stored. A folder with no session, as one that is turned off, has one opened for
 the question.
 
-A source's own patterns (`config.excludeGlobs` on its row, set by `setSourceIgnore`) are added to
+A source's own patterns (`exclude` in the settings on its row, set by `setSourceIgnore`) are added to
 `exclude.patterns` for that source's walks and watcher. They are part of the source, not of `settings.json`, so
 they go when it does.
 
@@ -165,7 +167,7 @@ comes or goes.
 The answer is kept in memory per folder, across sessions, with the files it lists. It is reported as `leftOut.dataset` and first
 in `listSkipped`. A folder that changes either way goes through the same reclassify path a settings change
 uses: the version of a file the folder lists by name ends in `+name`, so it differs from the version it is read
-with. Folders the user has read anyway are `config.readAnyway` on the source row (`setSourceReadAnyway`).
+with. Folders the user has read anyway are `readAnyway` in the settings on the source row (`setSourceReadAnyway`).
 
 ### Accounts
 
@@ -534,7 +536,7 @@ flags (`build-llama-musl.sh`). It is found in `native/llama-<tag>/` before any d
 
 A build for a platform with no extractor or watcher is made with `TROVE_CLIENT` set. `createEngine` then runs
 as a client (`client: true`). No embedding model for documents, extractor, volume service or power check is
-started, and `addFolder` is refused. The store, the device group, the catalog copies and the transfers work as
+started, and `addSource` is refused. The store, the device group, the catalog copies and the transfers work as
 elsewhere.
 
 ### Catalog and waiting copies
@@ -683,7 +685,7 @@ The corpus held:
 |---|---|
 | Daemon start to socket up | 157 ms |
 | Model warm-up (llama-server healthy) | 1.0 s |
-| `addFolder` returned to first name-search hit | 54 ms |
+| A folder added to first name-search hit | 54 ms |
 | Total indexing time (all 329 text items embedded) | 264 s |
 | Chunks | 4,074 (329 indexed, 28 name-only, 0 errors) |
 | Embedding throughput | 15.4 chunks/s overall, 18.4 peak (status) |

@@ -10,7 +10,7 @@ import { type Classification, classify } from '../extract/classify.ts'
 import { type VolumeEvent, type VolumeService } from '../fs/volumes.ts'
 import { type Config, type Content, type Item as SourceItem, type Secrets, type Session, SignInFailed, type SourcePlugin, StaleCursor, TryLater, Unreachable } from '../source/plugin.ts'
 import type { AccountStore, FolderSource, HeldItems, Item, ItemKind, SkipReason, Source, SourceProgress, Store } from '../types.ts'
-import { FOLDER_PLUGIN, folderPresent } from '../source/folder.ts'
+import { folderPresent } from '../source/folder.ts'
 import type { LeftOut, ScanOptions, ScanResult } from './indexer-types.ts'
 
 /** Changes asked for in one answer: stored in one transaction, so search is not held up by a first sync of years of mail. */
@@ -170,8 +170,7 @@ export function createAccountSync(deps: Deps): AccountSync {
     return l
   }
   const account = (id: number): Source | null => store.getSource(id)
-  const pluginOf = (s: Source) => (s.kind === 'folder' ? FOLDER_PLUGIN : s.plugin)
-  const isLocal = (s: Source) => deps.local.has(pluginOf(s))
+  const isLocal = (s: Source) => deps.local.has(s.plugin)
   /** The folder of a source as it is now, null while its volume is not mounted. */
   function rootOf(s: FolderSource): string | null {
     const v = store.getVolume(s.volumeUuid)
@@ -180,11 +179,11 @@ export function createAccountSync(deps: Deps): AccountSync {
   }
   const rootNow = (id: number): string | null => {
     const s = account(id)
-    return s?.kind === 'folder' ? rootOf(s) : null
+    return s && s.volumeUuid !== null ? rootOf(s) : null
   }
   /** What the plugin of a source is opened with, null while a folder's volume is not mounted. */
   function settingsOf(s: Source): Config | null {
-    if (s.kind !== 'folder') return s.config.settings
+    if (s.volumeUuid === null) return s.config.settings
     const folder = rootOf(s)
     return folder === null ? null : deps.folderConfig(s, folder)
   }
@@ -262,9 +261,9 @@ export function createAccountSync(deps: Deps): AccountSync {
 
   async function open(id: number, source: Source, l: Live): Promise<Session | null> {
     if (l.session) return l.session
-    const plugin = deps.plugins.find((p) => p.manifest.id === pluginOf(source))
+    const plugin = deps.plugins.find((p) => p.manifest.id === source.plugin)
     if (!plugin) {
-      store.setSyncState(id, { error: `this build has no plugin named ${pluginOf(source)}` })
+      store.setSyncState(id, { error: `this build has no plugin named ${source.plugin}` })
       return null
     }
     const settings = settingsOf(source)
@@ -277,7 +276,7 @@ export function createAccountSync(deps: Deps): AccountSync {
         return null
       }
       l.session = session
-      l.root = typeof settings.folder === 'string' && source.kind === 'folder' ? settings.folder : null
+      l.root = typeof settings.folder === 'string' && source.volumeUuid !== null ? settings.folder : null
       // A folder is listed from its start by every session: nothing says what changed while it was not watched.
       if (isLocal(source)) l.fresh = true
       if (store.syncState(id).error) log(`source ${id} is read again`)
@@ -319,7 +318,7 @@ export function createAccountSync(deps: Deps): AccountSync {
     const queue: Array<{ itemId: number; reason: string }> = []
     // A file of a folder is filed by its path, and whether it is read is known before it is handed over. What an
     // account gives is filed by its name, and read when its turn comes.
-    const file = source.kind === 'folder' ? deps.classifier() : null
+    const file = source.volumeUuid !== null ? deps.classifier() : null
     // The items of one folder come together, with one trail.
     let trail: string[] | null = null
     let prefix = ''
@@ -459,7 +458,7 @@ export function createAccountSync(deps: Deps): AccountSync {
     }
     const session = await open(id, source, l)
     if (!session) return
-    const ticked = source.kind === 'folder' ? {} : source.config.collections
+    const ticked = source.config.collections
     const collections = session.account.collections.filter((c) => ticked[c.id] ?? !c.offByDefault).map((c) => c.id)
     let restarted = false
     let found = false
@@ -485,7 +484,7 @@ export function createAccountSync(deps: Deps): AccountSync {
         try {
           result = await locked(l, () => session.sync({ cursor, collections, limit: SYNC_LIMIT }))
           // Its volume went, or is mounted somewhere else, while it was read: what looked gone proves nothing.
-          if (source.kind === 'folder' && rootNow(id) !== l.root) throw new Unreachable(`folder not found: ${l.root}`)
+          if (source.volumeUuid !== null && rootNow(id) !== l.root) throw new Unreachable(`folder not found: ${l.root}`)
         } catch (err) {
           if (!(err instanceof StaleCursor) || restarted) return await failed(id, l, err)
           // The account is listed from its start, and what it no longer names is dropped when the list is whole.
@@ -515,7 +514,7 @@ export function createAccountSync(deps: Deps): AccountSync {
         }
         if (whole) {
           // Nothing is dropped for a folder that is not where it was listed.
-          if (source.kind === 'folder' && (rootNow(id) !== l.root || !folderPresent(l.root!))) return await failed(id, l, new Unreachable(`folder not found: ${l.root}`))
+          if (source.volumeUuid !== null && (rootNow(id) !== l.root || !folderPresent(l.root!))) return await failed(id, l, new Unreachable(`folder not found: ${l.root}`))
           const swept = await sweep(id, l, listing!, session)
           if (stopping) return
           if (!account(id)) return gone(id, l)
@@ -567,7 +566,7 @@ export function createAccountSync(deps: Deps): AccountSync {
   // ---------- volumes ----------
 
   let volumeWatch: { stop(): void } | null = null
-  const folders = () => store.listSources().filter((s): s is FolderSource => s.kind === 'folder')
+  const folders = () => store.listSources().filter((s): s is FolderSource => s.volumeUuid !== null)
 
   async function refreshVolumes(): Promise<void> {
     if (!deps.volumes) return
@@ -766,7 +765,7 @@ export function createAccountSync(deps: Deps): AccountSync {
       const l = live.get(sourceId)
       const source = account(sourceId)
       const leftOut = l?.leftOut ? { leftOut: l.leftOut } : {}
-      if (source?.kind === 'folder') {
+      if (source && source.volumeUuid !== null) {
         if (!rootOf(source)) return { state: 'offline', lastError: sync.error, ...leftOut }
         if (l?.syncing) return { state: 'scanning', lastError: sync.error, ...leftOut }
         return { state: sync.error ? 'error' : 'idle', lastError: sync.error, ...leftOut }
@@ -785,7 +784,7 @@ export function createAccountSync(deps: Deps): AccountSync {
       if (!session && source && isLocal(source)) {
         // A folder that is not listed now (turned off, or not opened yet) is still asked what its rules leave
         // out: a session of its own is opened for the question.
-        const plugin = deps.plugins.find((p) => p.manifest.id === pluginOf(source))
+        const plugin = deps.plugins.find((p) => p.manifest.id === source.plugin)
         const settings = settingsOf(source)
         if (plugin && settings) session = own = await plugin.open(settings, {}).catch(() => null)
       }

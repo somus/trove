@@ -19,49 +19,43 @@ export interface Volume {
   lastSeenAt: number
 }
 
-/** A folder on a volume, or an account read through a source plugin (source/plugin.ts). */
-export type SourceKind = 'folder' | 'account'
-
+/** What a source's plugin was given: the values of its fields, and which of its parts are read. */
 export interface SourceConfig {
-  /** Index source code files as text. Off by default. */
-  includeCode: boolean
-  /** Extra ignore globs, relative to the source root. */
-  excludeGlobs: string[]
-  /** Folders, relative to the source root, whose pictures, recordings and videos are read although they look like a dataset. */
-  readAnyway?: string[]
-}
-
-export interface AccountConfig {
-  /** What the plugin's fields were filled in with. Its secrets are in the system keychain. */
+  /**
+   * What the plugin's fields were filled in with. Its secrets are in the system keychain, and a field of type
+   * `folder` is the source's volume and root. The plugin `folder` has `exclude` (globs relative to the root),
+   * `includeCode` and `readAnyway` (folders read although they look like a dataset): see `folderRules`.
+   */
   settings: Config
   /** Collections ticked or unticked against what the plugin leaves out by default, by id. */
   collections: Record<string, boolean>
 }
 
-interface SourceBase {
+interface SourceRecord {
   id: number
   name: string
   enabled: boolean
   createdAt: number
-}
-
-export interface FolderSource extends SourceBase {
-  kind: 'folder'
-  volumeUuid: string
-  /** Path relative to the volume mount point, without a leading slash. '' is the volume root. */
-  root: string
+  /** The id in the manifest of the plugin that reads it: 'folder', 'imap'. */
+  plugin: string
   config: SourceConfig
 }
 
-export interface AccountSource extends SourceBase {
-  kind: 'account'
-  /** The id in the manifest of the plugin that reads it. */
-  plugin: string
-  config: AccountConfig
-}
+/**
+ * Something trove reads through a source plugin (source/plugin.ts). A source whose plugin has a field of type
+ * `folder` is in a folder on this machine, kept as a volume and a path below its mount point, so a drive mounted
+ * somewhere else is still the same source. '' is the volume root. Any other source has neither.
+ */
+export type Source = SourceRecord & ({ volumeUuid: string; root: string } | { volumeUuid: null; root: null })
+/** A source in a folder on this machine. */
+export type FolderSource = Extract<Source, { volumeUuid: string }>
+export type NewSource = Omit<SourceRecord, 'id' | 'createdAt'> & ({ volumeUuid: string; root: string } | { volumeUuid?: null; root?: null })
 
-export type Source = FolderSource | AccountSource
-export type NewSource = Omit<FolderSource, 'id' | 'createdAt'> | Omit<AccountSource, 'id' | 'createdAt'>
+/** The rules of a source of the plugin `folder`, read from its settings. */
+export function folderRules(source: Pick<Source, 'config'>): { exclude: string[]; includeCode: boolean; readAnyway: string[] } {
+  const { exclude, includeCode, readAnyway } = source.config.settings
+  return { exclude: Array.isArray(exclude) ? exclude : [], includeCode: includeCode === true, readAnyway: Array.isArray(readAnyway) ? readAnyway : [] }
+}
 
 /** Where reading an account stands. */
 export interface SyncState {
@@ -80,7 +74,7 @@ export interface SyncState {
 
 /** An account as Settings shows it. Its cursor and its secrets stay in the daemon. */
 export interface AccountDetails {
-  source: AccountSource
+  source: Source
   collections: Array<Collection & { read: boolean }>
   signedOut: boolean
   /** The whole account has been listed once. */
@@ -710,7 +704,7 @@ export const NOT_ALLOWED = 'not allowed to read'
 /** A folder with the volume it is on, or an account, which is on none. */
 export type FolderStatus = SourceProgress & { source: FolderSource; volume: Volume }
 /** `signedOut`: the account refused the sign-in, and nothing is read until the user signs in again. */
-export type AccountStatus = SourceProgress & { source: AccountSource; volume: null; signedOut?: true }
+export type AccountStatus = SourceProgress & { source: Exclude<Source, FolderSource>; volume: null; signedOut?: true }
 export type SourceStatus = FolderStatus | AccountStatus
 
 export interface SourceProgress {
@@ -895,18 +889,17 @@ export interface Engine {
    */
   updates(input: { check?: boolean; auto?: boolean; now?: boolean; later?: string; seen?: true; panel?: boolean; window?: string }): Promise<UpdateStatus>
   status(): Promise<EngineStatus>
-  /** Adds a folder (absolute path) as a source and starts scanning it. */
-  /** `exclude`: patterns the folder leaves out from its first scan on, as `setSourceIgnore` sets them later. */
-  addFolder(input: { path: string; name?: string; includeCode?: boolean; exclude?: string[] }): Promise<FolderSource>
+  /**
+   * Adds a source read by the plugin named and starts listing it. `fields` holds a value for each field of the
+   * plugin's manifest. For the plugin `folder` that is `folder`, an absolute path, and its rules: `exclude` and
+   * `includeCode`. For an account it is what it signs in with, its secrets included: those go to the system
+   * keychain, and the call throws when the account refuses the sign-in or is not reached.
+   */
+  addSource(input: { plugin: string; name?: string; fields: Record<string, unknown> }): Promise<Source>
   removeSource(input: { id: number }): Promise<void>
   rescanSource(input: { id: number }): Promise<void>
   /** The kinds of account this build reads, each with the fields it asks for. */
   accountKinds(): Promise<Manifest[]>
-  /**
-   * Signs in and adds the account as a source. `fields` holds a value for each field of the plugin's manifest, its
-   * secrets included: those go to the system keychain. Throws when the account refuses the sign-in or is not reached.
-   */
-  addAccount(input: { plugin: string; name?: string; fields: Record<string, unknown> }): Promise<AccountSource>
   /** The parts of an account with whether each is read, and where reading it stands. */
   getAccount(input: { id: number }): Promise<AccountDetails>
   /**
@@ -934,7 +927,7 @@ export interface Engine {
   /** The files and folders of a source left out by the ignore rules, with the reason. */
   /** Replaces the glob patterns one source leaves out, on top of the settings every source shares, and scans it again. */
   setSourceIgnore(input: { id: number; patterns: string[] }): Promise<void>
-  /** Replaces the folders of one source read in full although they look like a dataset (SourceConfig.readAnyway), and scans it again. */
+  /** Replaces the folders of one source read in full although they look like a dataset (`readAnyway` in its settings), and scans it again. */
   setSourceReadAnyway(input: { id: number; folders: string[] }): Promise<void>
   /** `files`: for a folder that looks like a dataset, how many of its files are listed by name. */
   listSkipped(input: { sourceId: number; limit?: number }): Promise<Array<{ path: string; folder: boolean; why: SkipReason; files?: number }>>

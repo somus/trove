@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { folderRules } from '@trove/core/types'
 import { clean, formatSources, listedByName, SKIP_REASONS } from '../format.ts'
 import { args, id, UsageError, withEngine } from './shared.ts'
 
@@ -7,7 +8,7 @@ export async function add(rest: string[]): Promise<void> {
   if (positionals.length !== 1) throw new UsageError('usage: trove add <folder> [--name N] [--code]')
   const path = resolve(positionals[0]!)
   return withEngine(async (e) => {
-    const s = await e.addFolder({ path, ...(values.name ? { name: values.name } : {}), includeCode: values.code ?? false })
+    const s = await e.addSource({ plugin: 'folder', ...(values.name ? { name: values.name } : {}), fields: { folder: path, includeCode: values.code ?? false } })
     console.log(clean(`Added source ${s.id} "${s.name}" (${path}); indexing started`))
   })
 }
@@ -32,8 +33,8 @@ export async function exclude(rest: string[]): Promise<void> {
   return withEngine(async (e) => {
     const source = (await e.status()).sources.find((s) => s.source.id === sid)?.source
     if (!source) throw new Error(`no source with id ${sid}`)
-    if (source.kind !== 'folder') throw new Error(`${source.name} is an account, not a folder`)
-    const now = source.config.excludeGlobs
+    if (source.volumeUuid === null) throw new Error(`${source.name} is an account, not a folder`)
+    const now = folderRules(source).exclude
     if (!action) return console.log(now.length ? now.map((p) => clean(p)).join('\n') : `${clean(source.name)} has no exclusions of its own. Add one with: trove exclude ${sid} add 'Archive/**'`)
     await e.setSourceIgnore({ id: sid, patterns: action === 'add' ? [...new Set([...now, ...patterns])] : now.filter((p) => !patterns.includes(p)) })
     console.log(clean(`Changed. ${source.name} is being scanned again.`))
@@ -47,8 +48,8 @@ export async function read(rest: string[]): Promise<void> {
   return withEngine(async (e) => {
     const source = (await e.status()).sources.find((s) => s.source.id === sid)?.source
     if (!source) throw new Error(`no source with id ${sid}`)
-    if (source.kind !== 'folder') throw new Error(`${source.name} is an account, not a folder`)
-    const now = source.config.readAnyway ?? []
+    if (source.volumeUuid === null) throw new Error(`${source.name} is an account, not a folder`)
+    const now = folderRules(source).readAnyway
     if (!action) return console.log(now.length ? now.map((f) => clean(f)).join('\n') : `${clean(source.name)} reads no folder that looks like a dataset. \`trove excluded ${sid}\` lists them.`)
     // As `trove excluded` prints a folder: with a slash after it.
     const named = folders.map((f) => f.replace(/\/+$/, ''))

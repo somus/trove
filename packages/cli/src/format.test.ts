@@ -34,7 +34,7 @@ test('search and source output never carries control characters from files', () 
 
   const status = {
     sources: [{
-      source: { id: 1, kind: 'folder', name: EVIL, volumeUuid: 'V', root: EVIL, enabled: true, config: { includeCode: false, excludeGlobs: [] }, createdAt: 0 },
+      source: { id: 1, plugin: 'folder', name: EVIL, volumeUuid: 'V', root: EVIL, enabled: true, config: { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} }, createdAt: 0 },
       volume: { uuid: 'V', name: EVIL, mountPoint: '/', isExternal: false, isRemovable: false, fsType: 'apfs', online: true, lastSeenAt: 0 },
       items: 357, indexed: 329, metaOnly: 28, pending: 0, errors: 0, state: 'idle', lastError: EVIL,
     }],
@@ -49,7 +49,7 @@ test('source counts show name-only items and what is still to do', () => {
   const line = (counts: Record<string, number | undefined>) =>
     formatSources({
       sources: [{
-        source: { id: 1, name: 'S', root: 'r', config: { includeCode: false, excludeGlobs: [] } },
+        source: { id: 1, name: 'S', root: 'r', config: { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} } },
         volume: { name: 'V', mountPoint: '/' },
         state: 'indexing',
         lastError: null,
@@ -65,7 +65,7 @@ test('source counts show name-only items and what is still to do', () => {
 test('a source says what it leaves out, a folder that looks like a dataset apart, and the folders it reads anyway', () => {
   const out = formatSources({
     sources: [{
-      source: { id: 3, name: 'S', root: 'r', config: { includeCode: false, excludeGlobs: [], readAnyway: ['Data/frames'] } },
+      source: { id: 3, name: 'S', root: 'r', config: { settings: { exclude: [], includeCode: false, readAnyway: ['Data/frames'] }, collections: {} } },
       volume: { name: 'V', mountPoint: '/' },
       items: 10, indexed: 10, metaOnly: 0, pending: 0, errors: 0, state: 'idle', lastError: null,
       leftOut: { hidden: { folders: 0, files: 12 }, dataset: { folders: 1, files: 55_000 } },
