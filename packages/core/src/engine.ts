@@ -276,15 +276,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
     if (storedModel !== null || store.stats().chunks > 0) {
       log(`embedding model changed (${storedModel ?? 'unknown'} -> ${embedder.modelId}); re-embedding all items`)
       store.invalidateEmbeddings()
-      for (const s of store.listSources()) {
-        const entries = []
-        // An account's items wait by their state, not in the queue.
-        if (s.kind !== 'folder') continue
-        for (const it of store.iterateItemStats(s.id)) {
-          if (it.state === 'pending') entries.push({ sourceId: s.id, path: it.path, op: 'upsert' as const, reason: 'model' })
-        }
-        store.enqueue(entries)
-      }
+      for (const s of store.listSources()) store.enqueueWaiting(s.id)
     }
     store.setMeta(META_MODEL, embedder.modelId)
   }
@@ -331,7 +323,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   const transcribeRead = () => {
     const now = mediaReady('transcripts') && indexingInForce(indexing).transcripts
     if (now && !transcribing && managed) {
-      store.enqueue(store.untranscribed().map((it) => ({ ...it, op: 'upsert' as const, reason: SPEECH_REASON })))
+      store.enqueue(store.untranscribed().map((itemId) => ({ itemId, reason: SPEECH_REASON })))
       indexer.wake()
     }
     transcribing = now
@@ -637,7 +629,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
       await indexer.policyChanged()
       // The scans read while OCR was off are read again, now with it.
       if (ocrTurnedOn) {
-        store.enqueue(store.reopenNoted(OCR_OFF_NOTE).map((it) => ({ ...it, op: 'upsert' as const, reason: 'ocr' })))
+        store.enqueue(store.reopenNoted(OCR_OFF_NOTE).map((itemId) => ({ itemId, reason: 'ocr' })))
         indexer.wake()
       }
       transcribeRead()

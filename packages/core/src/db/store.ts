@@ -11,7 +11,6 @@ import type {
   ItemState,
   NewItem,
   QueueEntry,
-  QueueOp,
   Source,
   SourceStats,
   Store,
@@ -57,6 +56,13 @@ const NAME_INDEX_MERGE_AFTER = 1000
 
 /** Passages written per transaction when a long document is stored in slices. */
 const CONTENT_SLICE = 250
+
+/**
+ * The queue order of an entry for item `i` with reason ?2 (see peekQueue). What came with a message waits with the
+ * large files: a scanned PDF takes a minute to read, and a year of mail would wait behind it.
+ */
+const QUEUE_PRIO = `(case when ?2 = 'rest' then 5 when i.kind in ('audio', 'video') then 4 when i.kind = 'image' then 3
+  when i.size > 1048576 or i.parent_id is not null then 2 else 1 end) * 10000000000000 + 9999999999999 - i.mtime`
 
 /** Tombstones kept after a checkpoint so readers in other processes can catch up incrementally. */
 const TOMBSTONES_KEPT = 100_000
@@ -289,12 +295,6 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
       // What came with it goes too, through parent_id.
       removed += tx(() => db.query('delete from items where source_id = ? and external_id = ?').run(sourceId, externalId).changes)
     },
-    accountItemsDue(sourceIds, limit) {
-      if (!sourceIds.length) return []
-      // Messages before what came with them: a scanned PDF takes a minute to read, and a year of mail would wait behind it.
-      const rows = db.query(`select * from items where source_id in (${sourceIds.map(() => '?').join(',')}) and state = 'pending' and external_id is not null order by parent_id is not null, mtime desc limit ?`).all(...sourceIds, limit) as ItemRow[]
-      return rows.map(toItem)
-    },
     resetAccountItems(sourceId) {
       // No version stands for not named yet: any version a plugin gives differs from it, so the item is fetched again.
       db.query('update items set version = null where source_id = ? and external_id is not null').run(sourceId)
@@ -329,7 +329,11 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
       return r?.label ?? null
     },
     retryAccountItems(sourceId) {
-      db.query(`update items set state = 'pending', error = null where source_id = ? and external_id is not null and state = 'error'`).run(sourceId)
+      tx(() => {
+        const again = db.query<{ id: number }, [number]>(`update items set state = 'pending', error = null where source_id = ? and external_id is not null and state = 'error' returning id`).all(sourceId)
+        // An entry still waiting out a failure is replaced: asked for, it is tried now.
+        store.enqueue(again.map((r) => ({ itemId: r.id, reason: 'retry' })))
+      })
     },
     attachments(itemId) {
       return (db.query('select * from items where parent_id = ? order by path').all(itemId) as ItemRow[]).map(toItem)
@@ -496,7 +500,7 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
         if (!old || !fresh || old.state !== 'indexed' || old.inode === null) return false
         if (old.inode !== fresh.inode || old.size !== fresh.size || old.mtime !== fresh.mtime) return false
         db.query('delete from items where id = ?').run(fresh.id)
-        db.query('delete from index_queue where source_id = ? and path in (?, ?)').run(sourceId, from, to)
+        db.query('delete from index_queue where item_id = ?').run(old.id)
         // A title taken from the document stays; one that was the file name follows the rename.
         const title = old.title === from.slice(from.lastIndexOf('/') + 1) ? fresh.title : old.title
         db.query('update items set path = ?, title = ?, words = ?, name_date = ?, ext = ?, kind = ? where id = ?').run(to, title, nameWords(title), nameDate(title), fresh.ext, fresh.kind, old.id)
@@ -536,9 +540,10 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     untranscribed() {
       return db
         .query(
-          "select source_id sourceId, path from items where listened = 0 and kind in ('audio', 'video') and state = 'indexed'",
+          "select id from items where listened = 0 and kind in ('audio', 'video') and state = 'indexed'",
         )
-        .all() as Array<{ sourceId: number; path: string }>
+        .values()
+        .map(([id]) => id as number)
     },
     failedItems(sourceId, limit) {
       return db
@@ -549,8 +554,7 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
       return (
         db
           .query(
-            `select count(*) n from index_queue q join items i on i.source_id = q.source_id and i.path = q.path
-             where q.op = 'upsert' and i.kind in (select value from json_each(?))`,
+            'select count(*) n from index_queue q join items i on i.id = q.item_id where i.kind in (select value from json_each(?))',
           )
           .get(JSON.stringify(kinds)) as { n: number }
       ).n
@@ -558,10 +562,9 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     reopenNoted(text) {
       return tx(() =>
         db
-          .query<{ sourceId: number; path: string }, [string]>(
-            "update items set state = 'pending', content_hash = null where state = 'indexed' and instr(error, ?) > 0 returning source_id as sourceId, path",
-          )
-          .all(text),
+          .query<{ id: number }, [string]>("update items set state = 'pending', content_hash = null where state = 'indexed' and instr(error, ?) > 0 returning id")
+          .all(text)
+          .map((r) => r.id),
       )
     },
     deleteItem(id) {
@@ -576,46 +579,42 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
         // Delete then insert gives a coalesced entry a new id (ids are never reused, schema v17), so it moves to the
         // back of the queue, and an entry that was being worked on when this came in cannot remove it when it is
         // completed. Not INSERT OR REPLACE: its implicit delete skips the trigger that maintains the queue count.
-        const del = db.query('delete from index_queue where source_id = ? and path = ?')
-        // prio is the queue order, see peekQueue.
-        const insert = (conflict: string) =>
-          db.query(
-            `insert into index_queue(source_id, path, op, reason, enqueued_at, prio)
-             select ?1, ?2, ?3, ?4, ?5, case when ?3 = 'delete' then 0 else
-               (case when ?4 = 'rest' then 5 when i.kind in ('audio', 'video') then 4 when i.kind = 'image' then 3
-                     when coalesce(i.size, 0) > 1048576 then 2 else 1 end) * 10000000000000
-               + 9999999999999 - coalesce(i.mtime, 0) end
-             from (select 1) left join items i on i.source_id = ?1 and i.path = ?2 where true ${conflict}`,
-          )
-        const ins = insert('')
+        const del = db.query('delete from index_queue where item_id = ?')
+        const ins = db.query(`insert into index_queue(item_id, reason, enqueued_at, prio) select i.id, ?2, ?3, ${QUEUE_PRIO} from items i where i.id = ?1`)
         // A scan finds every file that is still waiting and queues it again as 'resume'; one already queued stays as it is.
-        const insResume = insert('on conflict(source_id, path) do nothing')
+        const insResume = db.query(`insert into index_queue(item_id, reason, enqueued_at, prio) select i.id, ?2, ?3, ${QUEUE_PRIO} from items i where i.id = ?1 on conflict(item_id) do nothing`)
         const t = now()
         for (const e of entries) {
           if (e.reason === 'resume') {
-            insResume.run(e.sourceId, e.path, e.op, e.reason, t)
+            insResume.run(e.itemId, e.reason, t)
             continue
           }
-          del.run(e.sourceId, e.path)
-          ins.run(e.sourceId, e.path, e.op, e.reason, t)
+          del.run(e.itemId)
+          ins.run(e.itemId, e.reason, t)
         }
       })
+    },
+    enqueueWaiting(sourceId) {
+      db.query(
+        `insert into index_queue(item_id, reason, enqueued_at, prio) select i.id, ?2, ?3, ${QUEUE_PRIO} from items i
+         where i.source_id = ?1 and i.state = 'pending' on conflict(item_id) do nothing`,
+      ).run(sourceId, 'resume', now())
     },
     peekQueue(limit) {
       const rows = db
         .query(
-          // Removals first (cheap, and they shrink the work). Then what is quickest to read, each group newest first,
-          // so search is useful early: files of text under 1 MB, larger ones, pictures, recordings and videos. The
+          // What is quickest to read first, each group newest first, so search is useful early: files of text under
+          // 1 MB and messages, larger files and what came with a message, pictures, recordings and videos. The
           // second pass over a long file ('rest') comes after everything else.
           // That order is the prio column, set when an entry is queued and read here through its index.
-          `select q.id, q.source_id, q.path, q.op, q.reason, q.attempts from index_queue q
+          `select q.id, q.item_id, q.reason, q.attempts from index_queue q
            where q.not_before <= ? order by q.prio, q.id limit ?`,
         )
-        .all(now(), limit) as Array<{ id: number; source_id: number; path: string; op: string; reason: string; attempts: number }>
+        .all(now(), limit) as Array<{ id: number; item_id: number; reason: string; attempts: number }>
       // A second pass that has waited REST_MAX_WAIT_S goes first: in a folder that never goes quiet it would wait forever.
       const overdue = db
         .query(
-          `select id, source_id, path, op, reason, attempts from index_queue
+          `select id, item_id, reason, attempts from index_queue
            where reason = 'rest' and enqueued_at <= ? and not_before <= ? order by enqueued_at limit ?`,
         )
         .all(now() - REST_MAX_WAIT_S, now(), limit) as typeof rows
@@ -623,9 +622,7 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
         const ids = new Set(overdue.map((r) => r.id))
         rows.splice(0, rows.length, ...[...overdue, ...rows.filter((r) => !ids.has(r.id))].slice(0, limit))
       }
-      return rows.map(
-        (r): QueueEntry => ({ id: r.id, sourceId: r.source_id, path: r.path, op: r.op as QueueOp, reason: r.reason, attempts: r.attempts }),
-      )
+      return rows.map((r): QueueEntry => ({ id: r.id, itemId: r.item_id, reason: r.reason, attempts: r.attempts }))
     },
     completeQueue(ids) {
       db.query('delete from index_queue where id in (select value from json_each(?))').run(json(ids))

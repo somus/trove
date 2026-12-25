@@ -738,6 +738,38 @@ const MIGRATIONS: Array<string | ((db: Database) => void)> = [
     primary key (item_id, path)
   ) strict, without rowid;
   `,
+  // A queue entry names an item, so what an account gives waits in the queue as a file does
+  // (docs/adr/0001-source-plugins.md). An entry is work to do: each is made again from an item that waits, the
+  // second pass over a long file as 'rest'. A removal is no longer queued. Dropping the table drops its indexes
+  // and triggers.
+  `
+  drop table index_queue;
+  create table index_queue (
+    id          integer primary key autoincrement,
+    item_id     integer not null unique references items(id) on delete cascade,
+    reason      text not null,
+    enqueued_at integer not null,
+    not_before  integer not null default 0,
+    attempts    integer not null default 0,
+    last_error  text,
+    prio        integer not null default 0
+  ) strict;
+  create index index_queue_prio on index_queue(prio);
+  create index index_queue_rest on index_queue(enqueued_at) where reason = 'rest';
+  update row_counts set n = 0 where name = 'queue';
+  create trigger index_queue_count_ai after insert on index_queue begin
+    update row_counts set n = n + 1 where name = 'queue';
+  end;
+  create trigger index_queue_count_ad after delete on index_queue begin
+    update row_counts set n = n - 1 where name = 'queue';
+  end;
+  insert into index_queue(item_id, reason, enqueued_at, prio)
+    select id, reason, unixepoch(),
+      (case when reason = 'rest' then 5 when kind in ('audio', 'video') then 4 when kind = 'image' then 3
+            when size > 1048576 or parent_id is not null then 2 else 1 end) * 10000000000000 + 9999999999999 - mtime
+    from (select *, case when length(content_hash) = 0 and indexed_at is not null then 'rest' else 'resume' end reason
+          from items where state = 'pending');
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

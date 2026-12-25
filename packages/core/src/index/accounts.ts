@@ -1,6 +1,5 @@
-// Reads accounts through their source plugins (source/plugin.ts): signs in, asks what an account holds, and stores
-// the items. The indexer asks here for the content of an item when its turn comes in the queue loop, so pausing,
-// the embedder and progress are in one place for folders and accounts.
+// Reads accounts through their source plugins (source/plugin.ts): signs in, asks what an account holds, stores the
+// items and queues those to read. The indexer asks here for the content of an item when its turn comes in the queue.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { classify, extOf } from '../extract/classify.ts'
@@ -34,7 +33,7 @@ interface Deps extends AccountSyncOptions {
   log: (line: string) => void
   /** The status changed. */
   changed: () => void
-  /** Items wait for their content: wakes the queue loop. */
+  /** Items were queued: wakes the queue loop. */
   kick: () => void
   paused: () => boolean
 }
@@ -49,9 +48,7 @@ export interface AccountSync {
   sync(sourceId: number, opts?: { retryErrors?: boolean }): void
   /** Signs out of an account that is being removed, or whose settings changed. */
   forget(sourceId: number): Promise<void>
-  /** Items whose content is to be fetched, of the accounts that are signed in, newest first. */
-  due(limit: number): Item[]
-  /** Null: the account cannot be asked now, and the item waits. Throws what is wrong with the item itself. */
+  /** Null: the account cannot be asked now, and the item waits until it is signed in to. Throws what is wrong with the item itself. */
   content(item: Item): Promise<Fetched>
   state(sourceId: number): Pick<SourceProgress, 'state' | 'lastError'>
   /** An account is being listed. */
@@ -172,6 +169,7 @@ export function createAccountSync(deps: Deps): AccountSync {
       store.setSyncState(id, { account: session.account, signInFailed: false, error: null })
       session.watch?.(() => schedule(id, 0))
       // What was left to fetch when the account was last signed out of can be fetched now.
+      store.enqueueWaiting(id)
       deps.kick()
       return session
     } catch (err) {
@@ -185,6 +183,7 @@ export function createAccountSync(deps: Deps): AccountSync {
   }
 
   function apply(id: number, changes: Awaited<ReturnType<Session['sync']>>['changes']): void {
+    const queue: Array<{ itemId: number; reason: string }> = []
     for (const change of changes) {
       if ('removed' in change) {
         store.deleteAccountItem(id, change.removed)
@@ -192,13 +191,18 @@ export function createAccountSync(deps: Deps): AccountSync {
       }
       const item = change.item
       try {
+        const before = store.getItemByExternalId(id, item.id)
         const itemId = store.upsertAccountItem(id, item, kindOf(item))
+        if (store.getItem(itemId)?.state !== 'pending') continue
         // Nothing to fetch: it is found by its name.
-        if (item.content === 'none' && store.getItem(itemId)?.state === 'pending') store.setItemState(itemId, 'meta_only')
+        if (item.content === 'none') store.setItemState(itemId, 'meta_only')
+        // Given again as it was, as a message whose labels changed is: an entry it has stays where it is.
+        else queue.push({ itemId, reason: !before ? 'new' : before.version === item.version ? 'resume' : 'changed' })
       } catch (err) {
         log(`account ${id}: item ${item.id} was not stored: ${message(err)}`)
       }
     }
+    store.enqueue(queue)
   }
 
   async function syncOnce(id: number, l: Live): Promise<void> {
@@ -301,11 +305,6 @@ export function createAccountSync(deps: Deps): AccountSync {
       live.delete(sourceId)
       await l.running
       await drop(l)
-    },
-
-    due(limit) {
-      const ids = [...live].filter(([, l]) => l.session).map(([id]) => id)
-      return store.accountItemsDue(ids, limit)
     },
 
     async content(item) {

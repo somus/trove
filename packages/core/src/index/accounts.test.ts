@@ -20,7 +20,9 @@ afterEach(async () => {
 
 function setup(collections: Record<string, boolean> = {}, more: Partial<IndexerOptions> = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'trove-acct-')))
-  const store = openStore(join(dir, 'index.db'))
+  /** Seconds the store's clock is ahead: how long a failed item has waited. */
+  const ahead = { s: 0 }
+  const store = openStore(join(dir, 'index.db'), { now: () => Math.floor(Date.now() / 1000) + ahead.s })
   const account = new FakeAccount()
   const source = store.addSource({ kind: 'account', plugin: 'fake', name: 'me@example.org', enabled: true, config: { settings: { host: 'example.org' }, collections } }) as AccountSource
   const embedder = new FakeEmbedder()
@@ -40,7 +42,7 @@ function setup(collections: Record<string, boolean> = {}, more: Partial<IndexerO
     await indexer.rescan(source.id)
     await indexer.idle()
   }
-  return { store, account, source, embedder, indexer, logs, item, text, again, fetched }
+  return { store, account, source, embedder, indexer, logs, item, text, again, fetched, ahead }
 }
 
 async function until(ok: () => boolean, timeoutMs = 5000) {
@@ -304,6 +306,63 @@ describe('an account that cannot be read', () => {
     await indexer.idle()
     expect(item('m3')!.state).toBe('indexed')
     expect(store.sourceStats(source.id).errors).toBe(0)
+  })
+
+  test('an item that could not be fetched is tried again after a wait, as a file is', async () => {
+    const { account, indexer, item, store, ahead } = setup()
+    const outside = join(tmpdir(), `trove-outside-again-${process.pid}.txt`)
+    cleanups.push(() => rmSync(outside, { force: true }))
+    account.put('m1', { file: { name: 'x.txt', body: 'outside', outside } })
+    await indexer.start()
+    await indexer.idle()
+    expect(item('m1')!.state).toBe('error')
+    expect(store.stats().queued).toBe(1)
+    expect(account.fetched).toEqual(['m1'])
+
+    // The account was not listed again: the queue tries the item once its wait is over.
+    account.put('m1', { file: { name: 'x.txt', body: 'The well is inspected in May.' } })
+    ahead.s = 61
+    indexer.wake()
+    await until(() => item('m1')!.state === 'indexed')
+    expect(account.fetched).toEqual(['m1', 'm1'])
+    expect(store.stats().queued).toBe(0)
+  })
+
+  test('a long message has its opening indexed first, and the rest once the others are read', async () => {
+    const { account, indexer, item, store, embedder } = setup()
+    const long = Array.from({ length: 4000 }, (_, i) => `Sentence number ${i} of a very long report about nothing in particular.`).join(' ')
+    const titles: string[] = []
+    const embed = embedder.embedDocuments.bind(embedder)
+    embedder.embedDocuments = async (inputs) => {
+      titles.push(inputs[0]!.title!)
+      return embed(inputs)
+    }
+    for (let i = 0; i < 3; i++) account.put(`m${i}`, { name: `Short ${i}`, text: `A short note, number ${i}.`, modifiedAt: 1_600_000_000_000 + i })
+    account.put('long', { name: 'Report', text: long, modifiedAt: 1_700_000_000_000 })
+    await indexer.start()
+    await indexer.idle()
+    expect(item('long')!.state).toBe('indexed')
+    expect(item('long')!.error).toBeNull()
+    expect((store.db.query('select count(*) n from chunks where item_id = ?').get(item('long')!.id) as { n: number }).n).toBeGreaterThan(128)
+    // Its opening, then the short ones, then all of it: fetched twice, and embedded once more for what was left.
+    expect(account.fetched.filter((id) => id === 'long')).toHaveLength(2)
+    expect(titles.indexOf('Short 0')).toBeGreaterThan(titles.indexOf('Report'))
+    expect(titles.lastIndexOf('Report')).toBeGreaterThan(titles.indexOf('Short 0'))
+  })
+
+  test('the items of an account that is signed out of leave the queue, and are queued again when it is signed in to', async () => {
+    const { account, indexer, item, store, source } = setup()
+    account.put('m1', { text: 'fine' })
+    // Listed while it could be reached, and gone by the time its item is read.
+    account.failContent = new Unreachable('no route')
+    await indexer.start()
+    await until(() => item('m1')?.state === 'pending' && store.stats().queued === 0 && store.syncState(source.id).error === 'no route')
+    expect(account.fetched).toEqual([])
+    account.failContent = null
+    await indexer.rescan(source.id)
+    await until(() => item('m1')!.state === 'indexed')
+    expect(account.fetched).toEqual(['m1'])
+    expect(store.stats().queued).toBe(0)
   })
 
   test('items wait while the embedder is away', async () => {

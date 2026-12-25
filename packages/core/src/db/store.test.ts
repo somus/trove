@@ -46,6 +46,10 @@ const newItem = (sourceId: number, path: string, over: Partial<NewItem> = {}): N
 })
 
 const chunk = (text: string, i = 0) => ({ text, loc: { charStart: i * 100, charEnd: i * 100 + text.length }, vector: hashEmbed(text) })
+/** The item at a path, made if it is not there: an entry of the queue names one. */
+const itemAt = (sourceId: number, path: string) => store.getItemByPath(sourceId, path)?.id ?? store.upsertItem(newItem(sourceId, path))
+/** The queue with the path of each entry's item. */
+const queued = (limit: number) => store.peekQueue(limit).map((e) => ({ ...e, path: store.getItem(e.itemId)!.path }))
 const count = (sql: string, ...p: Array<string | number>) => (store.db.query(sql).get(...p) as { n: number }).n
 
 test('what was given out is listed newest first, text read in one go as one entry, and only the last 90 days', () => {
@@ -235,18 +239,18 @@ describe('migrations', () => {
     raw.run(`insert into chunks(id, item_id, ord, text, loc) values (1, 1, 0, 'the budget', '{}'), (2, 1, 1, '', '{}'), (3, 2, 0, '', '{}')`)
     raw.query('insert into chunk_vec_bin(chunk_id, item_id, v, kind) values (1, 1, ?, 0), (2, 1, ?, 2), (3, 2, ?, 2)').run(new Uint8Array(96), new Uint8Array(96), new Uint8Array(96))
     raw.run(`insert into index_queue(id, source_id, path, op, reason, enqueued_at, prio) values (5, 1, 'a.txt', 'upsert', 'new', 1, 7), (9, 1, 'b.txt', 'upsert', 'new', 1, 8)`)
+    migrate(raw, 18)
+    expect(raw.query('select id, path from index_queue order by id').values()).toEqual([[5, 'a.txt'], [9, 'b.txt']])
+    raw.run('delete from index_queue where id = 9')
+    raw.run(`insert into index_queue(source_id, path, op, reason, enqueued_at) values (1, 'c.txt', 'upsert', 'new', 1)`)
+    expect(raw.query(`select id from index_queue where path = 'c.txt'`).values()).toEqual([[10]])
+    expect(raw.query(`select n from row_counts where name = 'queue'`).values()).toEqual([[2]])
     raw.close()
 
     const store = openStore(file)
     try {
-      expect(store.peekQueue(10).map((e) => [e.id, e.path])).toEqual([[5, 'a.txt'], [9, 'b.txt']])
-      expect(store.stats().queued).toBe(2)
-      store.completeQueue([9])
-      store.enqueue([{ sourceId: 1, path: 'c.txt', op: 'upsert', reason: 'new' }])
-      expect(store.peekQueue(10).find((e) => e.path === 'c.txt')!.id).toBe(10)
-      expect(store.stats().queued).toBe(2)
       // The one with words was listened to; the other is listened to once.
-      expect(store.untranscribed()).toEqual([{ sourceId: 1, path: 'rain.m4a' }])
+      expect(store.untranscribed()).toEqual([2])
       // A picture taken for unchanged when it was turned on again, with no content: read again. A text file can be empty.
       expect(store.getItem(3)).toMatchObject({ state: 'pending', contentHash: null })
       expect(store.getItem(4)).toMatchObject({ state: 'indexed' })
@@ -270,14 +274,9 @@ describe('migrations', () => {
       (1, 'clip.mp4', 'upsert', 'new', 1, 19999999999599), (1, 'new.jpg', 'upsert', 'new', 1, 19999999999699),
       (1, 'old.txt', 'upsert', 'new', 1, 19999999999899), (1, 'long.txt', 'upsert', 'rest', unixepoch(), 39999999999499),
       (1, 'gone.txt', 'delete', 'vanished', 1, 0)`)
+    migrate(raw, 19)
+    expect(raw.query('select path from index_queue order by prio, id').values().flat()).toEqual(['gone.txt', 'old.txt', 'new.jpg', 'clip.mp4', 'long.txt'])
     raw.close()
-
-    const store = openStore(file)
-    try {
-      expect(store.peekQueue(10).map((e) => e.path)).toEqual(['gone.txt', 'old.txt', 'new.jpg', 'clip.mp4', 'long.txt'])
-    } finally {
-      store.close()
-    }
   })
 
   test('v20 to v21 forgets that another device had no picture of a file, and keeps the pictures it sent', () => {
@@ -411,6 +410,60 @@ describe('migrations', () => {
     }
   })
 
+  test('v25 to v26 makes the queue again from the items that wait, of folders and of accounts', () => {
+    const old = join(dir, 'v25.db')
+    const raw = new Database(old, { create: true })
+    raw.run('pragma foreign_keys = on')
+    migrate(raw, 25)
+    raw.run(`insert into volumes values ('V', 'HD', '/', 0, 0, 'apfs', 1, 1)`)
+    raw.run(`insert into sources(id, kind, name, plugin, volume_uuid, root, config, created_at) values
+      (1, 'folder', 'Docs', 'folder', 'V', 'r', '{"includeCode":false,"excludeGlobs":[]}', 1),
+      (2, 'account', 'me@example.com', 'imap', null, null, '{"settings":{},"collections":{}}', 1)`)
+    // A file of every state: one read, one that waits with an entry and one without, one staged for its second
+    // pass, one in error that was to be tried again, one listed by name, and one whose removal was queued.
+    raw.run(`insert into items(id, source_id, kind, path, title, ext, size, mtime, state, content_hash, indexed_at, error) values
+      (1, 1, 'text', 'read.txt', 'read.txt', 'txt', 10, 100, 'indexed', x'01', 5, null),
+      (2, 1, 'text', 'queued.txt', 'queued.txt', 'txt', 10, 200, 'pending', null, null, null),
+      (3, 1, 'text', 'waits.txt', 'waits.txt', 'txt', 10, 300, 'pending', null, null, null),
+      (4, 1, 'pdf', 'long.pdf', 'long.pdf', 'pdf', 10, 400, 'pending', x'', 5, 'the first 64 of 300 passages are indexed; the rest follows'),
+      (5, 1, 'pdf', 'broken.pdf', 'broken.pdf', 'pdf', 10, 500, 'error', null, null, 'timeout'),
+      (6, 1, 'image', 'photo.jpg', 'photo.jpg', 'jpg', 10, 600, 'meta_only', null, 5, null),
+      (7, 1, 'text', 'gone.txt', 'gone.txt', 'txt', 10, 700, 'indexed', x'02', 5, null),
+      (8, 1, 'video', 'clip.mp4', 'clip.mp4', 'mp4', 10, 800, 'pending', null, null, null)`)
+    raw.run(`insert into chunks(item_id, ord, text, loc) values (1, 0, 'forty-two heron feathers', '{}'), (4, 0, 'the opening', '{}')`)
+    // A message read, one that waits, what came with it, and one that could not be read.
+    raw.run(`insert into items(id, source_id, kind, path, title, ext, size, mtime, state, external_id, version, parent_id, error) values
+      (11, 2, 'message', 'Inbox/Read', 'Read', '', 10, 100, 'indexed', 'm1', '1', null, null),
+      (12, 2, 'message', 'Inbox/Waits', 'Waits', '', 10, 250, 'pending', 'm2', '1', null, null),
+      (13, 2, 'pdf', 'Inbox/Waits/menu.pdf', 'menu.pdf', 'pdf', 10, 250, 'pending', 'm2/1', '1', 12, null),
+      (14, 2, 'message', 'Inbox/Failed', 'Failed', '', 10, 900, 'error', 'm3', '1', null, 'no')`)
+    raw.run(`insert into index_queue(source_id, path, op, reason, enqueued_at, attempts, not_before, prio) values
+      (1, 'queued.txt', 'upsert', 'changed', 1, 0, 0, 19999999999799), (1, 'long.pdf', 'upsert', 'rest', 1, 0, 0, 59999999999599),
+      (1, 'broken.pdf', 'upsert', 'new', 1, 2, 4102444800, 19999999999499), (1, 'gone.txt', 'delete', 'vanished', 1, 0, 0, 0),
+      (1, 'never-listed.txt', 'upsert', 'new', 1, 0, 0, 19999999999999)`)
+    raw.close()
+
+    const now = openStore(old)
+    try {
+      expect(now.getMeta('schema_version')).toBe(String(SCHEMA_VERSION))
+      // What is quickest to read first, the newest of each: the files and the message, what came with it, the video, the second pass.
+      expect(now.peekQueue(10).map((e) => [e.itemId, e.reason, e.attempts])).toEqual([[3, 'resume', 0], [12, 'resume', 0], [2, 'resume', 0], [13, 'resume', 0], [8, 'resume', 0], [4, 'rest', 0]])
+      expect(now.stats()).toMatchObject({ items: 12, indexed: 3, pending: 6, errors: 2, metaOnly: 1, chunks: 2, queued: 6 })
+      // No item changed, and what was read keeps its text.
+      expect(now.getItem(4)).toMatchObject({ state: 'pending', error: 'the first 64 of 300 passages are indexed; the rest follows' })
+      expect(now.getItem(5)).toMatchObject({ state: 'error', error: 'timeout' })
+      expect(now.getItem(7)).toMatchObject({ state: 'indexed' })
+      // An entry goes with its item, and ids go on from where they are.
+      now.deleteItem(3)
+      now.enqueue([{ itemId: 5, reason: 'retry' }])
+      expect(now.peekQueue(10).map((e) => e.itemId)).toEqual([5, 12, 2, 13, 8, 4])
+      expect(now.stats().queued).toBe(6)
+      expect(now.db.query('pragma foreign_key_check').all()).toEqual([])
+    } finally {
+      now.close()
+    }
+  })
+
   test('a newer schema is refused', () => {
     store.setMeta('schema_version', String(SCHEMA_VERSION + 1))
     expect(() => openDatabase(file)).toThrow(/newer/)
@@ -495,9 +548,28 @@ describe('accounts', () => {
     const old = store.upsertAccountItem(s.id, message('m1', { modifiedAt: 1_000_000 }), asMessage)
     const late = store.upsertAccountItem(s.id, message('m2', { modifiedAt: 2_000_000 }), asMessage)
     const file = store.upsertAccountItem(s.id, message('m2/1', { name: 'menu.pdf', parent: 'm2', content: 'file', modifiedAt: 2_000_000 }), { kind: 'pdf', ext: 'pdf' })
-    expect(store.accountItemsDue([s.id], 10).map((i) => i.id)).toEqual([late, old, file])
-    store.setItemState(late, 'indexed')
-    expect(store.accountItemsDue([s.id], 1).map((i) => i.id)).toEqual([old])
+    store.enqueue([file, old, late].map((itemId) => ({ itemId, reason: 'new' })))
+    expect(store.peekQueue(10).map((e) => e.itemId)).toEqual([late, old, file])
+  })
+
+  test('the items of a source that wait are queued once, and those in error wait again when asked', () => {
+    const s = account()
+    const read = store.upsertAccountItem(s.id, message('m1'), asMessage)
+    const waits = store.upsertAccountItem(s.id, message('m2'), asMessage)
+    const failed = store.upsertAccountItem(s.id, message('m3'), asMessage)
+    store.setItemState(read, 'indexed')
+    store.setItemState(failed, 'error', 'no')
+    store.enqueueWaiting(s.id)
+    const [entry] = store.peekQueue(10)
+    expect(entry).toMatchObject({ itemId: waits, reason: 'resume' })
+    store.enqueueWaiting(s.id)
+    expect(store.peekQueue(10)).toEqual([entry!])
+    store.enqueue([{ itemId: failed, reason: 'new' }])
+    store.failQueue(store.peekQueue(10).find((e) => e.itemId === failed)!.id, 'no')
+    expect(store.peekQueue(10)).toEqual([entry!])
+    store.retryAccountItems(s.id)
+    expect(store.peekQueue(10).map((e) => [e.itemId, e.reason])).toEqual([[waits, 'resume'], [failed, 'retry']])
+    expect(store.stats().queued).toBe(2)
   })
 
   test('where reading an account stands is kept per source and goes with it', () => {
@@ -644,8 +716,8 @@ describe('items', () => {
     store.upsertItem(newItem(s.id, 'archive/b.md', { inode: 7, ext: 'md' }))
     store.upsertItem(newItem(s.id, 'archive/c.txt', { inode: 8 }))
     store.enqueue([
-      { sourceId: s.id, path: 'notes/a.txt', op: 'delete', reason: 'vanished' },
-      { sourceId: s.id, path: 'archive/b.md', op: 'upsert', reason: 'new' },
+      { itemId: itemAt(s.id, 'notes/a.txt'), reason: 'retry' },
+      { itemId: itemAt(s.id, 'archive/b.md'), reason: 'new' },
     ])
     expect(store.moveItem(s.id, 'notes/a.txt', 'archive/c.txt')).toBe(false) // another file
     expect(store.moveItem(s.id, 'notes/a.txt', 'archive/b.md')).toBe(true)
@@ -683,7 +755,7 @@ describe('items', () => {
     expect(count('select count(*) n from chunks')).toBe(0)
     const c = store.upsertItem(newItem(s.id, 'c.txt'))
     store.setItemContent(c, { contentHash: new Uint8Array([1]), chunks: [chunk('four')] })
-    store.enqueue([{ sourceId: s.id, path: 'c.txt', op: 'upsert', reason: 'scan' }])
+    store.enqueue([{ itemId: itemAt(s.id, 'c.txt'), reason: 'scan' }])
     store.removeSource(s.id)
     for (const t of ['items', 'chunks', 'chunk_vec_bin', 'chunk_vec_i8', 'index_queue']) expect(count(`select count(*) n from ${t}`)).toBe(0)
     expect(count(`select count(*) n from chunks_fts where chunks_fts match 'four'`)).toBe(0)
@@ -713,7 +785,7 @@ describe('items', () => {
     store.setItemState(store.upsertItem(newItem(s.id, 'b.jpg')), 'meta_only')
     store.setItemState(store.upsertItem(newItem(s.id, 'c.pdf')), 'error', 'bad')
     store.upsertItem(newItem(s.id, 'd.txt'))
-    store.enqueue([{ sourceId: s.id, path: 'd.txt', op: 'upsert', reason: 'scan' }])
+    store.enqueue([{ itemId: itemAt(s.id, 'd.txt'), reason: 'scan' }])
     const st = store.stats()
     expect(st).toMatchObject({ items: 4, indexed: 1, metaOnly: 1, pending: 1, errors: 1, chunks: 2, queued: 1 })
     expect(st.dbBytes).toBeGreaterThan(0)
@@ -727,9 +799,9 @@ describe('items', () => {
     store.upsertItem(newItem(s.id, 'b.txt'))
     expect(store.failedItems(s.id, 10)).toEqual([{ path: 'a.pdf', error: 'encrypted' }, { path: 'z.mp4', error: 'the file could not be read: no video stream' }])
     expect(store.failedItems(s.id, 1)).toHaveLength(1)
-    store.enqueue([{ sourceId: s.id, path: 'b.txt', op: 'upsert', reason: 'scan' }])
+    store.enqueue([{ itemId: itemAt(s.id, 'b.txt'), reason: 'scan' }])
     expect(store.queuedKinds(['audio', 'video'])).toBe(0)
-    store.enqueue([{ sourceId: s.id, path: 'z.mp4', op: 'upsert', reason: 'scan' }])
+    store.enqueue([{ itemId: itemAt(s.id, 'z.mp4'), reason: 'scan' }])
     expect(store.queuedKinds(['audio', 'video'])).toBe(1)
     expect(store.queuedKinds(['audio'])).toBe(0)
   })
@@ -743,7 +815,7 @@ describe('recordings', () => {
     store.setItemContent(id, { contentHash: new Uint8Array([1]), chunks: [sound(0), sound(5)] })
     const notes = store.upsertItem(newItem(s.id, 'notes.txt'))
     store.setItemContent(notes, { contentHash: new Uint8Array([2]), chunks: [chunk('hello world')] })
-    expect(store.untranscribed()).toEqual([{ sourceId: s.id, path: 'memos/call.m4a' }])
+    expect(store.untranscribed()).toEqual([id])
 
     const kept = store.mediaVectors(id)
     expect(kept.map((k) => [k.media, k.second, k.vector.i8.length, k.vector.bin.length])).toEqual([['audio', 0, 768, 96], ['audio', 5, 768, 96]])
@@ -760,7 +832,7 @@ describe('recordings', () => {
     store.setItemContent(id, { contentHash: new Uint8Array([1]), chunks: [sound], listened: true })
     expect(store.untranscribed()).toEqual([])
     store.setItemContent(id, { contentHash: new Uint8Array([2]), chunks: [sound] })
-    expect(store.untranscribed()).toEqual([{ sourceId: s.id, path: 'rain.m4a' }])
+    expect(store.untranscribed()).toEqual([id])
   })
 })
 
@@ -779,7 +851,7 @@ describe('maintained counters', () => {
       const path = `f${rnd(40)}.txt`
       const op = rnd(7)
       if (op === 0) store.deleteItemByPath(src, path)
-      else if (op === 1) store.enqueue([{ sourceId: src, path, op: 'upsert', reason: 'scan' }])
+      else if (op === 1) store.enqueue([{ itemId: itemAt(src, path), reason: 'scan' }])
       else if (op === 2) store.completeQueue(store.peekQueue(3).map((e) => e.id))
       else {
         const id = store.upsertItem(newItem(src, path, { mtime: rnd(3) }))
@@ -810,24 +882,29 @@ describe('maintained counters', () => {
 })
 
 describe('index queue', () => {
-  test('coalesces by (source, path): the later entry wins, and removals come out first', () => {
+  test('one entry an item: the later one wins, and an entry goes with its item', () => {
     const s = addSource()
     store.enqueue([
-      { sourceId: s.id, path: 'a', op: 'upsert', reason: 'scan' },
-      { sourceId: s.id, path: 'b', op: 'upsert', reason: 'scan' },
+      { itemId: itemAt(s.id, 'a'), reason: 'scan' },
+      { itemId: itemAt(s.id, 'b'), reason: 'scan' },
     ])
-    store.enqueue([{ sourceId: s.id, path: 'a', op: 'delete', reason: 'fsevent' }])
-    const q = store.peekQueue(10)
-    expect(q.map((e) => [e.path, e.op, e.reason])).toEqual([
-      ['a', 'delete', 'fsevent'],
-      ['b', 'upsert', 'scan'],
+    store.enqueue([{ itemId: itemAt(s.id, 'a'), reason: 'fsevent' }])
+    const q = queued(10)
+    expect(q.map((e) => [e.path, e.reason])).toEqual([
+      ['b', 'scan'],
+      ['a', 'fsevent'],
     ])
     expect(store.peekQueue(1)).toHaveLength(1)
     store.completeQueue([q[0]!.id])
-    expect(store.peekQueue(10).map((e) => e.path)).toEqual(['b'])
+    expect(queued(10).map((e) => e.path)).toEqual(['a'])
+    // An item that is no longer there has nothing to be read.
+    store.enqueue([{ itemId: 9999, reason: 'new' }])
+    store.deleteItemByPath(s.id, 'a')
+    expect(store.peekQueue(10)).toEqual([])
+    expect(store.stats().queued).toBe(0)
   })
 
-  test('order: removals, then text, large files, pictures, recordings and videos, each newest first, then second passes', () => {
+  test('order: text, large files, pictures, recordings and videos, each newest first, then second passes', () => {
     const s = addSource()
     store.upsertItem(newItem(s.id, 'old.txt', { mtime: 1_600_000_000 }))
     store.upsertItem(newItem(s.id, 'new.txt', { mtime: 1_700_000_000 }))
@@ -838,43 +915,42 @@ describe('index queue', () => {
     store.upsertItem(newItem(s.id, 'talk.m4a', { kind: 'audio', mtime: 1_790_000_000 }))
     store.upsertItem(newItem(s.id, 'clip.mp4', { kind: 'video', mtime: 1_795_000_000 }))
     store.enqueue([
-      { sourceId: s.id, path: 'talk.m4a', op: 'upsert', reason: 'new' },
-      { sourceId: s.id, path: 'clip.mp4', op: 'upsert', reason: 'new' },
-      { sourceId: s.id, path: 'old.jpg', op: 'upsert', reason: 'new' },
-      { sourceId: s.id, path: 'new.jpg', op: 'upsert', reason: 'new' },
-      { sourceId: s.id, path: 'long.txt', op: 'upsert', reason: 'rest' },
-      { sourceId: s.id, path: 'big.pdf', op: 'upsert', reason: 'new' },
-      { sourceId: s.id, path: 'old.txt', op: 'upsert', reason: 'new' },
-      { sourceId: s.id, path: 'new.txt', op: 'upsert', reason: 'new' },
-      { sourceId: s.id, path: 'gone.txt', op: 'delete', reason: 'vanished' },
+      { itemId: itemAt(s.id, 'talk.m4a'), reason: 'new' },
+      { itemId: itemAt(s.id, 'clip.mp4'), reason: 'new' },
+      { itemId: itemAt(s.id, 'old.jpg'), reason: 'new' },
+      { itemId: itemAt(s.id, 'new.jpg'), reason: 'new' },
+      { itemId: itemAt(s.id, 'long.txt'), reason: 'rest' },
+      { itemId: itemAt(s.id, 'big.pdf'), reason: 'new' },
+      { itemId: itemAt(s.id, 'old.txt'), reason: 'new' },
+      { itemId: itemAt(s.id, 'new.txt'), reason: 'new' },
     ])
-    expect(store.peekQueue(10).map((e) => e.path)).toEqual(['gone.txt', 'new.txt', 'old.txt', 'big.pdf', 'new.jpg', 'old.jpg', 'clip.mp4', 'talk.m4a', 'long.txt'])
+    expect(queued(10).map((e) => e.path)).toEqual(['new.txt', 'old.txt', 'big.pdf', 'new.jpg', 'old.jpg', 'clip.mp4', 'talk.m4a', 'long.txt'])
   })
 
   test('a second pass that has waited ten minutes goes ahead of everything else', () => {
     const s = addSource()
     store.upsertItem(newItem(s.id, 'long.txt'))
     store.upsertItem(newItem(s.id, 'new.txt'))
-    store.enqueue([{ sourceId: s.id, path: 'long.txt', op: 'upsert', reason: 'rest' }])
+    store.enqueue([{ itemId: itemAt(s.id, 'long.txt'), reason: 'rest' }])
     clock += 599
-    store.enqueue([{ sourceId: s.id, path: 'new.txt', op: 'upsert', reason: 'new' }])
-    expect(store.peekQueue(10).map((e) => e.path)).toEqual(['new.txt', 'long.txt'])
+    store.enqueue([{ itemId: itemAt(s.id, 'new.txt'), reason: 'new' }])
+    expect(queued(10).map((e) => e.path)).toEqual(['new.txt', 'long.txt'])
     clock += 1
-    expect(store.peekQueue(10).map((e) => e.path)).toEqual(['long.txt', 'new.txt'])
-    expect(store.peekQueue(1).map((e) => e.path)).toEqual(['long.txt'])
+    expect(queued(10).map((e) => e.path)).toEqual(['long.txt', 'new.txt'])
+    expect(queued(1).map((e) => e.path)).toEqual(['long.txt'])
   })
 
   test("a 'resume' entry leaves one that is already queued as it is", () => {
     const s = addSource()
-    store.enqueue([{ sourceId: s.id, path: 'a', op: 'upsert', reason: 'changed' }])
+    store.enqueue([{ itemId: itemAt(s.id, 'a'), reason: 'changed' }])
     const [before] = store.peekQueue(10)
     store.failQueue(before!.id, 'boom')
     store.enqueue([
-      { sourceId: s.id, path: 'a', op: 'upsert', reason: 'resume' },
-      { sourceId: s.id, path: 'b', op: 'upsert', reason: 'resume' },
+      { itemId: itemAt(s.id, 'a'), reason: 'resume' },
+      { itemId: itemAt(s.id, 'b'), reason: 'resume' },
     ])
     clock += 3600
-    expect(store.peekQueue(10).map((e) => [e.id, e.path, e.reason, e.attempts])).toEqual([
+    expect(queued(10).map((e) => [e.id, e.path, e.reason, e.attempts])).toEqual([
       [before!.id, 'a', 'changed', 1],
       [expect.any(Number), 'b', 'resume', 0],
     ])
@@ -883,18 +959,18 @@ describe('index queue', () => {
 
   test('completing an entry that was being worked on leaves the one queued for its file since', () => {
     const s = addSource()
-    store.enqueue([{ sourceId: s.id, path: 'talk.m4a', op: 'upsert', reason: 'new' }])
+    store.enqueue([{ itemId: itemAt(s.id, 'talk.m4a'), reason: 'new' }])
     const [reading] = store.peekQueue(10)
-    // Deleted while it was read: the new entry replaces it, and must survive the read's end.
-    store.enqueue([{ sourceId: s.id, path: 'talk.m4a', op: 'delete', reason: 'vanished' }])
+    // Changed while it was read: the new entry replaces it, and must survive the read's end.
+    store.enqueue([{ itemId: itemAt(s.id, 'talk.m4a'), reason: 'changed' }])
     store.completeQueue([reading!.id])
-    expect(store.peekQueue(10).map((e) => [e.path, e.op])).toEqual([['talk.m4a', 'delete']])
+    expect(queued(10).map((e) => [e.path, e.reason])).toEqual([['talk.m4a', 'changed']])
     expect(store.stats().queued).toBe(1)
   })
 
   test('failures back off exponentially; re-enqueue resets', () => {
     const s = addSource()
-    store.enqueue([{ sourceId: s.id, path: 'a', op: 'upsert', reason: 'scan' }])
+    store.enqueue([{ itemId: itemAt(s.id, 'a'), reason: 'scan' }])
     const [e] = store.peekQueue(10)
     store.failQueue(e!.id, 'timeout')
     expect(store.peekQueue(10)).toEqual([])
@@ -910,13 +986,13 @@ describe('index queue', () => {
     store.failQueue(e!.id, 'timeout')
     const nb = (store.db.query('select not_before n from index_queue').get() as { n: number }).n
     expect(nb - clock).toBe(240)
-    store.enqueue([{ sourceId: s.id, path: 'a', op: 'upsert', reason: 'fsevent' }])
+    store.enqueue([{ itemId: itemAt(s.id, 'a'), reason: 'fsevent' }])
     expect(store.peekQueue(10)).toMatchObject([{ attempts: 0, reason: 'fsevent' }])
   })
 
   test('an entry is dropped after MAX_QUEUE_ATTEMPTS failures', () => {
     const s = addSource()
-    store.enqueue([{ sourceId: s.id, path: 'a', op: 'upsert', reason: 'scan' }])
+    store.enqueue([{ itemId: itemAt(s.id, 'a'), reason: 'scan' }])
     const [e] = store.peekQueue(10)
     for (let i = 0; i < MAX_QUEUE_ATTEMPTS - 1; i++) store.failQueue(e!.id, 'timeout')
     expect(store.stats().queued).toBe(1)

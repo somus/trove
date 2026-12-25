@@ -220,13 +220,10 @@ export interface Transcriber {
 
 // ---------- store (SQLite) ----------
 
-export type QueueOp = 'upsert' | 'delete'
-
+/** An item that waits to be read. */
 export interface QueueEntry {
   id: number
-  sourceId: number
-  path: string
-  op: QueueOp
+  itemId: number
   reason: string
   attempts: number
 }
@@ -279,8 +276,6 @@ export interface AccountStore {
   alsoIn(itemId: number): string[]
   /** What came with an account's item: the files of a message. */
   attachments(itemId: number): Item[]
-  /** Items of these accounts whose content is to be fetched, newest first. */
-  accountItemsDue(sourceIds: number[], limit: number): Item[]
   /** Before an account is listed from the start again: marks every item of it as not named yet. */
   resetAccountItems(sourceId: number): void
   /** Deletes the items of an account that were not named since `resetAccountItems`; returns how many. */
@@ -292,7 +287,7 @@ export interface AccountStore {
   senderNamed(words: string, sourceIds?: number[]): string | null
   /** The same for who items were sent to. */
   recipientNamed(words: string, sourceIds?: number[]): string | null
-  /** The items of an account that could not be read wait to be fetched again. */
+  /** The items of an account that could not be read are queued to be fetched again. */
   retryAccountItems(sourceId: number): void
 }
 
@@ -442,24 +437,26 @@ export interface Store {
    * content hash, so the next pass embeds them again. Chunk text stays keyword-searchable meanwhile.
    */
   invalidateEmbeddings(): void
-  /** Marks the indexed items whose note holds `text` 'pending' without a content hash, to be read again, and returns them. */
 /** The vectors an item has of what it shows and how it sounds, in the order they were stored. */
   mediaVectors(itemId: number): Array<{ media: 'picture' | 'audio'; second: number; vector: StoredVector }>
   /**
    * Indexed recordings and videos not listened to for what is said in them since their bytes were read. One in which
    * nothing is said was listened to, and is not among them although it has no passage of text.
    */
-  untranscribed(): Array<{ sourceId: number; path: string }>
+  untranscribed(): number[]
   /** Items of a source in state 'error', with the error, in path order, up to `limit`. */
   failedItems(sourceId: number, limit: number): Array<{ path: string; error: string }>
-  /** How many files of these kinds wait in the queue to be read. */
+  /** How many items of these kinds wait in the queue to be read. */
   queuedKinds(kinds: ItemKind[]): number
-    reopenNoted(text: string): Array<{ sourceId: number; path: string }>
+  /** Marks the indexed items whose note holds `text` 'pending' without a content hash, to be read again, and returns their ids. */
+  reopenNoted(text: string): number[]
   deleteItem(id: number): void
   deleteItemByPath(sourceId: number, path: string): void
 
-  /** Coalesces by (sourceId, path): a later entry replaces an earlier one. */
-  enqueue(entries: Array<{ sourceId: number; path: string; op: QueueOp; reason: string }>): void
+  /** One entry an item: a later one replaces an earlier one, except with the reason 'resume', which leaves an entry as it is. */
+  enqueue(entries: Array<{ itemId: number; reason: string }>): void
+  /** Queues the items of a source that wait to be read and have no entry: an entry is dropped while its source cannot be read. */
+  enqueueWaiting(sourceId: number): void
   /** Returns up to `limit` ready entries, oldest first, without removing them. */
   peekQueue(limit: number): QueueEntry[]
   completeQueue(ids: number[]): void

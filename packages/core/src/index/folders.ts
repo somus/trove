@@ -1,5 +1,6 @@
 // Lists folders for the indexer: follows volumes and roots, walks a source and compares it with the store, and takes
-// in what the watcher reports. What it finds changed goes into the queue, which the indexer's loop reads.
+// in what the watcher reports. A file to read goes into the queue, which the indexer's loop reads; one that is gone
+// leaves the index here.
 //
 // Deletion rule: an item is dropped only on positive evidence that its file is gone, meaning ENOENT (or a different
 // real casing) for that exact path while the source root still exists, is readable and its volume is online. Any other
@@ -13,7 +14,7 @@ import { type VolumeEvent, type VolumeService } from '../fs/volumes.ts'
 import { folderFiles, type IgnoreFn, isIgnoredPath, makeIgnore, type SkipReason, walk, type WalkEntry } from '../fs/walk.ts'
 import { type TreeWatcher, watchTree } from '../fs/watcher.ts'
 import { indexingInForce } from '../settings.ts'
-import type { FolderSource, ItemStat, ItemState, QueueOp, Store } from '../types.ts'
+import type { FolderSource, ItemStat, ItemState, Store } from '../types.ts'
 import { NOT_ALLOWED } from '../types.ts'
 import { datasetFiles, mediaKindOf } from './dataset.ts'
 import { addDirs, entryOf, folderOf, message, probe, statOf, under } from './fs-probe.ts'
@@ -49,8 +50,8 @@ interface Deps {
 }
 
 /**
- * What a queued path holds now: a file to read, or what its entry comes to without one. `drop`: the entry is done
- * with and its item stays. `remove`: the item goes too. `retry`: the disk did not say, and the entry is tried again.
+ * What the path of a queued item holds now: a file to read, or what its entry comes to without one. `drop`: the entry
+ * is done with and its item stays. `remove`: the item goes too. `retry`: the disk did not say, and the entry is tried again.
  */
 export type Located = { source: FolderSource; root: string; abs: string; stats: Stats } | { drop: true } | { remove: true } | { retry: string }
 
@@ -282,8 +283,11 @@ export function createFolderSync(deps: Deps): FolderSync {
 
   type Known = ItemStat & { id: number; state: ItemState }
 
+  /** A file to queue: its item, why, and its time, which orders the queue. */
+  type Queued = { id: number; path: string; reason: string; mtime: number }
+
   /** Upserts metadata for one file and returns the queue entry it needs, if any. */
-  function noteFile(source: FolderSource, f: WalkEntry, known: Known | undefined, force: boolean, retryErrors = false): { reason: string; mtime: number } | null {
+  function noteFile(source: FolderSource, f: WalkEntry, known: Known | undefined, force: boolean, retryErrors = false): Queued | null {
     const stat = statOf(f.rel, f)
     const c = classifyIn(source, f.rel, f.size)
     // A cloud placeholder: reading it would download it. Catalogue it by name until it is local.
@@ -291,15 +295,16 @@ export function createFolderSync(deps: Deps): FolderSync {
     const mode = dataless ? 'meta_only' : c.mode
     if (known && !statChanged(known, stat) && !force) {
       // A file part read is read on, unless it is no longer to be read (its kind was turned off on the way).
-      if (known.state === 'pending') return { reason: mode === 'meta_only' ? 'reclassify' : 'resume', mtime: stat.mtime }
-      if (known.state === 'error') return retryErrors ? { reason: 'retry', mtime: stat.mtime } : null
+      const queued = (reason: string): Queued => ({ id: known.id, path: f.rel, reason, mtime: stat.mtime })
+      if (known.state === 'pending') return queued(mode === 'meta_only' ? 'reclassify' : 'resume')
+      if (known.state === 'error') return retryErrors ? queued('retry') : null
       // Evicted to the cloud after indexing: the indexed text still matches the bytes.
       if (dataless && known.state === 'indexed') return null
       // Classification changed (includeCode toggled, or a placeholder was downloaded) without a content change.
       if ((mode === 'meta_only') !== (known.state === 'meta_only')) {
         // Listed by name and now to be read (its kind was turned on): it counts among what waits to be read from here on.
         if (known.state === 'meta_only') store.setItemState(known.id, 'pending')
-        return { reason: 'reclassify', mtime: stat.mtime }
+        return queued('reclassify')
       }
       return null
     }
@@ -309,10 +314,68 @@ export function createFolderSync(deps: Deps): FolderSync {
       store.setItemState(id, 'meta_only')
       return null
     }
-    return { reason: known ? 'changed' : 'new', mtime: stat.mtime }
+    return { id, path: f.rel, reason: known ? 'changed' : 'new', mtime: stat.mtime }
   }
 
-  async function enqueue(sourceId: number, deletes: string[], upserts: { path: string; mtime: number; reason: string }[]) {
+  /**
+   * Drops the items of paths that a listing no longer found, each on proof alone: the rules leave the path out now,
+   * or nothing is there while the root is. A path that holds a file after all is noted as a changed file is, and
+   * returned to be queued. Anything else says nothing, and the item stays.
+   */
+  async function dropGone(source: FolderSource, root: string, paths: string[]): Promise<Queued[]> {
+    const ignore = ignoreFor(source, root)
+    const back: Queued[] = []
+    for (let i = 0; i < paths.length; i += SCAN_BATCH) {
+      if (i > 0) await Bun.sleep(0)
+      const now = folder(source.id)
+      if (!now || sourceRoot(now) !== root) break
+      const gone: string[] = []
+      const found: WalkEntry[] = []
+      let proven = true
+      for (const rel of paths.slice(i, i + SCAN_BATCH)) {
+        // A path the skip rules now exclude (a rule was added, or a folder became a code project) leaves the index
+        // even though the file is still on disk.
+        if (isIgnoredPath(ignore, rel, false)) {
+          gone.push(rel)
+          continue
+        }
+        const abs = join(root, rel)
+        const p = probe(abs, rel)
+        if (p.kind === 'gone' || (p.kind === 'present' && p.stats.isDirectory())) {
+          gone.push(rel)
+          proven = false
+        } else if (p.kind === 'present' && p.stats.isFile()) found.push(entryOf(rel, p.stats, fileFlags(abs)))
+      }
+      // The whole root is missing (moved, renamed, unplugged): nothing is proven gone, and the root check rescans on return.
+      if (!proven && rootPresent(now) !== root) {
+        markMissing(source.id, root)
+        break
+      }
+      store.transaction(() => {
+        for (const rel of gone) store.deleteItemByPath(source.id, rel)
+        for (const f of found) {
+          const q = noteFile(now, f, knownItem(source.id, f.rel), true)
+          if (q) back.push(q)
+        }
+      })
+    }
+    return back
+  }
+
+  /** Changes being taken in after their listing ended. */
+  let settling = 0
+
+  async function enqueue(source: FolderSource, root: string, deletes: string[], upserts: Queued[]) {
+    settling++
+    try {
+      await settle(source, root, deletes, upserts)
+    } finally {
+      settling--
+    }
+  }
+
+  async function settle(source: FolderSource, root: string, deletes: string[], upserts: Queued[]) {
+    const sourceId = source.id
     // A file that vanished from one path and appeared at another is the same file moved or renamed: its item takes
     // the new path and keeps its passages, instead of being removed and indexed again.
     const fresh = upserts.filter((u) => u.reason === 'new')
@@ -338,11 +401,13 @@ export function createFolderSync(deps: Deps): FolderSync {
         changed()
       }
     }
+    if (deletes.length) {
+      upserts.push(...(await dropGone(source, root, deletes)))
+      changed()
+    }
     // Newest files first, for a store that hands out entries in the order they were queued.
     upserts.sort((a, b) => b.mtime - a.mtime)
-    const entries: { sourceId: number; path: string; op: QueueOp; reason: string }[] = []
-    for (const path of deletes) entries.push({ sourceId, path, op: 'delete', reason: 'vanished' })
-    for (const u of upserts) entries.push({ sourceId, path: u.path, op: 'upsert', reason: u.reason })
+    const entries = upserts.map((u) => ({ itemId: u.id, reason: u.reason }))
     // A first scan queues every file; in one transaction that would hold up search for seconds.
     for (let i = 0; i < entries.length; i += SCAN_BATCH) {
       if (i > 0) await Bun.sleep(0)
@@ -463,7 +528,7 @@ export function createFolderSync(deps: Deps): FolderSync {
       seen.add(dir)
       judgeFolder(source, dir, names)
     }
-    const upserts: { path: string; mtime: number; reason: string }[] = []
+    const upserts: Queued[] = []
     let batch: WalkEntry[] = []
     const flush = () => {
       store.transaction(() => {
@@ -475,7 +540,7 @@ export function createFolderSync(deps: Deps): FolderSync {
           if (!k) result.added++
           else if (statChanged(k, statOf(f.rel, f))) result.changed++
           else result.unchanged++
-          if (q) upserts.push({ path: f.rel, ...q })
+          if (q) upserts.push(q)
         }
       })
       batch = []
@@ -513,7 +578,7 @@ export function createFolderSync(deps: Deps): FolderSync {
       if (!folders && failedDirs.some((d) => d.rel === '' && (d.code === 'EPERM' || d.code === 'EACCES'))) lastError.set(source.id, `${NOT_ALLOWED} ${root}`)
     }
     result.deleted = deletes.length
-    await enqueue(source.id, deletes, upserts)
+    await enqueue(source, root, deletes, upserts)
   }
 
   // ---------- watching ----------
@@ -581,7 +646,7 @@ export function createFolderSync(deps: Deps): FolderSync {
     }
     const dirs = dirsOf(sourceId)
     const deletes: string[] = []
-    const upserts: { path: string; mtime: number; reason: string }[] = []
+    const upserts: Queued[] = []
     const folders: string[] = []
     // A picture, recording or video that came or went can make its folder a dataset, or stop it being one: the folder
     // is judged again from its names, as a scan does, before its files are noted. One that changed is scanned, so
@@ -612,12 +677,11 @@ export function createFolderSync(deps: Deps): FolderSync {
         } else if (p.stats.isFile()) {
           const q = noteFile(source, entryOf(rel, p.stats, fileFlags(abs)), knownItem(sourceId, rel), true)
           addDirs(dirs, rel)
-          if (q) upserts.push({ path: rel, ...q })
+          if (q) upserts.push(q)
         }
       }
     })
-    // Deletes are confirmed again when the queue runs them.
-    void enqueue(sourceId, deletes, upserts).catch((err) => log(`could not queue changes: ${message(err)}`))
+    void enqueue(source, root, deletes, upserts).catch((err) => log(`could not queue changes: ${message(err)}`))
     if (folders.length) {
       void scan(sourceId, { folders }).catch((err) => {
         if (!(err instanceof Stopped)) log(`scan of changed folders in source ${sourceId} failed: ${message(err)}`)
@@ -722,7 +786,7 @@ export function createFolderSync(deps: Deps): FolderSync {
       return out
     },
 
-    busy: () => scanning.size > 0,
+    busy: () => scanning.size > 0 || settling > 0,
     ready: async () => void (await startupScans),
   }
 }

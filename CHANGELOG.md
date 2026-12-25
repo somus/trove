@@ -17,6 +17,9 @@ the index format and settings can change in any release.
 - A reply shows the earlier messages it quotes with Show Quoted Text, under its text and in the actions.
 - In a Gmail account each message is found once, whatever labels it has, and archived mail is found too.
 - A Gmail message with several labels lists them when it is opened, and `path:` finds it by any of them.
+- A message or an attached file that could not be read is tried again after a wait, as a file is, and a long
+  one is found by its opening before the rest of it is read.
+- A file deleted while indexing is paused leaves the results at once.
 - On a Mac, Cmd+. shows and hides the weaker matches and no longer clears the search.
 - The panes of Settings are in groups with icons, and the ones that had grown long are split: indexing into
   Schedule and Media, sharing into Devices and Shared from Here, and Privacy out of General.

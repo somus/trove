@@ -1,11 +1,12 @@
 // The indexer: drains the queue (extract -> OCR -> chunk -> embed -> store), waits for the battery, heat and hours,
-// and reports status. Folders are listed in folders.ts and accounts in accounts.ts.
+// and reports status. Folders are listed in folders.ts and accounts in accounts.ts; the items of both wait in one
+// queue and are read by one function.
 import { statSync } from 'node:fs'
 import { basename } from 'node:path'
 import { createAccountSync } from './accounts.ts'
 import { isEmbedderUnavailable } from '../embed/embedder.ts'
 import { chunkText } from '../extract/chunk.ts'
-import { classify, type MediaFormats } from '../extract/classify.ts'
+import { type Classification, classify, type MediaFormats } from '../extract/classify.ts'
 import { createExtractor, type Extracted, MAX_TEXT_CHARS, Unreadable } from '../extract/extractor.ts'
 import { defaultOcr, TextTimeout, TIMEOUTS_IN_A_ROW } from '../extract/ocr.ts'
 import { defaultAudio, HOP_SECONDS, SPEECH_SECONDS } from '../extract/audio.ts'
@@ -17,7 +18,7 @@ import { helperVolumes } from '../fs/volumes.ts'
 import { indexingInForce } from '../settings.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
 import type { Chunk } from '../extract/chunk.ts'
-import type { ChunkInput, Item, ItemKind, MediaProgress, QueueEntry, StoredVector } from '../types.ts'
+import type { ChunkInput, Item, ItemKind, MediaProgress, QueueEntry, Source, StoredVector } from '../types.ts'
 import { createFolderSync, span, Stopped } from './folders.ts'
 import { pmsetPower, shouldPauseForPower, thermalPressure, withinHours } from './power.ts'
 import { entryOf, message, statOf } from './fs-probe.ts'
@@ -61,8 +62,6 @@ const FIRST_STEP_PIECES = 60
 const MEDIA_KEEP_MS = 30_000
 /** Documents with more passages than this are stored a slice at a time. */
 const SLICED_CHUNKS = 500
-/** Items of accounts read in one round of the queue loop, after the files of that round. */
-const ACCOUNT_ROUND = 16
 /** Queue reason of the second pass over a long file. The store hands these out last. */
 const REST = 'rest'
 /** How the note on a recording or video read in part names each part of it. */
@@ -292,8 +291,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         continue
       }
       const entries = store.peekQueue(queueWindow)
-      const fetched = accounts?.due(ACCOUNT_ROUND) ?? []
-      if (!entries.length && !fetched.length) {
+      if (!entries.length) {
         if (draining) {
           draining = false
           // One saved file is not worth a line; a run of them is, as is how long it took.
@@ -329,9 +327,8 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       try {
         // On battery, by default, only what was changed in the last day is indexed: the file just saved, not the
         // backlog of a folder just added. Each group of the queue is newest first, so those are at its head.
-        const round = recentOnly ? prioritize(entries).filter((e) => e.op === 'delete' || recent(e)) : prioritize(entries)
-        const items = recentOnly ? fetched.filter((it) => it.mtime > Date.now() / 1000 - RECENT_S) : fetched
-        const nothing = round.length === 0 && items.length === 0
+        const round = recentOnly ? prioritize(entries).filter(recent) : prioritize(entries)
+        const nothing = round.length === 0
         if (backlogWaits !== nothing) {
           backlogWaits = nothing
           changed()
@@ -362,20 +359,6 @@ export function createIndexer(opts: IndexerOptions): Indexer {
           }
           if (writes.length >= FLUSH_ITEMS || Date.now() - firstWriteAt > FLUSH_MS) flush()
         }
-        for (const item of items) {
-          if (!running || paused()) break
-          if (!writes.length) firstWriteAt = Date.now()
-          await processAccountItem(item, writes)
-          finished.push(Date.now())
-          worked++
-          if (currentTimed) {
-            currentTimed = false
-            mediaAt = null
-            timedUntil = Date.now()
-            finished.length = 0
-          }
-          if (writes.length >= FLUSH_ITEMS || Date.now() - firstWriteAt > FLUSH_MS) flush()
-        }
         flush()
         loopError = null
       } catch (e) {
@@ -396,24 +379,22 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     }
   }
 
-  /** Deletes first, then upserts in the queue's order (peekQueue): what is quickest to read, the newest of each first. */
+  /** The queue's order (peekQueue) by the items as they are now: what is quickest to read, the newest of each first. */
   function prioritize(entries: QueueEntry[]): QueueEntry[] {
     const order = new Map<number, [group: number, mtime: number]>()
     for (const e of entries) {
-      if (e.op !== 'upsert') continue
-      const item = store.getItemByPath(e.sourceId, e.path)
-      const group = e.reason === REST ? 5 : item?.kind === 'audio' || item?.kind === 'video' ? 4 : item?.kind === 'image' ? 3 : (item?.size ?? 0) > 1048576 ? 2 : 1
+      const item = store.getItem(e.itemId)
+      const group = e.reason === REST ? 5 : item?.kind === 'audio' || item?.kind === 'video' ? 4 : item?.kind === 'image' ? 3 : (item?.size ?? 0) > 1048576 || item?.parentId ? 2 : 1
       order.set(e.id, [group, item?.mtime ?? 0])
     }
     return [...entries].sort((a, b) => {
-      if (a.op !== b.op) return a.op === 'delete' ? -1 : 1
       const [ga, ma] = order.get(a.id) ?? [0, 0]
       const [gb, mb] = order.get(b.id) ?? [0, 0]
       return ga - gb || mb - ma
     })
   }
 
-  const recent = (e: QueueEntry) => (store.getItemByPath(e.sourceId, e.path)?.mtime ?? 0) > Date.now() / 1000 - RECENT_S
+  const recent = (e: QueueEntry) => (store.getItem(e.itemId)?.mtime ?? 0) > Date.now() / 1000 - RECENT_S
 
   /** Entries of the current round not started yet. Finished ones stay in the queue table until the round's writes flush. */
   let leftInRound = 0
@@ -438,11 +419,14 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     // One never taken up (its round ended early) is dropped.
     for (const id of ahead.keys()) if (id !== current.id && id !== e?.id) ahead.delete(id)
     // Opted into, or the machine is warm: it is to work part of the time, not on two files at once.
-    if (!e || e.op !== 'upsert' || e.reason === REST || ahead.has(e.id) || policy().gentle || pace > 0) return
-    const at = folders.locate(e.sourceId, e.path)
+    if (!e || e.reason === REST || ahead.has(e.id) || policy().gentle || pace > 0) return
+    const item = store.getItem(e.itemId)
+    // Only a file of a folder is at hand before its turn.
+    if (!item || item.externalId !== null) return
+    const at = folders.locate(item.sourceId, item.path)
     if (!('abs' in at) || (fileFlags(at.abs) & datalessFlag) !== 0) return
     const { source, abs } = at
-    const c = classifyIn(source, e.path, at.stats.size)
+    const c = classifyIn(source, item.path, at.stats.size)
     if (c.mode !== 'picture') return
     const extracted = extractor.extract(abs, c, { signal: abort.signal, beforePage: waitWhilePaused })
     // Its failure is the file's when its turn comes; one never taken up (the round ended first) is nobody's.
@@ -480,100 +464,16 @@ export function createIndexer(opts: IndexerOptions): Indexer {
   }
 
   /**
-   * Fetches the content of an account's item and indexes it: the text its plugin gives, or the file, read as a file
-   * of a folder is. A recording or a video is read whole in one pass: what was made of it is kept as for a file, so
-   * after a stop it is fetched again and read on from where it was.
-   */
-  async function processAccountItem(it: Item, writes: (() => void)[]): Promise<void> {
-    const source = store.getSource(it.sourceId)
-    if (!accounts || !source) return
-    /** Stored only if the item is still there as it was fetched: a sync in between may have removed or changed it. */
-    const write = (fn: () => void) =>
-      writes.push(() => {
-        const now = store.getItem(it.id)
-        if (now && now.version === it.version) fn()
-      })
-    currentPath = `${source.name}/${it.path}`
-    currentSource = source.id
-    changed()
-    let got: Awaited<ReturnType<typeof accounts.content>> = null
-    /** Its kind is still read, by the settings as they are now. */
-    let stillOn = () => true
-    let timed = false
-    try {
-      got = await accounts.content(it)
-      // The account cannot be asked now: the item waits until it can.
-      if (!got) return
-      let hash: Uint8Array
-      let extracted: Extracted | null
-      if ('text' in got) {
-        hash = new Uint8Array(new Bun.CryptoHasher('sha256').update(got.text).digest())
-        extracted = { text: got.text.slice(0, MAX_TEXT_CHARS), ocrPages: 0, truncated: got.text.length > MAX_TEXT_CHARS }
-      } else {
-        const file = 'path' in got ? got.path : got.file
-        const c = classify(basename(file), statSync(file).size, { includeCode: true }, policy().unread, media())
-        if (c.mode === 'meta_only') return void write(() => store.setItemState(it.id, 'meta_only'))
-        stillOn = () => classify(basename(file), statSync(file).size, { includeCode: true }, policy().unread, media()).mode === c.mode
-        timed = c.mode === 'audio' || c.mode === 'video'
-        currentTimed = timed
-        mediaAt = null
-        hash = await hashFile(file)
-        extracted = sameHash(it.contentHash, hash) ? null : await extractor.extract(file, c, { signal: abort.signal, beforePage: waitWhilePaused })
-      }
-      // The same bytes as before, as after the account was listed from its start: what is indexed stays.
-      if (it.indexedAt !== null && sameHash(it.contentHash, hash)) return void write(() => store.setItemState(it.id, 'indexed'))
-      if (!extracted) return void write(() => store.setItemState(it.id, 'meta_only'))
-      if (!running) throw new Stopped()
-      const inputs = await embedPassages(it.title, chunkText(extracted.text, { pages: extracted.pages }))
-      if (extracted.picture) {
-        await waitWhilePaused()
-        const [vector] = await embedder.embedPictures!([extracted.picture]).catch((err) => {
-          throw isEmbedderUnavailable(err) || !running ? err : new Unreadable(`the picture could not be read: ${message(err)}`)
-        })
-        noteEmbedderUp()
-        inputs.push({ text: '', loc: { charStart: 0, charEnd: 0 }, vector: vector!, media: 'picture' })
-        rate.push({ t: Date.now(), n: 1 })
-      }
-      const transcriber = timed && policy().transcripts ? opts.transcriber : undefined
-      if (extracted.frames || extracted.sound) {
-        const read = await readTimed(it, hash, extracted, inputs, { title: it.title, transcriber, forSpeech: false, stillOn, giveWay: false })
-        if (read.turnedOff) return void write(() => store.setItemState(it.id, 'meta_only'))
-      }
-      const content = { contentHash: hash, chunks: inputs, listened: transcriber !== undefined, ...(extracted.taken ? { days: [extracted.taken] } : {}) }
-      const note = extracted.truncated ? `text truncated to its first ${extracted.text.length} characters (per-file limit)` : undefined
-      write(() => {
-        store.setItemContent(it.id, content)
-        store.setItemState(it.id, 'indexed', note)
-      })
-    } catch (err) {
-      if (err instanceof Stopped || !running) throw new Stopped()
-      if (isEmbedderUnavailable(err)) {
-        noteEmbedderDown(err)
-        throw new EmbedderWait()
-      }
-      if (err instanceof TextTimeout && err.inARow >= TIMEOUTS_IN_A_ROW) {
-        notePicturesDown()
-        throw new PicturesWait()
-      }
-      const msg = message(err)
-      log(`not indexed: ${source.name}/${it.path}: ${msg}`)
-      write(() => store.setItemState(it.id, 'error', msg))
-    } finally {
-      got?.done()
-    }
-  }
-
-  /**
-   * Reads a recording or a video a piece at a time and adds its vectors to `inputs`, for a file of a folder and for
-   * one that came with a message. `stillOn`: asked for each piece, false once it is no longer to be read. `giveWay`:
-   * after its first five minutes other work that is waiting goes first, and `firstNote` says what was read by then.
+   * Reads a recording or a video a piece at a time and adds its vectors to `inputs`. `stillOn`: asked for each piece,
+   * false once it is no longer to be read. After its first five minutes other work that is waiting goes first, and
+   * `firstNote` says what was read by then.
    */
   async function readTimed(
     it: Item,
     hash: Uint8Array,
     extracted: Extracted,
     inputs: ChunkInput[],
-    o: { title: string; transcriber: IndexerOptions['transcriber']; forSpeech: boolean; stillOn: () => boolean; giveWay: boolean },
+    o: { title: string; transcriber: IndexerOptions['transcriber']; forSpeech: boolean; stillOn: () => boolean },
   ): Promise<{ turnedOff?: boolean; firstNote?: string }> {
     // What was made so far is kept with the second to go on from, so a recording or a video of hours that was
     // stopped part way, or whose opening was indexed first, is not read from its start again.
@@ -657,7 +557,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
           fresh += part.hop / HOP_SECONDS
           // After five minutes of it, other work that is waiting goes first, however long this file has been read:
           // what was made is kept, and this pass goes on from there once that is done.
-          if (o.giveWay && fresh >= FIRST_STEP_PIECES && othersWaiting()) {
+          if (fresh >= FIRST_STEP_PIECES && othersWaiting()) {
             // The parts before this one were read in full, the ones after it not at all.
             const whole = parts.slice(0, parts.indexOf(part)).filter((p) => p.read).map((p) => PART_NAMES[p.part])
             const upTo = `${PART_NAMES[part.part]} in the first ${Math.round(kept.next / 60)} minutes`
@@ -681,61 +581,121 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     return { firstNote }
   }
 
+  /** What the item of an entry is read from. */
+  interface Opened {
+    /** The item as it is now. */
+    it: Item
+    /** A file, or the words themselves. */
+    from: { file: string } | { text: string }
+    /** Shown while it is read, and named in the log. */
+    label: string
+    /** A cloud placeholder: reading it would download it. */
+    placeholder: boolean
+    /** How it is read by now: the user can change the settings and the source while it is read. */
+    classify(): Classification
+    /** Whether a failure is the item's own: not when what it is read from went away under it. */
+    present(): boolean
+    done(): void
+  }
+
+  /** Finds what an entry's item is read from, or `settle`: the write that ends an entry with nothing to read. */
+  async function open(e: QueueEntry, it: Item, source: Source): Promise<Opened | { settle: () => void }> {
+    const complete = () => store.completeQueue([e.id])
+    if (source.kind === 'account') {
+      const label = `${source.name}/${it.path}`
+      // Fetching it can take as long as reading it.
+      currentPath = label
+      currentSource = source.id
+      changed()
+      const got = (await accounts?.content(it)) ?? null
+      // The account cannot be asked now: the item waits, and is queued again once it is signed in to.
+      if (!got) return { settle: complete }
+      if ('text' in got) return { it, from: { text: got.text }, label, placeholder: false, classify: () => ({ kind: it.kind, ext: it.ext, mode: 'text' }), present: () => true, done: got.done }
+      const file = 'path' in got ? got.path : got.file
+      try {
+        const size = statSync(file).size
+        // The file is gone by the time a write asks, so its size is taken now.
+        return { it, from: { file }, label, placeholder: false, classify: () => classify(basename(file), size, { includeCode: true }, policy().unread, media()), present: () => true, done: got.done }
+      } catch (err) {
+        got.done()
+        throw err
+      }
+    }
+    const at = folders.locate(source.id, it.path)
+    if ('retry' in at) return { settle: () => store.failQueue(e.id, at.retry) }
+    // Its entry goes with it.
+    if ('remove' in at) return { settle: () => store.deleteItem(it.id) }
+    if ('drop' in at) return { settle: complete }
+    const { root, abs, stats } = at
+    const stat = statOf(it.path, entryOf(it.path, stats, 0))
+    const placeholder = (fileFlags(abs) & datalessFlag) !== 0
+    if (placeholder && it.state === 'indexed' && !statChanged(it, stat)) return { settle: complete }
+    if (statChanged(it, stat)) {
+      const c = classifyIn(at.source, it.path, stats.size)
+      store.upsertItem({ ...stat, sourceId: source.id, kind: c.kind, title: basename(it.path), ext: c.ext })
+      it = store.getItem(it.id)!
+    }
+    const path = it.path
+    /** A source removed while its file is read has nothing to be read. */
+    const classifyNow = (): Classification => {
+      const now = folder(source.id)
+      return now ? classifyIn(now, path, stats.size) : { kind: 'other', ext: '', mode: 'meta_only' }
+    }
+    return { it, from: { file: abs }, label: abs, placeholder, classify: classifyNow, present: () => rootPresent(at.source) === root, done() {} }
+  }
+
+  /**
+   * Reads the item of an entry and indexes it: a file of a folder where it lives, the text an account's plugin
+   * gives, or the file it gives, which is fetched again for a second pass.
+   */
   async function processEntry(e: QueueEntry, writes: (() => void)[]): Promise<void> {
     const complete = () => store.completeQueue([e.id])
-    const at = folders.locate(e.sourceId, e.path)
-    if ('retry' in at) return void writes.push(() => store.failQueue(e.id, at.retry))
-    if ('remove' in at) {
-      return void writes.push(() => {
-        store.deleteItemByPath(e.sourceId, e.path)
-        complete()
+    const queued = store.getItem(e.itemId)
+    const source = queued && store.getSource(queued.sourceId)
+    if (!queued || !source) return void writes.push(complete)
+    /**
+     * Writes wait for a batch of items (FLUSH_ITEMS, FLUSH_MS). One is made only if the item is still there as it
+     * was read: a listing in between may have removed it, and a sync may have been given it changed.
+     */
+    const write = (fn: () => void) =>
+      writes.push(() => {
+        const now = store.getItem(queued.id)
+        if (now && now.version === queued.version) fn()
       })
-    }
-    if ('drop' in at) return void writes.push(complete)
-    const { source, root, abs, stats: s } = at
-    let itemId: number | null = null
+    let opened: Opened | null = null
     try {
-      const c = classifyIn(source, e.path, s.size)
-      let item = store.getItemByPath(e.sourceId, e.path)
-      const stat = statOf(e.path, entryOf(e.path, s, 0))
-      const dataless = (fileFlags(abs) & datalessFlag) !== 0
-      if (dataless && item?.state === 'indexed' && !statChanged(item, stat)) return void writes.push(complete)
-      if (!item || statChanged(item, stat)) {
-        store.upsertItem({ ...stat, sourceId: source.id, kind: c.kind, title: basename(e.path), ext: c.ext })
-        item = store.getItemByPath(e.sourceId, e.path)!
-      }
-      const it = item
-      itemId = it.id
-      /** How the file is to be read by now, with the source as it is now: the user can change it while the file is read. */
-      const modeNow = () => {
-        const now = folder(e.sourceId)
-        return now ? classifyIn(now, e.path, s.size).mode : 'meta_only'
-      }
-      // Writes wait for a batch of files (FLUSH_ITEMS, FLUSH_MS), and a scan in between sees the item as it was before
-      // this one: what the settings or the folder say by the time it is written decides, or that scan's change is lost.
+      const found = await open(e, queued, source)
+      if ('settle' in found) return void writes.push(found.settle)
+      opened = found
+      const { it, from, label, placeholder } = opened
+      const modeNow = () => found.classify().mode
+      const c = found.classify()
+      const mode = c.mode
+      // A scan in between sees the item as it was before this one: what the settings or the folder say by the time
+      // it is written decides, or that scan's change is lost.
       const nameOnly = () => {
-        if (!dataless && modeNow() !== 'meta_only') return store.enqueue([{ sourceId: e.sourceId, path: e.path, op: 'upsert', reason: 'reclassify' }])
+        if (!placeholder && modeNow() !== 'meta_only') return store.enqueue([{ itemId: it.id, reason: 'reclassify' }])
         // Drop content an earlier classification produced (e.g. includeCode switched off).
         if (it.indexedAt !== null) store.setItemContent(it.id, { contentHash: it.contentHash ?? new Uint8Array(0), chunks: [] })
         store.setItemState(it.id, 'meta_only')
         complete()
       }
       // A dataless file (cloud placeholder) is never read: hashing or extracting it would download it.
-      if (dataless || c.mode === 'meta_only') return void writes.push(nameOnly)
-      const timed = c.mode === 'audio' || c.mode === 'video'
-      currentPath = abs
+      if (placeholder || mode === 'meta_only') return void write(nameOnly)
+      const timed = mode === 'audio' || mode === 'video'
+      currentPath = label
       currentSource = source.id
       currentTimed = timed
       mediaAt = null
       changed()
-      const hash = await hashFile(abs)
+      const hash = 'text' in from ? new Uint8Array(new Bun.CryptoHasher('sha256').update(from.text).digest()) : await hashFile(from.file)
       const transcriber = timed && policy().transcripts ? opts.transcriber : undefined
       const same = it.indexedAt !== null && sameHash(it.contentHash, hash)
       /** Read before, and now only to be listened to for its words. */
       const forSpeech = same && e.reason === SPEECH_REASON && !!transcriber
       if (same && !forSpeech) {
-        // Touched, copied back or restored: same bytes, keep the existing chunks.
-        writes.push(() => {
+        // Touched, copied back or restored, or listed again from the start: same bytes, keep the existing chunks.
+        write(() => {
           store.setItemState(it.id, 'indexed')
           complete()
         })
@@ -750,19 +710,24 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       const extractStarted = Date.now()
       const begun = ahead.get(e.id)
       ahead.delete(e.id)
-      const read = begun?.abs === abs && c.mode === 'picture' ? begun.extracted : null
-      const extracted = kept ? (JSON.parse(kept) as Extracted) : await (read ?? extractor.extract(abs, c, { signal: abort.signal, beforePage: waitWhilePaused }))
+      let extracted: Extracted | null
+      if (kept) extracted = JSON.parse(kept) as Extracted
+      else if ('text' in from) extracted = { text: from.text.slice(0, MAX_TEXT_CHARS), ocrPages: 0, truncated: from.text.length > MAX_TEXT_CHARS }
+      else {
+        const read = begun?.abs === from.file && mode === 'picture' ? begun.extracted : null
+        extracted = await (read ?? extractor.extract(from.file, c, { signal: abort.signal, beforePage: waitWhilePaused }))
+      }
       if (!kept && (extracted?.picture || extracted?.ocrPages)) notePicturesUp()
       const keepExtract = !kept && !timed && Date.now() - extractStarted >= EXTRACT_KEEP_MS
       if (!extracted) {
-        writes.push(() => {
+        write(() => {
           store.setItemState(it.id, 'meta_only')
           complete()
         })
         return
       }
       const cut = extracted.truncated ? `text truncated to its first ${extracted.text.length} characters (per-file limit)` : null
-      if (cut) log(`${abs}: ${cut}`)
+      if (cut) log(`${label}: ${cut}`)
       const held = !extracted.ocrHeld ? null : extracted.picture ? `text in the picture was ${OCR_OFF_NOTE}` : `${extracted.ocrHeld} pages without text were ${OCR_OFF_NOTE}`
       const note = cut && held ? `${cut}; ${held}` : (cut ?? held)
       const all = chunkText(extracted.text, { pages: extracted.pages })
@@ -772,7 +737,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       let firstNote = `the first ${FIRST_STEP_CHUNKS} of ${all.length} passages are indexed; the rest follows`
       const chunks = firstStep ? all.slice(0, FIRST_STEP_CHUNKS) : all
       // Bounded by the extractor's MAX_TEXT_CHARS (about 12,000 chunks); all vectors are held until the file is stored.
-      const inputs = await embedPassages(basename(e.path), chunks)
+      const inputs = await embedPassages(it.title, chunks)
       if (extracted.picture) {
         await waitWhilePaused()
         const began = Date.now()
@@ -788,21 +753,21 @@ export function createIndexer(opts: IndexerOptions): Indexer {
         await rest(2 * began - Date.now(), false)
       }
       if (extracted.frames || extracted.sound) {
-        const read = await readTimed(it, hash, extracted, inputs, { title: basename(e.path), transcriber, forSpeech, stillOn: () => modeNow() === c.mode, giveWay: true })
-        if (read.turnedOff) return void writes.push(nameOnly)
+        const read = await readTimed(it, hash, extracted, inputs, { title: it.title, transcriber, forSpeech, stillOn: () => modeNow() === mode })
+        if (read.turnedOff) return void write(nameOnly)
         if (read.firstNote) {
           firstStep = true
           firstNote = read.firstNote
         }
       }
       // A long document is stored here, a slice at a time; in the round's one transaction it would block search for a second.
-      const sliced = !firstStep && inputs.length > SLICED_CHUNKS
+      const sliced = !firstStep && inputs.length > SLICED_CHUNKS && store.getItem(it.id)?.version === it.version
       // Listened to for its words: a recording or video read whole with what is said being written down.
       const content = { contentHash: hash, chunks: inputs, listened: transcriber !== undefined, ...(extracted.taken ? { days: [extracted.taken] } : {}) }
       if (sliced) await store.setItemContentSliced(it.id, content)
       // What is said was turned on while this was read without it: it is listened to next, and keeps its vectors.
       const listenNext = timed && !transcriber && opts.transcriber !== undefined && policy().transcripts
-      writes.push(() => {
+      write(() => {
         if (modeNow() === 'meta_only') return nameOnly()
         if (firstStep) {
           // An empty hash never matches, so the second pass (or any later event for this file) indexes it in full.
@@ -812,12 +777,12 @@ export function createIndexer(opts: IndexerOptions): Indexer {
           // pass that was dropped (drive unplugged, folder missing) is never lost.
           store.setItemState(it.id, 'pending', firstNote)
           // Replaces this entry with one that sorts after all other work.
-          return store.enqueue([{ sourceId: e.sourceId, path: e.path, op: 'upsert', reason: REST }])
+          return store.enqueue([{ itemId: it.id, reason: REST }])
         }
         if (!sliced) store.setItemContent(it.id, content)
         // Kept on the item (state stays 'indexed') so previews and fetch can say the text is incomplete.
         store.setItemState(it.id, 'indexed', note ?? undefined)
-        if (listenNext) return store.enqueue([{ sourceId: e.sourceId, path: e.path, op: 'upsert', reason: SPEECH_REASON }])
+        if (listenNext) return store.enqueue([{ itemId: it.id, reason: SPEECH_REASON }])
         complete()
       })
     } catch (err) {
@@ -835,19 +800,20 @@ export function createIndexer(opts: IndexerOptions): Indexer {
       }
       const msg = message(err)
       // A root that went away mid-file is not the file's fault: leave the item for the rescan.
-      const rootOk = rootPresent(source) === root
-      if (rootOk) log(`not indexed: ${abs}: ${msg}`)
-      writes.push(() => {
-        if (!rootOk) return complete()
+      const itsOwn = opened?.present() ?? true
+      if (itsOwn) log(`not indexed: ${opened?.label ?? `${source.name}/${queued.path}`}: ${msg}`)
+      write(() => {
+        if (!itsOwn) return complete()
         // A file that ran past the time or memory allowed does so every time: it is not tried again until asked.
         store.failQueue(e.id, msg, err instanceof Unreadable)
-        if (itemId !== null) store.setItemState(itemId, 'error', msg)
+        store.setItemState(queued.id, 'error', msg)
       })
+    } finally {
+      opened?.done()
     }
   }
 
   // ---------- controls ----------
-
 
   /** Reads the battery, the heat and the clock against the settings. Runs every minute, more often while the machine is warm, and when the settings change. */
   async function pollPower(): Promise<void> {
@@ -963,7 +929,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
 
     async idle() {
       await folders.ready()
-      while (folders.busy() || store.peekQueue(1).length > 0 || currentPath !== null || accounts?.busy() || accounts?.due(1).length) await Bun.sleep(20)
+      while (folders.busy() || store.peekQueue(1).length > 0 || currentPath !== null || accounts?.busy()) await Bun.sleep(20)
     },
   }
 }

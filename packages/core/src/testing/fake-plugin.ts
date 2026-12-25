@@ -11,6 +11,8 @@ export class FakeAccount {
   /** Thrown by the next sign-ins, and by the next calls of a session. */
   failOpen: Error | null = null
   failCall: Error | null = null
+  /** Thrown when the content of an item is asked for, while it can still be listed. */
+  failContent: Error | null = null
   opens = 0
   closes = 0
   requests: SyncRequest[] = []
@@ -83,6 +85,7 @@ export class FakeAccount {
         },
         content: async (id, into) => {
           check()
+          if (this.failContent) throw this.failContent
           this.fetched.push(id)
           const h = this.held.get(id)
           if (!h) throw new Error(`the item is no longer there: ${id}`)
