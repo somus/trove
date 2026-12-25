@@ -5,7 +5,7 @@ import type { Engine, ItemKind, Message, SearchHit } from '@trove/core/types'
 import { formatDateTime, formatSize } from '../format'
 import { formatList, msg } from '../i18n'
 import { blocksOf, type Block } from '../links'
-import { keys, mod } from '../platform'
+import { cancelTwin, keys, mod } from '../platform'
 import { RADIUS, SPACE, TYPE, type Theme } from '../theme'
 import type { FooterInfo, HitAction } from './App'
 import { ActionsMenu, Button, FileIcon, firstEnabled, Footer, Hint, type Icons, type MenuItem, nextEnabled, press, ring, TabStops } from './components'
@@ -233,6 +233,7 @@ export function MessageView({ t, hit, engine, footer, icons, onAction, onOpenLin
   }
 
   const onKeyDown = (event: KeyEvent): void => {
+    if (cancelTwin(event)) return event.preventDefault()
     const cmd = mod(event)
     const shift = event.modifiers?.shift ?? false
     const key = event.key ?? ''

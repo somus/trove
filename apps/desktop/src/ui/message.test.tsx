@@ -250,6 +250,9 @@ describe('what a message quotes', () => {
     await m.key(`${CMD}-'`)
     await until(() => m.exists('message-quoted'), (is) => !is)
     expect(await m.exists('message')).toBe(true)
+    // The key of the system's cancel command is none of the view's, and the Escape a Mac adds to it goes nowhere.
+    await m.key(`${CMD}-.`)
+    expect([await m.exists('message'), await m.exists('message-quoted')]).toEqual([true, false])
     await m.key(`${CMD}-k`)
     await until(() => m.exists('action-quoted'), Boolean)
     expect(await m.exists('action-quoted-icon')).toBe(true)
