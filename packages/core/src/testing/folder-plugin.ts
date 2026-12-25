@@ -60,7 +60,19 @@ function open(root: string): Session {
 }
 
 export const testFolderPlugin: SourcePlugin = {
-  manifest: { id: FOLDER_PLUGIN, name: 'Folder', api: SOURCE_API, fields: [{ key: 'folder', type: 'folder', label: 'Folder' }], watches: false },
+  manifest: {
+    id: FOLDER_PLUGIN,
+    name: 'Folder',
+    api: SOURCE_API,
+    // The fields of the plugin itself, so a source is added and changed as one of its own is. The rules are not applied.
+    fields: [
+      { key: 'folder', type: 'folder', label: 'Folder' },
+      { key: 'exclude', type: 'list', label: 'Exclude', optional: true },
+      { key: 'includeCode', type: 'toggle', label: 'Read code', default: false },
+      { key: 'readAnyway', type: 'list', label: 'Read although it looks like a dataset', optional: true },
+    ],
+    watches: false,
+  },
   open: async (config) => {
     const root = String(config.folder ?? '')
     if (!root || !folderPresent(root)) throw new Unreachable(`folder not found: ${root}`)

@@ -1,5 +1,5 @@
 // Rows of the volumes, sources and items tables, and what the store hands out for them.
-import type { AccountConfig, Item, ItemKind, ItemState, Source, SourceConfig, Volume } from '../types.ts'
+import type { Item, ItemKind, ItemState, Source, SourceConfig, Volume } from '../types.ts'
 
 export type VolumeRow = {
   uuid: string
@@ -57,9 +57,8 @@ export const toVolume = (r: VolumeRow): Volume => ({
 })
 
 export const toSource = (r: SourceRow): Source => {
-  const base = { id: r.id, name: r.name, enabled: r.enabled === 1, createdAt: r.created_at }
-  if (r.kind === 'account') return { ...base, kind: 'account', plugin: r.plugin, config: JSON.parse(r.config) as AccountConfig }
-  return { ...base, kind: 'folder', volumeUuid: r.volume_uuid!, root: r.root!, config: JSON.parse(r.config) as SourceConfig }
+  const base = { id: r.id, name: r.name, enabled: r.enabled === 1, createdAt: r.created_at, plugin: r.plugin, config: JSON.parse(r.config) as SourceConfig }
+  return r.volume_uuid !== null && r.root !== null ? { ...base, volumeUuid: r.volume_uuid, root: r.root } : { ...base, volumeUuid: null, root: null }
 }
 
 export const toItem = (r: ItemRow): Item => ({

@@ -256,7 +256,7 @@ describe('mail on a Gmail server', () => {
       const titles = async (query: string) => (await hits(query)).map((h) => h.title)
       gmail.showsAllMail = false
       const account = { host: '127.0.0.1', port: gmail.port, user: 'me@gmail.com', password: 'made up' }
-      const source = await engine.addAccount({ plugin: 'imap', fields: account })
+      const source = await engine.addSource({ plugin: 'imap', fields: account })
       expect(await settled()).toMatchObject({ items: 2, errors: 0 })
       expect(await hits('heron feathers')).toMatchObject([{ title: 'Invoice', copies: 1 }])
       expect(await titles('plumber')).toEqual([])

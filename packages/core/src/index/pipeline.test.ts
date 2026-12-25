@@ -27,7 +27,7 @@ async function indexFixtures(embedder: Embedder) {
   const vol = fakeVolume('VOL-P', dir)
   store.upsertVolume({ ...vol, online: true })
   const source = store.addSource({
-    kind: 'folder', name: 'fixtures', volumeUuid: 'VOL-P', root: '', enabled: true, config: { includeCode: false, excludeGlobs: [] },
+    plugin: 'folder', name: 'fixtures', volumeUuid: 'VOL-P', root: '', enabled: true, config: { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} },
   })
   const indexer = createIndexer({ store, embedder, volumes: new FakeVolumes([vol]), accounts: { store, plugins: [testFolderPlugin], secrets: async () => ({}), dir: `${dir}-fetched` }, power: null })
   const t0 = performance.now()

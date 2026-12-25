@@ -56,10 +56,10 @@ try {
   const folders = (await engine.status()).sources.map((s) => join(s.volume.mountPoint ?? '/', s.source.root))
   for (const folder of folders.length ? [corpus, docs] : []) if (!folders.includes(folder)) throw new Error(`the index in ${dataDir} is of ${folders.join(' and ')}, not of ${folder}: run the eval from the checkout it was made in`)
   if (!folders.length) {
-    const media = await engine.addFolder({ path: corpus, name: 'media' })
+    const media = await engine.addSource({ plugin: 'folder', name: 'media', fields: { folder: corpus } })
     // Thousands of files named by number look like a dataset, whose media would be listed by name only.
     await engine.setSourceReadAnyway({ id: media.id, folders: ['pics/coco'] })
-    await engine.addFolder({ path: docs, name: 'docs' })
+    await engine.addSource({ plugin: 'folder', name: 'docs', fields: { folder: docs } })
   }
   for (let last = 0; ; ) {
     const s = await engine.status()

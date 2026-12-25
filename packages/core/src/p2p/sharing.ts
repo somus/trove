@@ -293,7 +293,7 @@ export function createSharing(deps: SharingOptions) {
   /** The shared accounts by name: all another device knows of them until it searches. */
   function sharedAccounts(): Array<{ id: number; name: string }> {
     const shared = new Set(p2p.sharedSourceIds ?? [])
-    return store.listSources().filter((s) => s.kind === 'account' && shared.has(s.id)).map((s) => ({ id: s.id, name: s.name }))
+    return store.listSources().filter((s) => s.volumeUuid === null && shared.has(s.id)).map((s) => ({ id: s.id, name: s.name }))
   }
   /** What the catalog lists: the shared folders, and the shared accounts chosen to be found while this device is away. */
   function listedSources(): number[] {
@@ -302,7 +302,7 @@ export function createSharing(deps: SharingOptions) {
   }
   /** The shared sources that are folders. An account that is shared is searched and read, and copied nowhere. */
   function sharedFolders(): number[] {
-    const folders = new Set(store.listSources().filter((s) => s.kind !== 'account').map((s) => s.id))
+    const folders = new Set(store.listSources().filter((s) => s.volumeUuid !== null).map((s) => s.id))
     return (p2p.sharedSourceIds ?? []).filter((id) => folders.has(id))
   }
   /** The running endpoint, for a request to another device. */
@@ -627,7 +627,7 @@ export function createSharing(deps: SharingOptions) {
       const known = new Set(store.listSources().map((s) => s.id))
       const unknown = input.sourceIds.filter((id) => !known.has(id))
       if (unknown.length) throw new Error(`no source with id ${unknown.join(', ')}`)
-      const accounts = new Set(store.listSources().filter((s) => s.kind === 'account').map((s) => s.id))
+      const accounts = new Set(store.listSources().filter((s) => s.volumeUuid === null).map((s) => s.id))
       const notAccounts = (input.catalogAccountIds ?? []).filter((id) => !accounts.has(id) || !input.sourceIds.includes(id))
       if (notAccounts.length) throw new Error(`not a shared account: ${notAccounts.join(', ')}`)
       changeP2p((p) => {

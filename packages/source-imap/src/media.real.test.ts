@@ -40,7 +40,7 @@ describe.skipIf(!enabled || !findEncoders() || !findSpeech() || !decodes)('mail 
     closing.push(() => transcriber.stop())
     const store = openStore(join(dir, 'index.db'))
     closing.push(() => store.close())
-    const source = store.addSource({ kind: 'account', plugin: 'imap', name: 'me@gmail.com', enabled: true, config: { settings: { host: '127.0.0.1', port: gmail.port, user: 'me@gmail.com' }, collections: {} } })
+    const source = store.addSource({ plugin: 'imap', name: 'me@gmail.com', enabled: true, config: { settings: { host: '127.0.0.1', port: gmail.port, user: 'me@gmail.com' }, collections: {} } })
     const fetched = join(dir, 'fetched')
     const indexer = createIndexer({
       store, embedder, transcriber, volumes: null, power: null, heat: null,

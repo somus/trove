@@ -213,7 +213,9 @@ Each is a migration of its own:
 - `index_queue` names an item. Its entries are work to do and are made again from the items that wait.
 - `items.version` is filled in for the files of folders from the size and times they have, and their id from
   their path. Without it the first listing after an update would find every file changed and read it again.
-- A source of a folder names the plugin `folder`, and its rules move into the settings the plugin declares.
+- A source of a folder names the plugin `folder`, and its rules move into the settings the plugin declares:
+  `exclude`, `includeCode` and `readAnyway`. The column `kind` stays and says whether the source is in a folder.
+  The SQL of a search reads it, and dropping it would make the table again.
 
 #### Order
 
@@ -231,7 +233,9 @@ Each step leaves one working product:
    `content`, and the folder indexer goes. Trove follows the volumes and opens the sessions.
 7. The plugin moves to `packages/source-folder` with its tests, and core's tests take the small plugin. Trove
    gives the plugin the shared settings as part of its config.
-8. A folder and an account become one kind of source.
+8. A folder and an account become one kind of source: one record, and one call that adds it (`addSource`).
+   The calls that change a folder's rules (`setSourceIgnore`, `setSourceReadAnyway`) and an account's sign-in
+   (`updateAccount`) stay as they are, and write the same settings.
 
 ### Order of work
 

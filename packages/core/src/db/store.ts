@@ -169,13 +169,14 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     },
 
     addSource(s) {
-      const folder = s.kind === 'folder'
+      // The column `kind` says whether the source is in a folder. Nothing reads it but the SQL of a search.
+      const folder = typeof s.volumeUuid === 'string'
       const r = db
         .query(
           `insert into sources(kind, name, plugin, volume_uuid, root, enabled, config, created_at)
            values (?, ?, ?, ?, ?, ?, ?, ?) returning *`,
         )
-        .get(s.kind, s.name, folder ? 'folder' : s.plugin, folder ? s.volumeUuid : null, folder ? s.root : null, +s.enabled, JSON.stringify(s.config), now()) as SourceRow
+        .get(folder ? 'folder' : 'account', s.name, s.plugin, s.volumeUuid ?? null, s.root ?? null, +s.enabled, JSON.stringify(s.config), now()) as SourceRow
       return toSource(r)
     },
     listSources() {

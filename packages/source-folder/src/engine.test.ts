@@ -73,11 +73,11 @@ test('a folder added with exclusions leaves them out from its first scan', async
   w.write(join(w.corpus, 'notes/garden.md'), 'Tomatoes need full sun.')
   w.write(join(w.corpus, 'Archive/old-garden.md'), 'Tomatoes of an earlier year.')
   const engine = await start(w.dataDir, w.volumes)
-  const source = await engine.addFolder({ path: w.corpus, exclude: ['Archive/**', ' Archive/** '] })
-  expect(source.config.excludeGlobs).toEqual(['Archive/**'])
+  const source = await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus, exclude: ['Archive/**', ' Archive/** '] } })
+  expect(source.config.settings.exclude).toEqual(['Archive/**'])
   await settled(engine)
   expect(await titles(engine, 'tomatoes')).toEqual(['garden.md'])
-  expect(engine.addFolder({ path: w.backup, exclude: [''] })).rejects.toThrow('exclude must be a list')
+  expect(engine.addSource({ plugin: 'folder', fields: { folder: w.backup, exclude: [''] } })).rejects.toThrow('exclude must be a list')
 })
 
 test('follows modifications, renames and deletions through the live watcher, and removes a source', async () => {
@@ -85,7 +85,7 @@ test('follows modifications, renames and deletions through the live watcher, and
   w.write(join(w.corpus, 'a.txt'), 'the first draft mentions zebras')
   w.write(join(w.corpus, 'b.txt'), 'giraffes are tall')
   const engine = await start(w.dataDir, w.volumes)
-  const source = await engine.addFolder({ path: w.corpus })
+  const source = await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
   await settled(engine)
   expect(await titles(engine, 'zebras')).toEqual(['a.txt'])
 
@@ -115,8 +115,8 @@ test('a pattern of one source leaves its folder out of that source only, and com
   w.write(join(w.corpus, 'kept.md'), 'pangolins beside it')
   w.write(join(w.backup, 'Codex/notes.md'), 'pangolins in the second folder')
   const engine = await start(w.dataDir, w.volumes)
-  const source = await engine.addFolder({ path: w.corpus, name: 'Corpus' })
-  await engine.addFolder({ path: w.backup, name: 'Backup' })
+  const source = await engine.addSource({ plugin: 'folder', name: 'Corpus', fields: { folder: w.corpus } })
+  await engine.addSource({ plugin: 'folder', name: 'Backup', fields: { folder: w.backup } })
   await settled(engine)
   expect(await titles(engine, 'pangolins')).toEqual(['kept.md', 'notes.md', 'notes.md'])
 
@@ -124,7 +124,7 @@ test('a pattern of one source leaves its folder out of that source only, and com
   await eventually(engine, 'pangolins', (t) => t.length === 2)
   const hits = (await engine.search({ query: 'pangolins', limit: 10 })).hits
   expect(hits.map((h) => h.provenance.sourceName).sort()).toEqual(['Backup', 'Corpus'])
-  expect((await engine.status()).sources.find((s) => s.source.id === source.id)!.source.config).toMatchObject({ excludeGlobs: ['Codex/**'] })
+  expect((await engine.status()).sources.find((s) => s.source.id === source.id)!.source.config.settings).toMatchObject({ exclude: ['Codex/**'] })
   expect(await engine.listSkipped({ sourceId: source.id })).toEqual([{ path: 'Codex', folder: true, why: 'pattern' }])
   // The watcher follows the pattern too: a new file under the folder is not picked up. It is back once the scan is done.
   while ((await engine.status()).sources.some((x) => x.state === 'scanning')) await Bun.sleep(10)
@@ -144,7 +144,7 @@ test('a folder that becomes a code project drops its build output from the index
   w.write(join(w.corpus, 'app/dist/changelog.md'), 'Quartz release notes.')
   w.write(join(w.corpus, 'app/guide.md'), 'Quartz user guide.')
   const engine = await start(w.dataDir, w.volumes)
-  const source = await engine.addFolder({ path: w.corpus })
+  const source = await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
   await settled(engine)
   expect(await titles(engine, 'quartz')).toEqual(['changelog.md', 'guide.md'])
   w.write(join(w.corpus, 'app/package.json'), '{}')

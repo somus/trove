@@ -46,11 +46,11 @@ describe('trove against a running daemon', () => {
 
     const added = await trove(['account', 'add', 'imap', '--host', 'imap.example.org', '--user', 'me@example.org', '--name', 'Work'], dir, 'hunter2\n')
     expect(added).toMatchObject({ code: 0, stdout: 'Added source 9 "Work"; reading started. `trove account show 9` lists its mailboxes.\n' })
-    expect(lastCall('addAccount')).toEqual({ plugin: 'imap', name: 'Work', fields: { host: 'imap.example.org', user: 'me@example.org', password: 'hunter2' } })
+    expect(lastCall('addSource')).toEqual({ plugin: 'imap', name: 'Work', fields: { host: 'imap.example.org', user: 'me@example.org', password: 'hunter2' } })
 
     // A preset fills in what the provider fixes, and what is given outright stands over it.
     await trove(['account', 'add', 'imap', '--preset', 'gmail', '--user', 'me@gmail.com', '--port', '143'], dir, 'hunter2\n')
-    expect(lastCall('addAccount')).toEqual({ plugin: 'imap', fields: { host: 'imap.gmail.com', port: '143', link: 'https://mail.google.com/{messageId}', user: 'me@gmail.com', password: 'hunter2' } })
+    expect(lastCall('addSource')).toEqual({ plugin: 'imap', fields: { host: 'imap.gmail.com', port: '143', link: 'https://mail.google.com/{messageId}', user: 'me@gmail.com', password: 'hunter2' } })
     expect((await trove(['account', 'add', 'imap', '--preset', 'yahoo'])).stderr).toContain('has no preset named yahoo; there are: gmail')
 
     const flag = await trove(['account', 'add', 'imap', '--host', 'h', '--user', 'u', '--password', 'hunter2'])
@@ -58,7 +58,7 @@ describe('trove against a running daemon', () => {
     expect(flag.stderr).toContain('--password is not taken on the command line')
     // A setting that is missing is asked for too, in the order the kind lists them.
     await trove(['account', 'add', 'imap', '--host', 'h'], dir, 'u\nsecret\n')
-    expect(lastCall('addAccount')).toEqual({ plugin: 'imap', fields: { host: 'h', user: 'u', password: 'secret' } })
+    expect(lastCall('addSource')).toEqual({ plugin: 'imap', fields: { host: 'h', user: 'u', password: 'secret' } })
     const none = await trove(['account', 'add', 'imap', '--host', 'h', '--user', 'u'], dir, '')
     expect(none.stderr).toContain('Password or app password is missing')
     const refused = await trove(['account', 'add', 'imap', '--host', 'h', '--user', 'u'], dir, 'wrong\n')
@@ -145,7 +145,7 @@ describe('trove against a running daemon', () => {
   test('add, rescan, remove', async () => {
     const add = await trove(['add', 'relative/Projects', '--name', 'Projects', '--code'])
     expect(add.stdout).toContain('Added source 4 "Projects"')
-    expect(lastCall('addFolder')).toEqual({ path: join(process.cwd(), 'relative/Projects'), name: 'Projects', includeCode: true })
+    expect(lastCall('addSource')).toEqual({ plugin: 'folder', name: 'Projects', fields: { folder: join(process.cwd(), 'relative/Projects'), includeCode: true } })
     expect((await trove(['rescan', '4'])).stdout).toBe('Rescanning source 4\n')
     expect((await trove(['remove', '4'])).stdout).toBe('Removed source 4\n')
     expect(lastCall('removeSource')).toEqual({ id: 4 })

@@ -7,7 +7,6 @@ import { openStore } from '../db/store.ts'
 import { SignInFailed, TryLater, Unreachable } from '../source/plugin.ts'
 import { FakeAccount } from '../testing/fake-plugin.ts'
 import { FakeEmbedder } from '../testing/fakes.ts'
-import type { AccountSource } from '../types.ts'
 import type { Extractor } from '../extract/extractor.ts'
 import { indexingInForce } from '../settings.ts'
 import { createIndexer, type IndexerOptions } from './indexer.ts'
@@ -24,7 +23,7 @@ function setup(collections: Record<string, boolean> = {}, more: Partial<IndexerO
   const ahead = { s: 0 }
   const store = openStore(join(dir, 'index.db'), { now: () => Math.floor(Date.now() / 1000) + ahead.s })
   const account = new FakeAccount()
-  const source = store.addSource({ kind: 'account', plugin: 'fake', name: 'me@example.org', enabled: true, config: { settings: { host: 'example.org' }, collections } }) as AccountSource
+  const source = store.addSource({ plugin: 'fake', name: 'me@example.org', enabled: true, config: { settings: { host: 'example.org' }, collections } })
   const embedder = new FakeEmbedder()
   const logs: string[] = []
   const fetched = join(dir, 'fetched')

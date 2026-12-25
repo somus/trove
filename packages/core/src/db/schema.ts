@@ -780,6 +780,17 @@ const MIGRATIONS: Array<string | ((db: Database) => void)> = [
       else '' end
   where external_id is null and source_id in (select id from sources where kind = 'folder');
   `,
+  // v28: a folder is a source as an account is. Its rules are the settings of the plugin `folder`, under the
+  // names of that plugin's fields, beside the collections every source has.
+  `
+  update sources set config = json_object(
+    'settings', json_object(
+      'exclude', json(coalesce(json_extract(config, '$.excludeGlobs'), '[]')),
+      'includeCode', json(case when json_extract(config, '$.includeCode') then 'true' else 'false' end),
+      'readAnyway', json(coalesce(json_extract(config, '$.readAnyway'), '[]'))),
+    'collections', json_object())
+  where kind = 'folder';
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

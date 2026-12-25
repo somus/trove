@@ -28,7 +28,7 @@ for (let i = 0; i < FILES; i++) {
 const store = openStore(join(dir, 'index.db'))
 const volume = fakeVolume('BENCH', dir)
 store.upsertVolume({ ...volume, online: true })
-const source = store.addSource({ kind: 'folder', name: 'library', volumeUuid: 'BENCH', root: 'library', enabled: true, config: { includeCode: false, excludeGlobs: [] } })
+const source = store.addSource({ plugin: 'folder', name: 'library', volumeUuid: 'BENCH', root: 'library', enabled: true, config: { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} } })
 const indexer = createIndexer({ store, embedder: new FakeEmbedder(), volumes: new FakeVolumes([volume]), accounts: { store, plugins: [folderPlugin({ watchDebounceMs: 100 })], secrets: async () => ({}), dir: join(dir, 'fetched') }, power: null, heat: null })
 
 let peak = 0

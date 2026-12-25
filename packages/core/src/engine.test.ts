@@ -100,13 +100,38 @@ async function eventually(engine: Engine, query: string, ok: (t: string[]) => bo
 
 describe('engine', () => {
 
+  test('a folder is added as a source of the plugin for folders, with its rules as that plugin\'s settings', async () => {
+    const w = workspace()
+    w.write(join(w.corpus, 'a/one.md'), 'one')
+    w.write(join(w.corpus, 'b/two.md'), 'two')
+    const engine = await start(w.dataDir, w.volumes)
+    const a = await engine.addSource({ plugin: 'folder', name: 'Alpha', fields: { folder: join(w.corpus, 'a'), exclude: [' Archive/** ', 'Archive/**', '*.tmp'], includeCode: true } })
+    expect(a).toMatchObject({ plugin: 'folder', name: 'Alpha', enabled: true, config: { settings: { exclude: ['Archive/**', '*.tmp'], includeCode: true }, collections: {} } })
+    expect(typeof a.volumeUuid).toBe('string')
+    // What is not given is the plugin's default, and the folder's own name.
+    const b = await engine.addSource({ plugin: 'folder', fields: { folder: join(w.corpus, 'b') } })
+    expect(b).toMatchObject({ name: 'b', config: { settings: { includeCode: false }, collections: {} } })
+    await settled(engine)
+    expect((await engine.status()).sources.map((s) => [s.source.name, s.volume !== null, s.items])).toEqual([['Alpha', true, 1], ['b', true, 1]])
+    // Refused as before: a folder inside one that is added, no folder, a list that is not one, and a setting it has not.
+    await expect(engine.addSource({ plugin: 'folder', fields: { folder: join(w.corpus, 'a') } })).rejects.toThrow(/already inside the source "Alpha"/)
+    await expect(engine.addSource({ plugin: 'folder', fields: {} })).rejects.toThrow('folder is missing')
+    await expect(engine.addSource({ plugin: 'folder', fields: { folder: join(w.corpus, 'c'), exclude: [''] } })).rejects.toThrow('exclude must be a list of up to 200 glob patterns')
+    await expect(engine.addSource({ plugin: 'folder', fields: { folder: join(w.corpus, 'c'), colour: 'red' } })).rejects.toThrow('Folder has no setting named colour')
+    await expect(engine.addSource({ plugin: 'drive', fields: {} })).rejects.toThrow('this build has no plugin named drive')
+    // A folder is no kind of account, and has none of an account's calls.
+    expect((await engine.accountKinds()).map((k) => k.id)).not.toContain('folder')
+    await expect(engine.getAccount({ id: a.id })).rejects.toThrow('Alpha is a folder, not an account')
+    expect((await engine.status()).sources).toHaveLength(2)
+  })
+
   test('what is in quotes is in every result, whether words, a name or the meaning would find the file', async () => {
     const w = workspace()
     w.write(join(w.corpus, 'garden.md'), 'The tomato harvest was early. Water the beds twice a week in summer.')
     w.write(join(w.corpus, 'harvest.md'), 'A harvest of every kind: tomato, then beans, then invoices for the seeds.')
     w.write(join(w.corpus, 'tomato-harvest-plan.txt'), 'Which beds are sown first, and by whom.')
     const engine = await start(w.dataDir, w.volumes)
-    await engine.addFolder({ path: w.corpus })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     await settled(engine)
     for (const mode of ['keyword', 'hybrid'] as const) {
       const found = async (query: string) => (await engine.search({ query, limit: 50, mode })).hits.map((h) => h.title).sort()
@@ -145,8 +170,8 @@ describe('engine', () => {
     w.write(join(w.backup, 'old-budget.txt'), 'An old budget for the school bus.')
     const engine = await start(w.dataDir, w.volumes)
 
-    const source = await engine.addFolder({ path: w.corpus, name: 'Corpus' })
-    const backup = await engine.addFolder({ path: w.backup, name: 'Backup' })
+    const source = await engine.addSource({ plugin: 'folder', name: 'Corpus', fields: { folder: w.corpus } })
+    const backup = await engine.addSource({ plugin: 'folder', name: 'Backup', fields: { folder: w.backup } })
     expect(source).toMatchObject({ name: 'Corpus', volumeUuid: 'MAIN', root: 'corpus' })
     const status = await settled(engine)
     expect(status.stats).toMatchObject({ items: 5, indexed: 4, metaOnly: 1, errors: 0 })
@@ -196,7 +221,7 @@ describe('engine', () => {
     copyFileSync(join(fixtures, 'sample-film.mp4'), join(w.corpus, 'harbour-walk.mp4'))
     w.write(join(w.corpus, 'harbour-notes.txt'), 'the harbour at dawn')
     const engine = await start(w.dataDir, w.volumes)
-    await engine.addFolder({ path: w.corpus })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     await settled(engine)
     const hits = (await engine.search({ query: 'harbour', limit: 10 })).hits
     const id = (title: string) => hits.find((h) => h.title === title)!.itemId
@@ -224,8 +249,8 @@ describe('engine', () => {
     w.write(join(w.backup, 'harbour-notes.txt'), 'the harbour at dawn')
     copyFileSync(join(fixtures, 'sample-picture.jpg'), join(w.corpus, 'harbour-inside.jpg'))
     const first = await start(w.dataDir, w.volumes)
-    await first.addFolder({ path: w.backup })
-    await first.addFolder({ path: w.corpus })
+    await first.addSource({ plugin: 'folder', fields: { folder: w.backup } })
+    await first.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     await settled(first)
     const hits = (await first.search({ query: 'harbour', limit: 10 })).hits
     const id = (title: string) => hits.find((h) => h.title === title)!.itemId
@@ -267,8 +292,8 @@ describe('engine', () => {
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
     const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
-    const shared = await ea.addFolder({ path: join(a.corpus, 'shared') })
-    await ea.addFolder({ path: join(a.corpus, 'private') })
+    const shared = await ea.addSource({ plugin: 'folder', fields: { folder: join(a.corpus, 'shared') } })
+    await ea.addSource({ plugin: 'folder', fields: { folder: join(a.corpus, 'private') } })
     await settled(ea)
     await letIn(eb, ea)
     await ea.setShared({ sourceIds: [shared.id] })
@@ -331,7 +356,7 @@ describe('engine', () => {
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
     const lines: string[] = []
     const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes, undefined, undefined, { log: (line) => void lines.push(line) })]
-    const shared = await ea.addFolder({ path: a.corpus })
+    const shared = await ea.addSource({ plugin: 'folder', fields: { folder: a.corpus } })
     await settled(ea)
     await letIn(eb, ea)
     await ea.setShared({ sourceIds: [shared.id] })
@@ -363,7 +388,7 @@ describe('engine', () => {
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, a.dataDir)
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
     const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
-    const shared = await ea.addFolder({ path: a.corpus })
+    const shared = await ea.addSource({ plugin: 'folder', fields: { folder: a.corpus } })
     await settled(ea)
     await letIn(eb, ea)
     await ea.setShared({ sourceIds: [shared.id] })
@@ -402,7 +427,7 @@ describe('engine', () => {
     }
     const engine = await createEngine({ dataDir: w.dataDir, embedder, extractor, volumes: w.volumes, power: null, timeZone: 'UTC', log: () => {}, plugins: [testFolderPlugin] })
     engines.push(engine)
-    await engine.addFolder({ path: w.corpus })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     await settled(engine)
 
     for (const mode of ['hybrid', 'keyword'] as const) {
@@ -454,7 +479,7 @@ describe('engine', () => {
     }
     const engine = await createEngine({ dataDir: w.dataDir, embedder, extractor, volumes: w.volumes, power: null, timeZone: 'UTC', log: () => {}, plugins: [testFolderPlugin] })
     engines.push(engine)
-    await engine.addFolder({ path: w.corpus })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     await settled(engine)
 
     // Without the word, the video named for it is found too.
@@ -475,13 +500,13 @@ describe('engine', () => {
   test('the folders of a source read although they look like a dataset are kept with it, as the user names them', async () => {
     const w = workspace()
     const first = await start(w.dataDir, w.volumes)
-    const source = await first.addFolder({ path: w.corpus, name: 'Corpus' })
+    const source = await first.addSource({ plugin: 'folder', name: 'Corpus', fields: { folder: w.corpus } })
     await first.setSourceReadAnyway({ id: source.id, folders: [' Downloads/coco/ ', './Downloads/coco', 'Data'] })
     await settled(first)
     await first.shutdown()
     engines.splice(engines.indexOf(first), 1)
     const engine = await start(w.dataDir, w.volumes)
-    expect((await engine.status()).sources[0]!.source.config).toEqual({ includeCode: false, excludeGlobs: [], readAnyway: ['Downloads/coco', 'Data'] })
+    expect((await engine.status()).sources[0]!.source.config).toEqual({ settings: { includeCode: false, readAnyway: ['Downloads/coco', 'Data'] }, collections: {} })
     await expect(engine.setSourceReadAnyway({ id: 99, folders: [] })).rejects.toThrow('no source')
     for (const folders of [[''], ['/'], ['./'], ['/Users/me/coco']]) await expect(engine.setSourceReadAnyway({ id: source.id, folders })).rejects.toThrow('relative to its root')
   })
@@ -489,7 +514,7 @@ describe('engine', () => {
   test('pause and resume persist in settings', async () => {
     const w = workspace()
     const engine = await start(w.dataDir, w.volumes)
-    const source = await engine.addFolder({ path: w.corpus })
+    const source = await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     await settled(engine)
     await engine.setPaused({ paused: true })
     expect(JSON.parse(readFileSync(join(w.dataDir, 'settings.json'), 'utf8')).paused).toBe(true)
@@ -511,7 +536,7 @@ describe('engine', () => {
     const w = workspace()
     w.write(join(w.corpus, 'kept.txt'), 'walruses sunbathe on the ice')
     const first = await start(w.dataDir, w.volumes)
-    const source = await first.addFolder({ path: w.corpus, name: 'Kept' })
+    const source = await first.addSource({ plugin: 'folder', name: 'Kept', fields: { folder: w.corpus } })
     await first.saveContext({ name: 'Arctic', sourceIds: [source.id] })
     await settled(first)
     await first.setPaused({ paused: true })
@@ -536,7 +561,7 @@ describe('engine', () => {
     w.write(join(w.corpus, 'one.txt'), 'herons fish in shallow water')
     w.write(join(w.corpus, 'two.txt'), 'kingfishers dive for fish')
     const first = await start(w.dataDir, w.volumes)
-    await first.addFolder({ path: w.corpus })
+    await first.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     await settled(first)
     await first.shutdown()
     engines.splice(engines.indexOf(first), 1)
@@ -564,7 +589,7 @@ describe('engine', () => {
     const engine = await start(w.dataDir, w.volumes)
     const events: EngineEvent[] = []
     engine.subscribe((e) => events.push(e))
-    await engine.addFolder({ path: w.backup, name: 'Tapes' })
+    await engine.addSource({ plugin: 'folder', name: 'Tapes', fields: { folder: w.backup } })
     await settled(engine)
 
     w.volumes.emit({ type: 'unmount', mountPoint: w.ext })
@@ -586,7 +611,7 @@ describe('engine', () => {
     const engine = await start(w.dataDir, w.volumes)
     const at: number[] = []
     engine.subscribe((e) => e.type === 'status' && at.push(Date.now()))
-    await engine.addFolder({ path: w.corpus })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     await settled(engine)
     await Bun.sleep(400)
     expect(at.length).toBeGreaterThan(0)
@@ -598,7 +623,7 @@ describe('engine', () => {
     w.write(join(w.corpus, 'x.txt'), 'quokkas smile')
     const embedder = new FakeEmbedder()
     const engine = await start(w.dataDir, w.volumes, embedder)
-    await engine.addFolder({ path: w.corpus })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     await settled(engine)
     embedder.fail = true
     const res = await engine.search({ query: 'quokkas' })
@@ -633,8 +658,8 @@ describe('engine', () => {
     w.write(join(w.corpus, 'a', 'one.txt'), 'alpha notes')
     w.write(join(w.corpus, 'b', 'two.txt'), 'beta notes')
     const engine = await start(w.dataDir, w.volumes)
-    const a = await engine.addFolder({ path: join(w.corpus, 'a'), name: 'Alpha' })
-    const b = await engine.addFolder({ path: join(w.corpus, 'b'), name: 'Beta' })
+    const a = await engine.addSource({ plugin: 'folder', name: 'Alpha', fields: { folder: join(w.corpus, 'a') } })
+    const b = await engine.addSource({ plugin: 'folder', name: 'Beta', fields: { folder: join(w.corpus, 'b') } })
     const ctx = await engine.saveContext({ name: 'Both', sourceIds: [a.id, b.id] })
     writeFileSync(join(w.dataDir, 'settings.json'), JSON.stringify({ mcp: { enabled: true, allowedSourceIds: [a.id, b.id], allowedContextIds: [ctx.id] } }))
     await engine.removeContext({ id: ctx.id })
@@ -643,7 +668,7 @@ describe('engine', () => {
     expect(mcp.allowedSourceIds).toEqual([b.id])
     expect(mcp.allowedContextIds).toEqual([])
     // A folder added afterwards never inherits the removed id.
-    const c = await engine.addFolder({ path: join(w.corpus, 'a'), name: 'Again' })
+    const c = await engine.addSource({ plugin: 'folder', name: 'Again', fields: { folder: join(w.corpus, 'a') } })
     expect(c.id).not.toBe(a.id)
   })
 
@@ -652,8 +677,8 @@ describe('engine', () => {
     w.write(join(w.corpus, 'a', 'one.txt'), 'alpha notes')
     w.write(join(w.corpus, 'b', 'two.txt'), 'beta notes')
     const engine = await start(w.dataDir, w.volumes)
-    const a = await engine.addFolder({ path: join(w.corpus, 'a'), name: 'Alpha' })
-    await engine.addFolder({ path: join(w.corpus, 'b'), name: 'Private' })
+    const a = await engine.addSource({ plugin: 'folder', name: 'Alpha', fields: { folder: join(w.corpus, 'a') } })
+    await engine.addSource({ plugin: 'folder', name: 'Private', fields: { folder: join(w.corpus, 'b') } })
     await settled(engine)
     const open = await engine.search({ query: 'notes in private' })
     expect(open.parsed.chips.map((c) => c.kind)).toContain('source')
@@ -681,7 +706,7 @@ describe('engine', () => {
     const embedder = new ScriptedEmbedder()
     embedder.unavailable = 'llama-server not healthy after 60000 ms'
     const engine = await start(w.dataDir, w.volumes, embedder as unknown as FakeEmbedder)
-    await engine.addFolder({ path: w.corpus })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     const end = Date.now() + 5000
     while (!(await engine.status()).indexing.paused && Date.now() < end) await Bun.sleep(20)
     const down = await engine.status()
@@ -710,7 +735,7 @@ describe('engine', () => {
       return embedDocuments(inputs)
     }
     const engine = await start(w.dataDir, w.volumes, embedder)
-    await engine.addFolder({ path: w.corpus })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     await settled(engine)
     const hit = (await engine.search({ query: 'zymurgy', limit: 5, mode: 'keyword' })).hits[0]!
     expect(hit.title).toBe('field-report.md')
@@ -729,7 +754,7 @@ describe('engine', () => {
     w.write(join(w.corpus, 'b/rental agreement signed.md'), 'Rental agreement as signed for the flat, with the deposit and the notice period.')
     w.write(join(w.corpus, 'c/rental agreement notes.md'), 'Rental agreement notes for the flat: the deposit and the notice period.')
     const engine = await start(w.dataDir, w.volumes)
-    await engine.addFolder({ path: w.corpus })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     await settled(engine)
     const find = async (query: string, personal: boolean) => (await engine.search({ query, limit: 5, local: true, personal })).hits
     const before = await find('rental agreement', true)
@@ -780,7 +805,7 @@ describe('engine', () => {
       return embedDocuments(inputs)
     }
     const engine = await start(w.dataDir, w.volumes, embedder)
-    const source = await engine.addFolder({ path: w.corpus })
+    const source = await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
     const first = (await settled(engine)).stats.chunks
     expect(embedded).toBe(first)
 
@@ -813,7 +838,7 @@ describe('engine', () => {
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, c.dataDir)
     const [ea, eb, ec] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes), await start(c.dataDir, c.volumes)]
     for (const [e, w] of [[ea, a], [eb, b], [ec, c]] as const) {
-      await e.setShared({ sourceIds: [(await e.addFolder({ path: w.corpus })).id] })
+      await e.setShared({ sourceIds: [(await e.addSource({ plugin: 'folder', fields: { folder: w.corpus } })).id] })
       await settled(e)
     }
     const until = async (what: () => Promise<boolean>) => {
@@ -935,8 +960,8 @@ describe('engine', () => {
     const held = new Map<string, string>()
     const secrets = { get: async (name: string) => held.get(name) ?? null, set: async (name: string, value: string) => void held.set(name, value), delete: async (name: string) => void held.delete(name) }
     const [ea, eb] = [await start(a.dataDir, a.volumes, undefined, undefined, { plugins: [plugin], secrets }), await start(b.dataDir, b.volumes)]
-    const folder = await ea.addFolder({ path: a.corpus })
-    const mail = await ea.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    const folder = await ea.addSource({ plugin: 'folder', fields: { folder: a.corpus } })
+    const mail = await ea.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(ea)
     await letIn(eb, ea)
     const titles = async (query = 'kiln') => (await eb.search({ query, limit: 10 })).hits.map((h) => h.title).sort()
@@ -993,7 +1018,7 @@ describe('engine', () => {
     const held = new Map<string, string>()
     const secrets = { get: async (name: string) => held.get(name) ?? null, set: async (name: string, value: string) => void held.set(name, value), delete: async (name: string) => void held.delete(name) }
     const [ea, eb] = [await start(a.dataDir, a.volumes, undefined, undefined, { plugins: [account.plugin], secrets }), await start(b.dataDir, b.volumes)]
-    const mail = await ea.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    const mail = await ea.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(ea)
     await letIn(eb, ea)
     const listed = async () => (await eb.p2pStatus()).peers[0]!.accounts.map((x) => x.files)
@@ -1044,9 +1069,9 @@ describe('engine', () => {
     const secrets = { get: async (name: string) => held.get(name) ?? null, set: async (name: string, value: string) => void held.set(name, value), delete: async (name: string) => void held.delete(name) }
     const mac = () => start(a.dataDir, a.volumes, undefined, undefined, { plugins: [account.plugin], secrets })
     const [ea, eb] = [await mac(), await start(b.dataDir, b.volumes, undefined, undefined, laptop)]
-    const kiln = await ea.addFolder({ path: a.corpus })
-    const glaze = await ea.addFolder({ path: a.backup })
-    const mail = await ea.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    const kiln = await ea.addSource({ plugin: 'folder', fields: { folder: a.corpus } })
+    const glaze = await ea.addSource({ plugin: 'folder', fields: { folder: a.backup } })
+    const mail = await ea.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(ea)
     await letIn(eb, ea)
     /** What the Mac knows the laptop still to hold. */
@@ -1195,8 +1220,8 @@ describe('engine', () => {
     const secrets = { get: async (name: string) => held.get(name) ?? null, set: async (name: string, value: string) => void held.set(name, value), delete: async (name: string) => void held.delete(name) }
     // The laptop tells no version and nothing of what it can take, as a release from before accounts does.
     const [ea, eb] = [await start(a.dataDir, a.volumes, undefined, undefined, { plugins: [account.plugin], secrets }), await start(b.dataDir, b.volumes, undefined, undefined, { peerVersion: null })]
-    const folder = await ea.addFolder({ path: a.corpus })
-    const mail = await ea.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    const folder = await ea.addSource({ plugin: 'folder', fields: { folder: a.corpus } })
+    const mail = await ea.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(ea)
     await letIn(eb, ea)
     await ea.setShared({ sourceIds: [folder.id, mail.id], catalogAccountIds: [mail.id] })
@@ -1216,8 +1241,8 @@ describe('engine', () => {
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
     const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
-    const shared = await ea.addFolder({ path: join(a.corpus, 'shared') })
-    const kept = await ea.addFolder({ path: join(a.corpus, 'private') })
+    const shared = await ea.addSource({ plugin: 'folder', fields: { folder: join(a.corpus, 'shared') } })
+    const kept = await ea.addSource({ plugin: 'folder', fields: { folder: join(a.corpus, 'private') } })
     await settled(ea)
     await letIn(eb, ea)
     const search = async () => (await eb.search({ query: 'stoneware kiln', limit: 10 })).hits
@@ -1421,7 +1446,7 @@ describe('engine', () => {
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
     const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
-    const shared = await ea.addFolder({ path: a.corpus })
+    const shared = await ea.addSource({ plugin: 'folder', fields: { folder: a.corpus } })
     await ea.setShared({ sourceIds: [shared.id] })
     await settled(ea)
     await letIn(eb, ea)
@@ -1455,7 +1480,7 @@ describe('engine', () => {
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
     const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
-    await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
+    await ea.setShared({ sourceIds: [(await ea.addSource({ plugin: 'folder', fields: { folder: a.corpus } })).id] })
     await settled(ea)
     await letIn(eb, ea)
     const until = async (what: () => Promise<boolean> | boolean) => {
@@ -1486,7 +1511,7 @@ describe('engine', () => {
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, b.dataDir)
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, c.dataDir)
     const [ea, eb, ec] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes), await start(c.dataDir, c.volumes)]
-    await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
+    await ea.setShared({ sourceIds: [(await ea.addSource({ plugin: 'folder', fields: { folder: a.corpus } })).id] })
     await settled(ea)
     await letIn(eb, ea)
     await letIn(ec, ea)
@@ -1551,8 +1576,8 @@ describe('engine', () => {
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Laptop' } }, b.dataDir)
     const [ea, eb] = [await start(a.dataDir, a.volumes), await start(b.dataDir, b.volumes)]
-    await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
-    await eb.setShared({ sourceIds: [(await eb.addFolder({ path: b.corpus })).id] })
+    await ea.setShared({ sourceIds: [(await ea.addSource({ plugin: 'folder', fields: { folder: a.corpus } })).id] })
+    await eb.setShared({ sourceIds: [(await eb.addSource({ plugin: 'folder', fields: { folder: b.corpus } })).id] })
     await Promise.all([settled(ea), settled(eb)])
     await letIn(eb, ea)
     const order = async (query: string) => (await ea.search({ query, limit: 10 })).hits.filter((h) => !h.weak).map((h) => h.title)
@@ -1571,7 +1596,7 @@ describe('engine', () => {
     // The Mac runs a newer model than the server.
     const newer = Object.assign(new FakeEmbedder(), { modelId: 'fake-hashed-bow-768-v2' })
     const [ea, eb] = [await start(a.dataDir, a.volumes, newer), await start(b.dataDir, b.volumes)]
-    await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
+    await ea.setShared({ sourceIds: [(await ea.addSource({ plugin: 'folder', fields: { folder: a.corpus } })).id] })
     await settled(ea)
     await letIn(eb, ea)
     await eb.setKeepText({ enabled: true })
@@ -1591,12 +1616,12 @@ describe('engine', () => {
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Studio Mac' } }, a.dataDir)
     writeSettings({ mcp: { enabled: false }, p2p: { enabled: false, relay: false, name: 'Server' } }, c.dataDir)
     const ea = await start(a.dataDir, a.volumes)
-    await ea.setShared({ sourceIds: [(await ea.addFolder({ path: a.corpus })).id] })
+    await ea.setShared({ sourceIds: [(await ea.addSource({ plugin: 'folder', fields: { folder: a.corpus } })).id] })
     await settled(ea)
     // No model, extractor, volume helper or power check: what the engine starts off macOS.
     const ec = await createEngine({ dataDir: c.dataDir, client: true, log: () => {}, notify: () => {}, joinPollMs: 20, closeWaitMs: 200 })
     engines.push(ec)
-    await expect(ec.addFolder({ path: c.corpus })).rejects.toThrow(/does not index/)
+    await expect(ec.addSource({ plugin: 'folder', fields: { folder: c.corpus } })).rejects.toThrow(/does not index/)
     expect((await ec.status()).sources).toEqual([])
     expect((await ec.search({ query: 'stoneware kiln', limit: 10 })).hits).toEqual([])
 
@@ -1732,21 +1757,21 @@ describe('accounts', () => {
     expect((await engine.accountKinds()).map((k) => k.id)).toEqual(['fake'])
 
     // A wrong field, a refused sign-in and an unknown plugin store nothing.
-    await expect(engine.addAccount({ plugin: 'fake', fields: { host: 'example.org' } })).rejects.toThrow('password is missing')
-    await expect(engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw', colour: 'red' } })).rejects.toThrow('no setting named colour')
-    await expect(engine.addAccount({ plugin: 'nope', fields: {} })).rejects.toThrow('no plugin named nope')
+    await expect(engine.addSource({ plugin: 'fake', fields: { host: 'example.org' } })).rejects.toThrow('password is missing')
+    await expect(engine.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'pw', colour: 'red' } })).rejects.toThrow('no setting named colour')
+    await expect(engine.addSource({ plugin: 'nope', fields: {} })).rejects.toThrow('no plugin named nope')
     account.failOpen = new SignInFailed('the password is wrong')
-    await expect(engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'bad' } })).rejects.toThrow('the password is wrong')
+    await expect(engine.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'bad' } })).rejects.toThrow('the password is wrong')
     account.failOpen = null
     expect((await engine.status()).sources).toEqual([])
     expect(keys.held.size).toBe(0)
 
-    const source = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', port: '143', password: 'pw' } })
-    expect(source).toMatchObject({ kind: 'account', plugin: 'fake', name: 'pw@example.org', config: { settings: { host: 'example.org', port: 143 }, collections: {} } })
+    const source = await engine.addSource({ plugin: 'fake', fields: { host: 'example.org', port: '143', password: 'pw' } })
+    expect(source).toMatchObject({ plugin: 'fake', name: 'pw@example.org', config: { settings: { host: 'example.org', port: 143 }, collections: {} } })
     // The password is in the keychain and nowhere in the index or the settings.
     expect([...keys.held.values()]).toEqual(['{"password":"pw"}'])
     expect(JSON.stringify(source)).not.toContain('"pw"')
-    await expect(engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', port: 143, password: 'pw' } })).rejects.toThrow('is already added')
+    await expect(engine.addSource({ plugin: 'fake', fields: { host: 'example.org', port: 143, password: 'pw' } })).rejects.toThrow('is already added')
     await settled(engine)
     expect(await titles(engine, 'venue four thousand')).toEqual(['Offsite budget'])
     const [status] = (await engine.status()).sources
@@ -1799,8 +1824,8 @@ describe('accounts', () => {
     account.put('m3', { ...mail, name: 'Lunch', text: 'Shall we eat at one?', author: { name: 'Arjun Rao', address: 'arjun@example.org' } })
     account.put('m4', { ...mail, name: 'Rendez-vous', text: 'Le train part vers midi.', author: { name: 'Élodie Dupont', address: 'elodie@example.org' } })
     const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: null })
-    await engine.addFolder({ path: w.corpus })
-    const source = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
+    const source = await engine.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(engine)
 
     expect(await titles(engine, 'invoice')).toEqual(['Invoice for the borewell', 'Your invoice is ready', 'invoice notes.md', 'invoice.txt'])
@@ -1832,7 +1857,7 @@ describe('accounts', () => {
     expect(file.link).toBeUndefined()
 
     // A caller kept to the folder learns of no sender: "from priya" stays words, and no chip says she exists.
-    const folder = (await engine.status()).sources.find((s) => s.source.kind === 'folder')!.source.id
+    const folder = (await engine.status()).sources.find((s) => s.source.volumeUuid !== null)!.source.id
     const scoped = await engine.search({ query: 'invoice from priya', filters: { sourceIds: [folder] }, scopeVocabulary: true })
     expect(scoped.parsed.chips).toEqual([])
     expect(scoped.hits.map((h) => h.title)).toEqual(['invoice notes.md'])
@@ -1854,8 +1879,8 @@ describe('accounts', () => {
     account.put('m2', { mime: 'message/rfc822', name: 'Your invoice is ready', text: 'The invoice for November is attached.', author: { address: 'billing@acme.example' }, recipients: [me] })
     account.put('m3', { mime: 'message/rfc822', name: 'Lunch', text: 'Shall we eat at one?', author: tom, recipients: [priya] })
     const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: null })
-    await engine.addFolder({ path: w.corpus })
-    await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
+    await engine.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(engine)
     const sorted = async (query: string, filters?: SearchFilters) => (await titles(engine, query, filters)).sort()
 
@@ -1879,7 +1904,7 @@ describe('accounts', () => {
     expect(await sorted('letter to tom')).toContain('letter.md')
 
     // A caller kept to the folder learns of no recipient, and the operator is words for it.
-    const folder = (await engine.status()).sources.find((s) => s.source.kind === 'folder')!.source.id
+    const folder = (await engine.status()).sources.find((s) => s.source.volumeUuid !== null)!.source.id
     for (const query of ['invoice to tom mathew', 'invoice to:tom']) {
       expect((await engine.search({ query, filters: { sourceIds: [folder] }, scopeVocabulary: true })).parsed).toMatchObject({ filters: {}, chips: [] })
     }
@@ -1894,8 +1919,8 @@ describe('accounts', () => {
     account.put('m1', { ...mail, name: 'Mosquito control', text: 'A drive in your ward.', author: { name: 'Pune Municipal Corporation', address: 'noreply@pmc.example' } })
     account.put('m2', { ...mail, name: 'Your roster branch', text: 'My review is done, two small changes.', author: { name: 'Farhan Shaikh', address: 'farhan@example.org' } })
     const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: null })
-    await engine.addFolder({ path: w.corpus })
-    await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
+    await engine.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(engine)
 
     for (const mode of ['hybrid', 'keyword'] as const) {
@@ -1922,9 +1947,9 @@ describe('accounts', () => {
     const account = new FakeAccount()
     account.put('m1', { name: 'Budget approved', mime: 'message/rfc822', text: 'The budget is approved.', author: { name: 'Priya Nair' } })
     const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: keychain().store })
-    const folder = await engine.addFolder({ path: w.corpus })
-    await engine.addFolder({ path: w.backup })
-    const mail = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    const folder = await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
+    await engine.addSource({ plugin: 'folder', fields: { folder: w.backup } })
+    const mail = await engine.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(engine)
 
     const work = await engine.saveContext({ name: 'Work', sourceIds: [folder.id, mail.id] })
@@ -1951,8 +1976,8 @@ describe('accounts', () => {
     const plugin = { ...account.plugin, webLink: (item: { id: string }, config: Record<string, unknown>) => (config.host === 'example.org' ? `https://mail.example.org/${item.id}` : 'file:///etc/passwd') }
     const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [plugin], secrets: keychain().store })
     w.write(join(w.corpus, 'invoice notes.md'), 'How we file an invoice.')
-    const folder = await engine.addFolder({ path: w.corpus })
-    const source = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    const folder = await engine.addSource({ plugin: 'folder', fields: { folder: w.corpus } })
+    const source = await engine.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(engine)
 
     const hits = (await engine.search({ query: 'invoice' })).hits
@@ -1993,7 +2018,7 @@ describe('accounts', () => {
     // A link that would open a file or run something is not kept.
     account.put('m2', { name: 'Invoice overdue', mime: 'message/rfc822', text: 'Your invoice is overdue.', link: 'file:///Applications/Calculator.app' })
     const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], localPlugins: ['fake'], secrets: keychain().store })
-    const source = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
+    const source = await engine.addSource({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(engine)
     const hits = (await engine.search({ query: 'invoice' })).hits
     const file = hits.find((h) => h.kind !== 'message')!
@@ -2036,7 +2061,7 @@ describe('accounts', () => {
     const account = new FakeAccount()
     account.put('m1', { name: 'Minutes', mime: 'message/rfc822', text: 'We agreed to move the launch.' })
     const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: null })
-    const source = await engine.addAccount({ plugin: 'fake', name: 'Work mail', fields: { host: 'example.org', password: 'pw' } })
+    const source = await engine.addSource({ plugin: 'fake', name: 'Work mail', fields: { host: 'example.org', password: 'pw' } })
     expect(source.name).toBe('Work mail')
     await settled(engine)
     const file = join(w.dataDir, 'account-secrets.json')

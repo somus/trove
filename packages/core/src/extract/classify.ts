@@ -1,6 +1,6 @@
 // File classification: extension -> ItemKind, and how the content is read.
 import { INDEXING_DEFAULTS, type UnreadSettings } from '../settings.ts'
-import type { ItemKind, SourceConfig } from '../types.ts'
+import type { ItemKind } from '../types.ts'
 import { MAX_PICTURE_BYTES, MIN_PICTURE_BYTES } from './picture.ts'
 
 /**
@@ -86,7 +86,7 @@ export interface MediaFormats {
  * password and credential files are judged by name and never read: the rules are the `unread` lists of the
  * indexing settings.
  */
-export function classifier(config: Pick<SourceConfig, 'includeCode'>, unread: Required<UnreadSettings> = INDEXING_DEFAULTS.unread, media: MediaFormats = {}): (path: string, size: number) => Classification {
+export function classifier(config: { includeCode: boolean }, unread: Required<UnreadSettings> = INDEXING_DEFAULTS.unread, media: MediaFormats = {}): (path: string, size: number) => Classification {
   const secret = new Set(unread.extensions)
   const starts = unread.nameStarts.map((p) => p.toLowerCase())
   const has = unread.nameHas.map((w) => w.toLowerCase())
@@ -107,6 +107,6 @@ export function classifier(config: Pick<SourceConfig, 'includeCode'>, unread: Re
   }
 }
 
-export function classify(path: string, size: number, config: Pick<SourceConfig, 'includeCode'>, unread?: Required<UnreadSettings>, media: MediaFormats = {}): Classification {
+export function classify(path: string, size: number, config: { includeCode: boolean }, unread?: Required<UnreadSettings>, media: MediaFormats = {}): Classification {
   return classifier(config, unread, media)(path, size)
 }

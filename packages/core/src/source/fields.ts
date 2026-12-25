@@ -1,5 +1,8 @@
 // What a person filled a plugin's fields in with, checked against its manifest before it is stored or used.
-import type { Config, Manifest, Secrets } from './plugin.ts'
+import type { Config, Field, Manifest, Secrets } from './plugin.ts'
+
+/** The field of a manifest that says where on this machine the source is, when it has one. */
+export const folderField = (manifest: Manifest): Field | undefined => manifest.fields.find((f) => f.type === 'folder')
 
 /**
  * Splits the values given for a plugin's fields into its settings and its secrets. A value that came as text (from

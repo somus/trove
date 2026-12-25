@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import type { SourceConfig } from '@trove/core/types'
 import { FakeEngine } from '../dev/fake-engine'
 import { FIXED_NOW, mount, sleep, until } from '../testing/harness'
 import { PANES } from './SourcesView'
@@ -611,7 +610,7 @@ describe('sources view', () => {
 
   it('says which folder looks like a dataset, reads it anyway when asked, and undoes that', async () => {
     const m = await setup({ view: 'sources' })
-    const readAnyway = async () => ((await m.engine.status()).sources.find((s) => s.source.id === 1)!.source.config as SourceConfig).readAnyway
+    const readAnyway = async () => (await m.engine.status()).sources.find((s) => s.source.id === 1)!.source.config.settings.readAnyway
     await until(() => m.exists('source-1'), Boolean)
     expect(await m.text('source-1')).toContain('2 excluded · 1 numbered set')
     await act(m, 1, 'left-out')
@@ -629,7 +628,7 @@ describe('sources view', () => {
 
   it('gives one source patterns of its own', async () => {
     const m = await setup({ view: 'sources' })
-    const own = async () => ((await m.engine.status()).sources.find((s) => s.source.id === 1)!.source.config as SourceConfig).excludeGlobs
+    const own = async () => (await m.engine.status()).sources.find((s) => s.source.id === 1)!.source.config.settings.exclude
     await until(() => m.exists('more-1'), Boolean)
     await act(m, 1, 'left-out')
     await until(() => m.exists('own-patterns-1'), Boolean)
@@ -838,8 +837,8 @@ describe('sources view', () => {
 
   it('cuts a long path or name short of the state of its folder', async () => {
     const m = await setup({ view: 'sources' })
-    const deep = await m.engine.addFolder({ path: `/Users/sam/${'Long folder/'.repeat(12)}Archive` })
-    const named = await m.engine.addFolder({ path: `/Users/sam/${'Long name '.repeat(12)}` })
+    const deep = await m.engine.addSource({ plugin: 'folder', fields: { folder: `/Users/sam/${'Long folder/'.repeat(12)}Archive` } })
+    const named = await m.engine.addSource({ plugin: 'folder', fields: { folder: `/Users/sam/${'Long name '.repeat(12)}` } })
     const box = (id: string) => m.app.getByTestId(id).bounds()
     for (const [text, id] of [['beside', deep.id], ['name', named.id]] as const) {
       await until(() => m.exists(`${text}-${id}`), Boolean)

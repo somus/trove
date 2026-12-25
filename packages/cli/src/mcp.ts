@@ -41,9 +41,9 @@ const FILTER_HELP = [
 async function allowedSources(engine: Engine, mcp: McpSettings): Promise<Set<number> | null> {
   const restricted = mcp.allowedContextIds !== undefined || mcp.allowedSourceIds !== undefined
   const status = await engine.status()
-  const accounts = status.sources.filter((s) => s.source.kind === 'account').map((s) => s.source.id)
+  const accounts = status.sources.filter((s) => s.source.volumeUuid === null).map((s) => s.source.id)
   if (!restricted && !accounts.length) return null
-  const folders = status.sources.filter((s) => s.source.kind !== 'account').map((s) => s.source.id)
+  const folders = status.sources.filter((s) => s.source.volumeUuid !== null).map((s) => s.source.id)
   const open = new Set(accounts.filter((id) => mcp.allowedAccountIds?.includes(id)))
   if (!restricted) return new Set([...folders, ...open])
   const wanted = new Set(mcp.allowedSourceIds ?? [])

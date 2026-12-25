@@ -37,7 +37,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'trove-bin-'))
   store = openStore(join(dir, 'index.db'))
   store.upsertVolume({ uuid: 'V', name: 'V', mountPoint: '/', isExternal: false, isRemovable: false, fsType: 'apfs', online: true })
-  store.addSource({ kind: 'folder', name: 'S', volumeUuid: 'V', root: '', enabled: true, config: { includeCode: false, excludeGlobs: [] } })
+  store.addSource({ plugin: 'folder', name: 'S', volumeUuid: 'V', root: '', enabled: true, config: { settings: { exclude: [], includeCode: false, readAnyway: [] }, collections: {} } })
 })
 afterEach(() => {
   store.close()

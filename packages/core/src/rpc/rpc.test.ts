@@ -93,8 +93,8 @@ describe('serveEngine and connectEngine', () => {
     expect(status.sources).toHaveLength(3)
     expect(status.version).toBe('0.0.1-test')
 
-    const added = await c.addFolder({ path: '/Users/me/Projects', name: 'Projects', includeCode: true })
-    expect(added).toMatchObject({ id: 4, name: 'Projects', config: { includeCode: true } })
+    const added = await c.addSource({ plugin: 'folder', name: 'Projects', fields: { folder: '/Users/me/Projects', includeCode: true } })
+    expect(added).toMatchObject({ id: 4, name: 'Projects', plugin: 'folder', config: { settings: { includeCode: true } } })
     expect(await c.removeSource({ id: 4 })).toBeNull()
     await c.rescanSource({ id: 1 })
     expect(await c.listContexts()).toEqual([{ id: 10, name: 'NGO', sourceIds: [2] }])
@@ -113,7 +113,7 @@ describe('serveEngine and connectEngine', () => {
     await c.shutdown()
     expect(engine.shutdownCalled).toBe(true)
     expect(engine.calls.map(([m]) => m)).toEqual([
-      'search', 'status', 'addFolder', 'removeSource', 'rescanSource', 'listContexts',
+      'search', 'status', 'addSource', 'removeSource', 'rescanSource', 'listContexts',
       'saveContext', 'removeContext', 'setPaused', 'status', 'getItemText', 'shutdown',
     ])
   })

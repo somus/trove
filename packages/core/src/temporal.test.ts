@@ -44,7 +44,7 @@ beforeAll(async () => {
   write('letters/diary.txt', `Diary of the year, a letter to myself.\n\n${days.join('\n')}`, '2026-03-03')
   const volumes = new FakeVolumes([fakeVolume('MAIN', join(base, 'main'))])
   engine = await createEngine({ dataDir: join(base, 'data'), embedder: new FakeEmbedder(), volumes, power: null, timeZone: 'UTC', now: () => NOW, log: () => {}, plugins: [testFolderPlugin] })
-  await engine.addFolder({ path: join(base, 'main/corpus') })
+  await engine.addSource({ plugin: 'folder', fields: { folder: join(base, 'main/corpus') } })
   for (;;) {
     const s = await engine.status()
     if (!s.indexing.active && s.stats.queued === 0 && s.stats.pending === 0) break

@@ -46,7 +46,7 @@ export function createEngineSearch({ store, searcher, now, timeZone, client, wor
     const vocab = scopedVocabulary(input.scopeVocabulary ? input.filters : undefined, sources, contexts)
     // The same for senders: a caller kept to some sources learns of no sender outside them.
     const scope = input.scopeVocabulary && input.filters ? vocab.sources.map((s) => s.id) : undefined
-    const accounts = all.filter((s) => s.kind === 'account' && (!scope || scope.includes(s.id)))
+    const accounts = all.filter((s) => s.volumeUuid === null && (!scope || scope.includes(s.id)))
     const vocabulary = { ...vocab, now: now(), timeZone, ...(accounts.length ? { mail: true, sender: (words: string) => store.senderNamed(words, scope), recipient: (words: string) => store.recipientNamed(words, scope) } : {}) }
     let parsed = parseQuery(input.query, vocabulary)
     const limit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(input.limit ?? DEFAULT_LIMIT)))

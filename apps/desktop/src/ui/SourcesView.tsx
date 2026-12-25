@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { caps, keys, MAC, mod, SHORTCUT_ELSEWHERE } from '../platform'
 import { useGpuixRequired, type KeyEvent, type PublicInstance } from '@gpuix/react'
-import type { FolderStatus, HistoryStatus, SourceStatus } from '@trove/core/types'
+import { type FolderStatus, folderRules, type HistoryStatus, type SourceStatus } from '@trove/core/types'
 import { PACKAGE_UPDATE_COMMAND, type UpdateStatus } from '@trove/core/update'
 
 import { accountSources, folderSources, sourceLocation, sourceStateLabel } from '../format'
@@ -254,7 +254,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
     // From the clipboard, as the shared lists are: one a line, or separated by commas.
     const names = (await actions.paste()).split(/[\n,]/).map((x) => x.trim()).filter(Boolean)
     if (!names.length) return onNotice({ text: msg('folders.own.pasteNothing'), tone: 'error' })
-    setOwnPatterns(s, [...new Set([...s.source.config.excludeGlobs, ...names])], msg('folders.own.added', { names: names.join(', '), folder: s.source.name }))
+    setOwnPatterns(s, [...new Set([...folderRules(s.source).exclude, ...names])], msg('folders.own.added', { names: names.join(', '), folder: s.source.name }))
   }
 
   const createContext = () => {
@@ -319,8 +319,7 @@ export function SourcesView({ t, conn, footer, paused, onSetPaused, onAddFolder,
       <Muted key="failed-note" t={t} text={`${failed.rows.length >= LEFT_OUT_SHOWN ? `${first} ` : ''}${failed.rows.length ? msg('folders.failed.note') : msg('folders.failed.none')}`} />,
     ]
     if (leftOut?.id !== id) return notRead
-    const own = s.source.config.excludeGlobs
-    const readAnyway = s.source.config.readAnyway ?? []
+    const { exclude: own, readAnyway } = folderRules(s.source)
     const datasets = leftOut.rows.some((r) => r.why === 'dataset')
     return [
       ...notRead,

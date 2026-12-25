@@ -8,7 +8,7 @@ export function provenanceOf(store: TroveStore, item: Item): Provenance {
   const slash = item.path.lastIndexOf('/')
   const folder = slash < 0 ? '' : item.path.slice(0, slash)
   // An account's item is on no volume and has no path to open.
-  if (source.kind === 'account') {
+  if (source.volumeUuid === null) {
     return { sourceId: source.id, sourceName: source.name, volumeUuid: '', volumeName: '', online: store.syncState(source.id).error === null, folder, absolutePath: null, account: true }
   }
   const volume = store.getVolume(source.volumeUuid)!

@@ -41,12 +41,12 @@ const account = await mailAccount()
 // Frozen, it is given none at all, and no folder is listed either.
 const engine = await createEngine({ dataDir, power: null, log: () => {}, plugins: frozen ? [] : [testFolderPlugin, ...(args('--folder').length ? [] : [account.plugin])] })
 try {
-  if (!frozen && !(await engine.status()).sources.length) for (const path of folders) await engine.addFolder({ path })
+  if (!frozen && !(await engine.status()).sources.length) for (const path of folders) await engine.addSource({ plugin: 'folder', fields: { folder: path } })
   // The mail goes with the fictional corpus, never into an index of someone's own files.
   const { sources } = await engine.status()
-  const mail = !frozen && !process.argv.includes('--no-mail') && sources.some((s) => s.source.kind === 'folder' && s.source.root && corpus.replaceAll('\\', '/').endsWith(`/${s.source.root}`))
-  const held = sources.find((s) => s.source.kind === 'account' && s.source.plugin === account.plugin.manifest.id)
-  if (mail && !held) await engine.addAccount({ plugin: account.plugin.manifest.id, fields: { host: 'example.org', password: 'rohan' } })
+  const mail = !frozen && !process.argv.includes('--no-mail') && sources.some((s) => s.source.volumeUuid !== null && s.source.root && corpus.replaceAll('\\', '/').endsWith(`/${s.source.root}`))
+  const held = sources.find((s) => s.source.volumeUuid === null && s.source.plugin === account.plugin.manifest.id)
+  if (mail && !held) await engine.addSource({ plugin: account.plugin.manifest.id, fields: { host: 'example.org', password: 'rohan' } })
   if (!mail && held && !frozen) await engine.removeSource({ id: held.source.id })
   for (;;) {
     const s = await engine.status()

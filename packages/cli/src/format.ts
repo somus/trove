@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { formatEtaLater, formatReading } from '@trove/core/eta'
 import { formatChipDate } from '@trove/core/query/index'
 import { PACKAGE_UPDATE_COMMAND } from '@trove/core/update'
-import type { EngineStatus, Given, ParsedQuery, Provenance, SearchResponse, SkipReason } from '@trove/core/types'
+import { type EngineStatus, folderRules, type Given, type ParsedQuery, type Provenance, type SearchResponse, type SkipReason } from '@trove/core/types'
 
 const BOLD = '\x1b[1m'
 const UNBOLD = '\x1b[22m'
@@ -153,9 +153,9 @@ export function formatSources(status: EngineStatus): string {
       const out = leftOut(s.leftOut)
       const ds = s.leftOut?.dataset
       const datasets = ds ? `\n      ${ds.folders} ${ds.folders === 1 ? 'folder looks' : 'folders look'} like a dataset: ${listedByName(ds.files)}  (trove excluded ${s.source.id})` : ''
-      const config = s.volume ? s.source.config : null
-      const read = config?.readAnyway?.length ? `\n      read anyway: ${clean(config.readAnyway.join(', '))}  (trove read ${s.source.id})` : ''
-      return `${String(s.source.id).padStart(4)}  ${clean(s.source.name)}  [${s.state}]  ${counts}${rest}\n      ${sourcePath(s)}${err}${out ? `\n      excluded: ${out}  (trove excluded ${s.source.id})` : ''}${datasets}${config?.excludeGlobs.length ? `\n      its own exclusions: ${clean(config.excludeGlobs.join(', '))}` : ''}${read}`
+      const rules = s.volume ? folderRules(s.source) : null
+      const read = rules?.readAnyway.length ? `\n      read anyway: ${clean(rules.readAnyway.join(', '))}  (trove read ${s.source.id})` : ''
+      return `${String(s.source.id).padStart(4)}  ${clean(s.source.name)}  [${s.state}]  ${counts}${rest}\n      ${sourcePath(s)}${err}${out ? `\n      excluded: ${out}  (trove excluded ${s.source.id})` : ''}${datasets}${rules?.exclude.length ? `\n      its own exclusions: ${clean(rules.exclude.join(', '))}` : ''}${read}`
     })
     .join('\n')
 }
