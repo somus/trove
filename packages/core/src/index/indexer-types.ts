@@ -3,7 +3,7 @@ import { type Extractor } from '../extract/extractor.ts'
 import { type VolumeService } from '../fs/volumes.ts'
 import { type SkipReason } from '../fs/walk.ts'
 import { indexingInForce } from '../settings.ts'
-import type { Embedder, Item, MediaProgress, SourceStatus, Store, Transcriber } from '../types.ts'
+import type { AccountStore, Embedder, Item, MediaProgress, SourceStatus, Store, Transcriber } from '../types.ts'
 import type { AccountSyncOptions, Fetched } from './accounts.ts'
 import { type PowerSource } from './power.ts'
 
@@ -51,7 +51,7 @@ export interface IndexerOptions {
   heat?: (() => Promise<number>) | null
   /** Test seam for the time of day. */
   clock?: () => Date
-  store: Store
+  store: Store & AccountStore
   embedder: Embedder
   /** Writes down what is said in recordings and videos, when the settings ask for that. Absent: nothing is written down. */
   transcriber?: Transcriber
@@ -124,7 +124,7 @@ export interface Indexer {
   /** The indexing settings changed: reads battery, heat and hours against them now. */
   policyChanged(): Promise<void>
   /** The files and folders of a source that the rules leave out, with the reason, up to `limit`; folders that look like a dataset first. */
-  listSkipped(sourceId: number, limit: number): Array<{ path: string; folder: boolean; why: SkipReason; files?: number }>
+  listSkipped(sourceId: number, limit: number): Promise<Array<{ path: string; folder: boolean; why: SkipReason; files?: number }>>
   status(): IndexerStatus
   /** Resolves once no scan is running and no queue entry is ready. */
   idle(): Promise<void>

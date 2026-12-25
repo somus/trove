@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { type Extractor, Unreadable } from '../extract/extractor.ts'
@@ -347,7 +347,7 @@ describe('controls', () => {
     const old = new Date(Date.now() - 3 * 86_400_000)
     utimesSync(join(dir, 'backlog.txt'), old, old)
     await indexer.start()
-    await until(() => store.item(source.id, 'today.txt').state === 'indexed')
+    await until(() => store.getItemByPath(source.id, 'today.txt')?.state === 'indexed')
     await Bun.sleep(100)
     expect(store.item(source.id, 'backlog.txt').state).toBe('pending')
     expect(indexer.status()).toMatchObject({ paused: true, pauseReason: 'battery' })
@@ -439,7 +439,7 @@ describe('controls', () => {
     const paths = () => [...store.items.values()].map((i) => i.path).sort()
     expect(paths()).toEqual(['Archive/old.txt', 'notes.txt', 'package.json'])
     expect(indexer.status().sources[source.id]!.leftOut).toEqual({ hidden: { folders: 0, files: 1 }, folder: { folders: 1, files: 0 }, project: { folders: 1, files: 0 }, package: { folders: 1, files: 0 } })
-    expect(indexer.listSkipped(source.id, 10).sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+    expect((await indexer.listSkipped(source.id, 10)).sort((a, b) => a.path.localeCompare(b.path))).toEqual([
       { path: '.env', folder: false, why: 'hidden' },
       { path: 'dist', folder: true, why: 'project' },
       { path: 'node_modules', folder: true, why: 'folder' },
@@ -580,7 +580,7 @@ describe('deletes need positive evidence', () => {
   })
 
   test('a queued file that is gone by its turn leaves the index, and its entry with it', async () => {
-    const { dir, store, source, indexer, write } = setup()
+    const { dir, store, source, indexer, write, logs } = setup()
     write('a.txt', 'here')
     write('b.txt', 'there')
     await indexer.scanSource(source.id)
@@ -590,6 +590,128 @@ describe('deletes need positive evidence', () => {
     expect(store.getItemByPath(source.id, 'a.txt')).toBeNull()
     expect(store.item(source.id, 'b.txt').state).toBe('indexed')
     expect(store.queue).toEqual([])
+    // Nothing failed: the file went, and its item with it.
+    expect(logs.some((l) => l.includes('not indexed'))).toBe(false)
+    expect(store.stats().errors).toBe(0)
+  })
+
+  // chmod takes nothing away on Windows.
+  test.skipIf(process.platform === 'win32')('a queued file that cannot be looked at by its turn waits, and is read once it can be', async () => {
+    const { dir, store, source, indexer, write, logs } = setup()
+    write('private/a.txt', 'kept for later')
+    await indexer.scanSource(source.id)
+    chmodSync(join(dir, 'private'), 0o000)
+    await indexer.start()
+    await until(() => store.queue[0]?.attempts === 1)
+    expect(store.item(source.id, 'private/a.txt').state).toBe('pending')
+    expect(store.stats().errors).toBe(0)
+    expect(logs.some((l) => l.includes('not indexed'))).toBe(false)
+
+    chmodSync(join(dir, 'private'), 0o755)
+    // Its wait is over.
+    store.queue[0]!.readyAt = 0
+    indexer.wake()
+    await until(() => store.item(source.id, 'private/a.txt').state === 'indexed')
+    expect(store.queue).toEqual([])
+  })
+
+  // Links need a privilege on Windows.
+  test.skipIf(process.platform === 'win32')('a file replaced by something that is not read keeps its item', async () => {
+    const { dir, store, source, indexer, write } = setup()
+    write('a.txt', 'was a file')
+    write('b.txt', 'still a file')
+    await run(indexer)
+    unlinkSync(join(dir, 'a.txt'))
+    symlinkSync(join(dir, 'b.txt'), join(dir, 'a.txt'))
+    // The listing does not name it, and looking at the path does not say it is gone.
+    expect((await indexer.scanSource(source.id)).deleted).toBe(0)
+    expect(store.item(source.id, 'a.txt').state).toBe('indexed')
+
+    unlinkSync(join(dir, 'a.txt'))
+    expect((await indexer.scanSource(source.id)).deleted).toBe(1)
+    expect(store.getItemByPath(source.id, 'a.txt')).toBeNull()
+  })
+
+  test('a listing that fails part way drops nothing', async () => {
+    const { dir, store, source, indexer, write } = setup({ root: 'docs' })
+    // More than one answer holds.
+    for (let i = 0; i < 620; i++) write(`n${i}.txt`, `note ${i}`)
+    await indexer.scanSource(source.id)
+    unlinkSync(join(dir, 'docs', 'n0.txt'))
+    // The folder goes after the first answer was stored.
+    const tx = store.transaction.bind(store)
+    let moved = false
+    store.transaction = (fn) => {
+      const r = tx(fn)
+      if (!moved) renameSync(join(dir, 'docs'), join(dir, 'docs-moved'))
+      moved = true
+      return r
+    }
+    const r = await indexer.scanSource(source.id)
+    store.transaction = tx
+    expect(r).toMatchObject({ skipped: 'missing_root', deleted: 0 })
+    expect(store.stats().items).toBe(620)
+    expect(store.getItemByPath(source.id, 'n0.txt')).not.toBeNull()
+
+    // Back where it was, and listed whole: what is gone goes.
+    renameSync(join(dir, 'docs-moved'), join(dir, 'docs'))
+    expect((await indexer.scanSource(source.id)).deleted).toBe(1)
+    expect(store.getItemByPath(source.id, 'n0.txt')).toBeNull()
+  })
+
+  test.skipIf(process.platform === 'win32')('a folder that cannot be read when the watcher reports it keeps its items', async () => {
+    const { dir, store, source, indexer, write } = setup({ watch: true })
+    write('private/a.txt', 'secret one')
+    write('private/deep/b.txt', 'secret two')
+    write('open/c.txt', 'readable')
+    await run(indexer)
+    chmodSync(join(dir, 'private'), 0o000)
+    // What the watcher reports after it has been taken by the time this one is indexed.
+    write('open/d.txt', 'written after')
+    await until(() => store.getItemByPath(source.id, 'open/d.txt')?.state === 'indexed')
+    await Bun.sleep(300)
+    await indexer.idle()
+    expect(store.item(source.id, 'private/a.txt').state).toBe('indexed')
+    expect(store.item(source.id, 'private/deep/b.txt').state).toBe('indexed')
+  })
+
+  test('what goes while its volume is unmounted stays until the volume is back and listed', async () => {
+    const { dir, store, source, indexer, write, volumes } = setup({ watch: true })
+    write('a.txt', 'one')
+    write('b.txt', 'two')
+    await run(indexer)
+    volumes.emit({ type: 'unmount', mountPoint: dir })
+    unlinkSync(join(dir, 'b.txt'))
+    await Bun.sleep(400)
+    await indexer.idle()
+    expect(store.item(source.id, 'b.txt').state).toBe('indexed')
+    expect((await indexer.scanSource(source.id)).skipped).toBe('offline')
+
+    volumes.emit({ type: 'mount', volume: fakeVolume('VOL-1', dir) })
+    await until(() => !store.getItemByPath(source.id, 'b.txt'))
+    expect(store.item(source.id, 'a.txt').state).toBe('indexed')
+  })
+
+  test('a folder that is turned off still says what its rules leave out', async () => {
+    const { store, source, indexer, write } = setup()
+    write('.env', 'SECRET=1')
+    write('notes.txt', 'plain notes')
+    write('node_modules/x/index.js', 'module.exports = 1')
+    // Never listed: asked without a session of its own.
+    store.updateSource(source.id, { enabled: false })
+    const named = async () => (await indexer.listSkipped(source.id, 10)).sort((a, b) => a.path.localeCompare(b.path))
+    const both: Awaited<ReturnType<typeof named>> = [
+      { path: '.env', folder: false, why: 'hidden' },
+      { path: 'node_modules', folder: true, why: 'folder' },
+    ]
+    expect(await named()).toEqual(both)
+
+    // Listed, then turned off: the counts of its last listing stay, and the paths are named.
+    store.updateSource(source.id, { enabled: true })
+    await run(indexer)
+    store.updateSource(source.id, { enabled: false })
+    expect(indexer.status().sources[source.id]!.leftOut).toEqual({ hidden: { folders: 0, files: 1 }, folder: { folders: 1, files: 0 } })
+    expect(await named()).toEqual(both)
   })
 
   test('a case-only rename through the watcher leaves one item', async () => {
@@ -783,6 +905,20 @@ describe('cloud placeholders and large files', () => {
     await indexer.idle()
     expect(store.item(source.id, 'cloud.txt').state).toBe('indexed')
     expect(store.chunks.get(store.item(source.id, 'cloud.txt').id)!.length).toBe(1)
+  })
+
+  test.skipIf(process.platform !== 'darwin')('a file evicted before its turn is found by its name, and nothing failed', async () => {
+    const { dir, store, source, indexer, write, logs } = setup({ datalessFlag: UF_HIDDEN })
+    write('cloud.txt', 'only in iCloud by now')
+    await indexer.scanSource(source.id)
+    expect(store.item(source.id, 'cloud.txt').state).toBe('pending')
+    chflags('hidden', join(dir, 'cloud.txt'))
+    await indexer.start()
+    await until(() => store.item(source.id, 'cloud.txt').state === 'meta_only')
+    await indexer.idle()
+    expect(store.queue).toEqual([])
+    expect(store.stats().errors).toBe(0)
+    expect(logs.some((l) => l.includes('not indexed'))).toBe(false)
   })
 
   test('pictures listed by name count among what waits to be read as soon as pictures are turned on', async () => {
@@ -1447,7 +1583,7 @@ describe('folders that look like a dataset', () => {
     expect(store.item(source.id, '000000000000.jpg').state).toBe('indexed')
     expect(read()).toBe(600)
     expect(indexer.status().sources[source.id]!.leftOut).toEqual({ dataset: { folders: 1, files: 300 } })
-    expect(indexer.listSkipped(source.id, 10)).toEqual([{ path: 'coco', folder: true, why: 'dataset', files: 300 }])
+    expect(await indexer.listSkipped(source.id, 10)).toEqual([{ path: 'coco', folder: true, why: 'dataset', files: 300 }])
   })
 
   test('with pictures off nothing is said of it', async () => {
@@ -1456,7 +1592,7 @@ describe('folders that look like a dataset', () => {
     await run(indexer)
     expect(states(store, 'coco/')).toEqual({ meta_only: 300 })
     expect(indexer.status().sources[source.id]!.leftOut).toEqual({})
-    expect(indexer.listSkipped(source.id, 10)).toEqual([])
+    expect(await indexer.listSkipped(source.id, 10)).toEqual([])
   })
 
   test('read anyway, it is read; undone, it goes back to names', async () => {
@@ -1465,13 +1601,13 @@ describe('folders that look like a dataset', () => {
     await run(indexer)
     expect(read()).toBe(0)
     store.updateSource(source.id, { config: { ...source.config, readAnyway: ['data'] } })
-    // Not reported from the moment it is asked, before the scan reaches it.
-    expect(indexer.status().sources[source.id]!.leftOut).toEqual({})
     await indexer.rescan(source.id)
+    // Not reported once the folder is listed with it.
+    expect(indexer.status().sources[source.id]!.leftOut).toEqual({})
     await indexer.idle()
     expect(states(store, 'data/coco/')).toEqual({ indexed: 300 })
     expect(read()).toBe(300)
-    expect(indexer.listSkipped(source.id, 10)).toEqual([])
+    expect(await indexer.listSkipped(source.id, 10)).toEqual([])
 
     store.updateSource(source.id, { config: { ...source.config, readAnyway: [] } })
     await indexer.rescan(source.id)

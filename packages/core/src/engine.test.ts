@@ -2071,7 +2071,7 @@ describe('accounts', () => {
     account.put('m1/a', { name: '../invoice.txt', parent: 'm1', trail: ['Inbox', 'Invoice for the borewell'], file: { name: 'invoice.txt', body: 'Invoice total: forty thousand.' }, link: 'mid:m1' })
     // A link that would open a file or run something is not kept.
     account.put('m2', { name: 'Invoice overdue', mime: 'message/rfc822', text: 'Your invoice is overdue.', link: 'file:///Applications/Calculator.app' })
-    const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], secrets: keychain().store })
+    const engine = await start(w.dataDir, w.volumes, undefined, undefined, { plugins: [account.plugin], localPlugins: ['fake'], secrets: keychain().store })
     const source = await engine.addAccount({ plugin: 'fake', fields: { host: 'example.org', password: 'pw' } })
     await settled(engine)
     const hits = (await engine.search({ query: 'invoice' })).hits

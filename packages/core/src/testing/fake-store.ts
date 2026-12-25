@@ -1,6 +1,7 @@
 // In-memory Store for indexer tests. Follows the contract in types.ts; search-side methods are not needed here.
+import type { Item as SourceItem } from '../source/plugin.ts'
 import type {
-  ChunkInput, Context, Item, ItemKind, ItemStat, ItemState, NewItem, NewSource, QueueEntry, Source, SourceStats, Store, StoreStats, Volume,
+  AccountStore, ChunkInput, Context, Item, ItemKind, ItemStat, ItemState, NewItem, NewSource, QueueEntry, Source, SourceStats, Store, StoreStats, SyncState, Volume,
 } from '../types.ts'
 import { MAX_QUEUE_ATTEMPTS } from '../types.ts'
 
@@ -9,7 +10,7 @@ interface QueueRow extends QueueEntry {
   error: string | null
 }
 
-export class FakeStore implements Store {
+export class FakeStore implements Store, AccountStore {
   meta = new Map<string, string>()
   volumes = new Map<string, Volume>()
   sources = new Map<number, Source>()
@@ -91,12 +92,6 @@ export class FakeStore implements Store {
     for (const it of this.items.values()) if (it.sourceId === sourceId && it.path === path) return { ...it }
     return null
   }
-  *iterateItemStats(sourceId: number): IterableIterator<ItemStat & { id: number; state: ItemState }> {
-    for (const it of [...this.items.values()]) {
-      if (it.sourceId !== sourceId) continue
-      yield { id: it.id, path: it.path, size: it.size, mtime: it.mtime, birthtime: it.birthtime, inode: it.inode, state: it.state }
-    }
-  }
   upsertItem(n: NewItem) {
     for (const it of this.items.values()) {
       if (it.sourceId !== n.sourceId || it.path !== n.path) continue
@@ -107,7 +102,7 @@ export class FakeStore implements Store {
     }
     const id = this.nextId++
     this.items.set(id, {
-      ...n, id, contentHash: null, state: 'pending', error: null, indexedAt: null, externalId: null, version: null, parentId: null, author: null, link: null,
+      ...n, id, contentHash: null, state: 'pending', error: null, indexedAt: null, externalId: n.path, version: `${n.size}-${n.mtime}-${n.birthtime ?? ''}`, parentId: null, author: null, link: null,
     })
     return id
   }
@@ -227,17 +222,6 @@ export class FakeStore implements Store {
     const e = this.extracts.get(itemId)
     return e && e.hash === contentHash.join() ? e.data : null
   }
-  moveItem(sourceId: number, from: string, to: string) {
-    const find = (path: string) => [...this.items.values()].find((it) => it.sourceId === sourceId && it.path === path)
-    const old = find(from)
-    const fresh = find(to)
-    if (!old || !fresh || old.state !== 'indexed' || old.inode === null) return false
-    if (old.inode !== fresh.inode || old.size !== fresh.size || old.mtime !== fresh.mtime) return false
-    this.deleteItem(fresh.id)
-    this.queue = this.queue.filter((q) => q.itemId !== old.id)
-    Object.assign(old, { path: to, title: fresh.title, ext: fresh.ext, kind: fresh.kind })
-    return true
-  }
   setItemState(itemId: number, state: ItemState, error?: string) {
     const it = this.items.get(itemId)
     if (!it) return
@@ -294,9 +278,93 @@ export class FakeStore implements Store {
   deleteItems(ids: number[]) {
     for (const id of ids) this.deleteItem(id)
   }
-  deleteItemByPath(sourceId: number, path: string) {
-    const it = this.getItemByPath(sourceId, path)
+
+  // ---------- what a plugin lists ----------
+
+  sync = new Map<number, SyncState>()
+  syncState(sourceId: number): SyncState {
+    return this.sync.get(sourceId) ?? { cursor: null, complete: false, account: null, error: null, signInFailed: false, syncedAt: null }
+  }
+  setSyncState(sourceId: number, patch: Partial<SyncState>) {
+    this.sync.set(sourceId, { ...this.syncState(sourceId), ...patch })
+  }
+  private held(sourceId: number, externalId: string) {
+    for (const it of this.items.values()) if (it.sourceId === sourceId && it.externalId === externalId) return it
+    return undefined
+  }
+  heldAccountItems() {
+    return new Map()
+  }
+  putAccountItems(sourceId: number, items: Array<{ item: SourceItem; as: { kind: ItemKind; ext: string } }>) {
+    return items.map(({ item, as }) => {
+      const was = this.held(sourceId, item.id)
+      const row = {
+        kind: as.kind, ext: as.ext, title: item.name, path: [...item.trail, item.name].join('/'), size: item.size ?? 0,
+        mtime: Math.floor(item.modifiedAt / 1000), birthtime: item.createdAt === undefined ? null : Math.floor(item.createdAt / 1000),
+        inode: item.key !== undefined && /^\d{1,18}$/.test(item.key) ? Number(item.key) : null, version: item.version,
+      }
+      if (!was) {
+        const id = this.nextId++
+        const state: ItemState = item.content === 'none' ? 'meta_only' : 'pending'
+        this.items.set(id, { ...row, id, sourceId, contentHash: null, state, error: null, indexedAt: state === 'meta_only' ? Math.floor(this.now() / 1000) : null, externalId: item.id, parentId: null, author: null, link: null })
+        return { id, was: 'new' as const, state, key: row.inode, read: false }
+      }
+      const read = was.indexedAt !== null && was.state !== 'meta_only'
+      const changed = was.version !== item.version
+      Object.assign(was, row)
+      if (changed) Object.assign(was, { state: 'pending', error: null })
+      return { id: was.id, was: changed ? ('changed' as const) : ('same' as const), state: was.state, key: row.inode, read }
+    })
+  }
+  upsertAccountItem(sourceId: number, item: SourceItem, as: { kind: ItemKind; ext: string }) {
+    const [stored] = this.putAccountItems(sourceId, [{ item, as }])
+    return stored!.id
+  }
+  getItemByExternalId(sourceId: number, externalId: string) {
+    const it = this.held(sourceId, externalId)
+    return it ? { ...it } : null
+  }
+  deleteAccountItem(sourceId: number, externalId: string) {
+    const it = this.held(sourceId, externalId)
     if (it) this.deleteItem(it.id)
+  }
+  accountItemsUnder(sourceId: number, trail: string[]) {
+    const at = trail.join('/')
+    return [...this.items.values()].filter((it) => it.sourceId === sourceId && it.externalId !== null && (!at || it.path === at || it.path.startsWith(`${at}/`)))
+  }
+  unnamedAccountItems(sourceId: number, named: ReadonlySet<number>, unlisted: string[][]) {
+    const kept = unlisted.map((t) => t.join('/'))
+    if (kept.includes('')) return []
+    return [...this.items.values()].filter((it) => it.sourceId === sourceId && it.externalId !== null && !named.has(it.id) && !kept.some((k) => it.path === k || it.path.startsWith(`${k}/`))).map((it) => ({ ...it, externalId: it.externalId! }))
+  }
+  moveAccountItem(goneId: number, cameId: number) {
+    const gone = this.items.get(goneId)
+    const came = this.items.get(cameId)
+    if (!gone || !came || gone.state !== 'indexed' || gone.version === null || gone.version !== came.version) return false
+    this.deleteItem(came.id)
+    this.queue = this.queue.filter((q) => q.itemId !== gone.id)
+    Object.assign(gone, { externalId: came.externalId, path: came.path, title: came.title, ext: came.ext, kind: came.kind, parentId: came.parentId })
+    return true
+  }
+  retryAccountItems(sourceId: number) {
+    const again = [...this.items.values()].filter((it) => it.sourceId === sourceId && it.state === 'error')
+    for (const it of again) Object.assign(it, { state: 'pending', error: null })
+    this.enqueue(again.map((it) => ({ itemId: it.id, reason: 'retry' })))
+  }
+  recipients() {
+    return []
+  }
+  alsoIn() {
+    return []
+  }
+  attachments() {
+    return []
+  }
+  senderNamed() {
+    return null
+  }
+  recipientNamed() {
+    return null
   }
 
   /** For tests: the paths of the queued items, in the queue's order. */

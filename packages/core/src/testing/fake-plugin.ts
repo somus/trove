@@ -1,5 +1,5 @@
 // An account held in memory, behind the plugin interface: what the tests of account reading sign in to.
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Change, type Item, type Session, SOURCE_API, type SourcePlugin, StaleCursor, type SyncRequest } from '../source/plugin.ts'
 
@@ -25,6 +25,10 @@ export class FakeAccount {
   /** Trails every answer says it could not list. */
   unlisted: string[][] = []
   fetched: string[] = []
+  /** Ids whose content is asked for and not handed over: the item is not what was listed any more. */
+  none = new Set<string>()
+  /** When set, the session says which unnamed ids are gone for certain: these, of what it is asked about. */
+  sure: string[] | null = null
   /** Raised to make every cursor given so far stale. */
   generation = 1
   private changed: (() => void) | null = null
@@ -96,16 +100,20 @@ export class FakeAccount {
           check()
           if (this.failContent) throw this.failContent
           this.fetched.push(id)
+          if (this.none.has(id)) return { none: true }
           const h = this.held.get(id)
           if (!h) throw new Error(`the item is no longer there: ${id}`)
           if (h.path) return { path: h.path }
           if (h.file) {
             const file = h.file.outside ?? join(into, h.file.name)
+            // Not made yet for a plugin that runs in the daemon.
+            mkdirSync(into, { recursive: true })
             writeFileSync(file, h.file.body)
             return { file }
           }
           return { text: h.text ?? '', ...(h.quoted ? { quoted: h.quoted } : {}) }
         },
+        ...(this.sure ? { gone: async (ids: string[]) => ids.filter((id) => this.sure!.includes(id)) } : {}),
         watch: (fn) => {
           this.changed = fn
         },

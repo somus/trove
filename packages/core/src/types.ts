@@ -258,6 +258,12 @@ export interface StoreStats {
   dbBytes: number
 }
 
+/**
+ * What the row of a settled item holds of what its plugin gave, by the id the plugin gave. `path` is null when it is
+ * that id, as for every file of a folder.
+ */
+export type HeldItems = Map<string, [externalId: string, id: number, indexed: number, path: string | null, title: string, kind: string, ext: string, size: number, mtime: number, birthtime: number | null, inode: number | null, version: string | null]>
+
 /** What the store keeps for accounts, apart from the folder indexer's Store. */
 export interface AccountStore {
   /** Where reading an account stands. One never read has no cursor and no error. */
@@ -270,17 +276,23 @@ export interface AccountStore {
   upsertAccountItem(sourceId: number, item: SourceItem, as: { kind: ItemKind; ext: string }): number
   /**
    * Stores the items of one answer, comparing each with what is held: one that is the same is not written, and a
-   * new one is one insert. Gives for each, in order, its id, its state now, the key kept for it, and what it was to
-   * the index: `new`, `changed` when its version differs, or `same`. `error`: it could not be stored.
+   * new one is one insert. Gives for each, in order, its id, its state now, the key kept for it, what it was to
+   * the index (`new`, `changed` when its version differs, or `same`), and `read`: something was read of it
+   * before. `error`: it could not be stored.
    */
-  putAccountItems(sourceId: number, items: Array<{ item: SourceItem; as: { kind: ItemKind; ext: string } }>): Array<{ id: number; was: 'new' | 'changed' | 'same'; state: ItemState; key: number | null } | { error: string }>
+  putAccountItems(sourceId: number, items: Array<{ item: SourceItem; as: { kind: ItemKind; ext: string } }>, held?: HeldItems): Array<{ id: number; was: 'new' | 'changed' | 'same'; state: ItemState; key: number | null; read: boolean } | { error: string }>
+  /**
+   * The settled items of an account that are held in their rows alone, for a listing of all of it: `putAccountItems`
+   * compares with these and reads no row of them. One that differs is read as it is by then.
+   */
+  heldAccountItems(sourceId: number): HeldItems
   getItemByExternalId(sourceId: number, externalId: string): Item | null
   /** Deletes an account's item, and what came with it. */
   deleteAccountItem(sourceId: number, externalId: string): void
   /** The items of an account at or below a trail. */
   accountItemsUnder(sourceId: number, trail: string[]): Array<Pick<Item, 'id' | 'inode' | 'state'>>
   /** The items of an account that are not among `named`, but those at or below one of the `unlisted` trails. */
-  unnamedAccountItems(sourceId: number, named: ReadonlySet<number>, unlisted: string[][]): Array<Pick<Item, 'id' | 'inode' | 'state'>>
+  unnamedAccountItems(sourceId: number, named: ReadonlySet<number>, unlisted: string[][]): Array<Pick<Item, 'id' | 'inode' | 'state'> & { externalId: string }>
   /**
    * An item that went and one that came with the same key are one: when both are at the same version, the one that
    * went takes the id, place and name of the one that came, which is deleted, and keeps its content. Returns whether it did.
@@ -329,9 +341,10 @@ export interface Store {
 
   getItem(id: number): Item | null
   getItemByPath(sourceId: number, path: string): Item | null
-  /** Every item's stat for one source, for diffing against a fresh crawl. */
-  iterateItemStats(sourceId: number): IterableIterator<ItemStat & { id: number; state: ItemState }>
-  /** Insert or update the metadata row. Sets state 'pending' when the stat changed; returns the id. */
+  /**
+   * Insert or update the row of a file by its path, named and versioned as the folder plugin does. Sets state
+   * 'pending' when the stat changed; returns the id.
+   */
   upsertItem(item: NewItem): number
   /** Atomically replace an item's chunks and vectors and mark it 'indexed'. */
   /** `days`: dates the file has that are not written in its text (when a picture was taken), each as noon UTC in unix seconds. */
@@ -437,11 +450,6 @@ export interface Store {
   listWanted(device?: string): Wanted[]
   saveExtract(itemId: number, contentHash: Uint8Array, data: string): void
   loadExtract(itemId: number, contentHash: Uint8Array): string | null
-  /**
-   * A file that moved or was renamed inside a source: when the indexed item at `from` and the new item at `to` are
-   * the same file (inode, size, mtime), the old one takes the new path and keeps its content. Returns whether it did.
-   */
-  moveItem(sourceId: number, from: string, to: string): boolean
   setItemState(itemId: number, state: ItemState, error?: string): void
   /**
    * For an embedding model change: deletes every stored vector and marks indexed items 'pending' without a
@@ -463,7 +471,6 @@ export interface Store {
   reopenNoted(text: string): number[]
   deleteItem(id: number): void
   deleteItems(ids: number[]): void
-  deleteItemByPath(sourceId: number, path: string): void
 
   /** One entry an item: a later one replaces an earlier one, except with the reason 'resume', which leaves an entry as it is. */
   enqueue(entries: Array<{ itemId: number; reason: string }>): void

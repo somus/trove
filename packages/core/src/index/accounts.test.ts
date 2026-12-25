@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore } from '../db/store.ts'
-import { SignInFailed, Unreachable } from '../source/plugin.ts'
+import { SignInFailed, TryLater, Unreachable } from '../source/plugin.ts'
 import { FakeAccount } from '../testing/fake-plugin.ts'
 import { FakeEmbedder } from '../testing/fakes.ts'
 import type { AccountSource } from '../types.ts'
@@ -18,7 +18,7 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c()
 })
 
-function setup(collections: Record<string, boolean> = {}, more: Partial<IndexerOptions> = {}) {
+function setup(collections: Record<string, boolean> = {}, more: Partial<IndexerOptions> = {}, local: string[] = []) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'trove-acct-')))
   /** Seconds the store's clock is ahead: how long a failed item has waited. */
   const ahead = { s: 0 }
@@ -30,7 +30,7 @@ function setup(collections: Record<string, boolean> = {}, more: Partial<IndexerO
   const fetched = join(dir, 'fetched')
   const indexer = createIndexer({
     store, embedder, volumes: null, watch: false, power: null, heat: null, log: (l) => logs.push(l), embedderRetryMs: 20,
-    accounts: { store, plugins: [account.plugin], secrets: async () => ({ password: 'pw' }), dir: fetched, pollMs: 3_600_000, retryMs: 30 },
+    accounts: { store, plugins: [account.plugin], secrets: async () => ({ password: 'pw' }), dir: fetched, pollMs: 3_600_000, retryMs: 30, local },
     ...more,
   })
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
@@ -400,8 +400,8 @@ describe('an account that cannot be read', () => {
     expect(store.syncState(source.id).error).toBeNull()
   })
 
-  test('a file where it lives is read there and left', async () => {
-    const { account, indexer, item, text, fetched } = setup()
+  test('a file where it lives is read there and left, from a plugin said to run in the daemon', async () => {
+    const { account, indexer, item, text, fetched } = setup({}, {}, ['fake'])
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'trove-acct-file-')))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
     const path = join(dir, 'notes.txt')
@@ -413,6 +413,17 @@ describe('an account that cannot be read', () => {
     expect(text('f1')).toBe('The pump is serviced in March.')
     expect(readFileSync(path, 'utf8')).toBe('The pump is serviced in March.')
     expect(readdirSync(fetched)).toEqual([])
+  })
+
+  test('a plugin that is not said to run in the daemon cannot name a file where it lives', async () => {
+    const { account, indexer, item } = setup()
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'trove-acct-file-')))
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+    writeFileSync(join(dir, 'notes.txt'), 'The pump is serviced in March.')
+    account.put('f1', { name: 'notes.txt', path: join(dir, 'notes.txt') })
+    await indexer.start()
+    await indexer.idle()
+    expect(item('f1')).toMatchObject({ state: 'error', error: 'only a plugin that runs in the daemon may name a file where it lives' })
   })
 
   test('an item whose content cannot be fetched is an error of that item alone', async () => {
@@ -452,6 +463,55 @@ describe('an account that cannot be read', () => {
     await until(() => item('m1')!.state === 'indexed')
     expect(account.fetched).toEqual(['m1', 'm1'])
     expect(store.stats().queued).toBe(0)
+  })
+
+  test('an item its plugin cannot hand over now waits as it is, and is asked for again later', async () => {
+    const { account, indexer, item, store, ahead, logs } = setup()
+    account.put('m1', { text: 'The pump is serviced in June.' })
+    account.failContent = new TryLater('the disk did not say')
+    await indexer.start()
+    await indexer.idle()
+    expect(item('m1')).toMatchObject({ state: 'pending', error: null })
+    expect(store.db.query('select attempts from index_queue').all()).toEqual([{ attempts: 1 }])
+    expect(logs.some((l) => l.includes('not indexed'))).toBe(false)
+
+    account.failContent = null
+    ahead.s = 61
+    indexer.wake()
+    await until(() => item('m1')!.state === 'indexed')
+    expect(store.stats().queued).toBe(0)
+  })
+
+  test('an item that is not what was listed any more is not read and not blamed', async () => {
+    const { account, indexer, item, store, logs } = setup()
+    account.put('m1', { text: 'The pump is serviced in June.' })
+    account.none.add('m1')
+    await indexer.start()
+    await indexer.idle()
+    expect(item('m1')).toMatchObject({ state: 'pending', error: null })
+    expect(store.stats().queued).toBe(0)
+    expect(logs.some((l) => l.includes('not indexed'))).toBe(false)
+  })
+
+  test('what a whole listing did not name stays unless a plugin that can look says it is gone', async () => {
+    const { account, indexer, item, source, store } = setup()
+    account.put('m1', { text: 'one' })
+    account.put('m2', { text: 'two' })
+    account.put('m3', { text: 'three' })
+    await indexer.start()
+    await indexer.idle()
+    // The listing misses two, and the plugin is sure of one of them.
+    account.sure = ['m2']
+    account.held.delete('m2')
+    account.held.delete('m3')
+    account.generation++
+    await indexer.forgetAccount(source.id)
+    await indexer.rescan(source.id)
+    await indexer.idle()
+    expect(item('m1')!.state).toBe('indexed')
+    expect(item('m2')).toBeNull()
+    expect(item('m3')!.state).toBe('indexed')
+    expect(store.syncState(source.id).complete).toBe(true)
   })
 
   test('a long message has its opening indexed first, and the rest once the others are read', async () => {

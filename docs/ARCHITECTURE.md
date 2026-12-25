@@ -27,7 +27,7 @@ Under `packages/core/src`:
 | `engine.ts`, `engine-search.ts` | The engine: what it owns and starts, and its search across this device and the group |
 | `settings.ts` | `settings.json`: defaults, validation, reading and writing |
 | `db/` | Schema and migrations (`schema.ts`), the store (`store.ts`, `rows.ts`) and its part about other devices (`remote-store.ts`) |
-| `index/` | The indexer's queue loop (`indexer.ts`, its types in `indexer-types.ts`), listing folders (`folders.ts`) and accounts (`accounts.ts`), sources, datasets, battery and heat (`power.ts`) |
+| `index/` | The indexer's queue loop (`indexer.ts`, its types in `indexer-types.ts`), the folder plugin (`folders.ts`), listing every source (`accounts.ts`), sources, datasets, battery and heat (`power.ts`) |
 | `fs/` | Walking, watching, volumes, hashing |
 | `extract/` | Classifying files, the parser child, OCR, chunking, pictures, sound and video |
 | `embed/` | The pinned models and their download (`model.ts`), llama-server (`server.ts`), the embedder and transcriber, and how the engine runs them (`background.ts`) |
@@ -49,9 +49,11 @@ and hands them to `createEngine`.
 
 1. `addFolder` resolves the folder's volume (UUID, mount point) and stores the source as a
    volume-relative root, so a drive mounted elsewhere later still matches.
-2. A scan walks the tree (skipping dotfiles, `node_modules`, VCS folders, bundles, user globs),
-   upserts one metadata row per file and queues changed files. Names are searchable right away. A file that
-   is gone leaves the index there and then, paused or not: a removal is never queued.
+2. A folder is a source with the plugin `folder` (`index/folders.ts`), listed as an account is (see
+   [Accounts](#accounts)). Its session walks the tree (skipping dotfiles, `node_modules`, VCS folders, bundles,
+   user globs) and gives each file with a version made of its size and times. Trove compares each with the row
+   it holds, writes what differs and queues what is to be read. Names are searchable right away. A file that is
+   gone leaves the index when the listing that misses it ends, paused or not: a removal is never queued.
 3. The queue loop drains what is quickest to read first: text under 1 MB, larger files, pictures, then
    recordings and videos. Within each of those groups, the newest go first. The steps are:
    - Hash: skip unchanged bytes.
@@ -71,13 +73,16 @@ and hands them to `createEngine`.
 
    Dataless iCloud placeholders are catalogued as `meta_only` without being read, and text past 20 million
    characters is dropped.
-4. FSEvents (through @parcel/watcher, debounced 500 ms) feed changed paths back into step 2 for
-   single files. New, moved or vanished folders go through the same batched scan. Volume mount and
-   unmount events mark volumes online or offline, and a mount or a volume rename rescans.
+4. FSEvents (through @parcel/watcher, debounced 500 ms) report changed paths to the session, which says that
+   something changed and gives them with the next answer. A new, moved or vanished folder is listed again and
+   compared with the names it was listed with before. Trove follows the volumes: an unmount closes the session,
+   and a mount or a volume rename opens it where the folder is now and lists it from its start.
 
-   An item is deleted only when its exact path returns ENOENT (or a different real casing) while the
-   source root exists, is readable and its volume is online. Unreadable folders, a vanished root or an
-   unplugged drive leave items in place. A root that comes back is picked up within 30 s.
+   An item is deleted only on proof: its exact path returns ENOENT (or a different real casing) or holds a
+   folder, while the source root exists, is readable and its volume is online. A listing that lacks a name is
+   not proof: the path is looked at again (`left` in `folders.ts`, and `Session.gone` for a whole listing). A folder that
+   cannot be read is named in `unlisted` and keeps what is below it. A vanished root or an unplugged drive makes
+   the session answer `Unreachable`, which drops nothing. A root that comes back is picked up within 30 s.
 5. `search` parses the query into free text, filters and chips, intersects the filters with any
    caller filters (the MCP allow-list), and runs the searcher.
 
@@ -139,8 +144,10 @@ queue is newest first, so those are at its head.
 
 ### Ignored paths
 
-`makeIgnore` returns the reason a path is left out, and a scan of a whole source counts them (`leftOut` in the
-status). `listSkipped` walks the source again to name the paths: nothing about them is stored.
+`makeIgnore` returns the reason a path is left out, and a listing of a whole folder counts them (`leftOut` in the
+status, from the session's `leftOut`). `listSkipped` asks the session, which walks the folder again to name the
+paths: nothing about them is stored. A folder with no session, as one that is turned off, has one opened for
+the question.
 
 A source's own patterns (`config.excludeGlobs` on its row, set by `setSourceIgnore`) are added to
 `exclude.patterns` for that source's walks and watcher. They are part of the source, not of `settings.json`, so
@@ -153,24 +160,33 @@ The walk hands each folder's file names to `onFolder` before it yields them. So 
 files are noted, from names alone. The watcher judges a folder again from a listing when a media file in it
 comes or goes.
 
-The answer is kept in memory per source with the files it lists. It is reported as `leftOut.dataset` and first
+The answer is kept in memory per folder, across sessions, with the files it lists. It is reported as `leftOut.dataset` and first
 in `listSkipped`. A folder that changes either way goes through the same reclassify path a settings change
-uses. Folders the user has read anyway are `config.readAnyway` on the source row (`setSourceReadAnyway`).
+uses: the version of a file the folder lists by name ends in `+name`, so it differs from the version it is read
+with. Folders the user has read anyway are `config.readAnyway` on the source row (`setSourceReadAnyway`).
 
 ### Accounts
 
 An account is read in two steps, and the second goes through the queue as a file does.
 
-- **Listing** (`index/accounts.ts`): one session per account. The plugin is asked with the cursor from
-  `source_sync`, 500 changes an answer, and each answer is stored with its cursor in one transaction. It is asked
-  at start, when the plugin says something changed, and every 15 minutes (5 for a plugin that does not watch).
+- **Listing** (`index/accounts.ts`): one session per source, a folder as an account. The plugin is asked with the
+  cursor from `source_sync`, 500 changes an answer, and each answer is stored with its cursor in one transaction.
+  It is asked at start, when the plugin says something changed, and every 15 minutes (5 for a plugin that does
+  not watch).
+- **A plugin that runs in the daemon** is named by the engine that starts it (`localPlugins`, and `folder`
+  always), never by its manifest. Its source is listed while indexing is paused and from its start by every
+  session, it may name a file where it lives, and a folder that is missing is looked for every 30 s.
 - **Comparing**: trove decides what an answer changes. An item at the version it is stored with is not written
-  and not fetched, a new one is one insert, and one at another version is queued.
+  and not fetched, and one at another version is queued. The new items of an answer are one insert. A listing
+  from the start reads the settled rows of the source once and compares with them in memory.
 - **Content**: an item to read is queued when its answer is stored, and one function in `indexer.ts` reads the
   item of an entry, whatever its source. Pausing, battery, heat, the embedder, retries with backoff and the
   first pass over a long item so apply to mail as to files. What came with a message is ordered with the large
   files, after messages. An entry met while its account is signed out of is dropped: the item stays `pending`,
   and the next sign-in queues every item of the account that waits.
+- **Nothing to read**: `content` answers `none` for an item that is not what was listed any more, which ends
+  its turn without a failure, and throws `TryLater` when it cannot say, which leaves the item waiting and tries
+  again with the queue's backoff.
 - **A file from a plugin** is written into a folder of its own under `fetched/` in the data folder, read as a
   file of a folder is, and removed. A file outside that folder is refused. A plugin that runs in the daemon can
   name a file where it lives instead (`path`): it is read there, left, and opened from there. A file is fetched

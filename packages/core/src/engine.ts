@@ -110,6 +110,8 @@ export interface EngineOptions {
   log?: (line: string) => void
   /** The source plugins that read accounts. Whatever starts the engine hands them over: core imports none. */
   plugins?: SourcePlugin[]
+  /** The ids of those that run in the daemon: such a plugin names a file where it lives. Said here, never by a plugin. */
+  localPlugins?: string[]
 }
 
 export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
@@ -357,7 +359,7 @@ export async function createEngine(opts: EngineOptions = {}): Promise<Engine> {
   }
   const indexer: Indexer = createIndexer({
     store,
-    ...(plugins.length ? { accounts: { store, plugins, secrets: (id) => secrets.get(id), dir: join(paths.dataDir, 'fetched') } } : {}),
+    ...(plugins.length ? { accounts: { store, plugins, secrets: (id) => secrets.get(id), dir: join(paths.dataDir, 'fetched'), local: opts.localPlugins ?? [] } } : {}),
     policy: () => {
       const p = indexingInForce(indexing)
       return { ...p, pictures: p.pictures && mediaReady('pictures'), audio: p.audio && mediaReady('audio'), video: p.video && mediaReady('video'), transcripts: p.transcripts && mediaReady('transcripts') }

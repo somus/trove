@@ -64,19 +64,13 @@ const MEDIA: Partial<Record<ItemKind, string[]>> = {
 const MEDIA_KIND = new Map<string, ItemKind>()
 for (const [kind, exts] of Object.entries(MEDIA)) for (const e of exts) MEDIA_KIND.set(e, kind as ItemKind)
 
+/** Whether a file with this extension is code, unless its name makes it a secret. */
+export const isCodeExt = (ext: string) => CODE.has(ext)
+
 export function extOf(path: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1)
   const dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
-}
-
-/**
- * Keys, certificates, password and credential files, judged by name. Their contents are never read. The rules are
- * the `unread` lists of the indexing settings.
- */
-function isSecret(path: string, rules: Required<UnreadSettings> = INDEXING_DEFAULTS.unread): boolean {
-  const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase()
-  return rules.extensions.includes(extOf(path)) || rules.nameStarts.some((p) => name.startsWith(p.toLowerCase())) || rules.nameHas.some((w) => name.includes(w.toLowerCase()))
 }
 
 /** The picture, sound and film formats to read, for whichever of them is indexed. */
@@ -86,17 +80,33 @@ export interface MediaFormats {
   video?: ReadonlySet<string> | undefined
 }
 
-/** `media`: the formats of pictures, recordings and videos to read; a file of any other is listed by name. */
+/**
+ * How files are filed and read under one set of settings: made once for many files, as a listing has. `media`: the
+ * formats of pictures, recordings and videos to read; a file of any other is listed by name. Keys, certificates,
+ * password and credential files are judged by name and never read: the rules are the `unread` lists of the
+ * indexing settings.
+ */
+export function classifier(config: Pick<SourceConfig, 'includeCode'>, unread: Required<UnreadSettings> = INDEXING_DEFAULTS.unread, media: MediaFormats = {}): (path: string, size: number) => Classification {
+  const secret = new Set(unread.extensions)
+  const starts = unread.nameStarts.map((p) => p.toLowerCase())
+  const has = unread.nameHas.map((w) => w.toLowerCase())
+  return (path, size) => {
+    const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase()
+    const dot = name.lastIndexOf('.')
+    const ext = dot > 0 ? name.slice(dot + 1) : ''
+    if (secret.has(ext) || starts.some((p) => name.startsWith(p)) || has.some((w) => name.includes(w))) return { kind: 'other', ext, mode: 'meta_only' }
+    const doc = DOCUMENT[ext]
+    if (doc) return { kind: doc, ext, mode: size <= SIZE_CAPS.document ? 'document' : 'meta_only' }
+    const text = TEXT[ext]
+    if (text) return { kind: text, ext, mode: size <= (text === 'spreadsheet' ? SIZE_CAPS.table : SIZE_CAPS.text) ? 'text' : 'meta_only' }
+    if (CODE.has(ext)) return { kind: 'code', ext, mode: config.includeCode && size <= SIZE_CAPS.code ? 'text' : 'meta_only' }
+    if (media.pictures?.has(ext) && size >= MIN_PICTURE_BYTES && size <= MAX_PICTURE_BYTES) return { kind: 'image', ext, mode: 'picture' }
+    if (media.audio?.has(ext) && size > 0) return { kind: 'audio', ext, mode: 'audio' }
+    if (media.video?.has(ext) && size > 0) return { kind: 'video', ext, mode: 'video' }
+    return { kind: META_ONLY[ext] ?? MEDIA_KIND.get(ext) ?? 'other', ext, mode: 'meta_only' }
+  }
+}
+
 export function classify(path: string, size: number, config: Pick<SourceConfig, 'includeCode'>, unread?: Required<UnreadSettings>, media: MediaFormats = {}): Classification {
-  const ext = extOf(path)
-  if (isSecret(path, unread)) return { kind: 'other', ext, mode: 'meta_only' }
-  const doc = DOCUMENT[ext]
-  if (doc) return { kind: doc, ext, mode: size <= SIZE_CAPS.document ? 'document' : 'meta_only' }
-  const text = TEXT[ext]
-  if (text) return { kind: text, ext, mode: size <= (text === 'spreadsheet' ? SIZE_CAPS.table : SIZE_CAPS.text) ? 'text' : 'meta_only' }
-  if (CODE.has(ext)) return { kind: 'code', ext, mode: config.includeCode && size <= SIZE_CAPS.code ? 'text' : 'meta_only' }
-  if (media.pictures?.has(ext) && size >= MIN_PICTURE_BYTES && size <= MAX_PICTURE_BYTES) return { kind: 'image', ext, mode: 'picture' }
-  if (media.audio?.has(ext) && size > 0) return { kind: 'audio', ext, mode: 'audio' }
-  if (media.video?.has(ext) && size > 0) return { kind: 'video', ext, mode: 'video' }
-  return { kind: META_ONLY[ext] ?? MEDIA_KIND.get(ext) ?? 'other', ext, mode: 'meta_only' }
+  return classifier(config, unread, media)(path, size)
 }

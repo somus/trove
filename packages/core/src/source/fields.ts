@@ -27,6 +27,10 @@ export function readFields(manifest: Manifest, given: Record<string, unknown>): 
       const on = value === 'true' || value === 'yes' ? true : value === 'false' || value === 'no' ? false : value
       if (typeof on !== 'boolean') throw new Error(`${f.key} must be yes or no`)
       settings[f.key] = on
+    } else if (f.type === 'list') {
+      const lines = typeof value === 'string' ? value.split('\n') : value
+      if (!Array.isArray(lines) || lines.some((l) => typeof l !== 'string')) throw new Error(`${f.key} must be lines of text`)
+      settings[f.key] = [...new Set((lines as string[]).map((l) => l.trim()).filter(Boolean))]
     } else {
       if (typeof value !== 'string') throw new Error(`${f.key} must be text`)
       if (f.type === 'choice' && !f.options?.some((o) => o.value === value)) throw new Error(`${f.key} must be one of ${(f.options ?? []).map((o) => o.value).join(', ')}`)

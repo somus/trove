@@ -1,24 +1,7 @@
 import type { Database } from 'bun:sqlite'
 import { nameDate, nameWords, searchText } from '../search/query-text.ts'
 import { existsSync, statSync } from 'node:fs'
-import type {
-  AccountStore,
-  Item,
-  ChunkLoc,
-  ChunkInput,
-  Context,
-  Given,
-  ItemStat,
-  ItemState,
-  NewItem,
-  QueueEntry,
-  Source,
-  SourceStats,
-  Store,
-  StoreStats,
-  StoredVector,
-  SyncState,
-} from '../types.ts'
+import type { AccountStore, HeldItems, Item, ChunkLoc, ChunkInput, Context, Given, ItemStat, ItemState, NewItem, QueueEntry, Source, SourceStats, Store, StoreStats, StoredVector, SyncState } from '../types.ts'
 import type { Account, Item as SourceItem, Person } from '../source/plugin.ts'
 import { EMBEDDING_DIM, MAX_QUEUE_ATTEMPTS, VECTOR_KIND } from '../types.ts'
 import { passageHash, writeItemDates } from './schema.ts'
@@ -73,6 +56,18 @@ function trailPath(trail: string[], name?: string): string {
   return path + (name.includes('/') ? name.replaceAll('/', '-') : name)
 }
 
+type HeldRow = HeldItems extends Map<string, infer Row> ? Row : never
+/** The columns of a `HeldRow`. */
+const HELD = "external_id, id, state = 'indexed', nullif(path, external_id), title, kind, ext, size, mtime, birthtime, inode, version"
+/** A settled item that is held in its row alone. */
+const PLAIN = `external_id is not null and state in ('indexed', 'meta_only') and parent_id is null and author_name is null and author_address is null and link is null
+  and i.id not in (select item_id from recipients) and i.id not in (select item_id from item_places)`
+/** How many rows `heldAccountItems` reads at once. */
+const HELD_PART = 5000
+
+/** The key of an item as it is kept, a number: see `Item.key`. */
+const keyOf = (item: SourceItem): number | null => (item.key !== undefined && /^\d{1,18}$/.test(item.key) ? Number(item.key) : null)
+
 /** What the row of an account's item holds of what its plugin gave, beside its kind and its parent. */
 function accountRow(item: SourceItem) {
   return {
@@ -80,8 +75,7 @@ function accountRow(item: SourceItem) {
     size: item.size ?? 0,
     mtime: Math.floor(item.modifiedAt / 1000),
     birthtime: item.createdAt === undefined ? null : Math.floor(item.createdAt / 1000),
-    // Kept as a number: see `Item.key`.
-    inode: item.key !== undefined && /^\d{1,18}$/.test(item.key) ? Number(item.key) : null,
+    inode: keyOf(item),
     authorName: item.author?.name ?? null,
     authorAddress: item.author?.address ?? null,
     // A link is handed to the system to open: only the kinds that open mail or a web page are kept.
@@ -260,27 +254,111 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
         `insert or replace into source_sync(source_id, cursor, complete, account, error, sign_in_failed, synced_at) values (?, ?, ?, ?, ?, ?, ?)`,
       ).run(sourceId, s.cursor, +s.complete, s.account === null ? null : JSON.stringify(s.account), s.error, +s.signInFailed, s.syncedAt)
     },
-    putAccountItems(sourceId, items) {
+    heldAccountItems(sourceId) {
+      // A part at a time, with what repeats in every row shared: a listing of a large folder holds all of it, and
+      // what is read on the way to that would be as much again.
+      const part = db.query(`select ${HELD} from items i where source_id = ?1 and id > ?2 and ${PLAIN} order by id limit ${HELD_PART}`)
+      const held: HeldItems = new Map()
+      const shared = new Map<string, string>()
+      const share = (text: string) => shared.get(text) ?? (shared.set(text, text), text)
+      for (let after = 0; ; ) {
+        const rows = part.values(sourceId, after) as HeldRow[]
+        for (const r of rows) {
+          r[5] = share(r[5])
+          r[6] = share(r[6])
+          held.set(r[0], r)
+        }
+        if (rows.length < HELD_PART) return held
+        after = rows[rows.length - 1]![1]
+      }
+    },
+    putAccountItems(sourceId, items, listed) {
       return tx(() => {
-        type Held = { external_id: string; id: number; version: string | null; state: ItemState; path: string; title: string; kind: string; ext: string; size: number; mtime: number; birthtime: number | null; inode: number | null; parent_id: number | null; author_name: string | null; author_address: string | null; link: string | null; more: number }
-        const held = new Map<string, Held>()
-        const read = db.query(
-          `select external_id, id, version, state, path, title, kind, ext, size, mtime, birthtime, inode, parent_id, author_name, author_address, link,
+        type Held = { external_id: string; id: number; version: string | null; state: ItemState; path: string; title: string; kind: string; ext: string; size: number; mtime: number; birthtime: number | null; inode: number | null; parent_id: number | null; author_name: string | null; author_address: string | null; link: string | null; indexed_at: number | null; more: number }
+        const read = new Map<string, Held>()
+        // Something was read of it: one found by its name alone has a time and nothing else.
+        const hasContent = (r: Held) => r.indexed_at !== null && r.state !== 'meta_only'
+        // Most of a listing is as it was: what is settled and held in its row alone is compared first, from what a
+        // listing of the whole source read at its start, or read here as columns.
+        const held: HeldItems = listed ?? new Map()
+        if (!listed) {
+          const some = db.query(`select ${HELD} from items i where source_id = ?1 and external_id in (select value from json_each(?2)) and ${PLAIN}`)
+          for (const r of some.values(sourceId, JSON.stringify(items.map(({ item }) => item.id))) as HeldRow[]) held.set(r[0], r)
+        }
+        type Stored = { id: number; was: 'same'; state: ItemState; key: number | null; read: boolean }
+        const settled: Array<Stored | undefined> = []
+        const asked: string[] = []
+        // The items of one place come together, and a plugin in the daemon gives them one trail: its path is made once.
+        let trail: string[] | null = null
+        let prefix = ''
+        for (let i = 0; i < items.length; i++) {
+          const { item, as } = items[i]!
+          const h = held.get(item.id)
+          if (h && h[11] === item.version && item.parent === undefined && item.author === undefined && item.link === undefined && !item.recipients?.length && !item.also?.length) {
+            if (item.trail !== trail) {
+              trail = item.trail
+              prefix = trail.length ? `${trailPath(trail)}/` : ''
+            }
+            const path = prefix + (item.name.includes('/') ? item.name.replaceAll('/', '-') : item.name)
+            const key = keyOf(item)
+            if (
+              (h[3] ?? item.id) === path && h[4] === item.name && h[5] === as.kind && h[6] === as.ext && h[7] === (item.size ?? 0) && h[8] === Math.floor(item.modifiedAt / 1000) &&
+              h[9] === (item.createdAt === undefined ? null : Math.floor(item.createdAt / 1000)) && h[10] === key
+            ) {
+              settled[i] = { id: h[1], was: 'same', state: h[2] ? 'indexed' : 'meta_only', key, read: h[2] === 1 }
+              continue
+            }
+          }
+          // It is written or read below: what the listing held of it no longer says what its row holds.
+          listed?.delete(item.id)
+          asked.push(item.id)
+        }
+        const rows = db.query(
+          `select external_id, id, version, state, path, title, kind, ext, size, mtime, birthtime, inode, parent_id, author_name, author_address, link, indexed_at,
              exists(select 1 from recipients r where r.item_id = i.id) or exists(select 1 from item_places p where p.item_id = i.id) more
            from items i where source_id = ?1 and external_id in (select value from json_each(?2))`,
         )
-        for (const row of read.all(sourceId, JSON.stringify(items.map((i) => i.item.id))) as Held[]) held.set(row.external_id, row)
+        if (asked.length) for (const row of rows.all(sourceId, JSON.stringify(asked)) as Held[]) read.set(row.external_id, row)
+        // What is new and has nothing in another table is added by one statement: a first listing is nothing else.
+        const fresh: unknown[][] = []
+        const first = new Set<string>()
+        for (const [i, { item, as }] of items.entries()) {
+          if (settled[i] || first.has(item.id)) continue
+          first.add(item.id)
+          if (read.has(item.id) || item.parent !== undefined || item.recipients?.length || item.also?.length) continue
+          const row = accountRow(item)
+          // Nothing to fetch: it is found by its name.
+          const state: ItemState = item.content === 'none' ? 'meta_only' : 'pending'
+          fresh.push([as.kind, row.path, item.name, nameWords(item.name), nameDate(item.name), as.ext, row.size, row.mtime, row.birthtime, row.inode, state, state === 'meta_only' ? now() : null, item.id, item.version, row.authorName, row.authorAddress, row.link])
+        }
+        const added = new Map<string, { id: number; state: ItemState; inode: number | null }>()
+        if (fresh.length) {
+          try {
+            const rows = db
+              .query(
+                `insert into items(source_id, kind, path, title, words, name_date, ext, size, mtime, birthtime, inode, state, indexed_at, external_id, version, author_name, author_address, link)
+                 select ?1, e.value->>0, e.value->>1, e.value->>2, e.value->>3, e.value->>4, e.value->>5, e.value->>6, e.value->>7, e.value->>8, e.value->>9, e.value->>10,
+                   e.value->>11, e.value->>12, e.value->>13, e.value->>14, e.value->>15, e.value->>16
+                 from json_each(?2) e returning id, external_id, state, inode`,
+              )
+              .all(sourceId, JSON.stringify(fresh)) as Array<{ id: number; external_id: string; state: ItemState; inode: number | null }>
+            for (const r of rows) added.set(r.external_id, r)
+          } catch {
+            // One of them cannot be stored: each is tried below, and the one that fails says why.
+          }
+        }
         const add = db.query(
           `insert into items(source_id, kind, path, title, words, name_date, ext, size, mtime, birthtime, inode, state, indexed_at, external_id, version, author_name, author_address, link)
            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id`,
         )
         const stateOf = db.query('select state from items where id = ?')
         const met = new Set<string>()
-        return items.map(({ item, as }) => {
+        return items.map(({ item, as }, i) => {
+          if (settled[i]) return settled[i]!
           // An id given twice in one answer is compared with what the first of them stored.
           const again = met.has(item.id)
           met.add(item.id)
-          const was = again ? undefined : held.get(item.id)
+          const was = again ? undefined : read.get(item.id)
           const row = accountRow(item)
           // Nothing of it is in another table: its row is all there is to compare, or to write.
           const plain = item.parent === undefined && !item.recipients?.length && !item.also?.length
@@ -289,16 +367,17 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
               was && plain && !was.more && was.parent_id === null && was.version === item.version && was.path === row.path && was.title === item.name &&
               was.kind === as.kind && was.ext === as.ext && was.size === row.size && was.mtime === row.mtime && was.birthtime === row.birthtime &&
               was.inode === row.inode && was.author_name === row.authorName && was.author_address === row.authorAddress && was.link === row.link
-            ) return { id: was.id, was: 'same' as const, state: was.state, key: row.inode }
+            ) return { id: was.id, was: 'same' as const, state: was.state, key: row.inode, read: hasContent(was) }
+            const put = again ? undefined : added.get(item.id)
+            if (put) return { id: put.id, was: 'new' as const, state: put.state, key: put.inode, read: false }
             if (!was && !again && plain) {
-              // Nothing to fetch: it is found by its name.
               const state: ItemState = item.content === 'none' ? 'meta_only' : 'pending'
               const { id } = add.get(sourceId, as.kind, row.path, item.name, nameWords(item.name), nameDate(item.name), as.ext, row.size, row.mtime, row.birthtime, row.inode, state, state === 'meta_only' ? now() : null, item.id, item.version, row.authorName, row.authorAddress, row.link) as { id: number }
-              return { id, was: 'new' as const, state, key: row.inode }
+              return { id, was: 'new' as const, state, key: row.inode, read: false }
             }
             const id = store.upsertAccountItem(sourceId, item, as)
             const { state } = stateOf.get(id) as { state: ItemState }
-            return { id, was: !was && !again ? ('new' as const) : was?.version === item.version || again ? ('same' as const) : ('changed' as const), state, key: row.inode }
+            return { id, was: !was && !again ? ('new' as const) : was?.version === item.version || again ? ('same' as const) : ('changed' as const), state, key: row.inode, read: !!was && hasContent(was) }
           } catch (err) {
             return { error: err instanceof Error ? err.message : String(err) }
           }
@@ -378,11 +457,11 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
       // The ids alone come from the index of external ids: most are named, and their rows are not read.
       const ids = db.query('select id from items where source_id = ? and external_id is not null').values(sourceId) as number[][]
       const unnamed = ids.map((r) => r[0]!).filter((id) => !named.has(id))
-      const out: Array<Pick<Item, 'id' | 'inode' | 'state'>> = []
-      const rows = db.query('select id, path, inode, state from items where id in (select value from json_each(?))')
+      const out: Array<Pick<Item, 'id' | 'inode' | 'state'> & { externalId: string }> = []
+      const rows = db.query('select id, path, inode, state, external_id from items where id in (select value from json_each(?))')
       for (let i = 0; i < unnamed.length; i += 500) {
-        for (const r of rows.all(json(unnamed.slice(i, i + 500))) as Array<Pick<Item, 'id' | 'path' | 'inode' | 'state'>>) {
-          if (!kept.some((k) => r.path === k || r.path.startsWith(`${k}/`))) out.push({ id: r.id, inode: r.inode, state: r.state })
+        for (const r of rows.all(json(unnamed.slice(i, i + 500))) as Array<Pick<Item, 'id' | 'path' | 'inode' | 'state'> & { external_id: string }>) {
+          if (!kept.some((k) => r.path === k || r.path.startsWith(`${k}/`))) out.push({ id: r.id, inode: r.inode, state: r.state, externalId: r.external_id })
         }
       }
       return out
@@ -451,25 +530,19 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
       const r = db.query('select * from items where source_id = ? and path = ?').get(sourceId, path) as ItemRow | null
       return r ? toItem(r) : null
     },
-    *iterateItemStats(sourceId) {
-      const q = db.query('select id, path, size, mtime, birthtime, inode, state from items where source_id = ?')
-      for (const r of q.iterate(sourceId) as IterableIterator<ItemStat & { id: number; state: ItemState }>) {
-        yield { id: r.id, path: r.path, size: r.size, mtime: r.mtime, birthtime: r.birthtime, inode: r.inode, state: r.state }
-      }
-    },
     upsertItem(item: NewItem) {
       const r = db
         .query(
-          `insert into items(source_id, kind, path, title, words, name_date, ext, size, mtime, birthtime, inode, state)
-           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-           on conflict(source_id, path, coalesce(external_id, '')) do update set
+          `insert into items(source_id, kind, path, title, words, name_date, ext, size, mtime, birthtime, inode, state, external_id, version)
+           values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending', ?3, ?8 || '-' || ?9 || '-' || coalesce(?10, ''))
+           on conflict(source_id, external_id) where external_id is not null do update set
              title = case when ${STAT_CHANGED} then excluded.title else items.title end,
              words = case when ${STAT_CHANGED} then excluded.words else items.words end,
              name_date = case when ${STAT_CHANGED} then excluded.name_date else items.name_date end,
              state = case when ${STAT_CHANGED} then 'pending' else items.state end,
              error = case when ${STAT_CHANGED} then null else items.error end,
              kind = excluded.kind, ext = excluded.ext, size = excluded.size, mtime = excluded.mtime,
-             birthtime = excluded.birthtime, inode = excluded.inode
+             birthtime = excluded.birthtime, inode = excluded.inode, version = excluded.version
            returning id`,
         )
         .get(
@@ -587,23 +660,6 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
       db.run('delete from given')
     },
     ...remoteStore(db, tx),
-    moveItem(sourceId, from, to) {
-      return tx(() => {
-        const get = db.query('select id, title, ext, kind, size, mtime, inode, state from items where source_id = ? and path = ?')
-        type Row = { id: number; title: string; ext: string; kind: string; size: number; mtime: number; inode: number | null; state: string }
-        const old = get.get(sourceId, from) as Row | null
-        const fresh = get.get(sourceId, to) as Row | null
-        // The same file under a new path: same inode, size and modification time. Only content worth keeping moves.
-        if (!old || !fresh || old.state !== 'indexed' || old.inode === null) return false
-        if (old.inode !== fresh.inode || old.size !== fresh.size || old.mtime !== fresh.mtime) return false
-        db.query('delete from items where id = ?').run(fresh.id)
-        db.query('delete from index_queue where item_id = ?').run(old.id)
-        // A title taken from the document stays; one that was the file name follows the rename.
-        const title = old.title === from.slice(from.lastIndexOf('/') + 1) ? fresh.title : old.title
-        db.query('update items set path = ?, title = ?, words = ?, name_date = ?, ext = ?, kind = ? where id = ?').run(to, title, nameWords(title), nameDate(title), fresh.ext, fresh.kind, old.id)
-        return true
-      })
-    },
     setItemState(itemId, state, error) {
       tx(() => {
         // meta_only items carry no content; drop chunks left from an earlier indexing, and the hash of the bytes
@@ -670,10 +726,6 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     deleteItems(ids) {
       removed += tx(() => db.query('delete from items where id in (select value from json_each(?))').run(json(ids)).changes)
     },
-    deleteItemByPath(sourceId, path) {
-      removed += tx(() => db.query('delete from items where source_id = ? and path = ?').run(sourceId, path).changes)
-    },
-
     enqueue(entries) {
       tx(() => {
         // Delete then insert gives a coalesced entry a new id (ids are never reused, schema v17), so it moves to the
