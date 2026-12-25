@@ -130,6 +130,8 @@ export type Content =
   | { text: string; quoted?: string }
   /** A file the plugin wrote into the folder it was given, under a name of its choosing. Trove reads and removes it. */
   | { file: string }
+  /** A file where it lives on this machine. Trove reads it there and leaves it. Only from a plugin that runs in the daemon. */
+  | { path: string }
 
 /** An account, signed in. One session serves one account, and its calls do not overlap. */
 export interface Session {

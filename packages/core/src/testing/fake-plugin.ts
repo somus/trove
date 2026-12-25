@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Change, type Item, type Session, SOURCE_API, type SourcePlugin, StaleCursor, type SyncRequest } from '../source/plugin.ts'
 
-type Held = { item: Item; text?: string; quoted?: string; file?: { name: string; body: string | Uint8Array; outside?: string } }
+type Held = { item: Item; text?: string; quoted?: string; file?: { name: string; body: string | Uint8Array; outside?: string }; path?: string }
 
 export class FakeAccount {
   held = new Map<string, Held>()
@@ -19,14 +19,15 @@ export class FakeAccount {
   generation = 1
   private changed: (() => void) | null = null
 
-  /** Adds or replaces an item. `text` and `file` are what its content is, and `quoted` what its text repeats of earlier items. */
-  put(id: string, more: Partial<Item> & { text?: string; quoted?: string; file?: Held['file'] } = {}): void {
-    const { text, quoted, file, ...item } = more
+  /** Adds or replaces an item. `text`, `file` and `path` (a file where it lives) are what its content is, and `quoted` what its text repeats of earlier items. */
+  put(id: string, more: Partial<Item> & { text?: string; quoted?: string; file?: Held['file']; path?: string } = {}): void {
+    const { text, quoted, file, path, ...item } = more
     this.held.set(id, {
-      item: { id, version: '1', name: id, trail: ['Inbox'], collection: 'inbox', modifiedAt: 1_700_000_000_000 + this.held.size * 1000, content: file ? 'file' : text === undefined ? 'none' : 'text', ...item },
+      item: { id, version: '1', name: id, trail: ['Inbox'], collection: 'inbox', modifiedAt: 1_700_000_000_000 + this.held.size * 1000, content: file || path ? 'file' : text === undefined ? 'none' : 'text', ...item },
       ...(text === undefined ? {} : { text }),
       ...(quoted ? { quoted } : {}),
       ...(file ? { file } : {}),
+      ...(path ? { path } : {}),
     })
   }
 
@@ -85,6 +86,7 @@ export class FakeAccount {
           this.fetched.push(id)
           const h = this.held.get(id)
           if (!h) throw new Error(`the item is no longer there: ${id}`)
+          if (h.path) return { path: h.path }
           if (h.file) {
             const file = h.file.outside ?? join(into, h.file.name)
             writeFileSync(file, h.file.body)
