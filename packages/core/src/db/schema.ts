@@ -770,6 +770,16 @@ const MIGRATIONS: Array<string | ((db: Database) => void)> = [
     from (select *, case when length(content_hash) = 0 and indexed_at is not null then 'rest' else 'resume' end reason
           from items where state = 'pending');
   `,
+  // v27: a file of a folder is named and versioned as its plugin gives it (index/folders.ts): its id is its path
+  // and its version its size and times, so the first listing finds every file as it is stored and reads none again.
+  // Code that the folder leaves out is given by name alone, and its version says so.
+  `
+  update items set external_id = path,
+    version = size || '-' || mtime || '-' || coalesce(birthtime, '') || case
+      when kind = 'code' and coalesce((select json_extract(s.config, '$.includeCode') from sources s where s.id = items.source_id), 0) = 0 then '+name'
+      else '' end
+  where external_id is null and source_id in (select id from sources where kind = 'folder');
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

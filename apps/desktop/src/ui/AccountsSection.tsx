@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { KeyEvent } from '@gpuix/react'
-import type { Field, Manifest, Preset } from '@trove/core/source/plugin'
+import type { Config, Field, Manifest, Preset } from '@trove/core/source/plugin'
 import type { AccountDetails, AccountStatus, Engine } from '@trove/core/types'
 
 import type { Actions } from '../actions'
@@ -37,10 +37,10 @@ const stateLabel = (s: AccountStatus) => (s.signedOut ? msg('accounts.state.sign
 type Values = Record<string, string | boolean>
 
 /** What a sign-in starts from: the settings of the account, or the defaults of its kind. */
-const startValues = (kind: Manifest | undefined, settings: Record<string, string | number | boolean> = {}): Values =>
+const startValues = (kind: Manifest | undefined, settings: Config = {}): Values =>
   Object.fromEntries((kind?.fields ?? []).filter((f) => f.type !== 'secret').map((f) => {
     const value = settings[f.key] ?? f.default ?? (f.type === 'toggle' ? false : '')
-    return [f.key, typeof value === 'boolean' ? value : String(value)]
+    return [f.key, typeof value === 'boolean' ? value : Array.isArray(value) ? value.join('\n') : String(value)]
   }))
 
 /**

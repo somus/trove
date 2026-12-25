@@ -98,6 +98,9 @@ name a file where it lives.
 | `removedUnder` in `Change` | Everything below a trail is gone. | A plugin does not know which items trove holds below a folder that was deleted. |
 | `SyncResult.unlisted` | Trails that could not be listed. | A complete listing must not drop the files of a folder that could not be read. |
 | `Session.leftOut` | What the source left out, with a reason for each, and how many by reason. | Settings shows what the exclude rules dropped. Mail can say the same of a mailbox later. |
+| `Content` as `none` | The item is not what was listed any more, and the next answers say what became of it. Nothing is read and nothing failed. | A file deleted or evicted between its listing and its turn is not an error. |
+| `TryLater`, thrown by `content` | The item cannot be handed over now and nothing says it is gone. It stays as it is and is asked for again, later each time. | A file in a folder that cannot be looked at for a moment must not be marked failed. |
+| `Session.gone` | Of the ids it is given, those that are gone for certain. Asked before a whole listing drops what it did not name. | A walk can miss a file that moved under it. Looking at the path again keeps the rule that a file leaves on proof alone. |
 | `Content` as `path` | The file where it lives. Trove reads it there and leaves it. Refused from a plugin that runs as a process. | Copying a video to read it would double the work and the disk it takes. |
 
 All are additions a plugin need not know, so `SOURCE_API` stays 1.
@@ -154,6 +157,39 @@ It holds only with these, which the steps below include:
 - **A move** is found within one sync. A removed item with a key and content is held until the sync ends, and
   takes the place of an item that comes with the same key and version. Otherwise it is dropped then.
 - **`removedUnder`** removes what is stored at or below the trail, compared as a path.
+
+#### The folder plugin
+
+- **A version** is `size-modified-created` in seconds. A file the folder lists by name alone (code it leaves
+  out, the media of a dataset) has `+name` after it, so turning the rule off changes the version and the file
+  is read. Without it trove would see the same version and keep the name. The migration gives stored rows the
+  same string, so the first listing after an update reads nothing again.
+- **A folder that changed** is listed again by the plugin, which keeps the names each folder was listed with
+  and gives what is no longer there as `removed`. Asking trove what it holds below a folder was the other way:
+  it would be a call from the plugin into the index.
+- **`into`** is not made for a plugin that runs in the daemon: it names files where they live.
+- **A file gone or evicted when it is read** is answered with `none`, and the next answer removes it or gives
+  it as it is now, to be found by its name. One whose path cannot be looked at throws `TryLater`.
+- **A removal is proven at the path**, whoever found it. A name missing from a folder listed again, a folder the
+  walk did not reach, and what a whole listing did not name are each looked at once more. The item goes when
+  nothing or a folder is there, or the rules leave the path out; anything else keeps it.
+- **What a folder leaves out** is asked of a session opened for the question when the folder has none, as when
+  it is turned off. Opening one starts its watcher for that moment: a second way to ask would be a second
+  interface.
+- **A listing from the start** reads the settled rows of the source once, in parts of 5,000, and compares in
+  memory. Asking the index for the 500 rows of each answer took a quarter longer on 100,000 files.
+- **New items** of one answer are one insert. Each as its own statement made a first listing a fifth slower
+  than the scan, since a folder's row now has an entry in the index of external ids.
+
+Measured as built, against the scan it replaces, on one machine with 10 to 20% between runs:
+
+| 100,000 files | Scan | Plugin |
+| --- | --- | --- |
+| First listing | 4.6 to 5.4 s | 4.3 to 4.9 s |
+| Reading the queue | 58 to 66 s | 54 to 57 s |
+| Nothing changed | 0.84 to 1.05 s | 0.88 to 1.10 s |
+| 1,000 changed and 1,000 gone | 1.5 to 2.1 s | 1.8 to 2.3 s |
+| Peak memory | 505 to 538 MB | 618 to 644 MB |
 
 #### The queue
 

@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
+import type { Extractor } from '../extract/extractor.ts'
+import { createIndexer } from '../index/indexer.ts'
+import { FakeEmbedder } from '../testing/fakes.ts'
 import { hashEmbed } from '../testing/fake-embedder.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
 import type { Item as SourceItem } from '../source/plugin.ts'
@@ -26,6 +29,12 @@ afterEach(() => {
   store.close()
   rmSync(dir, { recursive: true, force: true })
 })
+
+/** Deletes the item at a path, if there is one. */
+function dropAt(sourceId: number, path: string) {
+  const it = store.getItemByPath(sourceId, path)
+  if (it) store.deleteItem(it.id)
+}
 
 function addSource() {
   store.upsertVolume({ uuid: 'VOL-1', name: 'Macintosh HD', mountPoint: '/', isExternal: false, isRemovable: false, fsType: 'apfs', online: true })
@@ -359,7 +368,7 @@ describe('migrations', () => {
     try {
       expect(now.getMeta('schema_version')).toBe(String(SCHEMA_VERSION))
       expect(now.listSources().map((s) => [s.id, s.kind, s.name])).toEqual([[1, 'folder', 'S1'], [2, 'folder', 'S2']])
-      expect(now.getItem(1)).toMatchObject({ path: 'notes/garden.txt', state: 'indexed', inode: 42, externalId: null, parentId: null, author: null, link: null })
+      expect(now.getItem(1)).toMatchObject({ path: 'notes/garden.txt', state: 'indexed', inode: 42, parentId: null, author: null, link: null })
       expect(now.stats()).toMatchObject({ items: 2, indexed: 1, pending: 1, chunks: 1, queued: 1 })
       expect(now.untranscribed()).toEqual([])
       // The name index was not rebuilt: it still names the rows by their ids.
@@ -464,6 +473,81 @@ describe('migrations', () => {
     }
   })
 
+  test('v26 to v27 gives the files of folders the id and version their plugin gives, so none is read again', async () => {
+    const old = join(dir, 'v26.db')
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'trove-v26-')))
+    const raw = new Database(old, { create: true })
+    raw.run('pragma foreign_keys = on')
+    migrate(raw, 26)
+    raw.run(`insert into volumes values ('V', 'HD', '${root}', 0, 0, 'apfs', 1, 1)`)
+    raw.run(`insert into sources(id, kind, name, plugin, volume_uuid, root, config, created_at) values
+      (1, 'folder', 'Docs', 'folder', 'V', '', '{"includeCode":false,"excludeGlobs":[]}', 1),
+      (2, 'account', 'me@example.com', 'imap', null, null, '{"settings":{},"collections":{}}', 1),
+      (3, 'folder', 'Code', 'folder', 'V', 'code', '{"includeCode":true,"excludeGlobs":[]}', 1)`)
+    // A file of every state, each as the folder indexer stored it from the file that is on disk.
+    const files: Array<[id: number, path: string, kind: string, state: string, hash: string, indexedAt: number | null, error: string | null]> = [
+      [1, 'read.txt', 'text', 'indexed', "x'01'", 5, null],
+      [2, 'sub/waits.txt', 'text', 'pending', 'null', null, null],
+      [3, 'long.txt', 'text', 'pending', "x''", 5, 'the first 64 of 300 passages are indexed; the rest follows'],
+      [4, 'broken.txt', 'text', 'error', 'null', null, 'timeout'],
+      [5, 'photo.jpg', 'image', 'meta_only', 'null', 5, null],
+      [6, 'tool.ts', 'code', 'meta_only', 'null', 5, null],
+    ]
+    const add = raw.query(`insert into items(id, source_id, kind, path, title, ext, size, mtime, birthtime, inode, state, content_hash, indexed_at, error) values (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    mkdirSync(join(root, 'sub'))
+    for (const [id, path, kind, state, , indexedAt, error] of files) {
+      writeFileSync(join(root, path), `the words of ${path}`)
+      const s = statSync(join(root, path))
+      add.run(id, kind, path, basename(path), path.split('.').pop()!, s.size, Math.floor(s.mtimeMs / 1000), s.birthtimeMs > 0 ? Math.floor(s.birthtimeMs / 1000) : null, s.ino, state, null, indexedAt, error)
+    }
+    for (const [id, , , , hash] of files) raw.run(`update items set content_hash = ${hash} where id = ${id}`)
+    raw.run(`insert into items(id, source_id, kind, path, title, ext, size, mtime, birthtime, state, external_id, version) values
+      (11, 2, 'message', 'Inbox/Read', 'Read', '', 10, 100, null, 'indexed', 'm1', '7'),
+      (12, 3, 'code', 'main.ts', 'main.ts', 'ts', 10, 100, null, 'indexed', null, null)`)
+    raw.run(`insert into chunks(item_id, ord, text, loc) values (1, 0, 'forty-two heron feathers', '{}'), (3, 0, 'the opening', '{}')`)
+    raw.run(`insert into index_queue(item_id, reason, enqueued_at, prio) values (2, 'new', 1, 1), (3, 'rest', 1, 5)`)
+    raw.close()
+
+    const now = openStore(old)
+    try {
+      expect(now.getMeta('schema_version')).toBe(String(SCHEMA_VERSION))
+      const s = statSync(join(root, 'read.txt'))
+      const born = s.birthtimeMs > 0 ? Math.floor(s.birthtimeMs / 1000) : ''
+      expect(now.getItem(1)).toMatchObject({ externalId: 'read.txt', version: `${s.size}-${Math.floor(s.mtimeMs / 1000)}-${born}`, state: 'indexed' })
+      expect(now.getItem(2)).toMatchObject({ externalId: 'sub/waits.txt', state: 'pending' })
+      // Code that its folder leaves out is by name alone; in a folder that reads code it is a file as any other.
+      expect(now.getItem(6)!.version).toEndWith('+name')
+      expect(now.getItem(12)).toMatchObject({ externalId: 'main.ts', version: '10-100-' })
+      // What an account gave is as it was.
+      expect(now.getItem(11)).toMatchObject({ externalId: 'm1', version: '7' })
+      expect(now.stats()).toMatchObject({ items: 8, indexed: 3, pending: 2, errors: 1, metaOnly: 2, chunks: 2, queued: 2 })
+
+      // The folder listed by its plugin finds every file as it is stored: nothing is written, and nothing is read again.
+      const read: string[] = []
+      const extractor: Extractor = { extract: async (abs) => (read.push(basename(abs)), { text: `the words of ${basename(abs)}`, ocrPages: 0, truncated: false }), close: async () => {} }
+      const indexer = createIndexer({ store: now, embedder: new FakeEmbedder(), extractor, volumes: null, watch: false, power: null, heat: null })
+      indexer.setPaused(true)
+      const rows = () => JSON.stringify(now.db.query('select * from items order by id').all())
+      const before = rows()
+      const listed = await indexer.scanSource(1)
+      expect(listed).toMatchObject({ files: 6, added: 0, changed: 0, deleted: 0, unchanged: 6 })
+      expect(rows()).toBe(before)
+      expect(now.stats()).toMatchObject({ items: 8, indexed: 3, pending: 2, errors: 1, metaOnly: 2, queued: 2 })
+      // The two that waited are read, and no other.
+      indexer.setPaused(false)
+      await indexer.start()
+      await indexer.idle()
+      await indexer.stop()
+      expect(read.sort()).toEqual(['long.txt', 'waits.txt'])
+      expect(now.getItem(1)).toMatchObject({ state: 'indexed' })
+      expect(now.getItem(4)).toMatchObject({ state: 'error', error: 'timeout' })
+      expect(now.db.query('pragma foreign_key_check').all()).toEqual([])
+    } finally {
+      now.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test('a newer schema is refused', () => {
     store.setMeta('schema_version', String(SCHEMA_VERSION + 1))
     expect(() => openDatabase(file)).toThrow(/newer/)
@@ -559,9 +643,9 @@ describe('accounts', () => {
     const put = (...items: SourceItem[]) => store.putAccountItems(s.id, items.map((item) => ({ item, as })))
     const first = put(file('a.txt'), file('b.txt', { key: 'not-a-number' }), file('icon.png', { content: 'none' }), file('child', { parent: 'missing' }))
     expect(first).toEqual([
-      { id: expect.any(Number), was: 'new', state: 'pending', key: 41 },
-      { id: expect.any(Number), was: 'new', state: 'pending', key: null },
-      { id: expect.any(Number), was: 'new', state: 'meta_only', key: 41 },
+      { id: expect.any(Number), was: 'new', state: 'pending', key: 41, read: false },
+      { id: expect.any(Number), was: 'new', state: 'pending', key: null, read: false },
+      { id: expect.any(Number), was: 'new', state: 'meta_only', key: 41, read: false },
       { error: 'item child came with missing, which is not stored' },
     ])
     const [a] = first as Array<{ id: number }>
@@ -727,7 +811,8 @@ describe('items', () => {
     expect(store.getItem(id)).toMatchObject({ state: 'pending', error: null, size: 5 })
 
     expect(store.getItemByPath(s.id, 'a/report.txt')?.id).toBe(id)
-    expect([...store.iterateItemStats(s.id)]).toEqual([{ id, path: 'a/report.txt', size: 5, mtime: 1_690_000_100, birthtime: 1_680_000_000, inode: 42, state: 'pending' }])
+    // Named and versioned as the folder plugin does.
+    expect(store.getItem(id)).toMatchObject({ externalId: 'a/report.txt', version: '5-1690000100-1680000000', inode: 42 })
   })
 
   test('a file is stored with the dates in its text and those that are its own', () => {
@@ -787,27 +872,6 @@ describe('items', () => {
     await expect(store.setItemContentSliced(9999, { contentHash: new Uint8Array(), chunks: [] })).rejects.toThrow(/not found/)
   })
 
-  test('moveItem gives an indexed item its new path and keeps its content; anything else is left alone', () => {
-    const s = addSource()
-    const old = store.upsertItem(newItem(s.id, 'notes/a.txt', { inode: 7 }))
-    store.setItemContent(old, { contentHash: new Uint8Array([1]), chunks: [chunk('alpha beta')] })
-    store.upsertItem(newItem(s.id, 'archive/b.md', { inode: 7, ext: 'md' }))
-    store.upsertItem(newItem(s.id, 'archive/c.txt', { inode: 8 }))
-    store.enqueue([
-      { itemId: itemAt(s.id, 'notes/a.txt'), reason: 'retry' },
-      { itemId: itemAt(s.id, 'archive/b.md'), reason: 'new' },
-    ])
-    expect(store.moveItem(s.id, 'notes/a.txt', 'archive/c.txt')).toBe(false) // another file
-    expect(store.moveItem(s.id, 'notes/a.txt', 'archive/b.md')).toBe(true)
-    expect(store.getItemByPath(s.id, 'notes/a.txt')).toBeNull()
-    expect(store.getItemByPath(s.id, 'archive/b.md')).toMatchObject({ id: old, title: 'b.md', ext: 'md', state: 'indexed' })
-    expect(count('select count(*) n from chunks where item_id = ?', old)).toBe(1)
-    expect(count(`select count(*) n from items_fts where items_fts match 'archive'`)).toBe(2)
-    expect(count(`select count(*) n from items_fts where items_fts match 'notes'`)).toBe(0)
-    expect(store.peekQueue(10)).toEqual([])
-    expect(store.stats()).toMatchObject({ items: 2, queued: 0 })
-  })
-
   test('a saved extraction is returned for the same bytes only, and dropped once the item is stored in full', () => {
     const s = addSource()
     const id = store.upsertItem(newItem(s.id, 'long.pdf'))
@@ -829,7 +893,7 @@ describe('items', () => {
     expect(count('select count(*) n from chunks')).toBe(1)
     expect(count('select count(*) n from chunk_vec_i8')).toBe(1)
     expect(count(`select count(*) n from items_fts where items_fts match 'a'`)).toBe(0)
-    store.deleteItemByPath(s.id, 'b.txt')
+    dropAt(s.id, 'b.txt')
     expect(count('select count(*) n from chunks')).toBe(0)
     const c = store.upsertItem(newItem(s.id, 'c.txt'))
     store.setItemContent(c, { contentHash: new Uint8Array([1]), chunks: [chunk('four')] })
@@ -928,7 +992,7 @@ describe('maintained counters', () => {
       const src = rnd(2) ? s.id : other.id
       const path = `f${rnd(40)}.txt`
       const op = rnd(7)
-      if (op === 0) store.deleteItemByPath(src, path)
+      if (op === 0) dropAt(src, path)
       else if (op === 1) store.enqueue([{ itemId: itemAt(src, path), reason: 'scan' }])
       else if (op === 2) store.completeQueue(store.peekQueue(3).map((e) => e.id))
       else {
@@ -977,7 +1041,7 @@ describe('index queue', () => {
     expect(queued(10).map((e) => e.path)).toEqual(['a'])
     // An item that is no longer there has nothing to be read.
     store.enqueue([{ itemId: 9999, reason: 'new' }])
-    store.deleteItemByPath(s.id, 'a')
+    dropAt(s.id, 'a')
     expect(store.peekQueue(10)).toEqual([])
     expect(store.stats().queued).toBe(0)
   })

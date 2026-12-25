@@ -14,8 +14,12 @@ export const SOURCE_API = 1
 export interface Field {
   /** The name the value has in an account's config or secrets. */
   key: string
-  /** `secret` is typed hidden and kept in the system keychain, never in the config. */
-  type: 'text' | 'number' | 'toggle' | 'choice' | 'secret'
+  /**
+   * `secret` is typed hidden and kept in the system keychain, never in the config. `folder` is a folder on this
+   * machine, picked by the user: the items of the source are the files in it, and an item's trail and name are its
+   * path below it. A manifest has one at most. `list` is several lines of text.
+   */
+  type: 'text' | 'number' | 'toggle' | 'choice' | 'secret' | 'folder' | 'list'
   /** What a person reads beside the field. A plugin that ships with trove has its wording in the catalog instead. */
   label: string
   placeholder?: string
@@ -45,7 +49,7 @@ export interface Preset {
   values: Config
 }
 
-export type Config = Record<string, string | number | boolean>
+export type Config = Record<string, string | number | boolean | string[]>
 export type Secrets = Record<string, string>
 
 /** A part of an account that can be left out by itself: a mailbox, a shared drive, a top folder. */
@@ -148,15 +152,38 @@ export type Content =
   | { file: string }
   /** A file where it lives on this machine. Trove reads it there and leaves it. Only from a plugin that runs in the daemon. */
   | { path: string }
+  /**
+   * Nothing to hand over: the item is not what was listed any more. The next answers of `sync` say what became of
+   * it. Trove reads nothing, and its turn in the queue is over without a failure.
+   */
+  | { none: true }
+
+/** What a source leaves out of what it lists. */
+export interface LeftOut {
+  /** How many folders (each counted once, not what is inside) and files, by reason. */
+  counts: Record<string, { folders: number; files: number }>
+  /** Some of them, as many as were asked for. `files`: how many files a folder left out holds, where that is known. */
+  entries: Array<{ trail: string[]; folder: boolean; why: string; files?: number }>
+}
 
 /** An account, signed in. One session serves one account, and its calls do not overlap. */
 export interface Session {
   account: Account
   sync(request: SyncRequest): Promise<SyncResult>
-  /** The content of an item, and the same bytes when it is opened. `into` is an empty folder to write a file to. */
+  /**
+   * The content of an item, and the same bytes when it is opened. `into` is an empty folder to write a file to. For
+   * a plugin that runs in the daemon it is not made yet: such a plugin mostly names the file where it lives.
+   */
   content(id: string, into: string): Promise<Content>
+  /**
+   * Which of these ids are gone for certain. Asked before a whole listing drops what it did not name, so a plugin
+   * that can look at one item says whether the listing missed it: one not given back stays in the index.
+   */
+  gone?(ids: string[]): Promise<string[]>
   /** Only where the manifest says `watches`: calls `changed` when a sync would find something, until closed. */
   watch?(changed: () => void): void
+  /** What the source leaves out by its own rules, with at most `limit` of them named. */
+  leftOut?(limit: number): Promise<LeftOut>
   close(): Promise<void>
 }
 
@@ -176,6 +203,12 @@ export class SignInFailed extends Error {}
 
 /** The account cannot be reached now: trove tries again later, and what is indexed stays. */
 export class Unreachable extends Error {}
+
+/**
+ * From `content`: the item cannot be handed over now, and nothing says it is gone. It stays as it is and is asked
+ * for again, later each time.
+ */
+export class TryLater extends Error {}
 
 /** The cursor no longer says where the last sync ended: trove starts over with a null cursor. */
 export class StaleCursor extends Error {}
