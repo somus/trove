@@ -16,6 +16,14 @@ export class FakeAccount {
   opens = 0
   closes = 0
   requests: SyncRequest[] = []
+  /** Called with each request before it is answered: a test throws from it, or looks at the index part way. */
+  before: ((request: SyncRequest) => void) | null = null
+  /** Changes given once, at the head of the next answer: what the account cannot work out from what it holds. */
+  extra: Change[] = []
+  /** Ids the next answers say nothing of, though they went: a test says so itself, with `removedUnder` in `extra`. */
+  cut: string[] = []
+  /** Trails every answer says it could not list. */
+  unlisted: string[][] = []
   fetched: string[] = []
   /** Raised to make every cursor given so far stale. */
   generation = 1
@@ -61,13 +69,14 @@ export class FakeAccount {
         sync: async (request) => {
           check()
           this.requests.push(request)
+          this.before?.(request)
           const state = request.cursor === null ? { generation: this.generation, known: {} as Record<string, string> } : (JSON.parse(request.cursor) as { generation: number; known: Record<string, string> })
           if (state.generation !== this.generation) throw new StaleCursor('the account was made again')
-          const changes: Change[] = []
+          const changes: Change[] = this.extra.splice(0)
           const wanted = [...this.held.values()].filter((h) => request.collections.includes(h.item.collection)).sort((a, b) => b.item.modifiedAt - a.item.modifiedAt)
           for (const id of Object.keys(state.known)) {
             if (wanted.some((h) => h.item.id === id)) continue
-            changes.push({ removed: id })
+            if (!this.cut.includes(id)) changes.push({ removed: id })
             delete state.known[id]
           }
           let more = false
@@ -81,7 +90,7 @@ export class FakeAccount {
             changes.push({ item: h.item })
             state.known[h.item.id] = h.item.version
           }
-          return { changes, cursor: JSON.stringify(state), more, ...(more ? {} : { complete: true }) }
+          return { changes, cursor: JSON.stringify(state), more, ...(more ? {} : { complete: true }), ...(this.unlisted.length ? { unlisted: this.unlisted } : {}) }
         },
         content: async (id, into) => {
           check()

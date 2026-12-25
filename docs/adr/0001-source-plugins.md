@@ -143,6 +143,18 @@ It holds only with these, which the steps below include:
 - A new item is stored by one insert. That brought the first listing to within 12% of the scan.
 - What a listing named is kept apart from the item's row.
 
+#### Comparing a listing
+
+- **What a listing named** is a set of item ids in memory, with the listing's cursor. Neither is written until
+  the plugin says the listing is whole, so one cut short by a restart starts over and drops nothing. A first
+  listing, of a source that holds nothing, has nothing to drop and stores its cursor with each answer.
+- **A stale cursor** starts such a listing. Versions stay, so only what changed is fetched.
+- **`key`** is stored in `items.inode`, which holds a whole number. A key that is not one of at most 18 digits
+  is ignored: a column of text would be a change on disk that no plugin needs yet.
+- **A move** is found within one sync. A removed item with a key and content is held until the sync ends, and
+  takes the place of an item that comes with the same key and version. Otherwise it is dropped then.
+- **`removedUnder`** removes what is stored at or below the trail, compared as a path.
+
 #### The queue
 
 - **Order:** what is quickest to read first, the newest of each group: messages and files of text under 1 MB,

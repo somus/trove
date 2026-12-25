@@ -3,6 +3,7 @@ import { nameDate, nameWords, searchText } from '../search/query-text.ts'
 import { existsSync, statSync } from 'node:fs'
 import type {
   AccountStore,
+  Item,
   ChunkLoc,
   ChunkInput,
   Context,
@@ -18,7 +19,7 @@ import type {
   StoredVector,
   SyncState,
 } from '../types.ts'
-import type { Account, Person } from '../source/plugin.ts'
+import type { Account, Item as SourceItem, Person } from '../source/plugin.ts'
 import { EMBEDDING_DIM, MAX_QUEUE_ATTEMPTS, VECTOR_KIND } from '../types.ts'
 import { passageHash, writeItemDates } from './schema.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
@@ -63,6 +64,30 @@ const CONTENT_SLICE = 250
  */
 const QUEUE_PRIO = `(case when ?2 = 'rest' then 5 when i.kind in ('audio', 'video') then 4 when i.kind = 'image' then 3
   when i.size > 1048576 or i.parent_id is not null then 2 else 1 end) * 10000000000000 + 9999999999999 - i.mtime`
+
+/** The path of a trail: a slash inside a name would read as one more folder of it. */
+function trailPath(trail: string[], name?: string): string {
+  let path = ''
+  for (const part of trail) path += `${part.includes('/') ? part.replaceAll('/', '-') : part}/`
+  if (name === undefined) return path.slice(0, -1)
+  return path + (name.includes('/') ? name.replaceAll('/', '-') : name)
+}
+
+/** What the row of an account's item holds of what its plugin gave, beside its kind and its parent. */
+function accountRow(item: SourceItem) {
+  return {
+    path: trailPath(item.trail, item.name),
+    size: item.size ?? 0,
+    mtime: Math.floor(item.modifiedAt / 1000),
+    birthtime: item.createdAt === undefined ? null : Math.floor(item.createdAt / 1000),
+    // Kept as a number: see `Item.key`.
+    inode: item.key !== undefined && /^\d{1,18}$/.test(item.key) ? Number(item.key) : null,
+    authorName: item.author?.name ?? null,
+    authorAddress: item.author?.address ?? null,
+    // A link is handed to the system to open: only the kinds that open mail or a web page are kept.
+    link: item.link && /^(message|mid|https):/i.test(item.link) ? item.link : null,
+  }
+}
 
 /** Tombstones kept after a checkpoint so readers in other processes can catch up incrementally. */
 const TOMBSTONES_KEPT = 100_000
@@ -235,6 +260,51 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
         `insert or replace into source_sync(source_id, cursor, complete, account, error, sign_in_failed, synced_at) values (?, ?, ?, ?, ?, ?, ?)`,
       ).run(sourceId, s.cursor, +s.complete, s.account === null ? null : JSON.stringify(s.account), s.error, +s.signInFailed, s.syncedAt)
     },
+    putAccountItems(sourceId, items) {
+      return tx(() => {
+        type Held = { external_id: string; id: number; version: string | null; state: ItemState; path: string; title: string; kind: string; ext: string; size: number; mtime: number; birthtime: number | null; inode: number | null; parent_id: number | null; author_name: string | null; author_address: string | null; link: string | null; more: number }
+        const held = new Map<string, Held>()
+        const read = db.query(
+          `select external_id, id, version, state, path, title, kind, ext, size, mtime, birthtime, inode, parent_id, author_name, author_address, link,
+             exists(select 1 from recipients r where r.item_id = i.id) or exists(select 1 from item_places p where p.item_id = i.id) more
+           from items i where source_id = ?1 and external_id in (select value from json_each(?2))`,
+        )
+        for (const row of read.all(sourceId, JSON.stringify(items.map((i) => i.item.id))) as Held[]) held.set(row.external_id, row)
+        const add = db.query(
+          `insert into items(source_id, kind, path, title, words, name_date, ext, size, mtime, birthtime, inode, state, indexed_at, external_id, version, author_name, author_address, link)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id`,
+        )
+        const stateOf = db.query('select state from items where id = ?')
+        const met = new Set<string>()
+        return items.map(({ item, as }) => {
+          // An id given twice in one answer is compared with what the first of them stored.
+          const again = met.has(item.id)
+          met.add(item.id)
+          const was = again ? undefined : held.get(item.id)
+          const row = accountRow(item)
+          // Nothing of it is in another table: its row is all there is to compare, or to write.
+          const plain = item.parent === undefined && !item.recipients?.length && !item.also?.length
+          try {
+            if (
+              was && plain && !was.more && was.parent_id === null && was.version === item.version && was.path === row.path && was.title === item.name &&
+              was.kind === as.kind && was.ext === as.ext && was.size === row.size && was.mtime === row.mtime && was.birthtime === row.birthtime &&
+              was.inode === row.inode && was.author_name === row.authorName && was.author_address === row.authorAddress && was.link === row.link
+            ) return { id: was.id, was: 'same' as const, state: was.state, key: row.inode }
+            if (!was && !again && plain) {
+              // Nothing to fetch: it is found by its name.
+              const state: ItemState = item.content === 'none' ? 'meta_only' : 'pending'
+              const { id } = add.get(sourceId, as.kind, row.path, item.name, nameWords(item.name), nameDate(item.name), as.ext, row.size, row.mtime, row.birthtime, row.inode, state, state === 'meta_only' ? now() : null, item.id, item.version, row.authorName, row.authorAddress, row.link) as { id: number }
+              return { id, was: 'new' as const, state, key: row.inode }
+            }
+            const id = store.upsertAccountItem(sourceId, item, as)
+            const { state } = stateOf.get(id) as { state: ItemState }
+            return { id, was: !was && !again ? ('new' as const) : was?.version === item.version || again ? ('same' as const) : ('changed' as const), state, key: row.inode }
+          } catch (err) {
+            return { error: err instanceof Error ? err.message : String(err) }
+          }
+        })
+      })
+    },
     upsertAccountItem(sourceId, item, as) {
       return tx(() => {
         let parentId: number | null = null
@@ -243,47 +313,45 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
           if (!parent) throw new Error(`item ${item.id} came with ${item.parent}, which is not stored`)
           parentId = parent.id
         }
-        // A slash inside a name would read as one more folder of the trail.
-        const pathOf = (trail: string[]) => [...trail, item.name].map((part) => part.replaceAll('/', '-')).join('/')
-        const path = pathOf(item.trail)
+        const row = accountRow(item)
         const { id } = db
           .query(
-            `insert into items(source_id, kind, path, title, words, name_date, ext, size, mtime, birthtime, state, external_id, version, parent_id, author_name, author_address, link)
-             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
+            `insert into items(source_id, kind, path, title, words, name_date, ext, size, mtime, birthtime, inode, state, external_id, version, parent_id, author_name, author_address, link)
+             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
              on conflict(source_id, external_id) where external_id is not null do update set
                state = case when items.version is not excluded.version then 'pending' else items.state end,
                error = case when items.version is not excluded.version then null else items.error end,
                kind = excluded.kind, path = excluded.path, title = excluded.title, words = excluded.words,
                name_date = excluded.name_date, ext = excluded.ext, size = excluded.size, mtime = excluded.mtime,
-               birthtime = excluded.birthtime, version = excluded.version, parent_id = excluded.parent_id,
+               birthtime = excluded.birthtime, inode = excluded.inode, version = excluded.version, parent_id = excluded.parent_id,
                author_name = excluded.author_name, author_address = excluded.author_address, link = excluded.link
              returning id`,
           )
           .get(
             sourceId,
             as.kind,
-            path,
+            row.path,
             item.name,
             nameWords(item.name),
             nameDate(item.name),
             as.ext,
-            item.size ?? 0,
-            Math.floor(item.modifiedAt / 1000),
-            item.createdAt === undefined ? null : Math.floor(item.createdAt / 1000),
+            row.size,
+            row.mtime,
+            row.birthtime,
+            row.inode,
             item.id,
             item.version,
             parentId,
-            item.author?.name ?? null,
-            item.author?.address ?? null,
-            // A link is handed to the system to open: only the kinds that open mail or a web page are kept.
-            item.link && /^(message|mid|https):/i.test(item.link) ? item.link : null,
+            row.authorName,
+            row.authorAddress,
+            row.link,
           ) as { id: number }
         db.query('delete from recipients where item_id = ?').run(id)
         const add = db.query('insert into recipients(item_id, ord, name, address) values (?, ?, ?, ?)')
         item.recipients?.forEach((p, ord) => add.run(id, ord, p.name ?? null, p.address ?? null))
         db.query('delete from item_places where item_id = ?').run(id)
         const place = db.query('insert or ignore into item_places(item_id, path) values (?, ?)')
-        for (const trail of item.also ?? []) place.run(id, pathOf(trail))
+        for (const trail of item.also ?? []) place.run(id, trailPath(trail, item.name))
         return id
       })
     },
@@ -295,14 +363,43 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
       // What came with it goes too, through parent_id.
       removed += tx(() => db.query('delete from items where source_id = ? and external_id = ?').run(sourceId, externalId).changes)
     },
-    resetAccountItems(sourceId) {
-      // No version stands for not named yet: any version a plugin gives differs from it, so the item is fetched again.
-      db.query('update items set version = null where source_id = ? and external_id is not null').run(sourceId)
+    accountItemsUnder(sourceId, trail) {
+      const at = trailPath(trail)
+      // No trail is the whole account.
+      if (!at) return db.query('select id, inode, state from items where source_id = ? and external_id is not null').all(sourceId) as Array<Pick<Item, 'id' | 'inode' | 'state'>>
+      return db
+        .query("select id, inode, state from items where source_id = ?1 and external_id is not null and (path = ?2 or substr(path, 1, length(?2) + 1) = ?2 || '/')")
+        .all(sourceId, at) as Array<Pick<Item, 'id' | 'inode' | 'state'>>
     },
-    sweepAccountItems(sourceId) {
-      const gone = tx(() => db.query('delete from items where source_id = ? and external_id is not null and version is null').run(sourceId).changes)
-      removed += gone
-      return gone
+    unnamedAccountItems(sourceId, named, unlisted) {
+      const kept = unlisted.map((trail) => trailPath(trail))
+      // Nothing could be listed: nothing is known to be gone.
+      if (kept.includes('')) return []
+      // The ids alone come from the index of external ids: most are named, and their rows are not read.
+      const ids = db.query('select id from items where source_id = ? and external_id is not null').values(sourceId) as number[][]
+      const unnamed = ids.map((r) => r[0]!).filter((id) => !named.has(id))
+      const out: Array<Pick<Item, 'id' | 'inode' | 'state'>> = []
+      const rows = db.query('select id, path, inode, state from items where id in (select value from json_each(?))')
+      for (let i = 0; i < unnamed.length; i += 500) {
+        for (const r of rows.all(json(unnamed.slice(i, i + 500))) as Array<Pick<Item, 'id' | 'path' | 'inode' | 'state'>>) {
+          if (!kept.some((k) => r.path === k || r.path.startsWith(`${k}/`))) out.push({ id: r.id, inode: r.inode, state: r.state })
+        }
+      }
+      return out
+    },
+    moveAccountItem(goneId, cameId) {
+      return tx(() => {
+        const get = db.query('select id, kind, path, title, ext, external_id, version, state, parent_id from items where id = ?')
+        type Row = { id: number; kind: string; path: string; title: string; ext: string; external_id: string | null; version: string | null; state: string; parent_id: number | null }
+        const gone = get.get(goneId) as Row | null
+        const came = get.get(cameId) as Row | null
+        // Only content worth keeping moves, and only while it is still the content of what came.
+        if (!gone || !came || gone.state !== 'indexed' || gone.version === null || gone.version !== came.version) return false
+        db.query('delete from items where id = ?').run(came.id)
+        db.query('delete from index_queue where item_id = ?').run(gone.id)
+        db.query('update items set external_id = ?, path = ?, title = ?, words = ?, name_date = ?, ext = ?, kind = ?, parent_id = ? where id = ?').run(came.external_id, came.path, came.title, nameWords(came.title), nameDate(came.title), came.ext, came.kind, came.parent_id, gone.id)
+        return true
+      })
     },
     senderNamed(words, sourceIds) {
       if (!words.trim()) return null
@@ -569,6 +666,9 @@ export function openStore(dbFile: string, opts: OpenStoreOptions = {}): TroveSto
     },
     deleteItem(id) {
       removed += tx(() => db.query('delete from items where id = ?').run(id).changes)
+    },
+    deleteItems(ids) {
+      removed += tx(() => db.query('delete from items where id in (select value from json_each(?))').run(json(ids)).changes)
     },
     deleteItemByPath(sourceId, path) {
       removed += tx(() => db.query('delete from items where source_id = ? and path = ?').run(sourceId, path).changes)

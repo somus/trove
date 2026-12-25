@@ -552,6 +552,84 @@ describe('accounts', () => {
     expect(store.peekQueue(10).map((e) => e.itemId)).toEqual([late, old, file])
   })
 
+  test('the items of an answer are compared with what is held: the same is not written, and a new one is one insert', () => {
+    const s = account()
+    const file = (id: string, over: Partial<SourceItem> = {}): SourceItem => ({ id, version: '10-1', name: id, trail: ['docs'], collection: 'files', modifiedAt: 1_700_000_000_000, size: 10, key: '41', content: 'file', ...over })
+    const as = { kind: 'text' as const, ext: 'txt' }
+    const put = (...items: SourceItem[]) => store.putAccountItems(s.id, items.map((item) => ({ item, as })))
+    const first = put(file('a.txt'), file('b.txt', { key: 'not-a-number' }), file('icon.png', { content: 'none' }), file('child', { parent: 'missing' }))
+    expect(first).toEqual([
+      { id: expect.any(Number), was: 'new', state: 'pending', key: 41 },
+      { id: expect.any(Number), was: 'new', state: 'pending', key: null },
+      { id: expect.any(Number), was: 'new', state: 'meta_only', key: 41 },
+      { error: 'item child came with missing, which is not stored' },
+    ])
+    const [a] = first as Array<{ id: number }>
+    expect(store.getItem(a!.id)).toMatchObject({ path: 'docs/a.txt', title: 'a.txt', inode: 41, version: '10-1', externalId: 'a.txt', size: 10, mtime: 1_700_000_000 })
+    expect(count(`select count(*) n from items_fts where items_fts match 'docs'`)).toBe(3)
+    store.setItemContent(a!.id, { contentHash: new Uint8Array([1]), chunks: [chunk('alpha')] })
+
+    // Listed again as it is: no row is written.
+    const writes = () => (store.db.query('select total_changes() n').get() as { n: number }).n
+    const before = writes()
+    expect(put(file('a.txt'), file('b.txt', { key: 'not-a-number' }))).toMatchObject([{ id: a!.id, was: 'same', state: 'indexed' }, { was: 'same', state: 'pending' }])
+    expect(writes()).toBe(before)
+
+    // Another version is to be read again; another name at the same version is written and keeps its content.
+    expect(put(file('a.txt', { version: '12-2', size: 12 }))).toMatchObject([{ id: a!.id, was: 'changed', state: 'pending' }])
+    store.setItemState(a!.id, 'indexed')
+    expect(put(file('a.txt', { version: '12-2', size: 12, trail: ['archive'] }))).toMatchObject([{ id: a!.id, was: 'same', state: 'indexed' }])
+    expect(store.getItem(a!.id)!.path).toBe('archive/a.txt')
+
+    // What is held of an item in another table is written whenever it is given, and an id given twice is stored once.
+    const mail = message('m1', { recipients: [{ address: 'me@example.org' }], also: [['Work']] })
+    expect(put(mail, { ...mail, also: [['Home']] })).toMatchObject([{ was: 'new' }, { was: 'same' }])
+    expect(store.alsoIn(store.getItemByExternalId(s.id, 'm1')!.id)).toEqual(['Home'])
+    expect(put({ ...mail, also: [] })).toMatchObject([{ was: 'same', state: 'pending' }])
+    expect(store.alsoIn(store.getItemByExternalId(s.id, 'm1')!.id)).toEqual([])
+    expect(store.sourceStats(s.id).items).toBe(4)
+  })
+
+  test('what a whole listing did not name is found, but what is below a trail it could not list', () => {
+    const s = account()
+    const at = (id: string, trail: string[]) => store.upsertAccountItem(s.id, message(id, { trail, name: id }), asMessage)
+    const named = at('a', ['Inbox'])
+    const lost = at('b', ['Inbox'])
+    const unread = at('c', ['Shared', 'Budgets'])
+    const beside = at('d', ['Shared', 'Budgets 2'])
+    const ids = (rows: Array<{ id: number }>) => rows.map((r) => r.id)
+    expect(ids(store.unnamedAccountItems(s.id, new Set([named]), [['Shared', 'Budgets']]))).toEqual([lost, beside])
+    expect(ids(store.unnamedAccountItems(s.id, new Set([named]), []))).toEqual([lost, unread, beside])
+    // Nothing at all could be listed.
+    expect(store.unnamedAccountItems(s.id, new Set(), [[]])).toEqual([])
+    expect(ids(store.accountItemsUnder(s.id, ['Shared', 'Budgets']))).toEqual([unread])
+    expect(ids(store.accountItemsUnder(s.id, ['Shared']))).toEqual([unread, beside])
+    expect(ids(store.accountItemsUnder(s.id, []))).toEqual([named, lost, unread, beside])
+    store.deleteItems([lost, beside])
+    expect(store.sourceStats(s.id).items).toBe(2)
+  })
+
+  test('an item that went takes the place of the one that came with its key, when both are at one version', () => {
+    const s = account()
+    const gone = store.upsertAccountItem(s.id, message('notes/a.txt', { name: 'a.txt', trail: ['notes'], key: '7' }), { kind: 'text', ext: 'txt' })
+    store.setItemContent(gone, { contentHash: new Uint8Array([1]), chunks: [chunk('alpha beta')] })
+    const edited = store.upsertAccountItem(s.id, message('x.md', { name: 'x.md', trail: [], key: '7', version: '2' }), { kind: 'text', ext: 'md' })
+    expect(store.moveAccountItem(gone, edited)).toBe(false)
+    const came = store.upsertAccountItem(s.id, message('archive/b.md', { name: 'b.md', trail: ['archive'], key: '7' }), { kind: 'text', ext: 'md' })
+    store.enqueue([{ itemId: came, reason: 'new' }, { itemId: gone, reason: 'retry' }])
+    expect(store.moveAccountItem(gone, came)).toBe(true)
+    expect(store.getItem(came)).toBeNull()
+    expect(store.getItemByExternalId(s.id, 'archive/b.md')).toMatchObject({ id: gone, path: 'archive/b.md', title: 'b.md', ext: 'md', state: 'indexed' })
+    expect(store.getItemByExternalId(s.id, 'notes/a.txt')).toBeNull()
+    expect(count('select count(*) n from chunks where item_id = ?', gone)).toBe(1)
+    expect(count(`select count(*) n from items_fts where items_fts match 'archive'`)).toBe(1)
+    expect(store.stats().queued).toBe(0)
+    // One that waits to be read has nothing worth keeping.
+    const waits = store.upsertAccountItem(s.id, message('w', { key: '9' }), asMessage)
+    const other = store.upsertAccountItem(s.id, message('w2', { key: '9' }), asMessage)
+    expect(store.moveAccountItem(waits, other)).toBe(false)
+  })
+
   test('the items of a source that wait are queued once, and those in error wait again when asked', () => {
     const s = account()
     const read = store.upsertAccountItem(s.id, message('m1'), asMessage)

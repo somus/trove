@@ -291,6 +291,9 @@ export class FakeStore implements Store {
     // An entry goes with its item.
     this.queue = this.queue.filter((q) => q.itemId !== id)
   }
+  deleteItems(ids: number[]) {
+    for (const id of ids) this.deleteItem(id)
+  }
   deleteItemByPath(sourceId: number, path: string) {
     const it = this.getItemByPath(sourceId, path)
     if (it) this.deleteItem(it.id)

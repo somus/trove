@@ -97,11 +97,22 @@ export interface Item {
   link?: string
   /** The item this one came with: the message of an attachment. */
   parent?: string
+  /**
+   * What stays the same when the item is moved or renamed and its id changes with it: the inode of a file. An item
+   * that goes and one that comes with the same key, in the answers of one sync, are one item, which keeps what was
+   * read of it. Kept when it is a whole number of at most 18 digits; any other key is ignored.
+   */
+  key?: string
   /** `text`: the plugin gives the text. `file`: it gives a file for trove to read. `none`: found by name alone. */
   content: 'text' | 'file' | 'none'
 }
 
-export type Change = { item: Item } | { removed: string }
+export type Change =
+  | { item: Item }
+  /** The item with this id is gone. */
+  | { removed: string }
+  /** Everything below this trail is gone: the plugin does not know which items trove holds there. */
+  | { removedUnder: string[] }
 
 export interface SyncRequest {
   /** What the last answer gave, or null the first time and after `Session.sync` threw `StaleCursor`. */
@@ -123,6 +134,11 @@ export interface SyncResult {
    * the index what none of them named. A first sync gives the newest items first, so search is useful early.
    */
   complete?: boolean
+  /**
+   * Trails that could not be listed, in the answers since the null cursor: a folder that cannot be read. What the
+   * index holds below one stays when the listing is complete.
+   */
+  unlisted?: string[][]
 }
 
 export type Content =

@@ -108,11 +108,12 @@ describe('reading an account', () => {
 
   test('an account with more than one answer holds is asked until it has named everything', async () => {
     const { account, store, source, indexer } = setup()
-    for (let i = 0; i < 450; i++) account.put(`m${i}`)
+    for (let i = 0; i < 1100; i++) account.put(`m${i}`)
     await indexer.start()
     await indexer.idle()
     expect(account.requests.length).toBe(3)
-    expect(store.sourceStats(source.id).items).toBe(450)
+    expect(account.requests.map((r) => r.limit)).toEqual([500, 500, 500])
+    expect(store.sourceStats(source.id).items).toBe(1100)
     expect(store.syncState(source.id).complete).toBe(true)
   })
 
@@ -139,9 +140,134 @@ describe('reading an account', () => {
     expect(item('m1')).toMatchObject({ state: 'indexed', version: '1' })
     expect(text('m1')).toBe('kept through it')
     expect(item('m2')).toBeNull()
-    // The same words as before are not embedded again.
+    // What is named again at the version it has is not fetched again.
+    expect(account.fetched).toEqual(['m2', 'm1'])
     expect(embedder.calls.length).toBe(calls)
     expect(logs.some((l) => l.includes('read from the start'))).toBe(true)
+  })
+
+  test('a listing that is not whole drops nothing, and starts over when it was cut short', async () => {
+    const { account, store, source, indexer, item, again } = setup()
+    for (let i = 0; i < 600; i++) account.put(`m${i}`)
+    account.put('kept', { text: 'still held' })
+    account.put('gone', { text: 'deleted on the server' })
+    await indexer.start()
+    await indexer.idle()
+
+    // Listed from the start again, and cut off after its first answer.
+    account.generation++
+    account.held.delete('gone')
+    let asked = 0
+    account.before = (request) => {
+      // The stale cursor, the first answer without one, then this.
+      if (++asked === 3) throw new Unreachable('cut off')
+      if (asked === 2) expect(request.cursor).toBeNull()
+    }
+    await again()
+    await until(() => store.syncState(source.id).error === 'cut off')
+    // Nothing was dropped on half a listing, and no cursor of it is kept: what it named is known to this process alone.
+    expect(item('gone')).not.toBeNull()
+    expect(store.syncState(source.id)).toMatchObject({ cursor: null, complete: false })
+
+    account.before = null
+    await until(() => store.syncState(source.id).complete)
+    expect(item('gone')).toBeNull()
+    expect(item('kept')!.state).toBe('indexed')
+    expect(store.sourceStats(source.id).items).toBe(601)
+    // Nothing was fetched a second time.
+    expect(account.fetched.filter((id) => id === 'kept')).toHaveLength(1)
+  })
+
+  test('what a whole listing could not list keeps its items', async () => {
+    const { account, indexer, item, again } = setup()
+    account.put('a', { trail: ['Shared', 'Budgets'], text: 'in a folder that cannot be read now' })
+    account.put('b', { trail: ['Shared', 'Budgets 2'], text: 'beside it, and deleted' })
+    account.put('c', { text: 'listed as ever' })
+    await indexer.start()
+    await indexer.idle()
+
+    account.generation++
+    account.held.delete('a')
+    account.held.delete('b')
+    account.unlisted = [['Shared', 'Budgets']]
+    await again()
+    expect(item('a')!.state).toBe('indexed')
+    expect(item('b')).toBeNull()
+    expect(item('c')!.state).toBe('indexed')
+
+    // Listed again once it can be read: what is not there is gone.
+    account.generation++
+    account.unlisted = []
+    await again()
+    expect(item('a')).toBeNull()
+  })
+
+  test('an item that goes and comes with the same key is one item, which keeps what was read of it', async () => {
+    const { account, embedder, indexer, item, text, again, store, source } = setup()
+    account.put('notes/a.txt', { name: 'a.txt', trail: ['notes'], key: '7', text: 'the same words before and after' })
+    account.put('other.txt', { key: '8', text: 'untouched' })
+    await indexer.start()
+    await indexer.idle()
+    const before = item('notes/a.txt')!
+    const calls = embedder.calls.length
+
+    // Renamed: the plugin says the old id went and gives the new one, in one sync.
+    const held = account.held.get('notes/a.txt')!
+    account.held.delete('notes/a.txt')
+    account.put('archive/b.txt', { ...held.item, id: 'archive/b.txt', name: 'b.txt', trail: ['archive'], text: held.text! })
+    await again()
+    expect(item('notes/a.txt')).toBeNull()
+    expect(item('archive/b.txt')).toMatchObject({ id: before.id, state: 'indexed', path: 'archive/b.txt', title: 'b.txt', indexedAt: before.indexedAt })
+    expect(text('archive/b.txt')).toBe('the same words before and after')
+    expect(account.fetched.filter((id) => id === 'archive/b.txt')).toEqual([])
+    expect(embedder.calls.length).toBe(calls)
+    expect(store.stats().queued).toBe(0)
+    expect(store.sourceStats(source.id).items).toBe(2)
+
+    // Moved while the whole account is listed again: the old id is not named, and the new one has its key.
+    account.generation++
+    const moved = account.held.get('archive/b.txt')!
+    account.held.delete('archive/b.txt')
+    account.put('c.txt', { ...moved.item, id: 'c.txt', name: 'c.txt', trail: [], text: moved.text! })
+    await again()
+    expect(item('c.txt')).toMatchObject({ id: before.id, state: 'indexed', path: 'c.txt' })
+    expect(account.fetched.filter((id) => id === 'c.txt')).toEqual([])
+    expect(store.sourceStats(source.id).items).toBe(2)
+
+    // With other content it is another item: the one that went is dropped and the one that came is read.
+    const changed = account.held.get('c.txt')!
+    account.held.delete('c.txt')
+    account.put('d.txt', { ...changed.item, id: 'd.txt', name: 'd.txt', version: '2', text: 'edited on the way' })
+    await again()
+    expect(item('c.txt')).toBeNull()
+    expect(item('d.txt')!.id).not.toBe(before.id)
+    expect(text('d.txt')).toBe('edited on the way')
+  })
+
+  test('everything below a trail that is gone leaves the index, and what comes back elsewhere keeps its text', async () => {
+    const { account, indexer, item, again } = setup()
+    account.put('old/a.txt', { name: 'a.txt', trail: ['old'], key: '11', text: 'moved with its folder' })
+    account.put('old/deep/b.txt', { name: 'b.txt', trail: ['old', 'deep'], key: '12', text: 'deleted with its folder' })
+    account.put('older/c.txt', { name: 'c.txt', trail: ['older'], key: '13', text: 'in a folder with a name that starts the same' })
+    await indexer.start()
+    await indexer.idle()
+    const a = item('old/a.txt')!
+
+    // The folder was renamed and one file in it deleted: the plugin knows the folder went, not what trove holds below it.
+    const held = account.held.get('old/a.txt')!
+    for (const id of ['old/a.txt', 'old/deep/b.txt']) account.held.delete(id)
+    account.put('new/a.txt', { ...held.item, id: 'new/a.txt', trail: ['new'], text: held.text! })
+    // The fake account forgets what it listed there, as a folder's watcher never knew it.
+    const cut = account.cut
+    account.cut = ['old/a.txt', 'old/deep/b.txt']
+    account.extra = [{ removedUnder: ['old'] }]
+    await again()
+    account.cut = cut
+    expect(item('old/a.txt')).toBeNull()
+    expect(item('old/deep/b.txt')).toBeNull()
+    expect(item('new/a.txt')).toMatchObject({ id: a.id, state: 'indexed' })
+    expect(item('older/c.txt')!.state).toBe('indexed')
+    expect(account.fetched.filter((id) => id === 'new/a.txt')).toEqual([])
   })
 
   test('ticked and unticked parts', async () => {

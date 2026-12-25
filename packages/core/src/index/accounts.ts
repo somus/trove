@@ -1,13 +1,16 @@
-// Reads accounts through their source plugins (source/plugin.ts): signs in, asks what an account holds, stores the
-// items and queues those to read. The indexer asks here for the content of an item when its turn comes in the queue.
+// Reads accounts through their source plugins (source/plugin.ts): signs in, asks what an account holds, compares
+// each item with the version the index holds, writes what differs and queues what is to be read. A plugin lists
+// and knows nothing of the index. The indexer asks here for the content of an item when its turn comes in the queue.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { join, sep } from 'node:path'
-import { classify, extOf } from '../extract/classify.ts'
+import { classify } from '../extract/classify.ts'
 import { type Content, type Item as SourceItem, type Secrets, type Session, SignInFailed, type SourcePlugin, StaleCursor, Unreachable } from '../source/plugin.ts'
 import type { AccountSource, AccountStore, Item, ItemKind, SourceProgress, Store } from '../types.ts'
 
 /** Changes asked for in one answer: stored in one transaction, so search is not held up by a first sync of years of mail. */
-const SYNC_LIMIT = 200
+const SYNC_LIMIT = 500
+/** Items that a whole listing did not name are dropped this many to a transaction. */
+const SWEEP_BATCH = 500
 /** How often an account is asked what changed, where its plugin also says when something did, and where it does not. */
 const POLL_WATCHED_MS = 15 * 60_000
 const POLL_MS = 5 * 60_000
@@ -60,10 +63,30 @@ export function kindOf(item: Pick<SourceItem, 'name' | 'mime' | 'size'>): { kind
   // A subject that ends in ".pdf" names no file.
   if (item.mime === 'message/rfc822') return { kind: 'message', ext: '' }
   const c = classify(item.name, item.size ?? 0, { includeCode: true })
-  return { kind: c.kind, ext: extOf(item.name) }
+  return { kind: c.kind, ext: c.ext }
+}
+
+/** A listing of everything an account holds, from the request without a cursor to the answer that says it is whole. */
+interface Listing {
+  /** The items its answers named: what a listing named is kept here, apart from the items' rows and versions. */
+  named: Set<number>
+  /** Trails its answers could not list. */
+  unlisted: string[][]
+  /**
+   * The account held items when it began, so what it does not name is dropped at its end. Its cursor is then kept
+   * here and not in the index: what it named is lost with this process, and a listing cut short starts over.
+   */
+  sweeps: boolean
+  cursor: string | null
 }
 
 interface Live {
+  /** The listing under way, if it began in this process. */
+  listing: Listing | null
+  /** Items with a key that went in the answers of the sync under way, by key: dropped at its end unless one comes with the same key. */
+  went: Map<number, number>
+  /** New items with a key that came in the answers of the sync under way, by key. */
+  came: Map<number, number>
   session: Session | null
   /** The calls of a session do not overlap: each waits for the one before. */
   chain: Promise<unknown>
@@ -84,7 +107,7 @@ export function createAccountSync(deps: Deps): AccountSync {
 
   const of = (id: number): Live => {
     let l = live.get(id)
-    if (!l) live.set(id, (l = { session: null, chain: Promise.resolve(), timer: null, running: null, again: false, retryMs: 0, syncing: false, soon: false }))
+    if (!l) live.set(id, (l = { listing: null, went: new Map(), came: new Map(), session: null, chain: Promise.resolve(), timer: null, running: null, again: false, retryMs: 0, syncing: false, soon: false }))
     return l
   }
   const account = (id: number): AccountSource | null => {
@@ -182,27 +205,91 @@ export function createAccountSync(deps: Deps): AccountSync {
     }
   }
 
-  function apply(id: number, changes: Awaited<ReturnType<Session['sync']>>['changes']): void {
+  /** An item that went: one with a key and content waits for the end of the sync, in case it comes again elsewhere. */
+  function itemWent(l: Live, it: Pick<Item, 'id' | 'inode' | 'state'>): void {
+    const cameId = it.inode === null ? undefined : l.came.get(it.inode)
+    if (cameId !== undefined && store.moveAccountItem(it.id, cameId)) {
+      l.came.delete(it.inode!)
+      l.listing?.named.add(it.id)
+    } else if (it.inode !== null && it.state === 'indexed') l.went.set(it.inode, it.id)
+    else store.deleteItem(it.id)
+  }
+
+  /** Stores a run of items of one answer, and queues those to read. */
+  function put(id: number, l: Live, items: SourceItem[]): void {
     const queue: Array<{ itemId: number; reason: string }> = []
+    const stored = store.putAccountItems(id, items.map((item) => ({ item, as: kindOf(item) })))
+    items.forEach((item, i) => {
+      const s = stored[i]!
+      if ('error' in s) return log(`account ${id}: item ${item.id} was not stored: ${s.error}`)
+      let itemId = s.id
+      let state = s.state
+      // In a first listing nothing can have gone.
+      const inode = s.was === 'new' && (!l.listing || l.listing.sweeps) ? s.key : null
+      if (inode !== null) {
+        // It went from another place in this sync: the item that went is this one, and keeps what was read of it.
+        const wentId = l.went.get(inode)
+        if (wentId !== undefined && store.moveAccountItem(wentId, itemId)) {
+          l.went.delete(inode)
+          itemId = wentId
+          state = 'indexed'
+        } else l.came.set(inode, itemId)
+      }
+      l.listing?.named.add(itemId)
+      if (state !== 'pending') return
+      // Nothing to fetch: it is found by its name.
+      if (item.content === 'none') store.setItemState(itemId, 'meta_only')
+      // Given again as it was, as a message whose labels changed is: an entry it has stays where it is.
+      else queue.push({ itemId, reason: s.was === 'same' ? 'resume' : s.was })
+    })
+    store.enqueue(queue)
+  }
+
+  function apply(id: number, l: Live, changes: Awaited<ReturnType<Session['sync']>>['changes']): void {
+    // Changes are taken in the order given, the items between two removals together.
+    let run: SourceItem[] = []
+    const flush = () => {
+      if (run.length) put(id, l, run)
+      run = []
+    }
     for (const change of changes) {
-      if ('removed' in change) {
-        store.deleteAccountItem(id, change.removed)
+      if ('item' in change) {
+        run.push(change.item)
         continue
       }
-      const item = change.item
-      try {
-        const before = store.getItemByExternalId(id, item.id)
-        const itemId = store.upsertAccountItem(id, item, kindOf(item))
-        if (store.getItem(itemId)?.state !== 'pending') continue
-        // Nothing to fetch: it is found by its name.
-        if (item.content === 'none') store.setItemState(itemId, 'meta_only')
-        // Given again as it was, as a message whose labels changed is: an entry it has stays where it is.
-        else queue.push({ itemId, reason: !before ? 'new' : before.version === item.version ? 'resume' : 'changed' })
-      } catch (err) {
-        log(`account ${id}: item ${item.id} was not stored: ${message(err)}`)
-      }
+      flush()
+      if ('removed' in change) {
+        const it = store.getItemByExternalId(id, change.removed)
+        if (it) itemWent(l, it)
+      } else for (const it of store.accountItemsUnder(id, change.removedUnder)) itemWent(l, it)
     }
-    store.enqueue(queue)
+    flush()
+  }
+
+  /** The sync is over: what went and did not come again is dropped. */
+  function settle(l: Live): void {
+    if (l.went.size) store.deleteItems([...l.went.values()])
+    l.went.clear()
+    l.came.clear()
+  }
+
+  /**
+   * A whole listing ended: drops what it did not name and could have listed, a batch at a time so search is not
+   * held up. One that went with a key and content is first looked for among what came. Returns how many were dropped.
+   */
+  async function sweep(id: number, l: Live, listing: Listing): Promise<number> {
+    const gone: number[] = []
+    for (const it of store.unnamedAccountItems(id, listing.named, listing.unlisted)) {
+      const cameId = it.inode === null ? undefined : l.came.get(it.inode)
+      if (cameId !== undefined && store.moveAccountItem(it.id, cameId)) l.came.delete(it.inode!)
+      else gone.push(it.id)
+    }
+    for (let i = 0; i < gone.length; i += SWEEP_BATCH) {
+      if (i > 0) await Bun.sleep(0)
+      if (!running || !account(id)) break
+      store.deleteItems(gone.slice(i, i + SWEEP_BATCH))
+    }
+    return gone.length
   }
 
   async function syncOnce(id: number, l: Live): Promise<void> {
@@ -220,30 +307,48 @@ export function createAccountSync(deps: Deps): AccountSync {
     try {
       for (let more = true; more && running && account(id); ) {
         if (deps.paused()) return schedule(id, PAUSED_POLL_MS)
-        const cursor = store.syncState(id).cursor
+        const cursor = l.listing?.sweeps ? l.listing.cursor : store.syncState(id).cursor
+        if (cursor === null) {
+          // An account with nothing stored has nothing to drop, and keeps its cursor in the index as it goes.
+          l.listing = { named: new Set(), unlisted: [], sweeps: store.sourceStats(id).items > 0, cursor: null }
+          l.went.clear()
+          l.came.clear()
+        }
+        const listing = l.listing
         let result: Awaited<ReturnType<Session['sync']>>
         try {
           result = await locked(l, () => session.sync({ cursor, collections, limit: SYNC_LIMIT }))
         } catch (err) {
           if (!(err instanceof StaleCursor) || restarted) throw err
           // The account is listed from its start, and what it no longer names is dropped when the list is whole.
+          // An item named again at the version it has is not fetched again.
           restarted = true
           log(`account ${id} is read from the start: ${message(err)}`)
-          store.transaction(() => {
-            store.resetAccountItems(id)
-            store.setSyncState(id, { cursor: null, complete: false })
-          })
+          l.listing = null
+          store.setSyncState(id, { cursor: null, complete: false })
           continue
         }
         if (!running) return
         if (!account(id)) return gone(id, l)
-        let swept = 0
+        const whole = result.complete === true && listing?.sweeps === true
         store.transaction(() => {
-          apply(id, result.changes)
-          if (result.complete) swept = store.sweepAccountItems(id)
-          store.setSyncState(id, { cursor: result.cursor, error: null, syncedAt: Math.floor(Date.now() / 1000), ...(result.complete ? { complete: true } : {}) })
+          apply(id, l, result.changes)
+          if (listing?.sweeps) {
+            // Kept here until the listing is whole: see `Listing.sweeps`.
+            listing.cursor = result.cursor
+            store.setSyncState(id, { error: null, syncedAt: Math.floor(Date.now() / 1000) })
+          } else store.setSyncState(id, { cursor: result.cursor, error: null, syncedAt: Math.floor(Date.now() / 1000), ...(result.complete ? { complete: true } : {}) })
         })
-        if (swept) log(`account ${id}: ${swept} items it no longer holds were dropped`)
+        if (listing) listing.unlisted.push(...(result.unlisted ?? []))
+        if (whole) {
+          const swept = await sweep(id, l, listing!)
+          if (!running) return
+          if (!account(id)) return gone(id, l)
+          store.setSyncState(id, { cursor: result.cursor, complete: true })
+          if (swept) log(`account ${id}: ${swept} items it no longer holds were dropped`)
+        }
+        if (result.complete) l.listing = null
+        if (!result.more) settle(l)
         more = result.more
         if (result.changes.length) {
           deps.kick()
