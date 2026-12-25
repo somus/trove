@@ -83,51 +83,95 @@ not Gmail is too, and a message copied into two folders there is two items.
 
 ### Folders
 
-Folders are one plugin, `folder`, in `packages/core/src/source/folder/`. It runs in the daemon, and its session is
-called as any other session is: trove asks, and it answers with objects that are handed over, not written out
-and read back. What a folder needs beyond what mail needs is below.
+Folders are one plugin, `folder`, in a package of its own, `packages/source-folder`. It runs in the daemon and its
+session is called as any other session is. What a folder needs beyond what mail needs is added to the interface as
+plain data, so a plugin that runs as a process can list files too. One thing only a plugin in the daemon may do:
+name a file where it lives.
+
+#### What the interface gains
+
+| Addition | What it says | Why |
+| --- | --- | --- |
+| A field of type `folder` | A folder on this machine, picked by the user. The items of the source are files in it, and an item's trail and name are its path below it. A manifest has one at most. | Trove can then make the path of a result, reveal it and send it to another device without asking the plugin. |
+| A field of type `list` | Several lines of text, such as the exclude rules. A config value can be a list of strings. | A folder's rules are a list today. |
+| `Item.key` | The same after a move or a rename: an inode. | An id that is a path does not survive a move. |
+| `removedUnder` in `Change` | Everything below a trail is gone. | A plugin does not know which items trove holds below a folder that was deleted. |
+| `SyncResult.unlisted` | Trails that could not be listed. | A complete listing must not drop the files of a folder that could not be read. |
+| `Session.leftOut` | What the source left out, with a reason for each, and how many by reason. | Settings shows what the exclude rules dropped. Mail can say the same of a mailbox later. |
+| `Content` as `path` | The file where it lives. Trove reads it there and leaves it. Refused from a plugin that runs as a process. | Copying a video to read it would double the work and the disk it takes. |
+
+All are additions a plugin need not know, so `SOURCE_API` stays 1.
+
+#### Who does what
 
 | Question | Decision | Why |
 | --- | --- | --- |
-| Many changes at once | The plugin holds what its watcher reported and says that something changed. Trove asks at once and is given them, 500 an answer. | One writer to the index, and one place that decides when a source is read. A call by which a plugin pushes changes would be a second of each. |
-| Listing while indexing is paused | A folder is listed, so a new file is found by its name. An account is not asked. | Listing a disk costs no network and little power. That a plugin runs in the daemon is said by the engine that starts it, never by the plugin. |
-| Telling what changed | The plugin is given the ids and versions trove holds for the source (`Host`), and gives only what differs. | A walk of 100,000 files would otherwise hand trove 100,000 items to find that one changed. |
-| A file that is gone | The plugin gives a removal only on proof: the path answers ENOENT while the folder is there, readable, and its volume is mounted. | A folder that cannot be read, or a drive that was unplugged, says nothing about its files. Only the plugin can tell these apart. |
-| A file already on disk | `Content` has a third form, `path`: the file where it lives. Trove reads it there and leaves it. It is refused from a plugin that runs as a process. | Copying a video to read it would double the work and the disk it takes. |
-| What an item is called | Its path below the folder. A file that left one path and came at another with the same inode is one change, `moved`, and the item keeps its text and vectors. | A path is what the index holds for every folder today, so no item changes. An id that survives a move does not exist on every file system. |
-| When it changed | Its version is its size, its times and its inode. The content hash stays trove's, and unchanged bytes are not read again. | A scan compares a string. The inode travels in it, so the interface needs no field for one. |
-| A cloud placeholder | Given with `content: 'none'`, and found by its name. A file evicted after it was read has the version it had, so it is not given again. | Reading a placeholder downloads it. |
+| Telling what changed | The plugin lists every file with its version and knows nothing of the index. Trove compares each with the version it holds and writes only what differs. | A plugin that is handed what the index holds cannot run as a process. Measured on 100,000 files: see below. |
+| A full listing | Asked for with a null cursor: when the daemon starts, on a rescan, and when a volume comes back. Trove marks what each answer names, apart from the version, and at `complete` drops what was not named and is not below an `unlisted` trail. | An unchanged item must outlive the listing without being read again. |
+| A file that is gone | Dropped on proof alone. The watcher's plugin gives `removed` when the path answers ENOENT while the folder is there and readable. A folder that is missing makes the session answer `Unreachable`, and one that cannot be read is named in `unlisted`. | A folder that cannot be read, or a drive that was unplugged, says nothing about its files. |
+| A move | A removal and an arrival with the same `key`, in the answers of one sync, are one item. It keeps its text and vectors. | The rule is the same for every source, so it is trove's. |
+| Many changes at once | The plugin holds what its watcher reported and says that something changed. Trove asks at once and is given them, 500 an answer. | One writer to the index, and one place that decides when a source is read. |
+| Volumes | Trove's. A `folder` field is kept as a volume and a path below its mount point. Trove opens the session with the path as it is now, closes it when the volume goes, and opens it again when the volume is back. | A drive mounted somewhere else is still the same source. Results are built in one query that joins sources and volumes. |
+| Folders inside each other | Refused by trove when a source is added. | It is a rule about the `folder` field, whatever the plugin. |
+| Listing while indexing is paused | A folder is listed, so a new file is found by its name. An account is not asked. That a plugin runs in the daemon is said by the engine that starts it, never by the plugin. | Listing a disk costs no network and little power. |
+| When it changed | Its version is its size and its times. The content hash stays trove's, and unchanged bytes are not read again. | A listing compares a string. |
+| A cloud placeholder | Given with `content: 'none'`, and found by its name. An item whose version is the same keeps the text it has, and one that was `none` and can now be read is read. | Reading a placeholder downloads it, and one evicted after it was read has lost nothing trove needs. |
 | What is read | The plugin says `none` for what the folder decides: a placeholder, code where the folder leaves it out, the media of a dataset. Trove decides by the settings: pictures, recordings, videos and the kinds listed as unread. | The settings hold for every source. The rest is known only where the folder is. |
-| What is left out | The plugin's walk and watcher apply the exclude rules. What they left out, and why, is asked of the folder plugin by the engine, outside the interface. | No other source has rules about paths. |
-| A drive that is away | The session answers `Unreachable`. The items stay, and the plugin says that something changed when the volume is mounted or the folder is back. | An account that cannot be reached is the same case. |
+| What is left out | The plugin's walk and watcher apply the exclude rules, and `leftOut` says what they dropped. | The rules are the folder's own settings. |
 | The queue | An entry names an item. Every source's items wait in it, so mail has the retries and waits a file has, and a long file from an account has its opening read first. A removal is not queued. | Second passes, the five-minute give-way and backing off are the queue's, and belong to no kind of source. |
-| Opening, revealing, copying a path | Unchanged. A folder keeps its volume and its root in `sources`, and a result's path is made of them. | Results are built in one query, for thousands of rows. |
 | Pausing, battery, heat, hours | Trove's, as for accounts. | One place. |
-| Where the plugin lives | In core, and no package of its own. | Volumes are in the schema, `addFolder` is the engine's, and core's tests and evals index folders. |
+| One kind of source | A folder and an account are the same record, told apart by their plugin. A folder is added as any source is, with its plugin and its settings. | Two kinds would keep two ways to add, change and show a source. |
+| Core's own tests | Core's tests and the search evals index folders through a small plugin in `packages/core/src/testing`, which lists a folder and nothing more. The tests of the walk, the watcher, the rules and placeholders are in the package, with the indexing benchmark. | Core depending on the package for its tests would be a cycle. |
 
-`Host`, `path` and `moved` are additions a plugin need not know, so `SOURCE_API` stays 1.
+The package imports from core the interface and how a file's name is filed (`classify`), which says what is code.
+`@parcel/watcher` leaves core with it.
 
-Two changes reach the index on disk, each a migration of its own:
+#### What comparing in trove costs
+
+Measured on 100,000 small files against the scan that compares in the folder code, on one machine with about
+10% between runs:
+
+| Listing | Scan today | Compared by trove, 500 an answer |
+| --- | --- | --- |
+| Nothing changed | 0.94 s | 0.81 s with what was named held in memory, 1.24 s with it written to the item |
+| Every file new | 5.5 s | 6.4 s, of which 4.9 s is storing the items |
+
+It holds only with these, which the steps below include:
+
+- Waiting items are taken through an index. Without one a listing of 100,000 unchanged files takes 28 s, since
+  every answer wakes the queue loop and its query reads every row of the source.
+- A new item is stored by one insert. That brought the first listing to within 12% of the scan.
+- What a listing named is kept apart from the item's row.
+
+#### What changes on disk
+
+Each is a migration of its own:
 
 - `index_queue` names an item. Its entries are work to do and are made again from the items that wait.
-- `items.version` is filled in for the files of folders from the size, times and inode they have. Without it the
-  first scan after an update would find every file changed and read it again.
+- `items.version` is filled in for the files of folders from the size and times they have, and their id from
+  their path. Without it the first listing after an update would find every file changed and read it again.
+- A source of a folder names the plugin `folder`, and its rules move into the settings the plugin declares.
 
-The folder indexer is moved in this order. Each step leaves one working product:
+#### Order
+
+Each step leaves one working product:
 
 1. Listing (volumes, roots, scans, the watcher, datasets) apart from the queue loop, in `index/folders.ts`.
 2. One function that reads an item, for a file of a folder and for what an account gives.
 3. `Content` takes a `path`.
 4. The queue names items, and accounts go through it.
-5. What the queue loop asks of the disk about a file moves behind the folder plugin's `content`.
-6. Scans and the watcher answer `sync`, with `Host`, `moved` and versions.
-7. The folder indexer goes, and `accounts.ts` reads every source.
+5. Trove compares versions for an account: what a listing named is kept apart from the version, and a new item
+   is one insert. `key`, `removedUnder` and `unlisted` are honoured.
+6. The folder code answers `sync`, `content` and `leftOut` as a plugin, still inside core, and the folder
+   indexer goes. Trove follows the volumes and opens the sessions.
+7. The plugin moves to `packages/source-folder` with its tests, and core's tests take the small plugin.
+8. A folder and an account become one kind of source.
 
 ### Order of work
 
 1. This record and the interface.
 2. IMAP on the interface, beside the folder indexer.
-3. Folders moved onto it, as one plugin. What differs by system (volumes, file flags, cloud placeholders)
+3. Folders moved onto it, as one plugin. What differs by system (the watcher, file flags, cloud placeholders)
    stays as parts inside it. See [Folders](#folders).
 4. Google Drive, once Google's rules for an app that reads all of Drive are settled.
 5. The interface opened to users.
@@ -211,9 +255,8 @@ that uses it.
 ### A plugin is a package
 
 A plugin that ships with trove is a workspace package of its own, such as `packages/source-imap`. It imports
-the interface from core and nothing else, as a user's plugin would. Core does not import a plugin: whatever
-starts the engine hands it the plugins. A plugin's dependencies stay out of core. The folder plugin is the one
-exception: see [Folders](#folders).
+the interface from core, as a user's plugin would. Core does not import a plugin: whatever
+starts the engine hands it the plugins. A plugin's dependencies stay out of core.
 
 ### New dependencies
 
