@@ -1,7 +1,7 @@
 // The indexer: drains the queue (extract -> OCR -> chunk -> embed -> store), waits for the battery, heat and hours,
 // and reports status. Folders are listed in folders.ts and accounts in accounts.ts.
 import { statSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename } from 'node:path'
 import { createAccountSync } from './accounts.ts'
 import { isEmbedderUnavailable } from '../embed/embedder.ts'
 import { chunkText } from '../extract/chunk.ts'
@@ -14,14 +14,13 @@ import { defaultPictures } from '../extract/picture.ts'
 import { fileFlags, SF_DATALESS } from '../fs/flags.ts'
 import { hashFile, sameHash, statChanged } from '../fs/hash.ts'
 import { helperVolumes } from '../fs/volumes.ts'
-import { isIgnoredPath } from '../fs/walk.ts'
 import { indexingInForce } from '../settings.ts'
 import { toBinary, toInt8 } from '../search/quantize.ts'
 import type { Chunk } from '../extract/chunk.ts'
 import type { ChunkInput, Item, ItemKind, MediaProgress, QueueEntry, StoredVector } from '../types.ts'
 import { createFolderSync, span, Stopped } from './folders.ts'
 import { pmsetPower, shouldPauseForPower, thermalPressure, withinHours } from './power.ts'
-import { entryOf, message, probe, statOf } from './fs-probe.ts'
+import { entryOf, message, statOf } from './fs-probe.ts'
 import { type Indexer, type IndexerOptions, type IndexerStatus, OCR_OFF_NOTE, SPEECH_REASON, type SourceState } from './indexer-types.ts'
 
 export { type Indexer, type IndexerOptions, type IndexerStatus, type LeftOut, OCR_OFF_NOTE, SPEECH_REASON, type ScanOptions, type ScanResult, type SourceState } from './indexer-types.ts'
@@ -121,7 +120,7 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     ...(opts.watchDebounceMs === undefined ? {} : { watchDebounceMs: opts.watchDebounceMs }),
     ...(opts.rootCheckMs === undefined ? {} : { rootCheckMs: opts.rootCheckMs }),
   })
-  const { folder, sourceRoot, rootPresent, markMissing, ignoreFor, classifyIn } = folders
+  const { folder, rootPresent, classifyIn } = folders
   let wakeUp: (() => void) | null = null
   let currentPath: string | null = null
   let draining = false
@@ -440,13 +439,10 @@ export function createIndexer(opts: IndexerOptions): Indexer {
     for (const id of ahead.keys()) if (id !== current.id && id !== e?.id) ahead.delete(id)
     // Opted into, or the machine is warm: it is to work part of the time, not on two files at once.
     if (!e || e.op !== 'upsert' || e.reason === REST || ahead.has(e.id) || policy().gentle || pace > 0) return
-    const source = folder(e.sourceId)
-    const root = source && sourceRoot(source)
-    if (!source || !root || isIgnoredPath(ignoreFor(source, root), e.path, false)) return
-    const abs = join(root, e.path)
-    const p = probe(abs, e.path)
-    if (p.kind !== 'present' || !p.stats.isFile() || (fileFlags(abs) & datalessFlag) !== 0) return
-    const c = classifyIn(source, e.path, p.stats.size)
+    const at = folders.locate(e.sourceId, e.path)
+    if (!('abs' in at) || (fileFlags(at.abs) & datalessFlag) !== 0) return
+    const { source, abs } = at
+    const c = classifyIn(source, e.path, at.stats.size)
     if (c.mode !== 'picture') return
     const extracted = extractor.extract(abs, c, { signal: abort.signal, beforePage: waitWhilePaused })
     // Its failure is the file's when its turn comes; one never taken up (the round ended first) is nobody's.
@@ -687,41 +683,16 @@ export function createIndexer(opts: IndexerOptions): Indexer {
 
   async function processEntry(e: QueueEntry, writes: (() => void)[]): Promise<void> {
     const complete = () => store.completeQueue([e.id])
-    const source = folder(e.sourceId)
-    // A removed source took its items with it.
-    if (!source) return void writes.push(complete)
-    const root = sourceRoot(source)
-    // Offline: drop the entry; the item stays as it is and the rescan on mount enqueues it again.
-    if (!root) return void writes.push(complete)
-    const abs = join(root, e.path)
-    // A path the skip rules now exclude (a rule was added, or a folder became a code project) leaves the index
-    // even though the file is still on disk.
-    if (isIgnoredPath(ignoreFor(source, root), e.path, false)) {
+    const at = folders.locate(e.sourceId, e.path)
+    if ('retry' in at) return void writes.push(() => store.failQueue(e.id, at.retry))
+    if ('remove' in at) {
       return void writes.push(() => {
         store.deleteItemByPath(e.sourceId, e.path)
         complete()
       })
     }
-    // Deletes and upserts both start from what is on disk now: a delete whose file is back is indexed instead.
-    const p = probe(abs, e.path)
-    if (p.kind === 'unknown') {
-      // Not evidence of anything: retry with backoff, the item stays as it is.
-      return void writes.push(() => store.failQueue(e.id, p.error))
-    }
-    if (p.kind === 'gone' || p.stats.isDirectory()) {
-      if (rootPresent(source) !== root) {
-        // The whole root is missing (moved, renamed, unplugged): keep the item; the root check rescans on return.
-        markMissing(source.id, root)
-        return void writes.push(complete)
-      }
-      return void writes.push(() => {
-        store.deleteItemByPath(e.sourceId, e.path)
-        complete()
-      })
-    }
-    // Symlinks, sockets and the like are not indexed; leave whatever the item says.
-    if (!p.stats.isFile()) return void writes.push(complete)
-    const s = p.stats
+    if ('drop' in at) return void writes.push(complete)
+    const { source, root, abs, stats: s } = at
     let itemId: number | null = null
     try {
       const c = classifyIn(source, e.path, s.size)

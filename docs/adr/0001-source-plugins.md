@@ -157,13 +157,15 @@ Each is a migration of its own:
 Each step leaves one working product:
 
 1. Listing (volumes, roots, scans, the watcher, datasets) apart from the queue loop, in `index/folders.ts`.
-2. One function that reads an item, for a file of a folder and for what an account gives.
+2. What the queue loop asks of the disk about a file is answered there too (`locate`), so the loop starts from a
+   file and an item.
 3. `Content` takes a `path`.
-4. The queue names items, and accounts go through it.
+4. The queue names items, and accounts go through it. One function then reads an item, for a file of a folder
+   and for what an account gives: until the queue is one, most of what differs between the two is the queue.
 5. Trove compares versions for an account: what a listing named is kept apart from the version, and a new item
    is one insert. `key`, `removedUnder` and `unlisted` are honoured.
-6. The folder code answers `sync`, `content` and `leftOut` as a plugin, still inside core, and the folder
-   indexer goes. Trove follows the volumes and opens the sessions.
+6. The folder code answers `sync`, `content` and `leftOut` as a plugin, still inside core: `locate` becomes its
+   `content`, and the folder indexer goes. Trove follows the volumes and opens the sessions.
 7. The plugin moves to `packages/source-folder` with its tests, and core's tests take the small plugin.
 8. A folder and an account become one kind of source.
 
