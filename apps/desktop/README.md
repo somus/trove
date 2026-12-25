@@ -66,7 +66,7 @@ Environment:
 | Tab, Shift+Tab | Go through the kinds under the field: All, PDFs, Documents, Pictures, Recordings, Videos |
 | Cmd+K | The actions menu for the selected result; arrows move in it, Enter runs, Escape closes |
 | Cmd+. | Show or hide the weaker matches |
-| In a message | Up, Down, Page Up, Page Down, Home and End scroll its text, and Down at the end goes on to its files. Tab goes through the links in the text, Show Quoted Text, the files, Back and Actions; Enter opens a link or a file; Cmd+. shows or hides the quoted text; Escape goes back to the results |
+| In a message | Up, Down, Page Up, Page Down, Home and End scroll its text, and Down at the end goes on to its files. Tab goes through the links in the text, Show Quoted Text, the files, Back and Actions; Enter opens a link or a file; Cmd+' shows or hides the quoted text; Escape goes back to the results |
 | Backspace in an empty field | Remove the last chip |
 | Escape | Clear the query, then hide |
 | Cmd+, | Settings, in a window of their own (also from the menu bar); there Cmd+1 to Cmd+9 open the first nine panes, the arrows go through all of them, typing finds a setting by its name, and Tab goes through the controls of a pane |

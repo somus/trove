@@ -72,7 +72,7 @@ trove sources | remove 3 | rescan 3
 - **A web address** in the text is a link. Click it, or go to it with Tab and press Enter, and it opens in your
   browser. The arrows go on scrolling the text while a link has the keys. Only addresses that start with
   `https://` or `http://` are links.
-- **Show Quoted Text**, under the text and in the actions (Cmd+. or Ctrl+.), shows the earlier messages a reply
+- **Show Quoted Text**, under the text and in the actions (Cmd+' or Ctrl+'), shows the earlier messages a reply
   quotes, and Hide Quoted Text hides them again. Trove asks the mail account for them as the message opens, so
   the button appears a moment after the text, and not at all while the account cannot be reached. They are never
   searched.
