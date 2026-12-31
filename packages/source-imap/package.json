@@ -8,6 +8,6 @@
   "dependencies": {
     "@trove/core": "workspace:*",
     "email-reply-parser": "3.0.1",
-    "imapflow": "2.15.1"
+    "imapflow": "2.15.2"
   }
 }
